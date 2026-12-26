@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
 import { statementsOf } from "../sql-statements.ts";
+import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "../../migrations/postgres");
@@ -57,8 +58,33 @@ const applyFile = Effect.fnUntraced(function* (sql: SqlClient, file: MigrationFi
              VALUES (${file.name}, ${checksumOf(file.sql)})`;
 });
 
+const problemsOf = (
+  applied: ReadonlyMap<string, string>,
+  files: ReadonlyArray<MigrationFile>,
+  pending: ReadonlyArray<MigrationFile>,
+): ReadonlyArray<string> => {
+  const checksums = new Map(files.map(({ name, sql }) => [name, checksumOf(sql)]));
+
+  const history = [...applied].flatMap(([name, checksum]) => {
+    if (!checksums.has(name)) {
+      return [`${name} was applied, but the file is gone. Put it back.`];
+    }
+
+    return checksums.get(name) === checksum
+      ? []
+      : [`${name} changed after it was applied. Undo the edit, and put the change in a new file.`];
+  });
+
+  return [
+    ...history,
+    ...pending.flatMap(({ name, sql }) =>
+      transactionProblems(sql).map((problem) => `${name}: ${problem}`),
+    ),
+  ];
+};
+
 // Applies the new files in one transaction, so all of them apply or none does. Returns their
-// names. Fails when a file that was applied before has changed.
+// names. Fails when an applied file changed or is gone, or a new one cannot run that way.
 export const migrate = (
   url: string,
   files: ReadonlyArray<MigrationFile>,
@@ -69,16 +95,10 @@ export const migrate = (
         const applied = yield* readApplied(sql);
         const pending = files.filter(({ name }) => !applied.has(name));
 
-        const changed = files.find(
-          (file) => applied.has(file.name) && applied.get(file.name) !== checksumOf(file.sql),
-        );
+        const problems = problemsOf(applied, files, pending);
 
-        if (changed !== undefined) {
-          return yield* Effect.die(
-            new Error(
-              `${changed.name} changed after it was applied. Undo the edit, and put the change in a new file.`,
-            ),
-          );
+        if (problems.length > 0) {
+          return yield* Effect.die(new Error(problems.join("\n")));
         }
 
         yield* Effect.forEach(pending, (file) => applyFile(sql, file), { discard: true });

@@ -57,6 +57,8 @@ describe("scope columns", () => {
         ) STRICT;
         CREATE TABLE scoped (id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL);
         CREATE TABLE excused (id INTEGER PRIMARY KEY); -- allow: outside the statement
+        CREATE TABLE no_reason (id INTEGER PRIMARY KEY -- allow:
+        );
         CREATE TABLE countries (code TEXT PRIMARY KEY -- allow: the same for every tenant
         );`,
     });
@@ -65,6 +67,6 @@ describe("scope columns", () => {
 
     await scratch.dispose();
     expect(migrated).toEqual([]);
-    expect(found).toEqual(["excused", "one_line", "several"]);
+    expect(found).toEqual(["excused", "no_reason", "one_line", "several"]);
   });
 });

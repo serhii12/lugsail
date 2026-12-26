@@ -3,7 +3,7 @@
 export interface SqlStatement {
   // As written, comments included.
   readonly text: string;
-  // Comments and string contents blanked, for checks that search for keywords.
+  // Comments, string contents and quoted names blanked, for checks that search for keywords.
   readonly code: string;
   readonly comments: ReadonlyArray<string>;
 }
@@ -17,10 +17,30 @@ const codeFor = (token: string): string => {
     return token;
   }
 
-  return token.endsWith("'") ? "''" : " ";
+  if (token.endsWith("'")) {
+    return "''";
+  }
+
+  if (token === ";") {
+    return token;
+  }
+
+  return token.startsWith('"') ? ' "" ' : " ";
 };
 
-// A BEGIN ATOMIC function body is not supported, because its inner semicolons look like ends.
+// A function body in standard SQL, or a SQLite trigger. Captures what follows its BEGIN.
+const BODY =
+  /^\s*create\s+(?:(?:or\s+replace\s+)?(?:function|procedure)\b[\s\S]*?\bbegin\s+atomic\b|(?:temp(?:orary)?\s+)?trigger\b[\s\S]*?\bbegin\b)([\s\S]*)$/iu;
+
+const countOf = (pattern: RegExp, text: string): number => [...text.matchAll(pattern)].length;
+
+// A semicolon inside a body does not end the statement. CASE has an END of its own.
+const isInsideBody = (code: string): boolean => {
+  const body = BODY.exec(code)?.[1];
+
+  return body !== undefined && 1 + countOf(/\bcase\b/giu, body) - countOf(/\bend\b/giu, body) > 0;
+};
+
 export const statementsOf = (sql: string): ReadonlyArray<SqlStatement> => {
   const statements: SqlStatement[] = [];
   let [start, position, code] = [0, 0, ""];
@@ -40,7 +60,7 @@ export const statementsOf = (sql: string): ReadonlyArray<SqlStatement> => {
     code += sql.slice(position, match.index);
     position = match.index + token.length;
 
-    if (token === ";") {
+    if (token === ";" && !isInsideBody(code)) {
       finish(match.index);
     } else {
       code += codeFor(token);

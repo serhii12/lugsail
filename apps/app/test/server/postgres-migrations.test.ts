@@ -59,4 +59,42 @@ describe("migrate", () => {
     await expect(migrate(url, [FIRST, SECOND, good, bad])).rejects.toThrow("missing");
     expect(await migrate(url, [FIRST, SECOND, good])).toEqual(["0004_d.sql"]);
   });
+
+  it("refuses a file that ends the transaction, and applies nothing", async () => {
+    const before = [FIRST, SECOND, { name: "0004_d.sql", sql: "CREATE TABLE d (n int);" }];
+    const one = { name: "0005_one.sql", sql: "BEGIN; CREATE TABLE one (user_id text); COMMIT;" };
+    const two = { name: "0006_two.sql", sql: "CREATE TABLE two (n int); SELECT missing FROM two;" };
+
+    await expect(migrate(url, [...before, one, two])).rejects.toThrow("0005_one.sql: BEGIN");
+    // The bad file is the last one, so a check of each file in turn would come too late.
+    await expect(
+      migrate(url, [...before, { name: "0005_two.sql", sql: "CREATE TABLE two (n int);" }, one]),
+    ).rejects.toThrow("0005_one.sql: BEGIN");
+    expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname IN ('one', 'two')`)).toBe(
+      0,
+    );
+    expect(await migrate(url, before)).toEqual([]);
+  });
+
+  it("applies functions with a body in either style", async () => {
+    const functions = {
+      name: "0005_functions.sql",
+      sql: `CREATE FUNCTION quoted() RETURNS int AS $$ BEGIN RETURN 1; END $$ LANGUAGE plpgsql;
+        CREATE FUNCTION standard() RETURNS int BEGIN ATOMIC SELECT 1; SELECT 2; END;`,
+    };
+
+    const before = [FIRST, SECOND, { name: "0004_d.sql", sql: "CREATE TABLE d (n int);" }];
+
+    expect(await migrate(url, [...before, functions])).toEqual(["0005_functions.sql"]);
+    expect(await count((sql) => sql`SELECT quoted(), standard()`)).toBe(1);
+  });
+
+  it("refuses to run when an applied file is gone, and applies nothing", async () => {
+    const next = { name: "0007_f.sql", sql: "CREATE TABLE f (n int);" };
+
+    await expect(migrate(url, [FIRST, next])).rejects.toThrow(
+      "0002_b.sql was applied, but the file is gone",
+    );
+    expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname = 'f'`)).toBe(0);
+  });
 });

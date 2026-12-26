@@ -30,6 +30,6 @@ export const tablesWithoutScope = async (db: D1Database): Promise<ReadonlyArray<
     .all();
 
   return Schema.decodeUnknownSync(Schema.Array(TableScope))(results).flatMap((table) =>
-    table.scoped === 1 || /--\s*allow:\s*\S/u.test(table.sql) ? [] : [table.name],
+    table.scoped === 1 || /--[ \t]*allow:[ \t]*\S/u.test(table.sql) ? [] : [table.name],
   );
 };
