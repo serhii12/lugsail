@@ -1,9 +1,11 @@
 // Actions: everything a caller can do in the product, and the one gate that every call passes.
-import { Data, Effect, Schema } from "effect";
+import { type Effect, Schema } from "effect";
 
 import type { UserId } from "../auth/auth.ts";
-import { ADMIT, bind } from "./internal/bind.ts";
-import type { Approval, GateCode, Issue, Stopped } from "./internal/gate.ts";
+import { bind, type Implemented, type Ready, type Runs, start } from "./internal/bind.ts";
+import type { Approval } from "./internal/gate.ts";
+import type { Refused } from "./internal/refused.ts";
+import { declare, type OnlyKnown } from "./internal/rules.ts";
 
 export type Role = "owner" | "admin" | "member";
 
@@ -29,11 +31,7 @@ export interface Call {
   readonly idempotencyKey: string | null;
 }
 
-export interface Action<
-  In extends Schema.ConstraintDecoder<object> = Schema.ConstraintDecoder<object>,
-  Out extends Schema.Constraint = Schema.Constraint,
-  Code extends string = string,
-> {
+export interface Action {
   // verb_noun, such as rename_tenant.
   readonly name: string;
   // One plain sentence for a reader who does not know the code.
@@ -41,10 +39,11 @@ export interface Action<
   readonly allowed: ReadonlyArray<Role>;
   // Set when only a person may do this. Software needs an approval.
   readonly confirm?: true;
-  readonly input: In;
-  readonly output: Out;
+  // A struct with named fields, where every text and list has a maximum.
+  readonly input: Schema.ConstraintDecoder<object>;
+  readonly output: Schema.Constraint;
   // The reasons this action itself can say no. The gate adds its own.
-  readonly refuses: ReadonlyArray<Code>;
+  readonly refuses: ReadonlyArray<string>;
   // The audit event that the change writes.
   readonly records?: string;
 }
@@ -52,70 +51,39 @@ export interface Action<
 // The input of an action that needs none. Schema.Struct({}) would accept any value.
 export const noInput = Schema.Record(Schema.String, Schema.Never);
 
-// A no that the caller may see.
-export class Refused<Code extends string = string> extends Data.TaggedError("Refused") {
-  readonly code: Code;
-  // The bad fields, when the code is invalid-input.
-  readonly issues: ReadonlyArray<Issue>;
+// Every reason the gate can say no, before the action runs.
+export type GateCode =
+  // The input has a wrong, missing or unknown field.
+  | "invalid-input"
+  // The caller's role is not on the action's list.
+  | "forbidden"
+  // Only a person in a signed-in browser may do this, and the caller is software.
+  | "needs-confirmation";
 
-  constructor(code: Code, issues: ReadonlyArray<Issue> = []) {
-    super();
-    this.code = code;
-    this.issues = issues;
-  }
+// One bad field of an invalid input.
+export interface Issue {
+  readonly field: string;
+  readonly message: string;
 }
 
-export type Run<A extends Action, R> = (
-  call: Call,
-  input: A["input"]["Type"],
-) => Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number]>, R>;
-
-// An action joined to its code. Only `execute` can run it.
-export interface Ready<A extends Action, R> {
-  readonly action: A;
-  readonly [ADMIT]: (
-    call: Call,
-    input: Schema.Json,
-  ) => Effect.Effect<ReturnType<Run<A, R>>, Stopped>;
-}
+// A no that the caller may see: a code, and the bad fields when the code is invalid-input.
+export { Refused } from "./internal/refused.ts";
 
 // Declares an action.
-export const action = <
-  In extends Schema.ConstraintDecoder<object>,
-  Out extends Schema.Constraint,
-  const Code extends string,
->(
-  declared: Action<In, Out, Code>,
-): Action<In, Out, Code> => declared;
+export const action = <const A extends Action>(declared: A & OnlyKnown<A>): A => declare(declared);
 
-export type Actions = Readonly<Record<string, Action>>;
-
-export type Runs<As extends Actions> = {
-  readonly [K in keyof As]: Run<As[K], unknown>;
-};
-
-type Services<F> = F extends (...args: never) => Effect.Effect<unknown, unknown, infer R>
-  ? R
-  : never;
-
-export type Implemented<As extends Actions, Rs extends Runs<As>> = {
-  readonly [K in keyof As]: Ready<As[K], Services<Rs[K]>>;
-};
-
-// Joins every action of a feature to its run function. Stops the start-up when an action breaks a
-// rule for names, sentences or inputs.
-export const implement = <As extends Actions, Rs extends Runs<As>>(
+// Joins the actions of a feature to the functions that run them. It does not compile when one is
+// missing, returns the wrong output or refuses with an undeclared code.
+export const implement = <As extends Readonly<Record<string, Action>>, Rs extends Runs<As>>(
   actions: As,
   runs: Rs,
 ): Implemented<As, Rs> => bind(actions, runs);
 
-// Runs an action. Checks the input, then the role, then that a person decided. There is no other way in.
+// Runs an action, and is the only way to. It checks the input, then the role, then that a person
+// decided.
 export const execute = <A extends Action, R>(
   ready: Ready<A, R>,
   call: Call,
   input: Schema.Json,
 ): Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number] | GateCode>, R> =>
-  ready[ADMIT](call, input).pipe(
-    Effect.mapError(({ code, issues }) => new Refused(code, issues)),
-    Effect.flatten,
-  );
+  start(ready, call, input);

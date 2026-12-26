@@ -1,18 +1,7 @@
 import { Effect, Predicate, Schema, SchemaIssue } from "effect";
 
-import type { Action, Call, Caller } from "../action.ts";
-
-export type GateCode = "invalid-input" | "forbidden" | "needs-confirmation";
-
-export interface Issue {
-  readonly field: string;
-  readonly message: string;
-}
-
-export interface Stopped {
-  readonly code: GateCode;
-  readonly issues: ReadonlyArray<Issue>;
-}
+import type { Action, Call, Caller, GateCode, Issue } from "../action.ts";
+import { Refused } from "./refused.ts";
 
 declare const APPROVED: unique symbol;
 
@@ -45,18 +34,18 @@ const issuesOf = (error: Schema.SchemaError): ReadonlyArray<Issue> =>
 const decode = <A extends Action>(
   { input: schema }: A,
   input: Schema.Json,
-): Effect.Effect<A["input"]["Type"], Stopped> =>
+): Effect.Effect<A["input"]["Type"], Refused<GateCode>> =>
   Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
-    Effect.mapError((error) => ({ code: "invalid-input" as const, issues: issuesOf(error) })),
+    Effect.mapError((error) => new Refused("invalid-input", issuesOf(error))),
   );
 
 export const admit = <A extends Action>(
   action: A,
   call: Call,
   input: Schema.Json,
-): Effect.Effect<A["input"]["Type"], Stopped> =>
+): Effect.Effect<A["input"]["Type"], Refused<GateCode>> =>
   Effect.flatMap(decode(action, input), (decoded) => {
     const code = refusalOf(action, call.caller);
 
-    return code === null ? Effect.succeed(decoded) : Effect.fail({ code, issues: [] });
+    return code === null ? Effect.succeed(decoded) : Effect.fail(new Refused(code));
   });

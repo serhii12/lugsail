@@ -1,144 +1,145 @@
-import { Result, Schema } from "effect";
+import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
-const ONE_SENTENCE = /^(?!.*[.!?]\s).*[^\s.!?]\.$/u;
-const MAX_SENTENCE = 200;
-const SECRET = /password|passphrase|secret|token|apikey|privatekey|credential/u;
+const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 
-// The parts of JSON Schema that can hold or limit a value.
-interface Node {
-  readonly $ref?: string;
-  readonly type?: string;
-  readonly enum?: ReadonlyArray<Schema.Json>;
-  readonly maxLength?: number;
-  readonly maxItems?: number;
-  readonly maxProperties?: number;
-  readonly properties?: Readonly<Record<string, Node>>;
-  readonly patternProperties?: Readonly<Record<string, Node>>;
-  readonly additionalProperties?: Node | boolean;
-  readonly items?: Node | boolean;
-  readonly prefixItems?: ReadonlyArray<Node>;
-  readonly anyOf?: ReadonlyArray<Node>;
-  readonly allOf?: ReadonlyArray<Node>;
-}
+// A hint for the author, not a guard: a secret under any other name passes.
+const SECRET =
+  /pass(?:word|wd|phrase)|secret|token|jwt|bearer|cookie|authorization|credential|session ?id|\b(?:otp|pin|cvv)\b|(?<!^|^idempotency )key$/u;
 
-const NodeRef = Schema.suspend((): Schema.Codec<Node> => Node);
-const NodeList = Schema.optionalKey(Schema.Array(NodeRef));
-const NodeMap = Schema.optionalKey(Schema.Record(Schema.String, NodeRef));
-const NodeOrFlag = Schema.optionalKey(Schema.Union([Schema.Boolean, NodeRef]));
-const Limit = Schema.optionalKey(Schema.Finite);
+const marked = (...ids: ReadonlyArray<string>) =>
+  Schema.is(Schema.Struct({ representation: Schema.Struct({ id: Schema.Literals(ids) }) }));
 
-const Node: Schema.Codec<Node> = Schema.Struct({
-  $ref: Schema.optionalKey(Schema.String),
-  type: Schema.optionalKey(Schema.String),
-  enum: Schema.optionalKey(Schema.Array(Schema.Json)),
-  maxLength: Limit,
-  maxItems: Limit,
-  maxProperties: Limit,
-  properties: NodeMap,
-  patternProperties: NodeMap,
-  additionalProperties: NodeOrFlag,
-  items: NodeOrFlag,
-  prefixItems: NodeList,
-  anyOf: NodeList,
-  allOf: NodeList,
-});
+const isMaxLength = marked("effect/schema/isMaxLength");
+const isFinite = marked("effect/schema/isFinite", "effect/schema/isInt");
+const isDate = marked("effect/schema/Date", "effect/schema/DateTimeUtc");
 
-const decodeNode = Schema.decodeUnknownSync(Node);
+const isPlain = (ast: AST.AST): boolean =>
+  AST.isBoolean(ast) || AST.isLiteral(ast) || AST.isNull(ast) || AST.isUndefined(ast);
 
-// A reference, a union and a fixed list of values have no size of their own.
-const isSized = ({ $ref, anyOf, enum: values }: Node): boolean =>
-  $ref === undefined && anyOf === undefined && values === undefined;
+const isScalar = (ast: AST.AST): boolean =>
+  [isPlain, AST.isString, AST.isNumber, AST.isBigInt].some((is) => is(ast)) ||
+  isDate(ast.annotations);
 
-const limitProblem = (node: Node): string | null => {
-  switch (node.type) {
-    case undefined:
-      return "accepts any value. Name the type";
-    case "string":
-      return node.maxLength === undefined ? "needs a maximum length" : null;
-    case "array":
-      return node.maxItems === undefined ? "needs a maximum number of items" : null;
-    case "object":
-      return node.maxProperties === undefined && node.additionalProperties !== false
-        ? "needs a maximum number of properties"
-        : null;
-    default:
-      return null;
-  }
-};
-
-type Place = readonly [path: string, node: Node];
-
-const nested = (path: string, node: Node | boolean | undefined): ReadonlyArray<Place> =>
-  node === undefined || node === true || node === false ? [] : [[path, node]];
-
-const childrenOf = ([path, node]: Place): ReadonlyArray<Place> => [
-  ...Object.entries({ ...node.properties, ...node.patternProperties }).map(
-    ([key, child]): Place => [path === "" ? key : `${path}.${key}`, child],
-  ),
-  ...nested(`${path}.values`, node.additionalProperties),
-  ...nested(`${path}.items`, node.items),
-  ...[...(node.prefixItems ?? []), ...(node.anyOf ?? []), ...(node.allOf ?? [])].map(
-    (child): Place => [path, child],
-  ),
-];
-
-const problemsAt = (place: Place): ReadonlyArray<string> => {
-  const [path, node] = place;
-  const limit = isSized(node) ? limitProblem(node) : null;
-
-  const secrets = Object.keys(node.properties ?? {}).filter((key) =>
-    SECRET.test(key.toLowerCase().replaceAll(/[^a-z]/gu, "")),
+const hasCheck = (
+  isWanted: typeof isMaxLength,
+  checks: ReadonlyArray<AST.Check<never>> | undefined,
+): boolean =>
+  (checks ?? []).some((check) =>
+    "checks" in check ? hasCheck(isWanted, check.checks) : isWanted(check.annotations),
   );
 
-  return [
-    ...(limit === null ? [] : [`input ${path} ${limit}.`]),
-    ...secrets.map(
-      (key) => `input ${path === "" ? key : `${path}.${key}`} looks like a secret. Remove it.`,
-    ),
-    ...childrenOf(place).flatMap(problemsAt),
-  ];
-};
+// From the decoded type to what arrives on the wire, which is last.
+const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
+  ast,
+  ...(ast.encoding ?? []).flatMap(({ to }) => stagesOf(to)),
+];
 
-const inputProblems = (schema: Schema.Constraint): ReadonlyArray<string> => {
-  const document = Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" });
+const wireOf = (ast: AST.AST): AST.AST => stagesOf(ast).at(-1) ?? ast;
 
-  const definitions = Object.entries(document.definitions).map(([name, node]): Place => [
-    name,
-    decodeNode(node),
-  ]);
-
-  const written = decodeNode(document.schema);
-  const root = definitions.find(([name]) => written.$ref === `#/$defs/${name}`)?.[1] ?? written;
-
-  if (root.type !== "object" || root.additionalProperties !== false) {
-    return ["input must be a struct with named fields. For an action without input, use noInput."];
+const stringProblems = (path: string, ast: AST.AST): ReadonlyArray<string> => {
+  if (!stagesOf(ast).every(isScalar)) {
+    return [`${path} hides data in a string. Make it a struct.`];
   }
 
-  return [["", written] as const, ...definitions].flatMap(problemsAt);
+  return hasCheck(isMaxLength, wireOf(ast).checks)
+    ? []
+    : [`${path} needs Schema.isMaxLength on the text that arrives, before any transform.`];
 };
 
-const attempt = <A>(convert: () => A): Result.Result<A, string> =>
-  Result.try({
-    try: convert,
-    catch: (error) => (error instanceof Error ? error.message : String(error)),
+const wordsOf = (name: string): string =>
+  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+/gu, " ").toLowerCase();
+
+const structProblems = (
+  path: string,
+  { propertySignatures: fields, indexSignatures: open }: AST.Objects,
+): ReadonlyArray<string> => {
+  if (open.some(({ type }) => !AST.isNever(type)) || fields.length + open.length === 0) {
+    return [`${path} must name each of its fields. For an action without input, use noInput.`];
+  }
+
+  return fields.flatMap(({ name, type }) => {
+    const field = `${path}.${String(name)}`;
+
+    return [
+      ...(SECRET.test(wordsOf(String(name))) ? [`${field} looks like a secret. Remove it.`] : []),
+      ...problemsAt(field, type),
+    ];
   });
-
-const problemsOf = (action: Action): ReadonlyArray<string> => {
-  const input = attempt(() => inputProblems(action.input));
-  const output = attempt(() => Schema.toJsonSchemaDocument(action.output));
-
-  return [
-    ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
-    ...(ONE_SENTENCE.test(action.does) && action.does.length <= MAX_SENTENCE
-      ? []
-      : [`does must be one sentence of at most ${MAX_SENTENCE} characters, with a full stop.`]),
-    ...(Result.isSuccess(input) ? input.success : [`input has no JSON Schema. ${input.failure}`]),
-    ...(Result.isSuccess(output) ? [] : [`output has no JSON Schema. ${output.failure}`]),
-  ];
 };
+
+const listProblems = (
+  path: string,
+  { elements, rest: [item, ...others], checks }: AST.Arrays,
+): ReadonlyArray<string> =>
+  item === undefined || elements.length + others.length > 0 || !hasCheck(isMaxLength, checks)
+    ? [`${path} must be Schema.Array with Schema.isMaxLength. Tuples are not accepted.`]
+    : problemsAt(`${path}[]`, item);
+
+// Accepts what it knows and refuses the rest, so a new kind of schema never slips through.
+function problemsAt(path: string, ast: AST.AST): ReadonlyArray<string> {
+  const wire = wireOf(ast);
+
+  if (AST.isObjects(wire)) {
+    return structProblems(path, wire);
+  }
+
+  if (AST.isArrays(wire)) {
+    return listProblems(path, wire);
+  }
+
+  if (AST.isUnion(wire)) {
+    return wire.types.flatMap((part) => problemsAt(path, part));
+  }
+
+  if (AST.isString(wire)) {
+    return stringProblems(path, ast);
+  }
+
+  if (AST.isNumber(wire)) {
+    return hasCheck(isFinite, wire.checks) ? [] : [`${path} needs Schema.Finite or Schema.Int.`];
+  }
+
+  return isPlain(wire)
+    ? []
+    : [
+        `${path} has a type that no input may have, such as an unknown value, raw JSON or recursion. Use structs, lists, strings, finite numbers, booleans or literals.`,
+      ];
+}
+
+const inputProblems = ({ ast }: Action["input"]): ReadonlyArray<string> =>
+  AST.isObjects(wireOf(ast))
+    ? problemsAt("input", ast)
+    : ["input must be a struct. For an action without input, use noInput."];
+
+const outputProblems = (output: Action["output"]): ReadonlyArray<string> =>
+  Result.match(
+    Result.try(() => Schema.toJsonSchemaDocument(output)),
+    { onSuccess: () => [], onFailure: (error) => [`output has no JSON Schema. ${String(error)}`] },
+  );
+
+const declared = new WeakSet<Action>();
+
+// A type parameter turns off the compiler's check for unknown properties. This puts it back.
+export type OnlyKnown<A> = { readonly [K in Exclude<keyof A, keyof Action>]: never };
+
+export const declare = <A extends Action>(action: A): A => {
+  declared.add(action);
+
+  return action;
+};
+
+const problemsOf = (action: Action): ReadonlyArray<string> => [
+  ...(declared.has(action) ? [] : ["declare it with action()."]),
+  ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
+  ...(SENTENCE.test(action.does)
+    ? []
+    : ["does must be one sentence of at most 200 characters, with a full stop."]),
+  ...inputProblems(action.input),
+  ...outputProblems(action.output),
+];
 
 export const checkRules = (actions: ReadonlyArray<Action>): void => {
   const problems = actions.flatMap((action) =>

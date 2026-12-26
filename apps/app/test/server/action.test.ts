@@ -10,7 +10,6 @@ import {
   noInput,
   Refused,
   type Role,
-  type Runs,
   type SignIn,
 } from "../../src/server/business/action/action.ts";
 import { UserId } from "../../src/server/business/auth/auth.ts";
@@ -173,6 +172,20 @@ describe("what the gate does with the input", () => {
   });
 });
 
+describe("deep input", () => {
+  const deep: Schema.Json = JSON.parse(`${'{"child":'.repeat(20_000)}null${"}".repeat(20_000)}`);
+
+  it.each([
+    ["as the whole input", deep],
+    ["in a known field", { name: deep, version: 1 }],
+    ["in an unknown field", { name: "New", version: 1, more: deep }],
+  ])("is refused, not a crash, %s", (_case, input) => {
+    expect(outcome(rename(callFrom("http", "session", "owner"), input))).toBe(
+      "invalid-input, 0 changes",
+    );
+  });
+});
+
 describe("what the run function gets and gives", () => {
   it("gets the decoded input and the idempotency key, and its output comes back", () => {
     expect(rename(callFrom("mcp", "token", "admin"))).toEqual({
@@ -205,16 +218,28 @@ describe("what does not compile", () => {
     expect(implement(only, wrong)).toHaveProperty("rename");
   });
 
-  // Checked on the parameter type of implement(): the Effect diagnostics report such a call even
-  // under @ts-expect-error.
   it("a refusal that the action does not declare", () => {
-    const declares = { rename: () => Effect.fail(new Refused("version-conflict")) };
-    const undeclared = { rename: () => Effect.fail(new Refused("not-found")) };
-    const noneDeclared = { delete: () => Effect.fail(new Refused("not-found")) };
+    type Fails<Code extends string> = () => Effect.Effect<never, Refused<Code>>;
 
-    expectTypeOf(declares).toExtend<Runs<typeof only>>();
-    expectTypeOf(undeclared).not.toExtend<Runs<typeof only>>();
-    expectTypeOf(noneDeclared).not.toExtend<Runs<Pick<typeof boards, "delete">>>();
+    type Rename<Code extends string> = (
+      actions: Pick<typeof boards, "rename">,
+      runs: { rename: Fails<Code> },
+    ) => object;
+
+    type Delete<Code extends string> = (
+      actions: Pick<typeof boards, "delete">,
+      runs: { delete: Fails<Code> },
+    ) => object;
+
+    expectTypeOf(implement).toExtend<Rename<"version-conflict">>();
+    expectTypeOf(implement).not.toExtend<Rename<"not-found">>();
+    expectTypeOf(implement).toExtend<Delete<never>>();
+    expectTypeOf(implement).not.toExtend<Delete<"not-found">>();
+  });
+
+  it("a property that no action has", () => {
+    // @ts-expect-error The property is `refuses`.
+    expect(action({ ...boards.rename, refuse: ["not-found"] })).toHaveProperty("name");
   });
 
   it("a yes that a door makes up from client input", () => {
