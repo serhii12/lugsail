@@ -1,28 +1,97 @@
-import { Clock, Effect, Exit, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Option, Random } from "effect";
 
+import { classifyFailure } from "../../../foundation/failure.ts";
 import type { Budget } from "../jobs.ts";
 import type { Held, JobMove, JobStoreContract } from "../store.ts";
 import { type ReadyJob, runStep } from "./bind.ts";
+import { moveAfterFailure, safeCode, whyNotTry } from "./retries.ts";
+import { StepFailed } from "./step-failed.ts";
 
-const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tell }: Budget) =>
-  Effect.gen(function* () {
-    const started = yield* Clock.currentTimeMillis;
-    const output = yield* runStep(job, held, new AbortController().signal).pipe(Effect.orDie);
-    const now = yield* Clock.currentTimeMillis;
-    const move: JobMove = held.isLast ? { to: "done" } : { to: "next", output };
-    const isOurs = yield* store.record(held, move, now);
+const timedOut = Effect.fail(new StepFailed({ outcome: "retry", code: "timed-out" }));
 
-    tell({
-      job: held.name,
-      step: held.step,
-      ref: held.id.slice(0, 8),
-      tries: held.tries,
-      outcome: isOurs ? move.to : "taken-over",
-      code: null,
-      error: null,
-      durationMs: now - started,
-    });
+// Fails at the limit of the step. The signal ends too, however the step ends.
+const inLimit = <R>(job: ReadyJob<R>, held: Held) =>
+  Effect.suspend(() => {
+    const stop = new AbortController();
+
+    return Effect.suspend(() => runStep(job, held, stop.signal)).pipe(
+      Effect.ensuring(Effect.sync(() => stop.abort())),
+      Effect.timeoutOrElse({ duration: held.timeoutMs, orElse: () => timedOut }),
+    );
   });
+
+interface Failure {
+  readonly failed: StepFailed;
+  readonly error: string | null;
+}
+
+const failureOf = (cause: Cause.Cause<StepFailed>): Failure => {
+  if (Cause.hasInterruptsOnly(cause)) {
+    return { failed: new StepFailed({ outcome: "retry", code: "host-stopped" }), error: null };
+  }
+
+  const failed = Cause.squash(cause);
+
+  return failed instanceof StepFailed
+    ? { failed, error: null }
+    : {
+        failed: new StepFailed({ outcome: "retry", code: "step-broke" }),
+        error: failed instanceof Error ? classifyFailure(failed).name : "Unknown",
+      };
+};
+
+const succeeded = ({ isLast }: Held, output: string): JobMove =>
+  isLast ? { to: "done" } : { to: "next", output };
+
+// Cannot be stopped between the end of a step and its record, or a paid step would run again.
+const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tell }: Budget) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis;
+      const refused = whyNotTry(held, started);
+
+      const exit = yield* Effect.exit(
+        refused === null ? restore(inLimit(job, held)) : Effect.fail(refused),
+      );
+
+      const now = yield* Clock.currentTimeMillis;
+      const jitter = yield* Random.next;
+
+      const { move, code, error } = Exit.match(exit, {
+        onSuccess: (output) => ({ move: succeeded(held, output), code: null, error: null }),
+        onFailure: (cause) => {
+          const { failed, error: name } = failureOf(cause);
+
+          return {
+            move: moveAfterFailure(held, failed, { now, jitter }),
+            code: safeCode(failed),
+            error: name,
+          };
+        },
+      });
+
+      const isOurs = yield* store.record(held, move, now);
+      const outcome = isOurs ? move.to : "taken-over";
+
+      yield* Effect.annotateCurrentSpan("job.outcome", outcome);
+      tell({
+        job: held.name,
+        step: held.step,
+        ref: held.id.slice(0, 8),
+        tries: held.tries,
+        outcome,
+        code,
+        error,
+        durationMs: now - started,
+      });
+    }),
+  ).pipe(
+    Effect.withSpan(
+      "run_step",
+      { attributes: { "job.name": held.name, "job.step": held.step } },
+      { captureStackTrace: false },
+    ),
+  );
 
 export const runDue = <R>(
   store: JobStoreContract,

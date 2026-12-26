@@ -50,7 +50,7 @@ export class ReportStore extends Context.Service<ReportStore, ReportStoreContrac
   "ReportStore",
 ) {}
 
-interface AskedAi {
+export interface AskedAi {
   readonly prompt: string;
   readonly key: string;
   readonly signal: AbortSignal;
