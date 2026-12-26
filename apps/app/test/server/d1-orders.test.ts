@@ -3,6 +3,7 @@ import { afterAll, beforeAll } from "vite-plus/test";
 
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
 import { orderStoreContract } from "../contracts/order-store.ts";
+import { paymentsContract } from "../contracts/payments.ts";
 import { createD1 } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
@@ -35,3 +36,5 @@ orderStoreContract(() => d1OrderStore(database.db), {
     return decodeNames(results).map(({ name }) => name);
   },
 });
+
+paymentsContract(() => d1OrderStore(database.db));

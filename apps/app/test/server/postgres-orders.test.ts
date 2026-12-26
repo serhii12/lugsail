@@ -5,6 +5,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresClient, timestamp } from "../../src/server/foundation/postgres.ts";
 import { orderStoreContract } from "../contracts/order-store.ts";
+import { paymentsContract } from "../contracts/payments.ts";
 import { createPostgres } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
@@ -21,6 +22,8 @@ const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: 
 
 const store = () =>
   postgresOrderStore.pipe(Layer.provide(postgresClient(database.app)), Layer.orDie);
+
+paymentsContract(store);
 
 orderStoreContract(store, {
   set: (id, { paid_at: paidAt, ...columns }) =>

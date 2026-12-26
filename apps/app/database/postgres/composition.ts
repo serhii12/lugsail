@@ -4,7 +4,8 @@ import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { postgresSessionStore } from "../../src/server/business/auth/internal/stores/postgres.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresMemberStore } from "../../src/server/business/members/internal/stores/postgres.ts";
-import { paymentsOff } from "../../src/server/business/payments/internal/off.ts";
+import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
+import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
 import { postgresClient, postgresProbe } from "../../src/server/foundation/postgres.ts";
 import type { DatabaseAdapter } from "../adapter.ts";
@@ -17,6 +18,6 @@ export const liveServices: DatabaseAdapter<Pick<Hyperdrive, "connectionString">>
     postgresIdempotencyStore,
     postgresMemberStore,
     postgresTenantStore,
-    paymentsOff,
+    ordersLayer(null).pipe(Layer.provide(postgresOrderStore)),
     postgresProbe,
   ).pipe(Layer.provide(postgresClient(env.DB.connectionString)), Layer.orDie);

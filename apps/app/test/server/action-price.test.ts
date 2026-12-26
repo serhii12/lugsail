@@ -1,8 +1,7 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readProblem } from "../../src/client/problem.ts";
-import { createShell } from "../../src/server/app/shell.ts";
 import {
   type Action,
   action,
@@ -12,39 +11,16 @@ import {
   type SignIn,
 } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import { type Price, Sold } from "../../src/server/business/payments/payments.ts";
 import { publicCall, userCalled } from "../support/calls.ts";
-import { memoryPayments } from "../support/payments.ts";
-import { requestsTo } from "../support/requests.ts";
-import { memoryServices, testApp } from "../support/server.ts";
-import { buyResult, shopRoutes } from "../support/shop.ts";
+import { buyResult, openShop } from "../support/shop.ts";
 
-const INPUT = { text: "hello" };
-
-const setup = (passesBotCheck = true) => {
-  const { dependencies, idp } = testApp();
-  const payments = memoryPayments();
-  const services = Layer.merge(memoryServices()(), payments.layer);
-
-  const app = createShell(
-    { ...dependencies, services: () => services, botCheck: () => Promise.resolve(passesBotCheck) },
-    shopRoutes,
-  );
-
-  const { send } = requestsTo(app, idp);
-
-  const buy = (
-    json: Readonly<Record<string, string | number>> = INPUT,
-    key: string = crypto.randomUUID(),
-  ) =>
-    send("/api/public/orders", {
-      method: "POST",
-      json,
-      headers: { "idempotency-key": key, "x-pay-with": "checkout" },
-    });
-
-  return { ...payments, buy };
-};
+const setup = (passesBotCheck = true) =>
+  openShop({
+    orders: memoryOrderStore(),
+    botCheck: () => Promise.resolve(passesBotCheck),
+  });
 
 const suspectedCall = (by: SignIn): Call => ({
   ...publicCall(),
@@ -55,48 +31,53 @@ const suspectedCall = (by: SignIn): Call => ({
 
 describe("an action with a price", () => {
   it("answers 402 with the place to pay, and sells once it is paid", async () => {
-    const { buy, orders, pay } = setup();
+    const { buy, stripe } = setup();
     const key = crypto.randomUUID();
-    const unpaid = await buy(INPUT, key);
-    const [order] = orders();
+    const unpaid = await buy(key);
 
-    expect(unpaid.status).toBe(402);
     // As the page reads it.
-    expect(readProblem(await unpaid.json())).toMatchObject({
-      code: "payment-required",
-      payment: { pay: "checkout", id: order?.id, payAt: `https://pay.test/${order?.id}` },
+    const { code, payment } = Option.getOrThrow(
+      Option.fromNullishOr(readProblem(await unpaid.json())),
+    );
+
+    const [session] = stripe.sessions.values();
+
+    expect([unpaid.status, code]).toEqual([402, "payment-required"]);
+    expect(payment).toEqual({
+      pay: "checkout",
+      id: session?.client_reference_id,
+      payAt: expect.stringContaining(`/${session?.id}`),
     });
-    expect(order).toMatchObject({ action: "buy_result", input: INPUT, requestKey: key });
 
     // The refusal freed the key, so the same call asks again.
-    expect((await buy(INPUT, key)).status).toBe(402);
+    expect((await buy(key)).status).toBe(402);
 
-    pay(order!.id);
+    stripe.pay(payment?.payAt ?? "");
 
-    const sold = await buy(INPUT, key);
+    const sold = await buy(key);
 
-    expect([sold.status, await sold.json()]).toEqual([201, { id: order?.id, receipt: null }]);
-    expect(orders()).toHaveLength(1);
+    expect([sold.status, await sold.json()]).toEqual([201, { id: payment?.id, receipt: null }]);
+    expect(stripe.sessions.size).toBe(1);
   });
 
   it("takes no price from the caller", async () => {
-    const { buy, orders } = setup();
+    const { buy, stripe } = setup();
 
-    expect((await buy({ ...INPUT, amount: 1 })).status).toBe(422);
-    expect(orders()).toEqual([]);
+    expect((await buy(crypto.randomUUID(), { text: "hello", amount: 1 })).status).toBe(422);
+    expect(stripe.sessions.size).toBe(0);
   });
 
-  it("saves no order for a caller that may be a bot, but asks no software with a token", async () => {
-    const { buy, orders, layer } = setup(false);
+  it("opens no order for a caller that may be a bot, but asks no software with a token", async () => {
+    const { buy, stripe, payments } = setup(false);
 
     expect((await buy()).status).toBe(403);
-    expect(orders()).toEqual([]);
+    expect(stripe.sessions.size).toBe(0);
 
     const codeOf = (by: SignIn) =>
       Effect.runPromise(
-        Effect.flip(execute(buyResult, suspectedCall(by), INPUT)).pipe(
+        Effect.flip(execute(buyResult, suspectedCall(by), { text: "hello" })).pipe(
           Effect.map(({ code }) => code),
-          Effect.provide(Layer.merge(memoryIdempotencyStore(), layer)),
+          Effect.provide(Layer.merge(memoryIdempotencyStore(), payments)),
         ),
       );
 

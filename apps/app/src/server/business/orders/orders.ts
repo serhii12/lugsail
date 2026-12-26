@@ -1,8 +1,9 @@
 // Orders: what was sold for a price, and whether Stripe says that it is paid.
-import { Context, type Effect, type Option, Schema } from "effect";
+import { Context, Data, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
-import type { Refused } from "../action/action.ts";
+import { type Action, action, type Refused } from "../action/action.ts";
+import type { Price } from "../payments/payments.ts";
 
 // open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
 // closed, and may open again.
@@ -18,6 +19,58 @@ export const ORDER_MOVES: Readonly<Record<OrderStatus, ReadonlyArray<OrderStatus
   refunded: ["paid", "disputed"],
   disputed: ["paid", "refunded"],
 };
+
+// What anyone with the ID may see. `amount` is in the smallest unit of the currency.
+export const Order = Schema.Struct({
+  id: PublicId,
+  status: OrderStatus,
+  amount: Schema.Int,
+  currency: Schema.String,
+});
+
+export type Order = typeof Order.Type;
+
+export const actions = {
+  readOrder: action({
+    name: "read_order",
+    does: "Show whether an order is paid.",
+    allowed: "anyone",
+    input: Schema.Struct({ id: PublicId }),
+    output: Order,
+    refuses: ["not-found"],
+  }),
+};
+
+type Priced = Action & { readonly price: Price };
+
+// Where Stripe says that something changed. Never what changed: that is always asked.
+interface StripePointer {
+  readonly kind: "checkout-session";
+  readonly id: string;
+}
+
+// Stripe gave no answer, or says that it is busy. The same question may work later.
+export class StripeUnreachable extends Data.TaggedError("StripeUnreachable") {}
+
+export interface OrdersContract {
+  // While the order is open, asks Stripe first, at most once in five seconds. When Stripe does not
+  // answer, gives the order as it is saved.
+  readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>>;
+  // What was ordered, only while the order is paid. Nothing else gives the input back, so make and show
+  // what was paid for from here. `email` is what the buyer gave to Stripe.
+  readonly readPaid: <A extends Priced>(
+    sold: A,
+    id: PublicId,
+  ) => Effect.Effect<
+    { readonly input: A["input"]["Type"]; readonly email: string | null },
+    Refused<"not-found" | "not-paid">
+  >;
+  // Asks Stripe about the order behind the pointer, and saves what it says. Safe to repeat, in any
+  // order and at once. Does nothing for a session that is not ours.
+  readonly sync: (pointer: StripePointer) => Effect.Effect<void, StripeUnreachable>;
+}
+
+export class Orders extends Context.Service<Orders, OrdersContract>()("Orders") {}
 
 // An order as it is saved. The fields up to `currency` never change.
 export const SavedOrder = Schema.Struct({

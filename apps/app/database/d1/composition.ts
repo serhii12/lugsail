@@ -4,7 +4,8 @@ import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1MemberStore } from "../../src/server/business/members/internal/stores/d1.ts";
-import { paymentsOff } from "../../src/server/business/payments/internal/off.ts";
+import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
+import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
 import { d1TenantStore } from "../../src/server/business/tenants/internal/stores/d1.ts";
 import { d1Probe } from "../../src/server/foundation/d1.ts";
 import type { DatabaseAdapter } from "../adapter.ts";
@@ -15,6 +16,6 @@ export const liveServices: DatabaseAdapter<D1Database>["liveServices"] = (env) =
     d1IdempotencyStore(env.DB),
     d1MemberStore(env.DB),
     d1TenantStore(env.DB),
-    paymentsOff,
+    ordersLayer(null).pipe(Layer.provide(d1OrderStore(env.DB))),
     d1Probe(env.DB),
   );
