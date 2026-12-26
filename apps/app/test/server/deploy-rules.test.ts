@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
+  costProblems,
   missingValues,
   PLACEHOLDERS,
   secretNames,
@@ -194,6 +195,25 @@ describe("where the traces and logs go", () => {
       "The production setting observability.traces.destinations must have a name, because persist is false.",
       "The production setting observability.logs.destinations must name each destination one time.",
     ]);
+  });
+});
+
+describe("a public action that costs money", () => {
+  const features = [
+    {
+      actions: [
+        { name: "make_result", allowed: "anyone", costs: true },
+        { name: "read_result", allowed: "anyone" },
+        { name: "make_report", allowed: "signed-in", costs: true },
+      ],
+    },
+  ];
+
+  it("may not go live with the check against bots off", () => {
+    expect(costProblems(features, false)).toEqual([
+      "The public action make_result costs money, and BOT_CHECK in settings.ts is off.",
+    ]);
+    expect(costProblems(features, true)).toEqual([]);
   });
 });
 
