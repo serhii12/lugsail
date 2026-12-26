@@ -51,6 +51,12 @@ describe("authentication", () => {
   it("keeps health public", async () => {
     expect((await request("/api/health/live")).status).toBe(200);
   });
+
+  it("says which version is ready", async () => {
+    const response = await request("/api/health/ready");
+
+    expect(await response.json()).toEqual({ status: "ready", version: "test" });
+  });
 });
 
 const VITAL = { name: "LCP", value: 1_200, rating: "good", navigationType: "navigate", route: "/" };

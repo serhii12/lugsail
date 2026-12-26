@@ -19,6 +19,6 @@ export const healthRoutes = new Hono<AppEnv>()
     c.var.event.set("database", state);
 
     return state === "ready"
-      ? c.json({ status: "ready" }, 200)
+      ? c.json({ status: "ready", version: c.env.VERSION.tag }, 200)
       : c.json({ status: "not ready" }, 503);
   });
