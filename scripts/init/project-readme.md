@@ -60,3 +60,7 @@ D1. Only the `WHERE` filter of each query and the tests keep tenants apart, beca
 - `apps/app/test/` and `apps/app/e2e/`: tests
 
 The rules for changes are in `AGENTS.md`.
+
+## License
+
+`LICENSE` and `NOTICE` came with the template. They cover the code that came from it.

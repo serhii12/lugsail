@@ -1,0 +1,25 @@
+Lugsail
+Copyright 2026 The Lugsail Authors
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file.
+
+In a project made from the Lugsail template (https://github.com/serhii12/lugsail),
+this file and LICENSE cover the code that came from the template.
+
+This product includes the following work.
+
+anti-slop oxlint rules
+  https://github.com/dmmulroy/anti-slop
+  Copyright (c) 2026 Dillon Mulroy
+  License: MIT
+  Vendored in tools/oxlint/anti-slop.
+  The MIT license text is in tools/oxlint/anti-slop/LICENSE.
+
+ESLint Stylistic, rule padding-line-between-statements
+  https://github.com/eslint-stylistic/eslint-stylistic
+  Copyright OpenJS Foundation and other contributors, <www.openjsf.org>
+  Copyright (c) 2023-PRESENT ESLint Stylistic contributors
+  License: MIT
+  Vendored in tools/oxlint/anti-slop/vendor/eslint-stylistic.
+  The MIT license text is in tools/oxlint/anti-slop/vendor/eslint-stylistic/LICENSE.

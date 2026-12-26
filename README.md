@@ -1,18 +1,53 @@
 # lugsail
 
-A template for a secure web app on Cloudflare. One Worker serves the API and the client on one origin.
+A template for a secure web app on Cloudflare Workers, in TypeScript. One Worker serves the API and the client on one origin.
 
-The base has sign-in with OpenID Connect, sessions, health checks, one log line per request, and idempotency keys. It has no sample feature.
+It is for people who build apps with coding agents. Each feature has one interface file that a person reads. Lint and checks hold the rules, so an agent cannot skip them.
+
+It is a foundation, not a product. It has no sample feature, no component set and no product screens.
+
+## What is in it
+
+- Sign-in with OpenID Connect, and sessions.
+- Actions: one gate decides who is allowed, asks a person to confirm, stops a second run with an idempotency key, and runs a bot check on public actions that cost money.
+- Postgres with row-level security, or D1.
+- Five languages.
+- Health checks, and one log line for each request.
+- `docs/system.md`, a page made from the code that lists everything a caller can do.
+- A CI workflow with one required check, and a guide for the first deploy.
+
+It is not finished. Tenants and roles, payments, email, public pages and an MCP door are not in it yet.
 
 ## Stack
 
 Cloudflare Workers, Postgres through Hyperdrive (or D1), Hono, Effect (server only), React, TanStack Router and Query, StyleX, Vite+, pnpm. All versions are in the `catalog` in `pnpm-workspace.yaml`.
 
-## Start
+## Make a project
 
-You need Node.js 26.15.1 or newer, pnpm, and Docker for the local Postgres.
+You need Git and Node.js 26.15.1 or newer.
 
-1. Run `pnpm install`. It switches to the pnpm version in `package.json`, installs `vp` (Vite+) in the project and adds the pre-commit hook.
+```sh
+git clone https://github.com/serhii12/lugsail
+node lugsail/scripts/init.ts my-app --db postgres
+```
+
+The script writes a new folder, `my-app`, next to the template. It never changes the template. It keeps one database and removes the files of the other. Then it prints the next steps.
+
+| Option              | Does                                                                 |
+| ------------------- | -------------------------------------------------------------------- |
+| `--db postgres\|d1` | The database to keep                                                 |
+| `--host <host>`     | `planetscale`, `supabase`, `neon`, `other` or `later`. Postgres only |
+| `--to <folder>`     | A new or empty folder for the project. Default: `../<name>`          |
+| `--yes`             | Ask nothing, and write                                               |
+| `--dry-run`         | Show what it would write, and write nothing                          |
+
+In a terminal and without `--yes`, it asks for what you leave out.
+
+## Work on the template
+
+You need Node.js 26.15.1 or newer, pnpm, and Docker for the local Postgres. `mise.toml` pins Node.js, pnpm and `vp` (Vite+). With [mise](https://mise.jdx.dev), run `mise install` first.
+
+1. Run `pnpm install`. It switches to the pnpm version in `package.json`, installs `vp` in the project and adds the pre-commit hook.
 2. Run `docker compose up -d --wait`. It starts Postgres 18 on port 15432 and a pooler on 16432.
 3. Run `vp run dev` and open http://localhost:5173. Sign-in uses a fake identity provider, so it needs no account.
 4. Run `vp run check`.
@@ -30,11 +65,7 @@ Postgres is the default. D1 fits small, internal or single-tenant apps. It has n
 
 To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
 
-To remove D1, delete `database/d1`, `migrations/d1`, `src/server/foundation/d1.ts`, each `internal/stores/d1.ts`, and the `d1*.ts` files under `test`. Its package is `miniflare`.
-
-To remove Postgres, switch to D1 first. Then delete `compose.yaml`, `database/postgres`, `migrations/postgres`, `src/server/foundation/postgres.ts`, each `internal/stores/postgres.ts`, and the `postgres*.ts` files under `test`. Its package is `@effect/sql-pg`.
-
-Remove the package from `apps/app/package.json` and from the catalog in `pnpm-workspace.yaml`, then run `vp install`. The check names both lines if you forget one.
+The setup script removes the database that you do not keep.
 
 In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
 
@@ -46,6 +77,7 @@ The app speaks English, Spanish, German, French and Japanese. No native speaker 
 
 | Command                        | Does                                                                                                     |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `vp run test --since-last-run` | Only the tests that your change affects                                                                  |
 | `vp run check`                 | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, messages, migrations, unused code |
 | `vp check`                     | Only format, lint and types                                                                              |
 | `vp run lint:fix`              | Apply safe format and lint fixes                                                                         |
@@ -55,11 +87,15 @@ The app speaks English, Spanish, German, French and Japanese. No native speaker 
 | `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                                                                     |
 | `vp run @lugsail/app#routes`   | Generate the route tree                                                                                  |
 | `vp run @lugsail/app#messages` | Check the message files and list the languages                                                           |
+| `vp run template:check`        | Make a project with each database and run its checks                                                     |
 
 ## Layout
 
 ```
 compose.yaml              Local Postgres and pooler.
+scripts/init.ts           Makes a project from the template.
+docs/                     The first deploy, the rules by area, and the generated system page.
+.github/                  The CI workflow, and the rules for the main branch.
 vite.config.ts            Lint, format and pre-commit rules for the whole repo.
 apps/app/
   cloudflare.config.ts    Worker, bindings, assets and limits. Modes: production, dev, e2e.
@@ -79,3 +115,7 @@ tools/oxlint/anti-slop/   Vendored lint plugin (MIT).
 ```
 
 The rules for changes are in `AGENTS.md`.
+
+## License
+
+Apache-2.0. See `LICENSE`. `NOTICE` names the code that comes from other projects.
