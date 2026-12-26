@@ -21,14 +21,15 @@ export interface Catalog {
   readonly messages: Texts;
 }
 
-// Fills in the script and region that a short code leaves out: zh-TW becomes zh-Hant-TW.
+// Two codes for the same language have the same shortest form: zh-SG for zh-Hans-SG.
 const localeOf = (code: string) => {
   try {
     const { baseName, language, region } = new Intl.Locale(code);
-    const { script, region: fullRegion } = new Intl.Locale(baseName).maximize();
+    const { script } = new Intl.Locale(baseName).maximize();
+    const shortest = new Intl.Locale(baseName).minimize().baseName;
     const { region: likelyRegion } = new Intl.Locale(`${language}-${script}`).maximize();
 
-    return { baseName, region, fullRegion, likelyRegion, readable: `${language}-${script}` };
+    return { shortest, region, likelyRegion, readable: `${language}-${script}` };
   } catch {
     return null;
   }
@@ -48,9 +49,8 @@ export const closestLanguage = <L extends string>(
       const readable = byName.filter(({ locale }) => want && locale?.readable === want.readable);
 
       return [
-        readable.find(({ locale }) => locale?.baseName === want?.baseName),
+        readable.find(({ locale }) => locale?.shortest === want?.shortest),
         readable.find(({ locale }) => locale?.region === undefined),
-        readable.find(({ locale }) => locale?.region === want?.fullRegion),
         readable.find(({ locale }) => locale?.region === want?.likelyRegion),
         readable[0],
       ];

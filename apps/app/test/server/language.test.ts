@@ -3,13 +3,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import de from "../../messages/de.json" with { type: "json" };
 import { closestLanguage } from "../../src/language/language.ts";
 
 describe("closestLanguage", () => {
   it.each([
     ["the exact file before the first one", ["es-AR", "es"], ["es"], "es"],
     ["no region before another region", ["es-AR", "es"], ["es-MX"], "es"],
-    ["the region in the short code of a script", ["zh-HK", "zh-TW"], ["zh-Hant-TW"], "zh-TW"],
+    ["the exact file also for a code with a script", ["zh", "zh-SG"], ["zh-Hans-SG"], "zh-SG"],
     ["the region of most readers", ["en-AU", "en-US"], ["en-GB"], "en-US"],
     ["the first by name, not by place", ["es-MX", "es-AR"], ["es-PR"], "es-AR"],
     ["never another script", ["zh-SG"], ["zh-Hant"], undefined],
@@ -23,13 +24,21 @@ describe("closestLanguage", () => {
 it("loads texts in plain Node, for a script that makes pages", () => {
   const script = `
     import { loadCatalog, translatorFor } from "./src/language/language.ts";
-    translatorFor(await loadCatalog("en"))("app.name");
+    console.log(translatorFor(await loadCatalog("de"))("signIn.title"));
   `;
 
-  const { stderr } = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
-    cwd: join(import.meta.dirname, "../.."),
-    encoding: "utf8",
-  });
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["--input-type=module", "--eval", script],
+    {
+      cwd: join(import.meta.dirname, "../.."),
+      encoding: "utf8",
+    },
+  );
 
-  expect(stderr).toBe("");
+  expect({ status, stdout, stderr }).toEqual({
+    status: 0,
+    stdout: `${de.signIn.title}\n`,
+    stderr: "",
+  });
 });
