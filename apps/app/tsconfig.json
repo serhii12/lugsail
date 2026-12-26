@@ -52,5 +52,5 @@
       }
     ]
   },
-  "include": ["src", "database", "test", "e2e", "*.ts", ".cloudflare/types", "scripts"]
+  "include": ["src", "database", "hosting", "test", "e2e", "*.ts", ".cloudflare/types", "scripts"]
 }

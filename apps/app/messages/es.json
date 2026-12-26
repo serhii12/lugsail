@@ -1,7 +1,17 @@
 {
   "app": {
     "name": "Lugsail",
-    "signOut": "Cerrar sesión"
+    "signOut": "Cerrar sesión",
+    "languages": "Idiomas"
+  },
+  "landing": {
+    "title": "Lugsail, una nueva aplicación web",
+    "description": "Esta es la primera página de Lugsail. Explica aquí qué hace y para quién es.",
+    "openApp": "Abrir la aplicación"
+  },
+  "blog": {
+    "title": "Blog",
+    "description": "Noticias y guías de Lugsail."
   },
   "signIn": {
     "title": "Iniciar sesión",
@@ -39,6 +49,11 @@
     "needs-confirmation": "Una persona tiene que hacer esto en la aplicación.",
     "bot-check-failed": "No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.",
     "session-changed": "Otra persona inició sesión en este navegador. Recarga la página.",
+    "version-conflict": "Alguien cambió esto mientras tanto. Vuelve a cargar la página e inténtalo de nuevo.",
+    "already-member": "Esta persona ya está aquí.",
+    "is-owner": "Esta persona es propietaria. Solo otra persona propietaria puede quitarla.",
+    "last-owner": "Tiene que haber al menos una persona propietaria. Añade otra primero.",
+    "personal-workspace": "Nadie puede salir de su propio espacio personal.",
     "internal": "Algo falló de nuestro lado. Inténtalo de nuevo."
   },
   "field": {

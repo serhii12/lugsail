@@ -235,6 +235,7 @@ describe("a declaration that stops the start-up", () => {
   it.each([
     ["one word as a name", { name: "invite" }, "name must be verb_noun"],
     ["a name in camel case", { name: "inviteMember" }, "name must be verb_noun"],
+    ["a name of 65 bytes", { name: `make_${"a".repeat(60)}` }, "name must be at most 64 bytes"],
     ["a sentence with no full stop", { does: "Invite a person" }, "one sentence"],
     ["two sentences", { does: "Invite a person. They get mail." }, "one sentence"],
     ["201 characters", { does: `${"a".repeat(200)}.` }, "at most 200 characters"],

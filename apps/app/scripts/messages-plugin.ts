@@ -10,6 +10,13 @@ export const messagesPlugin = (): PluginOption => ({
   buildStart() {
     updateCatalogs();
   },
+  // Vite sends JSON to the browser as JavaScript in dev, but leaves the `with` of an import() there, and
+  // the browser then refuses the file.
+  transform(code, id) {
+    return this.environment.mode === "dev" && id.endsWith("/catalogs.gen.ts")
+      ? code.replaceAll(', { with: { type: "json" } }', "")
+      : undefined;
+  },
   watchChange(id) {
     if (!/^messages[/\\][^/\\]+\.json$/u.test(relative(APP_DIR, id))) {
       return;

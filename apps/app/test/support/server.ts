@@ -11,6 +11,11 @@ import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
+import {
+  memoryTenantStore,
+  type Rows,
+} from "../../src/server/business/tenants/internal/stores/memory.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { CLIENT_ID, CLIENT_SECRET, createFakeIdp, IDP_ISSUER } from "./idp.ts";
 
@@ -55,10 +60,13 @@ export const signToken = (
 export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
+  rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
 ): ServicesFactory => {
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
+    memoryMemberStore(rows),
+    memoryTenantStore(rows),
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 
@@ -90,6 +98,7 @@ export const testApp = (
       identityProvider: () => identityProvider,
     },
     botCheck: null,
+    tracing: null,
   };
 
   return { dependencies, idp };

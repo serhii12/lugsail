@@ -103,9 +103,21 @@ It stands in front of public actions that cost money (`costs: true`). It stops s
 
 1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`, and add the secret key as `TURNSTILE_SECRET_KEY` in step 5.
-3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `public/_headers`.
+3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `hosting/headers.ts`.
 
 A token counts only for the host of `APP_ORIGIN` and for that action. The check is off in the local modes, because Cloudflare's test keys name neither.
+
+### Traces and logs in another tool (optional)
+
+Cloudflare keeps the logs and traces of every request. It can also send a copy to any tool that takes OpenTelemetry, such as Datadog, Grafana Cloud, Honeycomb, Sentry, Axiom or New Relic.
+
+1. In the Cloudflare dashboard, under **Observability > Destinations**, add one destination for traces and one for logs. [Cloudflare's list](https://developers.cloudflare.com/observability/export/opentelemetry/) has the address for each tool. The keys of the tool stay in the dashboard.
+2. In `apps/app/settings.ts`, put their names in `TELEMETRY_EXPORT`, such as `{ traces: ["my-traces"], logs: ["my-logs"] }`. Leave `null` where the tool takes only one of the two. More than one name sends a copy to each.
+3. After the deploy, the same dashboard page shows when each destination last got data.
+
+To change tools, change the destination or the name. To keep no copy at Cloudflare, set `persist` to `false` in `cloudflare.config.ts`. The deploy check refuses that when there is no destination.
+
+A log line has the ID of its trace in `host_trace_id`. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
 
 ## 3. Domain and names
 

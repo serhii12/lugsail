@@ -57,16 +57,15 @@ describe("the check that routes and actions match", () => {
   });
 
   it.each([
-    ["no `path`", {}, "/results/:result/more", "does not use :result"],
-    ["a wrong name in `path`", { path: { id: "res" } } as const, "/results/more", "has no :res"],
+    ["no `path`", {}, "/boards/:board/more", "does not use :board"],
+    ["a wrong name in `path`", { path: { id: "id" } } as const, "/boards/more", "has no :id"],
   ])("finds an address and an action that do not fit: %s", (_case, use, path, problem) => {
     const { ready } = createBoards();
-    const { action: label } = ready.labelResult;
 
     const add = (app: Hono<AppEnv>) =>
-      app.post(path, serveJson(ready.labelResult, { ...use, respond: (c) => c.body(null, 204) }));
+      app.post(path, serveJson(ready.openBoard, { ...use, respond: (c) => c.body(null, 204) }));
 
-    expect(problemsWith(add, [...boards, label])).toEqual([`${path} ${problem}`]);
+    expect(problemsWith(add)).toEqual([`${path} ${problem}`]);
   });
 
   it("finds an action with no route", () => {

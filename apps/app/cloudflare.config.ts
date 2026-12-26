@@ -6,11 +6,10 @@ import { bindings, defineConfig } from "cf/config";
 import { databaseFor } from "#database/binding";
 
 import type { Mode } from "./database/adapter.ts";
-import { BOT_CHECK, SIGN_IN, type SignInProvider } from "./settings.ts";
+import { BOT_CHECK, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
 
-// Paths that reach the Worker. Everything else is a static asset.
-// /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
-// the SPA's index.html (see app.ts).
+// Paths that reach the Worker. Everything else is a static file. Add the path of each page made
+// from data, such as "/r" for /r?id=<id>. /assets/* is here for its cache header (see shell.ts).
 const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
@@ -64,6 +63,22 @@ const signInBindings = (provider: SignInProvider | null, local: boolean) =>
 // Off in the local modes: the test keys of Turnstile answer with another hostname and no action.
 const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings.secret() } : {});
 
+const exportTo = (names: ReadonlyArray<string> | null) =>
+  names === null ? {} : { destinations: [...names] };
+
+// One telemetry stream: structured logs plus traces, stored once in Workers Observability.
+// Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
+// includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
+// Lower headSamplingRate when the volume makes that cost matter.
+export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => ({
+  enabled: true,
+  // Traces keep the path of a request. The ID of a shared page is in the query string, so
+  // this line keeps it out. deploy:check asks for it.
+  redactQueryString: true,
+  logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo(logs) },
+  traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo(traces) },
+});
+
 export default defineConfig(({ mode }) => {
   const target = targetOf(mode);
   const local = target !== "production";
@@ -78,12 +93,11 @@ export default defineConfig(({ mode }) => {
       // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
       // With an import that cycle leaves Env empty, depending on the order tsc checks files.
       entrypoint: local ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
-      // The client build is served as static assets, before the Worker runs. Unknown paths get
-      // index.html, so client routes work on reload. Only /api and /auth reach the Worker.
-      // Page headers (CSP) live in public/_headers. Cloudflare does not apply that file to
-      // Worker responses, so /assets/* sets its own headers in the Worker (app.ts).
+      // An unknown address gets the nearest 404.html. hosting/cloudflare.ts writes the rest
+      // of the rules: the addresses of the app, so a reload works, and the headers (CSP). Neither
+      // counts for an answer of the Worker.
       assets: {
-        notFoundHandling: "single-page-application",
+        notFoundHandling: "404-page",
         htmlHandling: "auto-trailing-slash",
         runWorkerFirst: local ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
       },
@@ -93,18 +107,9 @@ export default defineConfig(({ mode }) => {
       previewUrls: false,
       // A ceiling on every invocation. A runaway request cannot burn CPU forever.
       limits: { cpuMs: 1_000, subrequests: 50 },
-      // One telemetry stream: structured logs plus traces, stored once in Workers Observability.
-      // Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
-      // includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
-      // Lower headSamplingRate when the volume makes that cost matter.
-      observability: {
-        enabled: true,
-        redactQueryString: true,
-        logs: { enabled: true, persist: true, invocationLogs: true },
-        traces: { enabled: true, headSamplingRate: 1 },
-      },
+      observability: observabilityWith(TELEMETRY_EXPORT),
       env: {
-        // The client build, for the /assets/* 404 check.
+        // The client build, for /assets/*.
         ASSETS: bindings.assets(),
         ...signInBindings(SIGN_IN, local),
         ...botCheckBindings(BOT_CHECK && !local),

@@ -104,6 +104,9 @@ export const action = <const A extends Action>(declared: A & OnlyKnown<A>): A =>
 // Every action declared so far. The system map compares it with what the features list.
 export { declaredActions } from "./internal/declare.ts";
 
+// Whether an input field takes a PublicId, which a door must keep out of anything that is logged.
+export { holdsPublicId } from "./internal/output-rules.ts";
+
 // An action with its run function, ready for a door.
 export type { Ready } from "./internal/bind.ts";
 

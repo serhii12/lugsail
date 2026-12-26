@@ -9,10 +9,13 @@ const BUSINESS = "/src/server/business/";
 const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
 const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 
-// Captures the feature folder that owns the private file.
-const PRIVATE = /^(.*\/src\/server\/business\/[^/]+)\/internal\//u;
+// Captures the folder that owns the private file: a feature, or the public pages.
+const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
 const MAY_USE_PRIVATE = /\/(?:test\/|database\/[^/]+\/composition\.ts$)/u;
+
+// The entries of the Worker hand the platform's tracing to its one adapter.
+const MAY_GIVE_TRACING = /\/(?:src\/server\/(?:index|e2e\/entry)\.ts$|test\/)/u;
 
 interface Import {
   readonly importer: string;
@@ -56,6 +59,10 @@ const resolve = (filename: string, source: string): Import => {
   return { importer, source, target };
 };
 
+const takesTracing = (specifier: ESTree.ImportDeclaration["specifiers"][number]): boolean =>
+  specifier.type !== "ImportSpecifier" ||
+  (specifier.imported.type === "Identifier" && specifier.imported.name === "tracing");
+
 const imports = defineRule({
   meta: {
     type: "problem",
@@ -64,6 +71,7 @@ const imports = defineRule({
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
+      tracing: "Only the Worker entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
@@ -80,7 +88,17 @@ const imports = defineRule({
     };
 
     return {
-      ImportDeclaration: ({ source }) => check(source, source.value),
+      ImportDeclaration: ({ source, specifiers }) => {
+        check(source, source.value);
+
+        if (
+          source.value === "cloudflare:workers" &&
+          !MAY_GIVE_TRACING.test(context.filename.replaceAll("\\", "/")) &&
+          specifiers.some(takesTracing)
+        ) {
+          context.report({ node: source, messageId: "tracing" });
+        }
+      },
       ExportAllDeclaration: ({ source }) => check(source, source.value),
       TSImportType: ({ source }) => check(source, source.value),
       ExportNamedDeclaration: ({ source }) => {

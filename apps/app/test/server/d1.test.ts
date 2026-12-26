@@ -43,6 +43,7 @@ describe("migrations", () => {
     expect(rows.map((row) => row.name)).toEqual([
       "0001_init.sql",
       "0002_idempotency_answer.sql",
+      "0003_tenants.sql",
       "9999_probe.sql",
     ]);
   });

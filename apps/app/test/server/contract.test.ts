@@ -27,6 +27,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/health/ready",
   // Web Vitals. The sign-in page reports too. It returns nothing.
   "POST /api/events",
+  // Page views and other named events. It returns nothing.
+  "POST /api/events/named",
   // The client build. Public files only.
   "GET /assets/*",
   // Browser sign-in. These set or clear cookies. They never return user data.
@@ -82,6 +84,39 @@ describe("route inventory", () => {
     );
 
     expect(results.filter((line) => !line.endsWith("-> 401"))).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("hides every tenant from someone outside it", async () => {
+    const send = async (user: string, path: string, method: string, name?: string) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${await token(user)}`,
+            "content-type": "application/json",
+            "idempotency-key": crypto.randomUUID(),
+          },
+          body: method === "GET" ? null : JSON.stringify({ name }),
+        },
+        testEnv(),
+      );
+
+    const made = await send("ana", "/api/v1/tenants", "POST", "Acme");
+    const { id } = await made.json<{ id: string }>();
+    const routes = privateRoutesOf(app).filter((route) => route.includes("/:tenantId"));
+
+    const results = await Promise.all(
+      routes.map(async (route) => {
+        const [method = "GET", path = "/"] = route.split(" ");
+        const { status } = await send("zoe", path.replace(":tenantId", id), method);
+
+        return `${route} -> ${status}`;
+      }),
+    );
+
+    expect(results.filter((line) => !line.endsWith("-> 404"))).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
   });
 

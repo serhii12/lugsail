@@ -5,6 +5,11 @@ interface Binding {
 
 type Bindings = Readonly<Record<string, Binding>>;
 
+interface Export {
+  readonly persist?: boolean | undefined;
+  readonly destinations?: ReadonlyArray<string> | undefined;
+}
+
 interface ProductionSettings {
   readonly name: string;
   readonly domains: ReadonlyArray<string>;
@@ -12,6 +17,11 @@ interface ProductionSettings {
   readonly workersDev: boolean;
   readonly previewUrls: boolean;
   readonly env: Bindings;
+  readonly observability?: {
+    readonly redactQueryString?: boolean;
+    readonly traces?: Export;
+    readonly logs?: Export;
+  };
 }
 
 // Split, so that renaming the project does not change what this check looks for.
@@ -62,8 +72,27 @@ const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
   ]);
 };
 
+const exportProblem = ({ destinations, persist }: Export = {}): string => {
+  if (destinations === undefined) {
+    return persist === false ? "must have a name, because persist is false" : "";
+  }
+
+  if (destinations.length === 0 || destinations.some(isBlank)) {
+    return "must name its destinations, or be null to send nothing";
+  }
+
+  return new Set(destinations.map((name) => name.trim())).size < destinations.length
+    ? "must name each destination one time"
+    : "";
+};
+
+const queryProblem = (observability: ProductionSettings["observability"]): string =>
+  observability?.redactQueryString === true
+    ? ""
+    : "must be true, or the ID of a shared page stays in the traces and logs";
+
 const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<string> => {
-  const { name, domains, entrypoint, workersDev, previewUrls } = worker;
+  const { name, domains, entrypoint, workersDev, previewUrls, observability } = worker;
   const wrongEnv = envProblems(env, domains);
 
   const settings = [...new Set([...wrongEnv.keys(), ...Object.keys(env)])].map((key) => {
@@ -82,6 +111,9 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
     ["entrypoint", entrypoint === "./src/server/index.ts" ? "" : "must be ./src/server/index.ts"],
     ["workersDev", workersDev ? "must be false, so only the domain serves the app" : ""],
     ["previewUrls", previewUrls ? "must be false, so only the domain serves the app" : ""],
+    ["observability.redactQueryString", queryProblem(observability)],
+    ["observability.traces.destinations", exportProblem(observability?.traces)],
+    ["observability.logs.destinations", exportProblem(observability?.logs)],
     ...settings,
   ] as const;
 

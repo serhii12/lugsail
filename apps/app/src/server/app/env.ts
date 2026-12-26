@@ -1,6 +1,7 @@
 // app: the Hono environment shared by every route and middleware.
 import type { ManagedRuntime } from "effect";
 
+import type { DataPage } from "../../site/site.ts";
 import type { Membership, User } from "../business/action/action.ts";
 import type { WideEvent } from "../foundation/telemetry.ts";
 import type { BotCheck } from "./bot-check.ts";
@@ -22,5 +23,7 @@ export interface AppEnv {
     signal: AbortSignal;
     // Set when the request may claim an idempotency key.
     holdsKey?: boolean;
+    // Set by a route that answers with a page made from data.
+    page?: DataPage;
   };
 }

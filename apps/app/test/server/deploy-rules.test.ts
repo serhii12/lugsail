@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import cloudflareConfig from "../../cloudflare.config.ts";
+import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
   missingValues,
   PLACEHOLDERS,
@@ -14,9 +14,9 @@ const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 const text = (value: string) => ({ type: "text", value });
 
 const ENV = {
-  APP_ORIGIN: text("https://harbor.dev"),
-  AUTH_ISSUER: text("https://login.harbor.dev/"),
-  AUTH_JWKS_URL: text("https://login.harbor.dev/keys"),
+  APP_ORIGIN: text("https://harbor.example"),
+  AUTH_ISSUER: text("https://login.harbor.example/"),
+  AUTH_JWKS_URL: text("https://login.harbor.example/keys"),
   AUTH_AUDIENCE: text("harbor-api"),
   AUTH_CLIENT_ID: text("harbor"),
   AUTH_ID_TOKEN_ALG: text("RS256"),
@@ -25,11 +25,12 @@ const ENV = {
 
 const FINISHED = {
   name: "harbor",
-  domains: ["harbor.dev"],
+  domains: ["harbor.example"],
   entrypoint: "./src/server/index.ts",
   workersDev: false,
   previewUrls: false,
   env: ENV,
+  observability: { redactQueryString: true },
 };
 
 const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
@@ -38,6 +39,12 @@ const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: s
 });
 
 describe("the production settings", () => {
+  it("keep the query string, which holds the ID of a shared page, out of traces and logs", () => {
+    const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
+
+    expect(settingProblems(worker).join("\n")).not.toContain("redactQueryString");
+  });
+
   it("pass when they are finished", () => {
     expect(settingProblems(FINISHED)).toEqual([]);
   });
@@ -45,19 +52,28 @@ describe("the production settings", () => {
   it.each([
     ["an empty name", { ...FINISHED, name: " " }, "name"],
     ["no domain", { ...FINISHED, domains: [] }, "domains"],
-    ["a domain with a path", { ...FINISHED, domains: ["harbor.dev/app"] }, "domains"],
+    ["a domain with a path", { ...FINISHED, domains: ["harbor.example/app"] }, "domains"],
     ["a public workers.dev address", { ...FINISHED, workersDev: true }, "workersDev"],
     ["public preview addresses", { ...FINISHED, previewUrls: true }, "previewUrls"],
+    [
+      "addresses that keep their query string in the traces",
+      { ...FINISHED, observability: { redactQueryString: false } },
+      "observability.redactQueryString",
+    ],
     [
       "the entry of the local modes",
       { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
       "entrypoint",
     ],
-    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.dev") }), "env.APP_ORIGIN"],
-    ["another origin", withEnv({ APP_ORIGIN: text("https://harbor.app") }), "env.APP_ORIGIN"],
-    ["a slash after it", withEnv({ APP_ORIGIN: text("https://harbor.dev/") }), "env.APP_ORIGIN"],
+    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.example") }), "env.APP_ORIGIN"],
+    ["another origin", withEnv({ APP_ORIGIN: text("https://other.example") }), "env.APP_ORIGIN"],
+    [
+      "a slash after it",
+      withEnv({ APP_ORIGIN: text("https://harbor.example/") }),
+      "env.APP_ORIGIN",
+    ],
     ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
-    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.dev/") }), "env.AUTH_ISSUER"],
+    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.example/") }), "env.AUTH_ISSUER"],
     ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
     [
       "a fake key address",
@@ -131,6 +147,53 @@ describe("the sign-in provider", () => {
     const others = SIGN_IN_NAMES.filter((other) => other !== name);
 
     expect(settingProblems(without(...others)).length).toBeGreaterThanOrEqual(others.length);
+  });
+});
+
+const exporting = (traces?: ReadonlyArray<string>, logs?: ReadonlyArray<string>) =>
+  settingProblems({
+    ...FINISHED,
+    observability: {
+      ...FINISHED.observability,
+      traces: { destinations: traces },
+      logs: { destinations: logs },
+    },
+  });
+
+describe("the export of traces and logs", () => {
+  it("may be off, for both or for one, or on", () => {
+    expect([exporting(), exporting(["a"]), exporting(["a"], ["b", "c"])]).toEqual([[], [], []]);
+  });
+
+  it("fails when it is on with no destination, or with a blank one", () => {
+    const wrong = "must name its destinations, or be null to send nothing";
+
+    expect(exporting([], ["b", " "])).toEqual([
+      `The production setting observability.traces.destinations ${wrong}.`,
+      `The production setting observability.logs.destinations ${wrong}.`,
+    ]);
+  });
+});
+
+describe("where the traces and logs go", () => {
+  it("is what settings.ts says for each", () => {
+    expect(observabilityWith({ traces: ["my-traces"], logs: ["my-logs"] })).toMatchObject({
+      traces: { destinations: ["my-traces"] },
+      logs: { destinations: ["my-logs"] },
+    });
+  });
+
+  it("may not be nowhere, and may not be one destination two times", () => {
+    const observability = {
+      redactQueryString: true,
+      traces: { persist: false },
+      logs: { destinations: ["a", " a"] },
+    };
+
+    expect(settingProblems({ ...FINISHED, observability })).toEqual([
+      "The production setting observability.traces.destinations must have a name, because persist is false.",
+      "The production setting observability.logs.destinations must name each destination one time.",
+    ]);
   });
 });
 

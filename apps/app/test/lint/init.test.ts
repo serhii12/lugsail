@@ -23,13 +23,12 @@ const DATABASES: ReadonlyArray<Database> = ["postgres", "d1"];
 
 // Written on its own, so it does not share the blind spots of the script.
 const WORDS: Record<Database, RegExp> = {
-  d1: /\bd1\b|\bd1_|d1database|miniflare|sqlite/iu,
+  d1: /\bd1\b|\bd1_|d1database|sqlite/iu,
   postgres:
     /postgres|\bpg\b|\bpg_|sql-pg|psql|pgbouncer|hyperdrive|pooler|docker compose|compose\.yaml|database_owner|planetscale|supabase|\bneon\b|bypassrls|row[ -]level|intenant|onestep/iu,
 };
 
 const ALLOWED: ReadonlyArray<readonly [path: RegExp, line: RegExp, reason: string]> = [
-  [/^pnpm-lock\.yaml$/u, /miniflare/u, "The Cloudflare Vite plugin needs it for every project."],
   [
     /\/(?:migration-rules(?:\.test)?|sql-statements)\.ts$/u,
     /row(?:\\s\+| )level|SQLite trigger/iu,
@@ -66,8 +65,8 @@ const deadPaths = (files: Texts): ReadonlyArray<string> => {
   const hasPart = (named: string) => paths.some((path) => `/${path}/`.includes(`/${named}/`));
 
   return [...files].flatMap(([doc, text]) => {
-    // Vendored docs name files of the project that they come from.
-    if (!doc.endsWith(".md") || doc.includes("/vendor/")) {
+    // Vendored docs name files of the project that they come from, and a post links to addresses.
+    if (!doc.endsWith(".md") || /\/(?:vendor|content)\//u.test(doc)) {
       return [];
     }
 
@@ -154,7 +153,7 @@ describe.each(DATABASES)("a new project with %s", (database) => {
     expect([...files.keys()].filter((path) => /lugsail/iu.test(path))).toEqual([]);
     expect(linesWith(files, /lugsail|github\.com\/[^/\s]+\/acme-notes/iu)).toEqual([]);
     expect(files.get("apps/app/package.json")).toContain('"name": "@acme-notes/app"');
-    expect(files.get("apps/app/index.html")).toContain("<title>Acme Notes</title>");
+    expect(files.get("apps/app/app-shell.html")).toContain("<title>Acme Notes</title>");
     expect(files.get("apps/app/src/server/app/browser.ts")).toContain('"acme_notes_session"');
     expect(readFileSync(join(folder, "NOTICE"), "utf8")).toBe(license);
   });

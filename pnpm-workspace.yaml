@@ -58,6 +58,9 @@ catalog:
   babel-plugin-react-compiler: 1.0.0
   web-vitals: 6.2.3
   use-intl: 4.16.2
+  # Posts. Only the build uses them.
+  markdown-it: 15.2.1
+  yaml: 2.9.1
   # Client tests
   "@playwright/test": 1.66.1
   happy-dom: 21.0.4

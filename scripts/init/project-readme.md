@@ -53,6 +53,8 @@ D1. Only the `WHERE` filter of each query and the tests keep tenants apart, beca
 - `apps/app/cloudflare.config.ts`: the Worker, its bindings and limits
 - `apps/app/database/`: the database adapter and its local setup
 - `apps/app/migrations/`: SQL files. Later files only add
+- `apps/app/hosting/`: what a host has to do with the built files
+- `apps/app/src/site/`: public pages, with their rules in `docs/rules/public-pages.md`
 - `apps/app/src/server/app/`: HTTP
 - `apps/app/src/server/business/`: one folder for each feature
 - `apps/app/src/server/foundation/`: plumbing that imports nothing from the project

@@ -134,9 +134,13 @@ const publicProblems = ({
       ]
     : [];
 
+// Cloudflare cuts the name of a span there. One character is one byte, because NAME allows only ASCII.
+const MAX_SPAN_NAME = 64;
+
 const problemsOf = (action: Action): ReadonlyArray<string> => [
   ...(declaredActions().has(action) ? [] : ["declare it with action()."]),
   ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
+  ...(action.name.length > MAX_SPAN_NAME ? [`name must be at most ${MAX_SPAN_NAME} bytes.`] : []),
   ...(SENTENCE.test(action.does) ? [] : ["does must be one sentence, at most 200 characters."]),
   ...inputProblems(action.input),
   ...outputProblems(action.output),

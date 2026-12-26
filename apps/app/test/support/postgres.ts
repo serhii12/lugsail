@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { cloneMigratedTemplate, dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl, superuserUrl } from "../../database/postgres/local.ts";
+import type { TenantId, TenantScope } from "../../src/server/foundation/ids.ts";
 
 export const createPostgres = async () => {
   const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
@@ -18,6 +21,22 @@ export const createPostgres = async () => {
     dispose: () => dropDatabase(name),
   };
 };
+
+// A transaction with the settings of a tenant scope and no check of its own, to see what the database
+// itself refuses. An empty tenant is what `asUser` sets.
+export const withSettings = <A, E, R>(
+  { tenantId, userId }: Omit<TenantScope, "tenantId"> & { readonly tenantId: TenantId | "" },
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient> =>
+  SqlClient.use((sql) =>
+    sql.withTransaction(
+      Effect.andThen(
+        sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+                   set_config('app.user_id', ${userId}, true)`,
+        program,
+      ),
+    ),
+  );
 
 export const asSuperuser = (url: string, statements: ReadonlyArray<string>): Promise<void> =>
   withConnection(url, (sql) =>
@@ -92,6 +111,31 @@ export const tablesWithoutScope = (url: string): Promise<ReadonlyArray<string>> 
               SELECT 1 FROM pg_attribute a
               WHERE a.attrelid = c.oid AND NOT a.attisdropped
                 AND a.attname IN ('tenant_id', 'owner_id', 'user_id'))
+          ORDER BY c.relname`,
+      (rows) => decodeNames(rows).map(({ name }) => name),
+    ),
+  );
+
+// Tables that hold rows of a tenant, and `tenants` itself, that the database does not keep apart.
+export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>> =>
+  withConnection(url, (sql) =>
+    Effect.map(
+      sql`SELECT c.relname AS name
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p')
+            AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND (c.relname = 'tenants' OR EXISTS (
+              SELECT 1 FROM pg_attribute a
+              WHERE a.attrelid = c.oid AND NOT a.attisdropped AND a.attname = 'tenant_id'))
+            AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+              -- For every command, and nothing but the comparison with the tenant.
+              SELECT 1 FROM pg_policy p
+              WHERE p.polrelid = c.oid AND p.polcmd = '*' AND p.polpermissive
+                AND pg_get_expr(p.polqual, p.polrelid) = format(
+                  '(%s = (NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text))::uuid)',
+                  CASE c.relname WHEN 'tenants' THEN 'id' ELSE 'tenant_id' END)
+                AND (p.polwithcheck IS NULL OR pg_get_expr(p.polwithcheck, p.polrelid)
+                  = pg_get_expr(p.polqual, p.polrelid))))
           ORDER BY c.relname`,
       (rows) => decodeNames(rows).map(({ name }) => name),
     ),

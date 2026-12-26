@@ -7,11 +7,20 @@ export const TenantId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("
 
 export type TenantId = typeof TenantId.Type;
 
-export const UserId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).pipe(
-  Schema.brand("UserId"),
-);
+export const UserId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(128),
+  // Not every database can store a zero character.
+  Schema.isPattern(/^\P{Cc}*$/u),
+).pipe(Schema.brand("UserId"));
 
 export type UserId = typeof UserId.Type;
+
+// Who acts, and in which tenant.
+export interface TenantScope {
+  readonly tenantId: TenantId;
+  readonly userId: UserId;
+}
 
 // Names something that belongs to no account: 256 random bits, so whoever has the ID may read it.
 export const PublicId = Schema.String.check(

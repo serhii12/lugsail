@@ -5,11 +5,12 @@ import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
 import { summarizeFailure } from "../foundation/failure.ts";
+import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
 import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
-import { middleware } from "./middleware/known.ts";
+import { isMiddleware, middleware } from "./middleware/known.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
@@ -30,6 +31,8 @@ export interface AppDependencies {
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
+  // Null when nothing collects traces.
+  readonly tracing: HostTracing | null;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -49,6 +52,18 @@ const refuseSignedInActions = (app: Hono<AppEnv>): void => {
   }
 };
 
+// The ID in the address of such a page is all that it takes to read it. Cloudflare's traces keep the
+// path of each request, and `redactQueryString` in cloudflare.config.ts keeps out only the query.
+const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
+  for (const route of pages.routes) {
+    if (!isMiddleware(route) && /[:*]/u.test(route.path)) {
+      throw new Error(
+        `The page ${route.path} takes a value from its path, which the traces keep. Take it from the query string: get("/", serve(action, { query: { id: String } })).`,
+      );
+    }
+  }
+};
+
 const noStore = middleware(async (c, next) => {
   await next();
 
@@ -57,12 +72,12 @@ const noStore = middleware(async (c, next) => {
   }
 });
 
-// The SPA fallback answers a missing hashed file with index.html. A tab still open from the
-// last deploy would then run HTML as a script, so that answer becomes a 404.
+// A browser would keep a missing file for a year, because the platform gives a 404 the same cache
+// header as the file. So this sets the header, and only on a file that is there.
 const assetOr404 = async (c: Context<AppEnv>) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw);
 
-  if (asset.headers.get("content-type")?.startsWith("text/html") === true) {
+  if (asset.status === 404) {
     return problems.notFound(c);
   }
 
@@ -75,21 +90,32 @@ const assetOr404 = async (c: Context<AppEnv>) => {
   return response;
 };
 
-// Puts an API behind everything that each request goes through, and adds browser sign-in.
-export const createShell = <S extends Schema>(
-  { services, signIn, botCheck }: AppDependencies,
+const NO_CONTENT = "default-src 'none'; frame-ancestors 'none'";
+
+// The API answers with data only, so its policy allows nothing. A page made here sets its own.
+const strictPolicy = middleware(async (c, next) => {
+  await next();
+
+  if (!c.res.headers.has("Content-Security-Policy")) {
+    c.header("Content-Security-Policy", NO_CONTENT);
+  }
+});
+
+// Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
+// holds the pages made from data, each group from `pagesAt`.
+export const createShell = <S extends Schema, P extends Schema, Path extends string>(
+  { services, signIn, botCheck, tracing }: AppDependencies,
   api: HonoBase<AppEnv, S>,
+  pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
   const app = new Hono<AppEnv>();
 
-  app.use(wideEvent());
+  app.use(wideEvent(tracing));
 
-  // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
-  // policy lives in public/_headers.
+  app.use(strictPolicy);
   app.use(
     middleware(
       secureHeaders({
-        contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
         // Two years. Hono's default is 180 days.
         strictTransportSecurity: "max-age=63072000; includeSubDomains",
       }),
@@ -97,7 +123,7 @@ export const createShell = <S extends Schema>(
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services));
+  app.use(requestServices(services, tracing));
 
   app.get("/assets/*", assetOr404);
   app.use(
@@ -117,6 +143,11 @@ export const createShell = <S extends Schema>(
     }),
   );
   app.route("/api", api);
+
+  if (pages !== undefined) {
+    refuseSecretsInPath(pages);
+    app.route("/", pages);
+  }
 
   if (signIn === null) {
     refuseSignedInActions(app);
