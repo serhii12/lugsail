@@ -21,10 +21,10 @@ export const postgresReportStore: Layer.Layer<ReportStore, never, SqlClient> = L
   ReportStore,
 )(
   Effect.map(SqlClient, (sql) => ({
-    order: ({ id, city }, job) =>
+    order: ({ id, city }, jobs) =>
       oneStep(sql, [
         sql`INSERT INTO reports (id, city) VALUES (${id}, ${city}) ON CONFLICT DO NOTHING`,
-        startJob(sql, job, sql`SELECT 1 FROM reports WHERE id = ${id}`),
+        ...jobs.map((job) => startJob(sql, job, sql`SELECT 1 FROM reports WHERE id = ${id}`)),
         sql`INSERT INTO cities (name) VALUES (${city}) ON CONFLICT DO NOTHING`,
       ]).pipe(Effect.asVoid, Effect.orDie),
 
@@ -38,6 +38,12 @@ export const postgresReportStore: Layer.Layer<ReportStore, never, SqlClient> = L
       sql`SELECT id, city, body FROM reports WHERE id = ${id}`.pipe(
         Effect.flatMap(decodeReports),
         Effect.map(([report]) => report ?? null),
+        Effect.orDie,
+      ),
+
+    isListed: (city) =>
+      sql`SELECT 1 FROM cities WHERE name = ${city}`.pipe(
+        Effect.map((rows) => rows.length > 0),
         Effect.orDie,
       ),
   })),

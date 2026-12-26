@@ -45,7 +45,7 @@ export const insertJob = (
         SELECT ${id}, ${name}, ${cause}, ${input}, ${timestamp(now)}::timestamptz,
                ${timestamp(now)}::timestamptz
         WHERE EXISTS (${causedBy})
-        ON CONFLICT (name, cause) DO NOTHING RETURNING id)
+        ON CONFLICT DO NOTHING RETURNING id)
       INSERT INTO job_steps (job_id, position, name, timeout_ms)
       SELECT added.id, step.place - 1, step.item ->> 'name', (step.item ->> 'timeoutMs')::integer
       FROM added, jsonb_array_elements(${JSON.stringify(steps)}::text::jsonb)

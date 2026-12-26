@@ -4,9 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { noWake } from "../../src/server/app/jobs.ts";
 import { execute } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
+import { newJob, runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
-import { PublicId } from "../../src/server/foundation/ids.ts";
+import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
 import { publicCall } from "../support/calls.ts";
 import { BUDGET } from "../support/jobs.ts";
 import { Ai, orderReport, reportJob, ReportStore } from "../support/reports.ts";
@@ -50,6 +50,36 @@ export const reportsContract = (services: () => Layer.Layer<JobStore | ReportSto
       const again = await run(order("Oslo"));
 
       expect(await see(again)).toEqual({ report: null, job: null });
+    });
+
+    it("starts its new jobs also next to one that was started before, or in a second try", async () => {
+      const [id, city, now] = [newPublicId(), "Lima", BUDGET.forMs];
+
+      const start = (cause: string) =>
+        newJob(reportJob.job, { reportId: id, city }, { cause, now });
+
+      const [earlier, again, fresh] = [start(`${id}/a`), start(`${id}/a`), start(`${id}/b`)];
+
+      const seen = await run(
+        Effect.gen(function* () {
+          const [reports, jobs] = [yield* ReportStore, yield* JobStore];
+          const change = reports.order({ id, city, body: null }, [again, fresh]);
+
+          yield* jobs.add([earlier]);
+          yield* change;
+          yield* change;
+
+          return {
+            started: (yield* Effect.all(
+              [earlier, again, fresh].map((job) => jobs.find(job.id)),
+            )).map(Option.isSome),
+            // Written after the jobs, in the same step.
+            listed: yield* reports.isListed(city),
+          };
+        }),
+      );
+
+      expect(seen).toEqual({ started: [true, false, true], listed: true });
     });
 
     it("has no job when it broke", async () => {

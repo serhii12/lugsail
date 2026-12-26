@@ -191,6 +191,34 @@ export const jobStoreContract = (
       expect(tries).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9]);
     });
 
+    it("takes the same job again at any time, and changes nothing", async () => {
+      const name = crypto.randomUUID();
+      const [added, other] = [job(name), job(name, { now: NOW + 1 })];
+
+      await Promise.all(
+        Array.from({ length: 8 }, () => run((store) => store.add([added, added, other]))),
+      );
+
+      const seen = await run((store) =>
+        Effect.gen(function* () {
+          const first = yield* held(store.claim(claimOf(name)));
+
+          yield* store.record(first, { to: "next", output: "1" }, NOW);
+          yield* store.add([added]);
+
+          const second = yield* held(store.claim(claimOf(name)));
+          const last = yield* held(store.claim(claimOf(name, { now: NOW + 1 })));
+
+          return [second, last].map(({ id, step, tries }) => ({ id, step, tries }));
+        }),
+      );
+
+      expect(seen).toEqual([
+        { id: added.id, step: "save", tries: 1 },
+        { id: other.id, step: "ask", tries: 1 },
+      ]);
+    });
+
     it("starts a job once for each cause, and purges only what ended", async () => {
       const name = crypto.randomUUID();
       const [first, again, open] = [job(name), job(name), job(name, { now: NOW + 1 })];

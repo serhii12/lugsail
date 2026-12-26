@@ -16,13 +16,15 @@ const decodeReport = Schema.decodeUnknownEffect(Schema.NullOr(Report));
 
 export const d1ReportStore = (db: D1Database): Layer.Layer<ReportStore> =>
   Layer.succeed(ReportStore)({
-    order: ({ id, city }, job) =>
+    order: ({ id, city }, jobs) =>
       Effect.promise(() =>
         db.batch([
           db
             .prepare("INSERT INTO reports (id, city) VALUES (?1, ?2) ON CONFLICT DO NOTHING")
             .bind(id, city),
-          ...startJob(db, job),
+          ...jobs.flatMap((job) =>
+            startJob(db, job, { find: "SELECT 1 FROM reports WHERE id = ?", values: [id] }),
+          ),
           db.prepare("INSERT INTO cities (name) VALUES (?1) ON CONFLICT DO NOTHING").bind(city),
         ]),
       ).pipe(Effect.asVoid),
@@ -36,4 +38,9 @@ export const d1ReportStore = (db: D1Database): Layer.Layer<ReportStore> =>
       Effect.promise(() =>
         db.prepare("SELECT id, city, body FROM reports WHERE id = ?1").bind(id).first(),
       ).pipe(Effect.flatMap(decodeReport), Effect.orDie),
+
+    isListed: (city) =>
+      Effect.promise(() =>
+        db.prepare("SELECT 1 FROM cities WHERE name = ?1").bind(city).first(),
+      ).pipe(Effect.map((row) => row !== null)),
   });

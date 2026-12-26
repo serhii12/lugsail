@@ -46,10 +46,11 @@ export const makeReport = job({
 });
 
 export interface ReportStoreContract {
-  // Refuses a report for Nowhere, after the job was added.
-  readonly order: (report: Report, job: NewJob) => Effect.Effect<void>;
+  // Lists the city last. Refuses a report for Nowhere, after the jobs were added.
+  readonly order: (report: Report, jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
   readonly save: (id: PublicId, body: string) => Effect.Effect<void>;
   readonly find: (id: PublicId) => Effect.Effect<Report | null>;
+  readonly isListed: (city: string) => Effect.Effect<boolean>;
 }
 
 export class ReportStore extends Context.Service<ReportStore, ReportStoreContract>()(
@@ -75,7 +76,7 @@ export const { orderReport } = implement(actions, {
       const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
       const added = newJob(makeReport, { reportId: id, city }, { cause: id, now });
 
-      yield* store.order({ id, city, body: null }, added);
+      yield* store.order({ id, city, body: null }, [added]);
       yield* JobWake.use((wake) => wake.soon);
 
       return { id, jobId: added.id };
@@ -93,6 +94,7 @@ export const reportJob = implementJob(makeReport, {
 export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
   const reports = new Map<PublicId, Report>();
   const jobs: JobRows = new Map();
+  const cities = new Set<string>();
 
   return Layer.merge(
     memoryJobStore(jobs),
@@ -105,8 +107,15 @@ export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
 
           if (![...reports.values()].some(({ city }) => city === report.city)) {
             reports.set(report.id, report);
-            insertJob(jobs, added);
           }
+
+          if (reports.has(report.id)) {
+            for (const each of added) {
+              insertJob(jobs, each);
+            }
+          }
+
+          cities.add(report.city);
         }),
       save: (id, body) =>
         Effect.sync(() => {
@@ -117,6 +126,7 @@ export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
           }
         }),
       find: (id) => Effect.sync(() => reports.get(id) ?? null),
+      isListed: (city) => Effect.sync(() => cities.has(city)),
     }),
   );
 };

@@ -8,7 +8,7 @@ A job is for work that takes longer than a request may, such as a call to an AI 
 
 1. Declare the job in `business/<feature>/<feature>.ts`, in `jobs`. Give each call to another service a step of its own, so a later step that fails never runs it again.
 2. Write the step functions with `implementJob` in the `internal/ready.ts` of the feature, and add the result to `readyJobs` in `src/server/app/jobs.ts`. The start-up fails without it.
-3. In the store, add the job in the same step as the change, with `startJob` from `business/jobs/start/`. So there is never a change without its job, or a job without its change.
+3. In the store, add the job in the same step as the change, with `startJob` from `business/jobs/start/`. So there is never a change without its job, or a job without its change. The last argument finds the row that the change wrote, so other statements may stand between the two, and one step may start more than one job. The same job and cause start once.
 4. After the change, ask for a run: `yield* JobWake.use((wake) => wake.soon)`. Without it, the job starts within a minute.
 5. Give the ID of the job to the page. It asks `GET /api/public/jobs?id=<id>` every few seconds, until the status is `done` or `failed`.
 

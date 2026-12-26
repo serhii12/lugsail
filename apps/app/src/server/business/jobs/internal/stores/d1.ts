@@ -25,24 +25,32 @@ const decodeOutputs = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, output: Schema.String })),
 );
 
-// `when` is `changes() > 0` for a job that belongs to the statement before it.
+// Finds the row that a change wrote. Write each value as a plain `?`, because the numbers are taken.
+export interface Change {
+  readonly find: string;
+  readonly values: ReadonlyArray<string | number>;
+}
+
+const ALWAYS: Change = { find: "SELECT 1", values: [] };
+
 export const insertJob = (
   db: D1Database,
   { id, name, cause, input, steps, now }: NewJob,
-  when: "changes() > 0" | "true",
+  { find, values }: Change,
 ): ReadonlyArray<D1PreparedStatement> => [
   db
     .prepare(
       `INSERT INTO jobs (id, name, cause, input, run_after, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?5 WHERE ${when}
-       ON CONFLICT (name, cause) DO NOTHING`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?5 WHERE EXISTS (${find})
+       ON CONFLICT DO NOTHING`,
     )
-    .bind(id, name, cause, input, now),
+    .bind(id, name, cause, input, now, ...values),
   db
     .prepare(
       `INSERT INTO job_steps (job_id, position, name, timeout_ms)
        SELECT ?1, key, value ->> 'name', value ->> 'timeoutMs' FROM json_each(?2)
-       WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ?1)`,
+       WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ?1)
+       ON CONFLICT DO NOTHING`,
     )
     .bind(id, JSON.stringify(steps)),
 ];
@@ -145,7 +153,7 @@ const recordMove =
 export const d1JobStore = (db: D1Database): Layer.Layer<JobStore> =>
   Layer.succeed(JobStore)({
     add: (jobs) =>
-      Effect.promise(() => db.batch(jobs.flatMap((job) => insertJob(db, job, "true")))).pipe(
+      Effect.promise(() => db.batch(jobs.flatMap((job) => insertJob(db, job, ALWAYS)))).pipe(
         Effect.asVoid,
         Effect.withSpan("d1.jobs.add"),
       ),
