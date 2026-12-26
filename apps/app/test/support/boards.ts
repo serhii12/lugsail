@@ -161,14 +161,14 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
           .get(
             "/result",
             serve(ready.readResult, {
-              query: { id: "result" },
+              query: { id: String },
               respond: (c, result) => c.json(result, 200),
             }),
           )
           .post(
             "/result/label",
             serveJson(ready.labelResult, {
-              query: { id: "result" },
+              query: { id: String },
               respond: (c, result) => c.json(result, 200),
             }),
           ),

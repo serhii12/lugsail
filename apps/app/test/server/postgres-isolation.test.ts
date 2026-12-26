@@ -6,13 +6,8 @@ import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
-import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
-import {
-  inTenant,
-  oneStep,
-  postgresClient,
-  type TenantScope,
-} from "../../src/server/foundation/postgres.ts";
+import { TenantId, type TenantScope, UserId } from "../../src/server/foundation/ids.ts";
+import { inTenant, oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
 import { createPostgres } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;

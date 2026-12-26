@@ -38,7 +38,7 @@ With no `content/blog`, nothing about a blog is built.
 For a result that a person shares, such as `/r?id=<id>`:
 
 1. Declare a public action that takes a `PublicId`. Its `output` is all that the page can show.
-2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: "id" }, … }))` and answer with `showPage`, both from `app/pages.ts`. Pass them to `createShell` in `app/app.ts` as the third value.
+2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: String }, … }))` and answer with `showPage`, both from `app/pages.ts`. Pass them to `createShell` in `app/app.ts` as the third value.
 3. Add `"/r"` to `WORKER_PATHS` in `cloudflare.config.ts`.
 
 Keep the ID in the query string, never in the path. Whoever has the ID can read the page, and Cloudflare stores the [path of every request](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/) in its traces. It has no setting to leave out a path. [`redactQueryString`](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) leaves out the query string, in traces and logs.

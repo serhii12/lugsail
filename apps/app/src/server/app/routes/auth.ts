@@ -10,6 +10,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
+import { TenantStore } from "../../business/tenants/tenants.ts";
 import {
   cookieOptions,
   isPageOf,
@@ -116,12 +117,20 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
         return signInFailed(c, outcome.reason);
       }
 
+      const { userId } = outcome.principal;
+
+      // Before the session, so nobody is signed in without a workspace.
+      await runEffect(
+        c,
+        TenantStore.use((store) => store.openPersonal(userId)),
+      );
+
       const token = await withAuth(c, (auth) =>
         auth.startSession(outcome.principal, getCookie(c, SESSION_COOKIE, "host")),
       );
 
       setCookie(c, SESSION_COOKIE, token, cookieOptions(seconds(SESSION_POLICY.absoluteTimeout)));
-      c.var.event.set("user_id", outcome.principal.userId);
+      c.var.event.set("user_id", userId);
 
       // Checked again here, not only at login: the redirect target is always this origin.
       return c.redirect(safeReturnTo(attempt.value.returnTo), 303);

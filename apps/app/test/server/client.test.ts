@@ -33,6 +33,21 @@ describe("typed client", () => {
     expect(me).toEqual({ userId: "ana" });
   });
 
+  it("asks for the page of a list as text, and knows what is on it", async () => {
+    const { tenants } = clientFor("ana").v1;
+    const response = await tenants.$get({ query: { limit: "2" } });
+
+    assertStatus(response, 200);
+
+    const page = await response.json();
+
+    expectTypeOf(page.next).toEqualTypeOf<string | null>();
+    expect(page).toEqual({ tenants: [], next: null });
+
+    // @ts-expect-error The list has no filter by name.
+    await tenants.$get({ query: { name: "Acme" } });
+  });
+
   it("types an error status with the problem body", async () => {
     const response = await clientFor("ana").events.$post({
       json: {

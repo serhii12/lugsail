@@ -58,7 +58,7 @@ const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   for (const route of pages.routes) {
     if (!isMiddleware(route) && /[:*]/u.test(route.path)) {
       throw new Error(
-        `The page ${route.path} takes a value from its path, which the traces keep. Take it from the query string: get("/", serve(action, { query: { id: "id" } })).`,
+        `The page ${route.path} takes a value from its path, which the traces keep. Take it from the query string: get("/", serve(action, { query: { id: String } })).`,
       );
     }
   }

@@ -1,0 +1,72 @@
+import { Layer } from "effect";
+
+import { createApp } from "../../src/server/app/app.ts";
+import type { Services, ServicesFactory } from "../../src/server/app/services.ts";
+import type { SignIn } from "../../src/server/business/action/action.ts";
+import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import type { Member, MemberStore } from "../../src/server/business/members/members.ts";
+import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
+import { requestsTo, type Sent } from "./requests.ts";
+import { testApp } from "./server.ts";
+
+export interface Database {
+  readonly services: ServicesFactory;
+  // The names of the audit events of a tenant, oldest first.
+  readonly events: (tenantId: string) => Promise<ReadonlyArray<string>>;
+}
+
+// Takes the place of a service of the database, and may use the real one.
+type More =
+  | Layer.Layer<never>
+  | Layer.Layer<IdempotencyStore>
+  | Layer.Layer<MemberStore, never, Services>;
+
+export const openApp = (database: Database, more: More = Layer.empty) => {
+  const { dependencies, idp } = testApp();
+
+  const services: ServicesFactory = (env) => {
+    const live = database.services(env);
+
+    return Layer.merge(live, Layer.provide(more, live));
+  };
+
+  const app = createApp({ ...dependencies, services });
+  const { send, signedIn } = requestsTo(app, idp);
+
+  const signIns = new Map<string, ReturnType<typeof signedIn>>();
+
+  // One sign-in for each person, so that requests at once really start together.
+  const credentials = (user: string, how: SignIn) => {
+    const found = signIns.get(user + how) ?? signedIn(user, how);
+
+    signIns.set(user + how, found);
+
+    return found;
+  };
+
+  const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
+    send(`/api/v1/tenants${path}`, {
+      ...sent,
+      headers: {
+        "idempotency-key": crypto.randomUUID(),
+        ...sent.headers,
+        ...(await credentials(user, how)),
+      },
+    });
+
+  const create = async (user: string, name = "Acme"): Promise<Tenant> =>
+    (await as(user, "", { method: "POST", json: { name } }, "token")).json<Tenant>();
+
+  const add = (by: string, id: string, userId: string, role: Member["role"]) =>
+    role === "owner"
+      ? as(by, `/${id}/owners`, { method: "POST", json: { userId } })
+      : as(by, `/${id}/members`, { method: "POST", json: { userId, role } }, "token");
+
+  const membersOf = async (by: string, id: string) =>
+    (await (await as(by, `/${id}/members`)).json<{ members: ReadonlyArray<Member> }>()).members;
+
+  const tenantsOf = async (user: string) =>
+    (await (await as(user, "", {}, "token")).json<{ tenants: ReadonlyArray<Tenant> }>()).tenants;
+
+  return { app, as, create, add, credentials, membersOf, tenantsOf, signedIn };
+};

@@ -58,7 +58,7 @@ type JsonRejected =
 // Every value of every key. c.req.query() keeps only the first value of a repeated key,
 // so ?limit=1&limit=999 would pass as limit=1 while a proxy or log sees 999. A key sent
 // twice stays a list here, and a schema that expects one string rejects it with a 422.
-const queryValues = (c: Context<AppEnv>): Record<string, string | ReadonlyArray<string>> =>
+export const queryValues = (c: Context<AppEnv>): Record<string, string | ReadonlyArray<string>> =>
   Object.fromEntries(
     Object.entries(c.req.queries()).map(([key, values = []]) => [
       key,
