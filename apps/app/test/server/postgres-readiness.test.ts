@@ -7,6 +7,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
 import { newestMigration } from "../../database/postgres/migrations.ts";
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { SESSION } from "../support/cookies.ts";
@@ -61,7 +62,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const get = async (connectionString: string, path: string, headers: HeadersInit = {}) => {
+const get = async (
+  connectionString: string,
+  path: string,
+  headers: HeadersInit = {},
+  env: Partial<HostEnv> = {},
+) => {
   const lines: string[] = [];
 
   vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
@@ -71,7 +77,7 @@ const get = async (connectionString: string, path: string, headers: HeadersInit 
     services: () => servicesOn(postgresClient(connectionString)),
   });
 
-  const response = await app.request(path, { headers }, testEnv());
+  const response = await app.request(path, { headers }, { ...testEnv(), ...env });
 
   return { status: response.status, body: await response.text(), log: lines.join("\n") };
 };
@@ -238,6 +244,25 @@ describe("readiness", () => {
     expect(answer.status).toBe(503);
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
   });
+});
+
+const stateAt = async (url: string, path: string) => {
+  const { status, log } = await get(url, path, {}, { AUTH_CLIENT_SECRET: "" });
+
+  return [status, JSON.parse(log).database, JSON.parse(log).settings];
+};
+
+it("/up answers for the database only, because a deploy kit sets nothing else", async () => {
+  const settings = "AUTH_CLIENT_SECRET is empty";
+
+  expect(await stateAt(database.app, "/up")).toEqual([200, "ready", settings]);
+  expect(await stateAt(database.app, READY)).toEqual([503, "ready", settings]);
+  expect(await stateAt(urlAs(`${role}_bypass`, "test"), "/up")).toEqual([
+    503,
+    "unsafe-role",
+    settings,
+  ]);
+  expect(await stateAt(urlAs(plain, "test"), "/up")).toEqual([503, "schema-behind", settings]);
 });
 
 // The start message of a connection names its user, and the first query of the check reads pg_roles.

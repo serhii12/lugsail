@@ -11,9 +11,11 @@ import { inspect } from "node:util";
 import { Effect, Layer, Redacted } from "effect";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
+import { SERVER_PATHS } from "../../hosting/host.ts";
 import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
+import { isMiddleware } from "../../src/server/app/middleware/known.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import type { MemberStoreContract } from "../../src/server/business/members/members.ts";
@@ -29,6 +31,9 @@ import { signToken as token, testDependencies, testEnv } from "../support/server
 const PUBLIC_ROUTES = new Set([
   "GET /api/health/live",
   "GET /api/health/ready",
+  // The same for a deploy kit, at the addresses that it asks. The commit is no secret.
+  "GET /up",
+  "GET /version.json",
   // Web Vitals. The sign-in page reports too. It returns nothing.
   "POST /api/events",
   // Page views and other named events. It returns nothing.
@@ -122,6 +127,14 @@ describe("route inventory", () => {
 
     expect(results.filter((line) => !line.endsWith("-> 404"))).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
+  });
+
+  // On Cloudflare a route outside of the list would give a file instead.
+  it("has every route in the list that sends a request to the server", () => {
+    const starts = SERVER_PATHS.map((path) => path.replace(/\*$/u, ""));
+    const paths = app.routes.filter((route) => !isMiddleware(route)).map(({ path }) => path);
+
+    expect(paths.filter((path) => !starts.some((start) => path.startsWith(start)))).toEqual([]);
   });
 
   it("has a route for every action, and an action behind every other route", async () => {

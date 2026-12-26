@@ -1,5 +1,5 @@
 import { Clock, Effect } from "effect";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 
 import { DatabaseProbe } from "../../foundation/database-probe.ts";
 import type { AppEnv } from "../env.ts";
@@ -7,7 +7,7 @@ import { runEffect } from "../run-effect.ts";
 import { settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-type Needs = Pick<AppDependencies, "signIn" | "botCheck">;
+export type Needs = Pick<AppDependencies, "signIn" | "botCheck">;
 
 // Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
 const PROBE_MS = 3_000;
@@ -41,7 +41,7 @@ const askSometimes = () => {
       return last.state;
     }
 
-    // Each call waits on a timer of its own and never on the probe of another one. Workers can drop
+    // Each call waits on a timer of its own and never on the probe of another one. A host can drop
     // that probe together with its request, and then the next call takes over at `probeEnds`.
     if (now < probeEnds) {
       yield* Effect.sleep(LOOK_MS);
@@ -63,32 +63,39 @@ const askSometimes = () => {
   return ask;
 };
 
-// Public, so an answer never says what is wrong. The log and the trace do.
-export const healthRoutes = ({ signIn, botCheck }: Needs) => {
+// Says what a release needs before it can serve. The answers are public, so they never say what is wrong.
+// The log and the trace do.
+export const readinessOf = ({ signIn, botCheck }: Needs) => {
   const databaseState = askSometimes();
+
+  return async (c: Context<AppEnv>) => {
+    const wrong = settingsProblems(c.env, { signIn: signIn !== null, botCheck: botCheck !== null });
+    const settings = [...wrong].map((problem) => problem.join(" ")).join(", ") || "ready";
+
+    const database = await runEffect(
+      c,
+      databaseState.pipe(
+        Effect.tap((state) => Effect.annotateCurrentSpan({ database: state, settings })),
+        Effect.withSpan("readiness"),
+      ),
+    );
+
+    c.var.event.set("database", database);
+    c.var.event.set("settings", settings);
+
+    return { database: database === "ready", settings: wrong.size === 0 };
+  };
+};
+
+export const healthRoutes = (needs: Needs) => {
+  const readiness = readinessOf(needs);
 
   return new Hono<AppEnv>()
     .get("/live", (c) => c.json({ status: "up" }, 200))
     .get("/ready", async (c) => {
-      const wrong = settingsProblems(c.env, {
-        signIn: signIn !== null,
-        botCheck: botCheck !== null,
-      });
+      const ready = await readiness(c);
 
-      const settings = [...wrong].map((problem) => problem.join(" ")).join(", ") || "ready";
-
-      const database = await runEffect(
-        c,
-        databaseState.pipe(
-          Effect.tap((state) => Effect.annotateCurrentSpan({ database: state, settings })),
-          Effect.withSpan("readiness"),
-        ),
-      );
-
-      c.var.event.set("database", database);
-      c.var.event.set("settings", settings);
-
-      return database === "ready" && wrong.size === 0
+      return ready.database && ready.settings
         ? c.json({ status: "ready", version: c.env.VERSION.tag }, 200)
         : c.json({ status: "not ready" }, 503);
     });

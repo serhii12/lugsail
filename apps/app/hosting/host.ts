@@ -59,4 +59,10 @@ export interface HostEnv {
 
 // Addresses that the server answers itself. Every other address is a file. Add the path of each page
 // made from data, such as "/r" for /r?id=<id>. /assets/* is here for its cache header.
-export const SERVER_PATHS: ReadonlyArray<string> = ["/api/*", "/auth/*", "/assets/*"];
+export const SERVER_PATHS: ReadonlyArray<string> = [
+  "/api/*",
+  "/auth/*",
+  "/assets/*",
+  "/up",
+  "/version.json",
+];

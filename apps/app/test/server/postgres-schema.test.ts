@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { migrate, migrationFiles } from "../../database/postgres/migrations.ts";
-import { createPostgres, tablesWithoutScope } from "../support/postgres.ts";
+import { withConnection } from "../../database/postgres/connect.ts";
+import { APP_ROLE, migrate, migrationFiles } from "../../database/postgres/migrations.ts";
+import { asSuperuser, createPostgres, tablesWithoutScope } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -11,6 +12,18 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await database.dispose();
+});
+
+it("leaves the app role only the right to read the list of migrations", async () => {
+  // A deploy kit gives the app role all four rights on every table each time it runs.
+  await asSuperuser(database.superuser, [
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON schema_migrations TO ${APP_ROLE}`,
+  ]);
+  await migrate(database.owner, migrationFiles());
+
+  await expect(
+    withConnection(database.app, (sql) => sql`DELETE FROM schema_migrations`),
+  ).rejects.toThrow("permission denied");
 });
 
 describe("scope columns", () => {

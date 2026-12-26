@@ -16,6 +16,8 @@ const PLAIN = new Set([
   "POST /auth/logout",
   "GET /assets/*",
   "GET /api/v1/me",
+  "GET /up",
+  "GET /version.json",
 ]);
 
 const boards = Object.values(actions);

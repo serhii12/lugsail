@@ -18,6 +18,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { deployStatusRoutes } from "./routes/deploy-status.ts";
 import type { Services } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
@@ -156,6 +157,7 @@ export const createShell = <
     }),
   );
   app.route("/api", api);
+  app.route("/", deployStatusRoutes({ signIn, botCheck }));
 
   if (pages !== undefined) {
     refuseSecretsInPath(pages);

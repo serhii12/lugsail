@@ -60,6 +60,13 @@ describe("authentication", () => {
     expect((await request("/api/health/live")).status).toBe(200);
   });
 
+  it("says which commit runs, to a deploy kit too", async () => {
+    const response = await request("/version.json");
+
+    expect(await response.json()).toEqual({ sha: "test" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("says which version is ready", async () => {
     const response = await request("/api/health/ready");
 
