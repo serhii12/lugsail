@@ -10,6 +10,8 @@ import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { jobRoutes } from "../../src/server/app/routes/jobs.ts";
 import { createShell } from "../../src/server/app/shell.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import { JobWake, newJob } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
@@ -45,14 +47,15 @@ const { startReport } = implement(
 );
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 // The app on Cloudflare, with a report that anyone may order. The AI step may take two minutes.
-const start = () => {
+const start = (sessions = memorySessionStore()) => {
   const background: Promise<unknown>[] = [];
   const ai = Layer.succeed(Ai)({ ask: ({ prompt }) => Effect.succeed(`Marked answer: ${prompt}`) });
-  const services = Layer.mergeAll(memoryServices()(), memoryReports(), ai);
+  const services = Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai);
   const host = { services: () => services, tracing: null };
   const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, reportJob]));
 
@@ -123,6 +126,34 @@ describe("jobs on Cloudflare", () => {
     expect([CITY, "Marked answer", jobId].filter((text) => events.text().includes(text))).toEqual(
       [],
     );
+  });
+
+  it("start by themselves once in each period, and one that breaks stops no other", async () => {
+    const events = captureEvents();
+
+    const broken = Layer.effect(SessionStore)(
+      SessionStore.use((store) =>
+        Effect.succeed({ ...store, purgeSessions: () => Effect.die(new TypeError("no")) }),
+      ),
+    ).pipe(Layer.provide(memorySessionStore()));
+
+    const { tick } = start(broken);
+
+    const runs = () =>
+      ["purge_sessions", "purge_sign_ins", "purge_idempotency_keys", "purge_jobs"].map(
+        (name) => events.text().split(`"job_name":"${name}"`).length - 1,
+      );
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 26, 9, 0) });
+    await tick();
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 9, 0, 10));
+    await tick();
+    expect(runs()).toEqual([1, 1, 1, 1]);
+    expect(events.text()).toContain('"error_name":"TypeError"');
+
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 10, 0));
+    await tick();
+    expect(runs()).toEqual([2, 2, 2, 1]);
   });
 
   it("stop the start-up when nothing runs one of them", () => {

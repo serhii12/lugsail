@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import { newPublicId } from "../../../foundation/ids.ts";
 import type { Job } from "../jobs.ts";
@@ -23,7 +23,12 @@ const isName = (pattern: RegExp, name: string): boolean =>
 const isLimit = (timeoutMs: number): boolean =>
   Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS;
 
-const problemsOf = ({ name, does, steps }: Job): ReadonlyArray<string> => {
+const startsItself = ({ everyMinutes, input }: Job): boolean =>
+  Number.isInteger(everyMinutes) &&
+  (everyMinutes ?? 0) > 0 &&
+  Result.isSuccess(Schema.decodeUnknownResult(input)({}));
+
+const problemsOf = ({ name, does, steps, ...rest }: Job): ReadonlyArray<string> => {
   const badNames = Object.keys(steps).filter((step) => !isName(STEP_NAME, step));
 
   const badLimits = Object.entries(steps).flatMap(([step, { timeoutMs }]) =>
@@ -36,6 +41,9 @@ const problemsOf = ({ name, does, steps }: Job): ReadonlyArray<string> => {
     ...(isName(NAME, name) ? [] : ["name must be verb_noun, such as make_report."]),
     ...(SENTENCE.test(does) ? [] : ["does must be one sentence, at most 200 characters."]),
     ...(Object.keys(steps).length > 0 ? [] : ["it needs at least one step."]),
+    ...(rest.everyMinutes === undefined || startsItself({ name, does, steps, ...rest })
+      ? []
+      : ["everyMinutes needs a whole number and an input that may be empty, such as noInput."]),
     ...badNames.map((step) => `the step ${step} must be a word, such as ask_ai.`),
     ...badLimits.map((step) => `timeoutMs of ${step} must be from 1 to ${MAX_TIMEOUT_MS}.`),
   ];

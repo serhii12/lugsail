@@ -1,9 +1,10 @@
 import { Cause, Clock, Effect, Exit, Option, Random } from "effect";
 
 import { classifyFailure } from "../../../foundation/failure.ts";
-import type { Budget } from "../jobs.ts";
+import type { Budget, Job } from "../jobs.ts";
 import type { Held, JobMove, JobStoreContract } from "../store.ts";
 import { type ReadyJob, runStep } from "./bind.ts";
+import { addable } from "./declare.ts";
 import { moveAfterFailure, safeCode, whyNotTry } from "./retries.ts";
 import { StepFailed } from "./step-failed.ts";
 
@@ -93,6 +94,14 @@ const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tel
     ),
   );
 
+// The cause is the period, so of all the runs in one period, the first adds the job.
+const periodJobs = (jobs: ReadonlyArray<Job>, now: number) =>
+  jobs.flatMap((job) =>
+    job.everyMinutes === undefined
+      ? []
+      : [addable(job, {}, { cause: String(Math.floor(now / (job.everyMinutes * 60_000))), now })],
+  );
+
 export const runDue = <R>(
   store: JobStoreContract,
   ready: ReadonlyArray<ReadyJob<R>>,
@@ -101,8 +110,18 @@ export const runDue = <R>(
   Effect.gen(function* () {
     const jobs = new Map(ready.map((each) => [each.job.name, each]));
     const names = [...jobs.keys()];
-    const endsAt = (yield* Clock.currentTimeMillis) + budget.forMs;
+    const started = yield* Clock.currentTimeMillis;
+    const endsAt = started + budget.forMs;
     let left = budget.atMost;
+
+    const periodic = periodJobs(
+      ready.map(({ job }) => job),
+      started,
+    );
+
+    if (periodic.length > 0) {
+      yield* store.add(periodic);
+    }
 
     const worker = Effect.gen(function* () {
       while (left > 0) {

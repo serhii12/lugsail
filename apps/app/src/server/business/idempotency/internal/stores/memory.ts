@@ -35,6 +35,14 @@ const id = (userId: string, key: string): string => `${userId}\u0000${key}`;
 export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
   const keys = new Map<string, SavedKey>();
 
+  const dropExpired = (now: number): void => {
+    for (const [entry, saved] of keys) {
+      if (saved.claimedAt < now - IDEMPOTENCY_TTL_MS) {
+        keys.delete(entry);
+      }
+    }
+  };
+
   // The key, if this claim still holds it and has no answer yet.
   const held = (entry: string, claimId: string): SavedKey | undefined => {
     const saved = keys.get(entry);
@@ -45,11 +53,7 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
   return Layer.succeed(IdempotencyStore)({
     claim: (userId, key, fingerprint, now) =>
       Effect.sync(() => {
-        for (const [entry, saved] of keys) {
-          if (saved.claimedAt < now - IDEMPOTENCY_TTL_MS) {
-            keys.delete(entry);
-          }
-        }
+        dropExpired(now);
 
         const saved = keys.get(id(userId, key));
         const existing = saved === undefined ? null : toClaim(saved, fingerprint, now);
@@ -80,5 +84,7 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
           keys.delete(id(userId, key));
         }
       }),
+
+    purge: (now) => Effect.sync(() => dropExpired(now)),
   });
 };

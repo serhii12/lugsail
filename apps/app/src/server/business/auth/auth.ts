@@ -62,6 +62,10 @@ export interface AuthContract {
   // Finds who a token belongs to, and keeps that session alive.
   readonly resolveSession: (token: string) => Effect.Effect<Option.Option<Principal>>;
   readonly endSession: (token: string) => Effect.Effect<void>;
+  // Removes the sessions that ended by themselves.
+  readonly purgeSessions: Effect.Effect<void>;
+  // Removes the sign-ins that nobody finished.
+  readonly purgeAttempts: Effect.Effect<void>;
 }
 
 export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
@@ -77,6 +81,9 @@ export interface SessionStoreContract {
   readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
   readonly remove: (idHash: string) => Effect.Effect<void>;
+  // Removes the sessions last used, or made, at these times or before.
+  readonly purgeSessions: (usedUntil: number, madeUntil: number) => Effect.Effect<void>;
+  readonly purgeAttempts: (expiredBefore: number) => Effect.Effect<void>;
 }
 
 export class SessionStore extends Context.Service<SessionStore, SessionStoreContract>()(

@@ -20,7 +20,7 @@ const ATTEMPT_COLUMNS =
 // In-flight logins (OIDC state, nonce and PKCE verifier).
 const loginAttempts = (
   db: D1Database,
-): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
+): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt" | "purgeAttempts"> => ({
   // Expired attempts are removed in the same batch, so the table stays small.
   saveAttempt: (attempt, now) =>
     Effect.promise(() =>
@@ -55,12 +55,17 @@ const loginAttempts = (
       Effect.orDie,
       Effect.withSpan("d1.login_attempts.take"),
     ),
+
+  purgeAttempts: (expiredBefore) =>
+    Effect.promise(() =>
+      db.prepare("DELETE FROM login_attempts WHERE expires_at < ?1").bind(expiredBefore).run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.login_attempts.purge")),
 });
 
 // Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove" | "purgeSessions"> => ({
   insert: (session, replacesIdHash) =>
     Effect.promise(() =>
       db.batch([
@@ -97,6 +102,14 @@ const sessions = (
     Effect.promise(() =>
       db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(idHash).run(),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove")),
+
+  purgeSessions: (usedUntil, madeUntil) =>
+    Effect.promise(() =>
+      db
+        .prepare("DELETE FROM sessions WHERE last_seen_at <= ?1 OR created_at <= ?2")
+        .bind(usedUntil, madeUntil)
+        .run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.purge")),
 });
 
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>

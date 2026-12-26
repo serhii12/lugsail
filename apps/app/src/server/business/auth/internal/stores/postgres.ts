@@ -14,7 +14,7 @@ const firstAttempt = Schema.decodeUnknownEffect(Schema.Array(LoginAttempt));
 
 const loginAttempts = (
   sql: SqlClient,
-): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
+): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt" | "purgeAttempts"> => ({
   saveAttempt: (attempt, now) =>
     oneStep(sql, [
       // Two sign-ins at once would otherwise wait for each other's cleanup.
@@ -37,11 +37,18 @@ const loginAttempts = (
       Effect.orDie,
       Effect.withSpan("postgres.login_attempts.take"),
     ),
+
+  purgeAttempts: (expiredBefore) =>
+    oneStep(sql, [
+      sql`DELETE FROM login_attempts WHERE state IN (
+            SELECT state FROM login_attempts WHERE expires_at < ${timestamp(expiredBefore)}
+            FOR UPDATE SKIP LOCKED)`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.login_attempts.purge")),
 });
 
 const sessions = (
   sql: SqlClient,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove" | "purgeSessions"> => ({
   insert: (session, replacesIdHash) =>
     oneStep(sql, [
       sql`DELETE FROM sessions WHERE id_hash = ${replacesIdHash}`,
@@ -74,6 +81,12 @@ const sessions = (
       Effect.orDie,
       Effect.withSpan("postgres.sessions.remove"),
     ),
+
+  purgeSessions: (usedUntil, madeUntil) =>
+    oneStep(sql, [
+      sql`DELETE FROM sessions
+          WHERE last_seen_at <= ${timestamp(usedUntil)} OR created_at <= ${timestamp(madeUntil)}`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.purge")),
 });
 
 export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(

@@ -57,6 +57,7 @@ export const forgetsKeys = changeGate(() => ({
   claim: () => Effect.sync(() => ({ state: "claimed", claimId: crypto.randomUUID() })),
   complete: () => Effect.void,
   release: () => Effect.void,
+  purge: () => Effect.void,
 }));
 
 const cannotSave = changeGate((store) => ({

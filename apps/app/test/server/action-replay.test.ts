@@ -56,6 +56,7 @@ const retry = (answer: string) =>
           claim: () => Effect.succeed({ state: "replay", answer }),
           complete: () => Effect.void,
           release: () => Effect.void,
+          purge: () => Effect.void,
         }),
       ),
     ),

@@ -36,6 +36,9 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: stri
     : { state: "replay", answer: saved.answer };
 };
 
+const dropExpired = (db: D1Database, now: number) =>
+  db.prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1").bind(now - IDEMPOTENCY_TTL_MS);
+
 // One batch is one transaction: drop old keys, claim, read the row back. The claim is one
 // statement, so only one request gets a free key, and only one takes over a lapsed one.
 const claimKey =
@@ -47,9 +50,7 @@ const claimKey =
 
       return Effect.promise(() =>
         db.batch([
-          db
-            .prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1")
-            .bind(now - IDEMPOTENCY_TTL_MS),
+          dropExpired(db, now),
           db
             .prepare(
               `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, claim_id, claimed_at)
@@ -100,4 +101,10 @@ export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore
           .bind(userId, key, claimId)
           .run(),
       ).pipe(Effect.asVoid, Effect.withSpan("d1.idempotency_keys.release")),
+
+    purge: (now) =>
+      Effect.promise(() => dropExpired(db, now).run()).pipe(
+        Effect.asVoid,
+        Effect.withSpan("d1.idempotency_keys.purge"),
+      ),
   });

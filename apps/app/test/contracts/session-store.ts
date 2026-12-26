@@ -135,4 +135,29 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       });
       expect(Option.isNone(states.removed)).toBe(true);
     });
+
+    it("purges what ended by itself, and nothing else", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const userId = UserId.make("ana");
+
+          yield* store.insert({ idHash: "idle", userId, createdAt: 50, lastSeenAt: 100 }, null);
+          yield* store.insert({ idHash: "old", userId, createdAt: 10, lastSeenAt: 200 }, null);
+          yield* store.insert({ idHash: "used", userId, createdAt: 11, lastSeenAt: 101 }, null);
+          yield* store.saveAttempt(attempt("left", 100), 0);
+          yield* store.saveAttempt(attempt("open", 101), 0);
+
+          yield* store.purgeSessions(100, 10);
+          yield* store.purgeAttempts(101);
+
+          const sessions = yield* Effect.all(["idle", "old", "used"].map(store.find));
+          const attempts = yield* Effect.all(["left", "open"].map(store.takeAttempt));
+
+          return [...sessions.map(Option.isSome), ...attempts.map(Option.isSome)];
+        }),
+      );
+
+      expect(left).toEqual([false, false, true, false, true]);
+    });
   });

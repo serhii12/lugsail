@@ -49,5 +49,23 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
       }),
 
     remove: (idHash) => Effect.sync(() => void sessions.delete(idHash)),
+
+    purgeAttempts: (expiredBefore) =>
+      Effect.sync(() => {
+        for (const [state, { expiresAt }] of attempts) {
+          if (expiresAt < expiredBefore) {
+            attempts.delete(state);
+          }
+        }
+      }),
+
+    purgeSessions: (usedUntil, madeUntil) =>
+      Effect.sync(() => {
+        for (const [idHash, { lastSeenAt, createdAt }] of sessions) {
+          if (lastSeenAt <= usedUntil || createdAt <= madeUntil) {
+            sessions.delete(idHash);
+          }
+        }
+      }),
   });
 };

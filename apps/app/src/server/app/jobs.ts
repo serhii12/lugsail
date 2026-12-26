@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
 
 import { MAX_RUNNING_JOBS } from "../../../settings.ts";
+import { cleanup } from "../business/cleanup/ready.ts";
 import {
   type Budget,
   declaredJobs,
@@ -17,7 +18,7 @@ import { type HostTracing, tracingLayer } from "../foundation/tracing.ts";
 import type { Services } from "./services.ts";
 
 // Every job of the product. The start-up fails when one is missing here.
-export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [];
+export const readyJobs: ReadonlyArray<ReadyJob<Services>> = Object.values(cleanup);
 
 // Leaves it to the schedule.
 export const noWake: Layer.Layer<JobWake> = Layer.succeed(JobWake)({ soon: Effect.void });

@@ -38,6 +38,9 @@ export interface Job {
   readonly input: Schema.ConstraintCodec<object, Schema.Json>;
   // In the order that they run.
   readonly steps: Readonly<Record<string, Step>>;
+  // Set for a job that starts itself, once in each period of this many minutes. It takes no input, so
+  // give it noInput.
+  readonly everyMinutes?: number;
 }
 
 // Checks the types of a job, and adds it to the list that the app must be able to run.
