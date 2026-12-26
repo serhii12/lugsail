@@ -14,13 +14,6 @@ const pathOf = (spans: Spans, id: string | null): ReadonlyArray<string> => {
   return span === undefined ? [] : [span.name, ...pathOf(spans, span.parent)];
 };
 
-const errorAfter = async (traced: Traced, text: string) => {
-  const { requestId } = await traced.ask(text);
-  const { spans } = await spansOfRequest(traced, requestId);
-
-  return spans.find(({ name }) => name === ACTION)?.error;
-};
-
 export const cloudflareTracingContract = (traced: () => Traced) =>
   describe("a trace on Cloudflare", () => {
     it("has the request, the action, each statement and the outside call in one tree", async () => {
@@ -37,17 +30,28 @@ export const cloudflareTracingContract = (traced: () => Traced) =>
       expect(log).toMatch(new RegExp(`cf_trace_id\\W+${trace}`, "u"));
     });
 
-    it("shows a crash as an error, and a refusal as an answer", async () => {
-      expect([await errorAfter(traced(), "crash"), await errorAfter(traced(), "refuse")]).toEqual([
-        "TypeError",
-        null,
-      ]);
+    it("shows a crash as an error with no message, and a refusal as an answer", async () => {
+      const key = crypto.randomUUID();
+      const crash = await traced().ask("crash ana@example.com", { key });
+      const refusal = await traced().ask("refuse");
+      const crashed = await spansOfRequest(traced(), crash.requestId);
+      const refused = await spansOfRequest(traced(), refusal.requestId);
+
+      const errors = [crashed, refused].map(
+        ({ spans }) => spans.find(({ name }) => name === ACTION)?.error,
+      );
+
+      expect(errors).toEqual(["TypeError", null]);
+
+      const seen = JSON.stringify(crashed.spans);
+
+      expect(["ana@example.com", key].filter((sent) => seen.includes(sent))).toEqual([]);
     });
 
     it.each(["none", "no-active-span"])(
       "never breaks a request when tracing fails: %s",
       async (tracing) => {
-        expect(await traced().ask("hello", tracing)).toMatchObject({ status: 200 });
+        expect(await traced().ask("hello", { tracing })).toMatchObject({ status: 200 });
       },
     );
   });

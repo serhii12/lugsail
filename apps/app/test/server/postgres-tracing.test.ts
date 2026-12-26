@@ -6,58 +6,46 @@ import { tracingContract } from "../contracts/tracing.ts";
 import { asSuperuser, createPostgres } from "../support/postgres.ts";
 import { spansOfRequest, startTraced, type Traced } from "../support/traces.ts";
 
-const openDatabase = async () => {
-  const database = await createPostgres();
-
-  return {
-    ...database,
-    services: () => liveServices({ DB: { connectionString: database.app } }),
-    refuseClaims: () =>
-      asSuperuser(database.superuser, [
-        `CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
-         BEGIN
-           PERFORM pg_sleep(0.2);
-           RAISE EXCEPTION 'refused %', NEW.request_key;
-         END $$`,
-        "CREATE TRIGGER refuse BEFORE INSERT ON idempotency_keys FOR EACH ROW EXECUTE FUNCTION refuse()",
-      ]),
-  };
-};
-
-let anyHost: Awaited<ReturnType<typeof openDatabase>>;
-let onCloudflare: Awaited<ReturnType<typeof openDatabase>>;
+let database: Awaited<ReturnType<typeof createPostgres>>;
 let traced: Traced;
 
 beforeAll(async () => {
-  [anyHost, onCloudflare] = await Promise.all([openDatabase(), openDatabase()]);
+  database = await createPostgres();
   traced = await startTraced("database/postgres/composition.ts", {
     type: "hyperdrive",
     id: "traced",
-    dev: { connectionString: onCloudflare.app },
+    dev: { connectionString: database.app },
   });
 }, 60_000);
 
 afterAll(async () => {
   await traced.miniflare.dispose();
-  await Promise.all([anyHost.dispose(), onCloudflare.dispose()]);
+  await database.dispose();
 });
 
-tracingContract(() => anyHost);
+tracingContract(() => () => liveServices({ DB: { connectionString: database.app } }));
 
 cloudflareTracingContract(() => traced);
 
-it("shows which statement was slow and failed", async () => {
-  await onCloudflare.refuseClaims();
+it("shows which statement was slow and failed, and not the values in its error", async () => {
+  await asSuperuser(database.superuser, [
+    `CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+     BEGIN
+       PERFORM pg_sleep(0.2);
+       RAISE EXCEPTION 'refused %', NEW.request_key;
+     END $$`,
+    "CREATE TRIGGER refuse BEFORE INSERT ON idempotency_keys FOR EACH ROW EXECUTE FUNCTION refuse()",
+  ]);
 
-  const { requestId } = await traced.ask("hello");
+  const key = crypto.randomUUID();
+  const { requestId } = await traced.ask("hello", { key });
   const { spans } = await spansOfRequest(traced, requestId);
-  const [statement, ...others] = spans.filter(({ attributes }) => "db.query.text" in attributes);
+  const statements = spans.filter(({ attributes }) => "db.query.text" in attributes);
 
-  expect(others).toEqual([]);
   // The code that Postgres gives to RAISE EXCEPTION.
-  expect(statement).toMatchObject({
-    error: "P0001",
-    attributes: { "db.system.name": "postgresql" },
-  });
-  expect(statement?.duration).toBeGreaterThanOrEqual(200);
+  expect(statements).toMatchObject([
+    { error: "P0001", attributes: { "db.system.name": "postgresql" } },
+  ]);
+  expect(statements[0]?.duration).toBeGreaterThanOrEqual(200);
+  expect(JSON.stringify(spans)).not.toContain(key);
 });

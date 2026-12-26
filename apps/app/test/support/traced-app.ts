@@ -23,7 +23,7 @@ const actions = {
   }),
 };
 
-type Wiring = Pick<AppDependencies, "services" | "tracing"> & {
+type Wiring = Pick<AppDependencies, "services"> & {
   readonly callOut: () => Promise<void>;
 };
 
@@ -36,8 +36,6 @@ export const tracedApp = ({ callOut, ...wiring }: Wiring) => {
         }
 
         if (text.startsWith("crash")) {
-          yield* Effect.log(text);
-
           return yield* Effect.die(new TypeError(text));
         }
 

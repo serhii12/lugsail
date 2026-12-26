@@ -90,7 +90,6 @@ export const testApp = (
       identityProvider: () => identityProvider,
     },
     botCheck: null,
-    tracing: null,
   };
 
   return { dependencies, idp };
