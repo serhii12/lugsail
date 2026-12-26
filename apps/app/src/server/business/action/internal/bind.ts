@@ -2,6 +2,7 @@ import { Effect, type Schema } from "effect";
 
 import type { Action, Actions, Call, Implemented, Ready, Run, Runs } from "../action.ts";
 import { admit } from "./gate.ts";
+import { checkRules } from "./rules.ts";
 
 export const ADMIT: unique symbol = Symbol("admit");
 
@@ -17,6 +18,8 @@ export function bind<As extends Actions, Rs extends Runs<As>>(
   runs: Rs,
 ): Implemented<As, Rs>;
 export function bind(actions: Actions, runs: Runs<Actions>): Implemented<Actions, Runs<Actions>> {
+  checkRules(Object.values(actions));
+
   return Object.fromEntries(
     Object.entries(actions).map(([key, action]) => {
       const run = runs[key];
