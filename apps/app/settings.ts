@@ -4,13 +4,16 @@ export interface SignInProvider {
   readonly issuer: string;
   readonly jwksUrl: string;
   // Of the API's access tokens. It must differ from clientId, or an ID token would work as one.
+  // Each token for it gets the full access of its user, whatever its scope or client, so issue them
+  // only to clients that you fully trust.
   readonly audience: string;
   readonly clientId: string;
   readonly idTokenAlgorithm: string;
 }
 
 // The OpenID Connect provider that signs people in. Set it to null for an app with only public
-// actions: then there is no /auth route, no sign-in page and no secret to give.
+// actions: then there is no /auth route, no sign-in page and no secret to give. Another issuer needs a
+// migration of every account: docs/accounts.md.
 export const SIGN_IN: SignInProvider | null = {
   issuer: "https://auth.example.com/",
   jwksUrl: "https://auth.example.com/.well-known/jwks.json",
