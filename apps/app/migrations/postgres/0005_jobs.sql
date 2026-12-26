@@ -1,4 +1,4 @@
--- The trigger holds the moves of JOB_MOVES. test/contracts/job-store.ts compares the two.
+-- The trigger holds the moves of JOB_MOVES. test/contracts/job-database.ts compares the two.
 CREATE TABLE jobs (
   id text COLLATE "C" PRIMARY KEY,
   name text COLLATE "C" NOT NULL,

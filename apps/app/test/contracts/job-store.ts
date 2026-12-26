@@ -1,7 +1,6 @@
-import { Effect, Exit, type Layer, Option } from "effect";
+import { Effect, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { JOB_MOVES, JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import {
   type Claim,
   type Held,
@@ -11,11 +10,11 @@ import {
 } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 
-const NOW = 1_800_000_000_000;
+export const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
 const LEASE = 90_000;
 
-const job = (name: string, change: Partial<NewJob> = {}): NewJob => ({
+export const job = (name: string, change: Partial<NewJob> = {}): NewJob => ({
   id: newPublicId(),
   name,
   cause: crypto.randomUUID(),
@@ -29,7 +28,7 @@ const job = (name: string, change: Partial<NewJob> = {}): NewJob => ({
 });
 
 // Tests share a database, so each one uses a job name of its own, and room for all of them.
-const claimOf = (name: string, change: Partial<Claim> = {}): Claim => ({
+export const claimOf = (name: string, change: Partial<Claim> = {}): Claim => ({
   names: [name],
   fitsMs: 10 * MINUTE,
   maxRunning: 1_000,
@@ -38,51 +37,18 @@ const claimOf = (name: string, change: Partial<Claim> = {}): Claim => ({
   ...change,
 });
 
-const held = (claimed: Effect.Effect<Option.Option<Held>>): Effect.Effect<Held> =>
+export const held = (claimed: Effect.Effect<Option.Option<Held>>): Effect.Effect<Held> =>
   Effect.flatMap(claimed, (found) =>
     Option.isSome(found) ? Effect.succeed(found.value) : Effect.die(new Error("Nothing due")),
   );
 
-const runWith =
+export const runWith =
   (services: () => Layer.Layer<JobStore>) =>
   <A>(program: (store: JobStoreContract) => Effect.Effect<A>): Promise<A> =>
     Effect.runPromise(Effect.provide(JobStore.use(program), services()));
 
-// A way past the store, to see what the database itself refuses and keeps.
-export interface PlainSql {
-  readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
-  // How this database writes a time and a runner.
-  readonly now: string;
-  readonly runner: string;
-}
-
-// With the values that go with each status, so that only the status itself can be wrong.
-const valuesFor = (status: JobStatus, { now, runner }: PlainSql): string => {
-  const isEnded = status === "done" || status === "failed";
-
-  return [
-    ...(status === "running" ? [runner, now] : ["NULL", "NULL"]),
-    status === "failed" ? "'x'" : "NULL",
-    isEnded ? now : "NULL",
-  ].join(", ");
-};
-
-const takesNew = (plain: PlainSql, status: JobStatus): Promise<boolean> =>
-  plain
-    .run(
-      `INSERT INTO jobs (id, name, cause, input, run_after, created_at, status,
-         runner, lease_until, failure, finished_at)
-       VALUES ('${newPublicId()}', 'plain', '${status}', '{}', ${plain.now}, ${plain.now},
-         '${status}', ${valuesFor(status, plain)})`,
-    )
-    .then(
-      () => true,
-      () => false,
-    );
-
-// `services` is read late, because a real database is opened in beforeAll. `plain` is null where no
-// database holds the moves.
-export const jobStoreContract = (services: () => Layer.Layer<JobStore>, plain: PlainSql | null) =>
+// `services` is read late, because a real database is opened in beforeAll.
+export const jobStoreContract = (services: () => Layer.Layer<JobStore>) =>
   describe("job store", () => {
     const run = runWith(services);
 
@@ -317,65 +283,5 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>, plain: P
       );
 
       expect(seen).toEqual(["gone", undefined, undefined, null]);
-    });
-
-    if (plain === null) {
-      return;
-    }
-
-    it("has a database that takes a new job only as waiting", async () => {
-      const allowed = await Effect.runPromise(
-        Effect.filter(JobStatus.literals, (status) =>
-          Effect.promise(() => takesNew(plain, status)),
-        ),
-      );
-
-      expect(allowed).toEqual(["waiting"]);
-    });
-
-    it("has a database that refuses every other move", async () => {
-      const statuses = JobStatus.literals;
-
-      // The shortest way to each status.
-      const ways: Record<JobStatus, ReadonlyArray<JobStatus>> = {
-        waiting: [],
-        running: ["running"],
-        done: ["running", "done"],
-        failed: ["running", "failed"],
-      };
-
-      const isAllowed = (from: JobStatus, to: JobStatus) =>
-        Effect.gen(function* () {
-          const added = job(crypto.randomUUID());
-
-          const move = (status: JobStatus) =>
-            Effect.tryPromise(() =>
-              plain.run(
-                `UPDATE jobs SET status = '${status}', (runner, lease_until, failure, finished_at)
-                   = (${valuesFor(status, plain)}) WHERE id = '${added.id}'`,
-              ),
-            );
-
-          yield* JobStore.use((store) => store.add([added]));
-          yield* Effect.forEach(ways[from], move);
-
-          return Exit.isSuccess(yield* Effect.exit(move(to)));
-        });
-
-      // One after another, because not every local database can answer several failures at once.
-      const allowed = await Effect.runPromise(
-        Effect.forEach(statuses, (from) =>
-          Effect.map(
-            Effect.filter(statuses, (to) => isAllowed(from, to)),
-            (to) => [from, to] as const,
-          ),
-        ).pipe(Effect.provide(services())),
-      );
-
-      expect(Object.fromEntries(allowed)).toEqual(
-        Object.fromEntries(
-          statuses.map((from) => [from, statuses.filter((to) => JOB_MOVES[from].includes(to))]),
-        ),
-      );
     });
   });

@@ -240,6 +240,29 @@ describe("a mail job", () => {
     ]);
   });
 
+  it("goes to the reader of its own order, under a key of its own", async () => {
+    const resend = createFakeResend();
+    const readers = [ANA, EmailAddress.make("bob@reader.example")];
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const jobs = readers.map((to, order) =>
+          newMailJob(reportReady, mailTo({ to }), { cause: `order-${order}`, now: 0 }),
+        );
+
+        yield* JobStore.use((store) => store.add(jobs));
+        yield* runDueJobs([sendEmail], BUDGET);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(memoryJobStore(), emailThrough(resend.send), noWake, TestClock.layer()),
+        ),
+      ),
+    );
+
+    expect(resend.mails.map(({ mail }) => mail.to[0]).toSorted()).toEqual(readers);
+    expect(new Set(resend.mails.map(({ key }) => key)).size).toBe(2);
+  });
+
   it("that fails for good says so in the log, with nothing of the mail in a log or a span", async () => {
     const events = captureEvents();
     const rows: JobRows = new Map();

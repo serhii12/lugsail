@@ -6,6 +6,7 @@ import { postgresJobStore } from "../../src/server/business/jobs/internal/stores
 import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { jobDatabaseContract } from "../contracts/job-database.ts";
 import { jobStoreContract } from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
 import { postgresReportStore, REPORTS_TABLE } from "../support/postgres-reports.ts";
@@ -34,7 +35,11 @@ reportsContract(() =>
   Layer.merge(postgresJobStore, postgresReportStore).pipe(Layer.provide(client())),
 );
 
-jobStoreContract(() => postgresJobStore.pipe(Layer.provide(client())), {
+const jobStore = () => postgresJobStore.pipe(Layer.provide(client()));
+
+jobStoreContract(jobStore);
+
+jobDatabaseContract(jobStore, {
   run: (statement) => superuser.runPromise(SqlClient.use((sql) => sql.unsafe(statement))),
   now: "now()",
   runner: "gen_random_uuid()",
@@ -60,7 +65,7 @@ const claimWhileHeld = (rows: string, claims: ReadonlyArray<Claim>) =>
                 const run = Effect.runPromise(
                   JobStore.use((store) => store.claim(claim)).pipe(
                     Effect.ensuring(Effect.sync(() => ended.add(claim))),
-                    Effect.provide(postgresJobStore.pipe(Layer.provide(client()))),
+                    Effect.provide(jobStore()),
                   ),
                 );
 
@@ -82,39 +87,36 @@ const claimWhileHeld = (rows: string, claims: ReadonlyArray<Claim>) =>
       found: (await Promise.all(running)).map((held) => Option.getOrNull(held)?.id),
     }));
 
-describe("two claims at once on Postgres", () => {
-  // Long after every other test, so that no job of them still runs.
-  const now = 2_000_000_000_000;
+// Long after every other test, and a day apart, so that no job of another test still runs.
+const twoJobs = async (day: number) => {
+  const now = 2_000_000_000_000 + day * 86_400_000;
+  const name = crypto.randomUUID();
 
-  const twoJobs = async () => {
-    const name = crypto.randomUUID();
+  const job = (later: number) => ({
+    id: newPublicId(),
+    name,
+    cause: String(later),
+    input: "{}",
+    steps: [{ name: "ask", timeoutMs: 1_000 }],
+    now: now - 10 + later,
+  });
 
-    const job = (later: number) => ({
-      id: newPublicId(),
-      name,
-      cause: String(later),
-      input: "{}",
-      steps: [{ name: "ask", timeoutMs: 1_000 }],
-      now: now - 10 + later,
-    });
+  const [first, second] = [job(0), job(1)];
 
-    const [first, second] = [job(0), job(1)];
+  await Effect.runPromise(
+    JobStore.use((store) => store.add([first, second])).pipe(Effect.provide(jobStore())),
+  );
 
-    await Effect.runPromise(
-      JobStore.use((store) => store.add([first, second])).pipe(
-        Effect.provide(postgresJobStore.pipe(Layer.provide(client()))),
-      ),
-    );
-
-    return {
-      first,
-      second,
-      claim: (): Claim => ({ names: [name], fitsMs: 1_000, maxRunning: 1, now, anyDueBefore: 0 }),
-    };
+  return {
+    first,
+    second,
+    claim: (): Claim => ({ names: [name], fitsMs: 1_000, maxRunning: 1, now, anyDueBefore: 0 }),
   };
+};
 
+describe("two claims at once on Postgres", () => {
   it("count the free places one after the other", async () => {
-    const { first, claim } = await twoJobs();
+    const { first, claim } = await twoJobs(0);
 
     // The first claim took its job by then, and cannot finish.
     const { found } = await claimWhileHeld(`SELECT 1 FROM job_steps WHERE job_id = '${first.id}'`, [
@@ -123,5 +125,16 @@ describe("two claims at once on Postgres", () => {
     ]);
 
     expect(found).toEqual([first.id, undefined]);
+  });
+
+  it("do not wait for a job that another transaction holds", async () => {
+    const { first, second, claim } = await twoJobs(1);
+
+    const { found, endedWhileHeld } = await claimWhileHeld(
+      `SELECT 1 FROM jobs WHERE id = '${first.id}'`,
+      [claim()],
+    );
+
+    expect({ found, endedWhileHeld }).toEqual({ found: [second.id], endedWhileHeld: 1 });
   });
 });

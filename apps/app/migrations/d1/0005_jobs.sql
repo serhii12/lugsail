@@ -1,4 +1,4 @@
--- The triggers hold the moves of JOB_MOVES. test/contracts/job-store.ts compares the two.
+-- The triggers hold the moves of JOB_MOVES. test/contracts/job-database.ts compares the two.
 CREATE TABLE jobs ( -- allow: a job belongs to the row that caused it, and its id is the key
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

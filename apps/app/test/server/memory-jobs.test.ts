@@ -9,6 +9,6 @@ import { memoryReports } from "../support/reports.ts";
 const rows: JobRows = new Map();
 const reports = memoryReports();
 
-jobStoreContract(() => memoryJobStore(rows), null);
+jobStoreContract(() => memoryJobStore(rows));
 
 reportsContract(() => reports);
