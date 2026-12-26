@@ -7,8 +7,8 @@ import { action, noInput, type Refused } from "../action/action.ts";
 
 // Someone is in a tenant with one role, or not in it. Only two moves exist: add and remove. A role
 // never changes in between, so to give another one, remove the person and add them again.
-// The database refuses any other role, a change of role, and the removal of the last owner. Postgres
-// also refuses a new tenant with no owner. On D1 the app holds that, because it adds both at once.
+// The database refuses any other role, a change of role, and the removal of the last owner.
+// That a new tenant starts with an owner is up to the store, which adds both in one step.
 export const Role = Schema.Literals(["owner", "admin", "member"]);
 
 export type Role = typeof Role.Type;
