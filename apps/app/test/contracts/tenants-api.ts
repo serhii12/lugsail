@@ -185,6 +185,22 @@ export const tenantsApiContract = (database: () => Database) => {
       expect(await tenantsOf(ana)).toHaveLength(2);
     });
 
+    it("makes one tenant for requests at once with one key", async () => {
+      const { as, tenantsOf } = openApp(database());
+      const headers = { "idempotency-key": crypto.randomUUID() };
+
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          as(ana, "", { method: "POST", json: { name: "Acme" }, headers }, "token"),
+        ),
+      );
+
+      // The others came while the first one ran, or after it.
+      expect(statusesOf(responses)[0]).toBe(201);
+      expect(statusesOf(responses).filter((status) => ![201, 409].includes(status))).toEqual([]);
+      expect(await tenantsOf(ana)).toHaveLength(1);
+    });
+
     it("adds someone once for one key, also after they were removed", async () => {
       const { as, create, membersOf } = openApp(database(), forgetsKeys);
       const [acme, other] = [await create(ana), await create(ana, "Other")];

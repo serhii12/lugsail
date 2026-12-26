@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { TenantId, type TenantScope, type UserId } from "../../../../foundation/ids.ts";
-import { asUser, inTenant, lockTenant } from "../../../../foundation/postgres.ts";
+import { asUser, inTenant, inNewTenant, writeInTenant } from "../../../../foundation/postgres.ts";
 import { Refused } from "../../../action/action.ts";
 import { actions, Tenant, TenantStore } from "../../tenants.ts";
 import { whyNotRenamed } from "../policy.ts";
@@ -28,7 +28,7 @@ interface New {
 // True when it was made. False when the key or the personal workspace exists, and then the
 // transaction is undone.
 const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) =>
-  inTenant(
+  inNewTenant(
     { tenantId: id, userId },
     Effect.gen(function* () {
       const made = yield* sql`INSERT INTO tenants (id, name, personal_of)
@@ -76,11 +76,10 @@ const createTenant = (sql: SqlClient) =>
 
 const renameTenant = (sql: SqlClient) =>
   Effect.fnUntraced(function* (by: TenantScope, name: string, version: number) {
-    return yield* inTenant(
+    return yield* writeInTenant(
       by,
+      { allowed: actions.renameTenant.allowed, refuse: (code) => new Refused(code) },
       Effect.gen(function* () {
-        yield* lockTenant(by.tenantId);
-
         const [found] = yield* sql`${tenantsOf(sql, by.userId)} AND t.id = ${by.tenantId}`.pipe(
           Effect.flatMap(decodeTenants),
         );

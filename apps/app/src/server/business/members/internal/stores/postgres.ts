@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { TenantScope, UserId } from "../../../../foundation/ids.ts";
-import { asUser, inTenant, lockTenant } from "../../../../foundation/postgres.ts";
+import { asUser, inTenant, writeInTenant } from "../../../../foundation/postgres.ts";
 import { Refused } from "../../../action/action.ts";
 import { Member, MemberStore, Role } from "../../members.ts";
 import {
@@ -46,15 +46,14 @@ const addMember = (sql: SqlClient) =>
     const details = JSON.stringify(member);
     const rule = ruleToAdd(member.role);
 
-    // False when it wrote nothing, and then the transaction is undone.
-    const isAdded = yield* inTenant(
+    // False when it wrote nothing, and then the transaction is undone. Also for someone who may not
+    // add, because an earlier run of the same request may have added this person.
+    const isAdded = yield* writeInTenant(
       by,
+      { allowed: rule.allowed, refuse: () => "nothing-written" as const },
       Effect.gen(function* () {
-        yield* lockTenant(by.tenantId);
-
         const added = yield* sql`INSERT INTO members (tenant_id, user_id, role)
-          SELECT ${by.tenantId}::uuid, ${member.userId}, ${member.role}
-          WHERE ${roleIn(sql, by, by.userId)} IN ${sql.in(rule.allowed)}
+          VALUES (${by.tenantId}, ${member.userId}, ${member.role})
           ON CONFLICT DO NOTHING RETURNING role`;
 
         if (added.length === 0) {
@@ -98,11 +97,10 @@ const addMember = (sql: SqlClient) =>
 const takeOut =
   (sql: SqlClient) =>
   <Code extends string>(by: TenantScope, userId: UserId, { rule, whyNot }: Removal<Code>) =>
-    inTenant(
+    writeInTenant(
       by,
+      { allowed: rule.allowed, refuse: (code) => new Refused(code) },
       Effect.gen(function* () {
-        yield* lockTenant(by.tenantId);
-
         const [standing] = yield* sql`SELECT
             ${roleIn(sql, by, by.userId)} AS actor,
             ${roleIn(sql, by, userId)} AS role,

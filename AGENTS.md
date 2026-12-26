@@ -38,14 +38,13 @@ These rules apply to every change in this repository. Read them before you write
 4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
 5. Write the `audit_events` row in the same step as the change, and only when the change took effect. For an action with `once`, save its key in that row, so that a second run finds it. `test/contracts/tenants-api.ts` holds this for tenants and members.
 6. Let the database refuse a state that must not exist, with a constraint, a trigger or a missing right (review only).
-7. In a store write, check the role of the caller again, in the same step, against `allowed` of the action. The check of the gate is older. `test/contracts/tenants-access.ts` holds this for tenants and members.
-8. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+7. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
 
 <!-- only: postgres -->
 
 On Postgres:
 
-1. Run a step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that. Call `lockTenant` before a write that depends on another row, such as a role.
+1. Run a step with `oneStep`. For a tenant table, read in `inTenant` and change in `writeInTenant`, which checks the role again. Postgres refuses a write in `inTenant`. Do not rely on session state: the pool shares connections between requests. Never open one of them inside another transaction. They refuse that.
 2. Give a table with a `tenant_id` a forced policy on `app.tenant_id`. `test/server/postgres-tenants.test.ts` holds this. Read what a user has in all their tenants with `asUser`, and open it with a policy that holds only while no tenant is set.
 3. Do not wait for the network or a user inside a transaction.
 4. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
@@ -55,7 +54,7 @@ On Postgres:
 
 <!-- only: d1 -->
 
-On D1, write a step as one `batch`. It is the only transaction that D1 has. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. `test/server/d1-tenants.test.ts` holds this.
+On D1, write a step as one `batch`. It is the only transaction that D1 has. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. In a change, check the role of the caller again, against `allowed` of the action. `test/server/d1-tenants.test.ts` holds both.
 
 <!-- end -->
 

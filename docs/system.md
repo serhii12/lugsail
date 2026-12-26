@@ -16,7 +16,7 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 | `add_owner`     | Add someone to the tenant as an owner, which only an owner may do.                          | owner                | yes            | `not-found`, `forbidden`, `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
 | `remove_member` | Remove an admin or a member from the tenant, but never an owner.                            | owner, admin         | no             | `not-found`, `forbidden`, `is-owner`                                                                                       | `member.removed` |
 | `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.        | owner                | yes            | `not-found`, `forbidden`, `last-owner`, `personal-workspace`                                                               | `member.removed` |
-| `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | `not-found`, `is-owner`                                                                                                    | `member.left`    |
+| `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | `not-found`, `forbidden`                                                                                                   | `member.left`    |
 
 ## Tenants
 

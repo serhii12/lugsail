@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { cloneMigratedTemplate, dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl, superuserUrl } from "../../database/postgres/local.ts";
+import type { TenantId, TenantScope } from "../../src/server/foundation/ids.ts";
 
 export const createPostgres = async () => {
   const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
@@ -18,6 +21,22 @@ export const createPostgres = async () => {
     dispose: () => dropDatabase(name),
   };
 };
+
+// A transaction with the settings of a tenant scope and no check of its own, to see what the database
+// itself refuses. An empty tenant is what `asUser` sets.
+export const withSettings = <A, E, R>(
+  { tenantId, userId }: Omit<TenantScope, "tenantId"> & { readonly tenantId: TenantId | "" },
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient> =>
+  SqlClient.use((sql) =>
+    sql.withTransaction(
+      Effect.andThen(
+        sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+                   set_config('app.user_id', ${userId}, true)`,
+        program,
+      ),
+    ),
+  );
 
 export const asSuperuser = (url: string, statements: ReadonlyArray<string>): Promise<void> =>
   withConnection(url, (sql) =>

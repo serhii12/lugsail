@@ -24,6 +24,11 @@ export const postgresClient = (connectionString: string): Layer.Layer<SqlClient,
 // A timestamptz parameter from Unix milliseconds.
 export const timestamp = (milliseconds: number): Date => new Date(milliseconds);
 
+// Every transaction here names its level, because a host can set another default for the role. A
+// statement that waited for a lock must see what the other one wrote. At a higher level it would work
+// with old rows, or fail with 40001.
+const LEVEL = "ISOLATION LEVEL READ COMMITTED";
+
 // Runs the statements as one transaction in one round trip. Returns the rows of each.
 export const oneStep = (
   sql: SqlClient,
@@ -31,19 +36,20 @@ export const oneStep = (
 ): Effect.Effect<ReadonlyArray<ReadonlyArray<object>>, SqlError> =>
   sql
     .batch([
+      // Postgres sees that the batch is a transaction when its first statement ends, and takes a level
+      // only before the first query. SHOW is not a query, so it can come first.
+      sql`SHOW transaction_isolation`,
+      sql.unsafe(`SET TRANSACTION ${LEVEL}`),
       // Local to the transaction. A session setting would leak to the next user of the connection.
       sql`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
       ...statements,
     ])
-    .pipe(Effect.map(([, ...results]) => results));
-
-// Named, because a host can set another default. A statement that waited for a lock must see what the
-// other one wrote. At a higher level it would work with old rows, or fail with 40001.
-const BEGIN = "BEGIN ISOLATION LEVEL READ COMMITTED";
+    .pipe(Effect.map(([, , , ...results]) => results));
 
 // Never inside another transaction. There it would be a savepoint, and Postgres keeps these
 // settings when a savepoint ends, so the rest of the outer transaction would run in this scope.
 const inScope = <A, E, R>(
+  access: "READ ONLY" | "READ WRITE",
   tenantId: TenantId | "",
   userId: UserId,
   program: Effect.Effect<A, E, R>,
@@ -53,7 +59,7 @@ const inScope = <A, E, R>(
       Option.isSome(open)
         ? Effect.die(
             new Error(
-              "inTenant cannot run inside a transaction. Finish that transaction first, or do the work in the scope that is already open.",
+              "A tenant scope cannot run inside a transaction. Finish that transaction first, or do the work in the scope that is already open.",
             ),
           )
         : sql
@@ -65,30 +71,87 @@ const inScope = <A, E, R>(
                 program,
               ),
             )
-            .pipe(Effect.provideService(BeginTransaction, BEGIN)),
+            .pipe(Effect.provideService(BeginTransaction, `BEGIN ${LEVEL}, ${access}`)),
     ),
   );
 
-// Runs the program in one transaction that can see only this tenant's rows. After the
-// transaction the setting is an empty string, so a policy must compare with
+// Reads in one transaction that can see only this tenant's rows. Postgres refuses a write in it. After
+// the transaction the setting is an empty string, so a policy must compare with
 // nullif(current_setting('app.tenant_id', true), '').
 export const inTenant = <A, E, R>(
   { tenantId, userId }: TenantScope,
   program: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope(tenantId, userId, program);
+): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("READ ONLY", tenantId, userId, program);
 
-// Makes the changes of one tenant wait for each other. Run it first and on its own in `inTenant`: the
-// next statement then sees what the others did, such as who still has which role.
-export const lockTenant = (tenantId: TenantId): Effect.Effect<void, SqlError, SqlClient> =>
-  SqlClient.use((sql) =>
-    Effect.asVoid(sql`SELECT 1 FROM tenants WHERE id = ${tenantId} FOR NO KEY UPDATE`),
-  );
-
-// The same as `inTenant` with no tenant. It can only read, and only what a policy opens to this user.
+// The same with no tenant. It sees only what a policy opens to this user.
 export const asUser = <A, E, R>(
   userId: UserId,
   program: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("", userId, program);
+): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("READ ONLY", "", userId, program);
+
+const decodeRoles = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ role: Schema.String })),
+);
+
+interface Writers<Denied> {
+  // `allowed` of the action.
+  readonly allowed: ReadonlyArray<string>;
+  // Makes the failure for someone who is not in the tenant, or whose role is not allowed.
+  readonly refuse: (code: "not-found" | "forbidden") => Denied;
+}
+
+// Changes a tenant in one transaction. The changes of one tenant wait for each other, and only then is
+// the role of the one who acts read. So it is never the role from before a removal that was still
+// running, and no other change made here can take it away until this transaction ends. Someone who may
+// not write is refused, and the program does not start.
+export const writeInTenant = <A, E, R, Denied>(
+  { tenantId, userId }: TenantScope,
+  { allowed, refuse }: Writers<Denied>,
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | Denied | SqlError, R | SqlClient> =>
+  inScope(
+    "READ WRITE",
+    tenantId,
+    userId,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient;
+
+      const [, rows] = yield* sql.batch([
+        sql`SELECT 1 FROM tenants WHERE id = ${tenantId} FOR NO KEY UPDATE`,
+        // Apart from the lock, so that it sees what the others did until now.
+        sql`SELECT role FROM members WHERE tenant_id = ${tenantId} AND user_id = ${userId}`,
+      ]);
+
+      const [member] = yield* Effect.orDie(decodeRoles(rows));
+
+      if (member === undefined) {
+        return yield* Effect.fail(refuse("not-found"));
+      }
+
+      return allowed.includes(member.role)
+        ? yield* program
+        : yield* Effect.fail(refuse("forbidden"));
+    }),
+  );
+
+// Makes a tenant that does not exist yet, so nobody has a role in it. Never a way around the check of
+// `writeInTenant`: it refuses a tenant that is there.
+export const inNewTenant = <A, E, R>(
+  { tenantId, userId }: TenantScope,
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient> =>
+  inScope(
+    "READ WRITE",
+    tenantId,
+    userId,
+    SqlClient.use((sql) =>
+      Effect.flatMap(sql`SELECT 1 FROM tenants WHERE id = ${tenantId}`, (found) =>
+        found.length === 0
+          ? program
+          : Effect.die(new Error("This tenant exists. Change it with writeInTenant.")),
+      ),
+    ),
+  );
 
 const RoleRisks = Schema.Struct({
   // Skips row-level security.
