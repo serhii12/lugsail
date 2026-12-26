@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
@@ -198,6 +199,17 @@ describe("a template that is not clean", () => {
     expect(output).toContain("docs/linked.md is a link");
     expect(readdirSync(dirname(linked))).toEqual(["template"]);
   });
+});
+
+it("does not write the index of Git when a file only has a new date", () => {
+  const touched = cloneTemplate();
+
+  utimesSync(join(touched, "AGENTS.md"), 1, 1);
+
+  const before = snapshot(touched);
+
+  expect(runInit(touched, ["acme", "--db", "d1", "--dry-run"])).toMatchObject({ status: 0 });
+  expect(snapshot(touched)).toEqual(before);
 });
 
 it("reads the repo of the template when a Git hook names another one", () => {
