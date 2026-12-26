@@ -48,6 +48,8 @@ Mails are in English. The text is in `messages/en.json`, and every other languag
 2. In a job, spread `mailSteps` last. `write_mail` returns `email.write(kind, { to, values, path })`, and `send_mail` returns `email.send(made("write_mail"), key)`.
 3. For a mail with no other work, give `newMailJob(kind, mail, { cause, now })` to `startJob`.
 
+The sender is the name of the product, `app.name` in the messages, with the address in `EMAIL`. A text that needs the support address gets it as a value, from `SUPPORT_EMAIL` in `settings.ts`.
+
 `path` is an address in this app, such as `/r?id=<id>`. Put the link in the mail, never the result itself.
 
 Locally, no mail leaves the machine. See it at http://localhost:5173/__e2e/mail. In production, set `EMAIL` in `settings.ts`, as `docs/deploy.md` says. Resend keeps the history, and shows bounces and complaints in its dashboard. The app does not hear about them.

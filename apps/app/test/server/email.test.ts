@@ -4,6 +4,7 @@ import { Effect, Layer, Option, Schema, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import en from "../../messages/en.json" with { type: "json" };
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
 import type { FetchInit } from "../../src/server/app/oidc.ts";
 import {
@@ -46,9 +47,10 @@ const mailTo = (change: Partial<Mail<typeof reportReady>> = {}): Mail<typeof rep
 
 type Send = (url: string, init: FetchInit) => Promise<Response>;
 
-const emailThrough = (request: Send) =>
+const emailThrough = (request: Send, replyTo: string | null = null) =>
   emailLayer({
-    from: "Harbor <hello@mail.harbor.example>",
+    from: "hello@mail.harbor.example",
+    replyTo,
     origin: APP_ORIGIN,
     apiKey: "re_marked",
     request,
@@ -99,6 +101,42 @@ describe("a mail", () => {
       expect(Schema.is(EmailAddress)(address)).toBe(false);
     },
   );
+});
+
+describe("the addresses of a mail", () => {
+  it.each([
+    ["no reply address when the app has none", null, {}],
+    ["the reply address of the app", "help@harbor.example", { reply_to: "help@harbor.example" }],
+  ])("have the name of the product, and %s", async (_name, replyTo, expected) => {
+    const bodies: string[] = [];
+
+    const keep: Send = async (_url, init) => {
+      bodies.push(await new Response(init.body).text());
+
+      return Response.json({ id: "1" });
+    };
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const mails = yield* Email;
+
+        yield* mails.send(yield* mails.write(reportReady, mailTo()), "key");
+      }).pipe(Effect.provide(emailThrough(keep, replyTo))),
+    );
+
+    const {
+      subject: _subject,
+      text: _text,
+      html: _html,
+      ...addresses
+    } = JSON.parse(bodies[0] ?? "");
+
+    expect(addresses).toEqual({
+      from: `${en.app.name} <hello@mail.harbor.example>`,
+      to: [ANA],
+      ...expected,
+    });
+  });
 });
 
 const at22 = Date.UTC(2026, 11, 26, 22);

@@ -164,6 +164,7 @@ describe("route inventory", () => {
 
     const sample = emailLayer({
       from: "a@b.example",
+      replyTo: null,
       origin: "https://b.example",
       apiKey: "",
       request: () => Promise.reject(new Error("Nothing is sent")),

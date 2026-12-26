@@ -169,21 +169,32 @@ export const missingValues = (
       : [],
   );
 
-// An app that writes mail and cannot send it fails in the background, where nobody looks.
-export const emailProblems = (
-  email: { readonly from: string } | null,
-  mails: ReadonlyArray<string>,
-): ReadonlyArray<string> => {
-  if (email === null) {
-    return mails.length === 0
-      ? []
-      : [`The app sends mail (${mails.join(", ")}), but EMAIL in settings.ts is null.`];
-  }
-
-  const domain = /^(?:[^<>]+<[^\s<>@]+@([^\s<>@]+)>|[^\s<>@]+@([^\s<>@]+))$/u.exec(email.from);
-  const host = domain?.[1] ?? domain?.[2] ?? "";
+const addressProblems = (setting: string, address: string): ReadonlyArray<string> => {
+  const host = /^[^\s@,;:<>"]+@([^\s@,;:<>"]+)$/u.exec(address)?.[1] ?? "";
 
   return host.includes(".") && isHostname(host)
-    ? placeholderProblems({ "EMAIL.from": email.from })
-    : ["EMAIL.from in settings.ts must be an address, such as Harbor <hello@mail.harbor.example>."];
+    ? placeholderProblems({ [setting]: address })
+    : [
+        `${setting} in settings.ts must be one address and no name, such as hello@mail.harbor.example.`,
+      ];
 };
+
+interface Addresses {
+  readonly email: { readonly from: string; readonly replyTo: string | null } | null;
+  readonly support: string | null;
+}
+
+// An app that writes mail and cannot send it fails in the background, where nobody looks.
+export const emailProblems = (
+  { email, support }: Addresses,
+  mails: ReadonlyArray<string>,
+): ReadonlyArray<string> => [
+  ...(email === null && mails.length > 0
+    ? [`The app sends mail (${mails.join(", ")}), but EMAIL in settings.ts is null.`]
+    : []),
+  ...(email === null ? [] : addressProblems("EMAIL.from", email.from)),
+  ...(email === null || email.replyTo === null
+    ? []
+    : addressProblems("EMAIL.replyTo", email.replyTo)),
+  ...(support === null ? [] : addressProblems("SUPPORT_EMAIL", support)),
+];

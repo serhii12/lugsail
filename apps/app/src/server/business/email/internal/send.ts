@@ -49,7 +49,7 @@ const unreachable = () => new StepFailed({ outcome: "retry", code: "mail-unreach
 
 export const sendMail = (
   { apiKey, request }: { readonly apiKey: string; readonly request: SendRequest },
-  { to, ...mail }: Written,
+  { to, replyTo, ...mail }: Written,
   key: string,
 ): Effect.Effect<void, StepFailed> =>
   Effect.gen(function* () {
@@ -62,7 +62,11 @@ export const sendMail = (
             "content-type": "application/json",
             "idempotency-key": key,
           },
-          body: JSON.stringify({ ...mail, to: [to] }),
+          body: JSON.stringify({
+            ...mail,
+            to: [to],
+            ...(replyTo !== null && { reply_to: replyTo }),
+          }),
           redirect: "manual",
           signal,
         }).then((response) =>

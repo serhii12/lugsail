@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
-import { EMAIL } from "../settings.ts";
+import { EMAIL, SUPPORT_EMAIL } from "../settings.ts";
 import { declaredEmails } from "../src/server/business/email/email.ts";
 import { checkHostname } from "./deploy-hostname.ts";
 import { emailProblems, missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
@@ -23,7 +23,7 @@ await Promise.all(
 
 const problems = [
   ...settingProblems(worker),
-  ...emailProblems(EMAIL, [...declaredEmails().keys()]),
+  ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

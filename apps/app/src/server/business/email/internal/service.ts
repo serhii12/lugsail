@@ -6,8 +6,11 @@ import { sendMail, type SendRequest } from "./send.ts";
 import { writeMail } from "./write.ts";
 
 export interface EmailSettings {
-  // Such as Harbor <hello@mail.harbor.example>, on a domain that Resend verified.
+  // Such as hello@mail.harbor.example, on a domain that Resend verified. The name in front of it is the
+  // name of the product, from the message files.
   readonly from: string;
+  // Where an answer goes. Null leaves it at `from`.
+  readonly replyTo: string | null;
   // Where the links go.
   readonly origin: string;
   readonly apiKey: string;

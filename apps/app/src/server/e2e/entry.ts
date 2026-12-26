@@ -60,7 +60,7 @@ const resend = createFakeResend();
 
 const host = {
   services: liveServices,
-  email: resendEmail(EMAIL ?? { from: "Local app <hello@mail.example.com>" }, resend.send),
+  email: resendEmail(EMAIL ?? { from: "hello@mail.example.com", replyTo: null }, resend.send),
   tracing: cloudflareTracing(tracing),
 };
 

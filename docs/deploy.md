@@ -113,7 +113,9 @@ Only for an app that sends mail. `deploy:check` refuses an app that declares a m
 
 1. In [Resend](https://resend.com/docs/dashboard/domains/introduction), add a subdomain such as `mail.<your-domain>`, not the domain itself. A problem with mail then does not hurt the main domain. Add the DNS records that it shows. Each subdomain is added on its own.
 2. Create an API key with **Sending access** only, for that domain.
-3. In `apps/app/settings.ts`, set `EMAIL` to `{ from: "<Name> <hello@mail.<your-domain>>" }`, and add the key as `RESEND_API_KEY` in step 5.
+3. In `apps/app/settings.ts`, set `from` of `EMAIL` to an address on that subdomain, such as `hello@mail.<your-domain>`. The name in front of it is `app.name` from `messages/en.json`.
+4. Set `replyTo` to an inbox that a person reads, such as `SUPPORT_EMAIL`, or to `null`. With `null`, an answer goes to `from`, where nobody may read it.
+5. Add the key as `RESEND_API_KEY` in step 5 below.
 
 The free plan sends 100 mails a day and 3,000 a month. At that limit Resend refuses, and the app tries again after midnight UTC.
 

@@ -47,6 +47,7 @@ export type Mail<K extends EmailKind = EmailKind> = {
 // A finished mail: all that the reader gets. The output of a step, so a retry sends the same bytes.
 export const Written = Schema.Struct({
   from: Schema.String,
+  replyTo: Schema.NullOr(Schema.String),
   to: Schema.String,
   subject: Schema.String,
   text: Schema.String,

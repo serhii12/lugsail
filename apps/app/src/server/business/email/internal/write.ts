@@ -7,6 +7,7 @@ import { textOf } from "./text.ts";
 
 interface Address {
   readonly from: string;
+  readonly replyTo: string | null;
   readonly origin: string;
 }
 
@@ -28,6 +29,10 @@ const ESCAPES: ReadonlyMap<string, string> = new Map([
 const escaped = (text: string): string =>
   text.replaceAll(/[&<>"']/gu, (character) => ESCAPES.get(character) ?? "");
 
+// Quotes for a name such as "Harbor, Inc.", where a comma would start a second address.
+const displayName = (name: string): string =>
+  /^[\p{L}\p{N} '&-]+$/u.test(name) ? name : JSON.stringify(name);
+
 // A path such as //other.example would leave the app.
 const addressIn = (origin: string, path: string): Effect.Effect<string, StepFailed> => {
   const url = URL.canParse(path, origin) ? new URL(path, origin) : null;
@@ -38,7 +43,7 @@ const addressIn = (origin: string, path: string): Effect.Effect<string, StepFail
 };
 
 export const writeMail = (
-  { from, origin }: Address,
+  { from, replyTo, origin }: Address,
   { subject, paragraphs, link }: EmailKind,
   { to, values, path }: AnyMail,
 ): Effect.Effect<Written, StepFailed> =>
@@ -56,7 +61,8 @@ export const writeMail = (
     ];
 
     return {
-      from,
+      from: `${displayName(catalog.messages.app.name)} <${from}>`,
+      replyTo,
       to,
       subject: title,
       text: [...lines, ...(button === null ? [] : [`${button}: ${href}`])].join("\n\n"),
