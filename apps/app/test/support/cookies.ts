@@ -8,8 +8,12 @@ export const cookieJar = () => {
   const values = new Map<string, string>();
 
   return {
-    // Reads every Set-Cookie header. An expired cookie (Max-Age=0) is removed.
+    // Reads Clear-Site-Data and every Set-Cookie header. An expired cookie (Max-Age=0) is removed.
     store: (response: Response) => {
+      if (/"(?:cookies|\*)"/u.test(response.headers.get("clear-site-data") ?? "")) {
+        values.clear();
+      }
+
       for (const header of response.headers.getSetCookie()) {
         const [pair = ""] = header.split(";");
         const separator = pair.indexOf("=");

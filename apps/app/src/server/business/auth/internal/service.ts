@@ -4,6 +4,7 @@ import { randomToken, sha256Hex } from "../../../foundation/crypto.ts";
 import {
   Auth,
   type AuthContract,
+  type Browser,
   LoginExpired,
   type Principal,
   SESSION_POLICY,
@@ -13,6 +14,13 @@ import {
 } from "../auth.ts";
 
 const hashOf = (token: string) => Effect.promise(() => sha256Hex(token));
+
+const hashesOf = Effect.fnUntraced(function* ({ sessionToken, ids }: Browser) {
+  return {
+    sessionHash: sessionToken === undefined ? null : yield* hashOf(sessionToken),
+    idHashes: yield* Effect.forEach(ids, hashOf),
+  };
+});
 
 const isExpired = (session: SessionRecord, now: number): boolean =>
   now - session.lastSeenAt >= SESSION_POLICY.idleTimeout ||
@@ -51,8 +59,8 @@ const logins = (
 
 const sessions = (
   store: SessionStoreContract,
-): Pick<AuthContract, "startSession" | "resolveSession" | "endSession"> => ({
-  startSession: Effect.fn("auth.startSession")(function* (principal, previousToken) {
+): Pick<AuthContract, "startSession" | "resolveSession" | "endSessions"> => ({
+  startSession: Effect.fn("auth.startSession")(function* (principal, browser) {
     const now = yield* Clock.currentTimeMillis;
     const token = randomToken();
 
@@ -63,7 +71,7 @@ const sessions = (
       lastSeenAt: now,
     };
 
-    yield* store.insert(session, previousToken === undefined ? null : yield* hashOf(previousToken));
+    yield* store.insert(session, yield* hashesOf(browser));
 
     return token;
   }),
@@ -90,8 +98,8 @@ const sessions = (
     return Option.some<Principal>({ userId: found.value.userId });
   }),
 
-  endSession: Effect.fn("auth.endSession")(function* (token) {
-    yield* store.remove(yield* hashOf(token));
+  endSessions: Effect.fn("auth.endSessions")(function* (browser) {
+    yield* store.removeAll(yield* hashesOf(browser));
   }),
 });
 

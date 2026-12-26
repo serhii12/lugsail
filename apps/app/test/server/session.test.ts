@@ -96,6 +96,40 @@ describe("sign-in redirect", () => {
   });
 });
 
+describe("a start of a sign-in", () => {
+  it.each(["image", "iframe", "empty"])("is refused inside another page (%s)", async (dest) => {
+    const { visit, jar } = browser();
+    const response = await visit("/auth/login", { headers: { "sec-fetch-dest": dest } });
+
+    expect(response.status).toBe(403);
+    expect(jar.header()).toBe("");
+  });
+
+  it("works from a link on another site", async () => {
+    const response = await browser().visit("/auth/login", {
+      headers: { "sec-fetch-dest": "document", "sec-fetch-site": "cross-site" },
+    });
+
+    expect(response.status).toBe(302);
+  });
+});
+
+// Hono reads these names, and throws when it has to write them.
+describe("a cookie name that this app never makes", () => {
+  it.each([
+    [
+      "/auth/login",
+      Array.from({ length: 10 }, (_, index) => `${LOGIN}_@${index}=1`).join("; "),
+      /^https:\/\/idp\.test\//u,
+    ],
+    ["/auth/callback?state=@", `${LOGIN}_@=1`, /^\/signin\?error=failed$/u],
+  ])("does not break %s", async (path, cookie, location) => {
+    const response = await browser().visit(path, { headers: { cookie } });
+
+    expect(response.headers.get("location")).toMatch(location);
+  });
+});
+
 describe("callback", () => {
   it("starts a session and returns to the page the user asked for", async () => {
     const { visit, signIn } = browser();
@@ -125,19 +159,33 @@ describe("callback", () => {
   });
 
   it("refuses a replayed callback", async () => {
+    const { visit, idp, jar } = browser();
+    const login = await visit("/auth/login");
+    const back = idp.approve(new URL(login.headers.get("location") ?? ""), "ana");
+    const cookie = jar.header();
+    const callback = await visit(`${back.pathname}${back.search}`);
+
+    // The browser forgets the attempt. A copy of its cookies does not help either.
+    expect(jar.header()).not.toContain(LOGIN);
+    expect(callback.headers.get("location")).toBe("/");
+
+    const replay = await visit(`${back.pathname}${back.search}`, { headers: { cookie } });
+
+    expect(replay.headers.get("location")).toBe("/signin?error=expired");
+  });
+
+  // Without the ID, sign-out could not find the other sessions of this browser.
+  it("refuses a browser that lost its ID", async () => {
     const { visit, idp } = browser();
     const login = await visit("/auth/login");
     const back = idp.approve(new URL(login.headers.get("location") ?? ""), "ana");
-    const loginCookie = setCookieFor(login, LOGIN).split(";")[0] ?? "";
 
-    await visit(`${back.pathname}${back.search}`);
-
-    // Same state, same cookie, a second time.
-    const replay = await visit(`${back.pathname}${back.search}`, {
-      headers: { cookie: loginCookie },
+    const callback = await visit(`${back.pathname}${back.search}`, {
+      headers: { cookie: setCookieFor(login, LOGIN).split(";")[0] ?? "" },
     });
 
-    expect(replay.headers.get("location")).toBe("/signin?error=expired");
+    expect(callback.headers.get("location")).toBe("/signin?error=failed");
+    expect(setCookieFor(callback, SESSION)).toBe("");
   });
 
   it("refuses a code that the IdP rejects", async () => {
@@ -196,12 +244,13 @@ describe("sign-in in two tabs", () => {
   // Browsers keep about 50 cookies for a site, and may drop the session when there are more.
   it("forgets the oldest ones that nobody finished, so at most ten stay", async () => {
     const { visit } = browser();
-    const open = Array.from({ length: 12 }, (_, index) => `${LOGIN}_${index}=${index}`);
+    const names = Array.from({ length: 12 }, (_, i) => `${LOGIN}_${String(i).padStart(43, "a")}`);
+    const open = names.map((name, index) => `${name}=${index}`);
     const login = await visit("/auth/login", { headers: { cookie: open.join("; ") } });
     const forgotten = login.headers.getSetCookie().filter((cookie) => /max-age=0/iu.test(cookie));
 
     expect(new Set(forgotten.map((cookie) => cookie.split("=")[0]))).toEqual(
-      new Set([0, 1, 2].map((index) => `${LOGIN}_${index}`)),
+      new Set(names.slice(0, 3)),
     );
   });
 });
@@ -283,12 +332,24 @@ describe("session cookie on the API", () => {
     const logout = await visit("/auth/logout", signOutFrom("ana"));
 
     expect(logout.status).toBe(303);
-    expect(logout.headers.get("clear-site-data")).toBe('"cookies", "storage"');
+    expect(logout.headers.get("clear-site-data")).toBe('"storage"');
 
     // A stolen copy of the old cookie is now worthless.
     const reuse = await visit("/api/v1/me", { headers: { cookie: cookieBeforeLogout } });
 
     expect(reuse.status).toBe(401);
+  });
+
+  it("leaves a sign-in that is open in another tab", async () => {
+    const { visit, signIn, openTab, jar } = browser();
+
+    await signIn("ana");
+
+    const finish = await openTab("/one");
+
+    await visit("/auth/logout", signOutFrom("ana"));
+    expect(jar.has(SESSION)).toBe(false);
+    expect(await finish("ana")).toBe("/one");
   });
 
   it.each([["raj"], [undefined]])("leaves the session alone for a page of %s", async (user) => {

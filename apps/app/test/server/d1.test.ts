@@ -1,11 +1,13 @@
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { liveServices } from "../../database/d1/composition.ts";
 import { applyMigrations } from "../../database/d1/migrations.ts";
 import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
 import { sessionStoreContract } from "../contracts/session-store.ts";
+import { signInRaceContract } from "../contracts/sign-in-races.ts";
 import { createD1, tablesWithoutScope } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
@@ -19,6 +21,8 @@ afterAll(async () => {
 });
 
 sessionStoreContract(() => d1SessionStore(database.db));
+
+signInRaceContract(() => () => liveServices({ DB: database.db }));
 
 idempotencyStoreContract(() => d1IdempotencyStore(database.db));
 
@@ -44,6 +48,7 @@ describe("migrations", () => {
       "0001_init.sql",
       "0002_idempotency_answer.sql",
       "0003_tenants.sql",
+      "0004_browser_sessions.sql",
       "9999_probe.sql",
     ]);
   });

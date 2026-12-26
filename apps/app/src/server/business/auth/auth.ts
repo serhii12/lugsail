@@ -46,25 +46,38 @@ export const SESSION_POLICY = {
   idleTimeout: 8 * HOUR,
   // A session ends this long after sign-in, used or not.
   absoluteTimeout: 7 * 24 * HOUR,
+  // A browser keeps its ID this long after it last began a sign-in: longer than any session it gets.
+  browserLifetime: 8 * 24 * HOUR,
   // A session records its last use at most once in this time.
   touchInterval: 10 * MINUTE,
 } as const;
+
+// What a browser sends about itself. After two first sign-ins at once it has two IDs, oldest first.
+export interface Browser {
+  readonly sessionToken: string | undefined;
+  readonly ids: ReadonlyArray<string>;
+}
 
 export interface AuthContract {
   readonly beginLogin: (returnTo: string) => Effect.Effect<LoginAttempt>;
   // Works once for each attempt.
   readonly completeLogin: (state: string) => Effect.Effect<LoginAttempt, LoginExpired>;
-  // Returns the token for the cookie. Ends the session that this browser had before.
-  readonly startSession: (
-    principal: Principal,
-    previousToken: string | undefined,
-  ) => Effect.Effect<string>;
+  // Returns the token for the cookie. Ends every other session of this browser, also one that starts
+  // at the same moment.
+  readonly startSession: (principal: Principal, browser: Browser) => Effect.Effect<string>;
   // Finds who a token belongs to, and keeps that session alive.
   readonly resolveSession: (token: string) => Effect.Effect<Option.Option<Principal>>;
-  readonly endSession: (token: string) => Effect.Effect<void>;
+  // Ends every session that this browser ever got, also one whose cookie it lost.
+  readonly endSessions: (browser: Browser) => Effect.Effect<void>;
 }
 
 export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
+
+// The same as `Browser`, as hashes.
+export interface BrowserHashes {
+  readonly sessionHash: string | null;
+  readonly idHashes: ReadonlyArray<string>;
+}
 
 // Where sessions and unfinished sign-ins are kept. Each method is one atomic step.
 export interface SessionStoreContract {
@@ -72,12 +85,13 @@ export interface SessionStoreContract {
   readonly saveAttempt: (attempt: LoginAttempt, now: number) => Effect.Effect<void>;
   // Removes the attempt and returns it, so a second call finds nothing.
   readonly takeAttempt: (state: string) => Effect.Effect<Option.Option<LoginAttempt>>;
-  // Also removes the session that this one replaces.
-  readonly insert: (session: SessionRecord, replacesIdHash: string | null) => Effect.Effect<void>;
+  // Also removes the other sessions of this browser. Keeps the new one under the first ID, and one ID
+  // never has two sessions.
+  readonly insert: (session: SessionRecord, browser: BrowserHashes) => Effect.Effect<void>;
   readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
   // Records a use. An earlier time than the saved one changes nothing.
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
-  readonly remove: (idHash: string) => Effect.Effect<void>;
+  readonly removeAll: (browser: BrowserHashes) => Effect.Effect<void>;
   // Removes the session only if nobody used it after `lastSeenAt`.
   readonly removeUnused: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
 }
