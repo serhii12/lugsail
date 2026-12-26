@@ -1,4 +1,4 @@
 {
-  "packages": ["miniflare"],
+  "packages": [],
   "inWorker": ["d1.sessions.find", "d1.idempotency_keys.claim", ".prepare("]
 }

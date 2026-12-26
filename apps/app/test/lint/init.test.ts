@@ -23,13 +23,12 @@ const DATABASES: ReadonlyArray<Database> = ["postgres", "d1"];
 
 // Written on its own, so it does not share the blind spots of the script.
 const WORDS: Record<Database, RegExp> = {
-  d1: /\bd1\b|\bd1_|d1database|miniflare|sqlite/iu,
+  d1: /\bd1\b|\bd1_|d1database|sqlite/iu,
   postgres:
     /postgres|\bpg\b|\bpg_|sql-pg|psql|pgbouncer|hyperdrive|pooler|docker compose|compose\.yaml|database_owner|planetscale|supabase|\bneon\b|bypassrls|row[ -]level|intenant|onestep/iu,
 };
 
 const ALLOWED: ReadonlyArray<readonly [path: RegExp, line: RegExp, reason: string]> = [
-  [/^pnpm-lock\.yaml$/u, /miniflare/u, "The Cloudflare Vite plugin needs it for every project."],
   [
     /\/(?:migration-rules(?:\.test)?|sql-statements)\.ts$/u,
     /row(?:\\s\+| )level|SQLite trigger/iu,

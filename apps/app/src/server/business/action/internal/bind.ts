@@ -6,6 +6,7 @@ import { admit, type Admitted, type CallerFor, checkBots } from "./gate.ts";
 import { once } from "./once.ts";
 import type { Refused } from "./refused.ts";
 import { checkRules } from "./rules.ts";
+import { traced } from "./traced.ts";
 
 type Actions = Readonly<Record<string, Action>>;
 
@@ -89,7 +90,7 @@ const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
 });
 
 export const start = <A extends Action, R>(ready: Ready<A, R>, call: Call, input: Schema.Json) =>
-  ready[START](call, input);
+  traced(ready.action, call, ready[START](call, input));
 
 // The first signature keeps the types of each action. The body needs only what they share.
 export function bind<As extends Actions, Rs extends Runs<As>>(

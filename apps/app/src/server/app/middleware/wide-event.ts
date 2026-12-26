@@ -3,7 +3,9 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 
+import { attempt } from "../../foundation/guard.ts";
 import { createWideEvent, emit } from "../../foundation/telemetry.ts";
+import type { HostTracing } from "../../foundation/tracing.ts";
 import type { AppEnv } from "../env.ts";
 import { middleware } from "./known.ts";
 
@@ -19,7 +21,7 @@ const traceIdOf = (header: string | undefined): string | null =>
 const routeOf = (c: Context<AppEnv>): string | null =>
   matchedRoutes(c).findLast((route) => route.method !== "ALL")?.path ?? null;
 
-export const wideEvent = (): MiddlewareHandler<AppEnv> =>
+export const wideEvent = (tracing: HostTracing | null = null): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
     const started = Date.now();
     const requestId = c.req.header("cf-ray") ?? crypto.randomUUID();
@@ -30,6 +32,10 @@ export const wideEvent = (): MiddlewareHandler<AppEnv> =>
       version: c.env.VERSION.id,
       trace_id: traceIdOf(c.req.header("traceparent")),
     });
+
+    if (tracing !== null) {
+      event.set("host_trace_id", attempt(() => tracing.traceId()) ?? null);
+    }
 
     c.set("requestId", requestId);
     c.set("event", event);

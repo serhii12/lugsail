@@ -22,3 +22,10 @@ export const SIGN_IN: SignInProvider | null = {
 // Cloudflare Turnstile in front of public actions that cost money. It needs TURNSTILE_SECRET_KEY,
 // and its widget on the page that calls them.
 export const BOT_CHECK: boolean = false;
+
+// Sends a copy to any tool that takes OpenTelemetry. Each name is a destination that you made in the
+// Cloudflare dashboard. Null sends nothing.
+export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<string> | null>> = {
+  traces: null,
+  logs: null,
+};

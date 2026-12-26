@@ -1,3 +1,4 @@
+import { tracing } from "cloudflare:workers";
 import { Redacted } from "effect";
 import type { ExecutionContext } from "hono";
 
@@ -13,6 +14,7 @@ import { createApp } from "../app/app.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
+import { cloudflareTracing } from "../foundation/cloudflare-tracing.ts";
 import { createFakeIdp } from "./fake-idp.ts";
 import { workerText } from "./text.ts";
 
@@ -50,6 +52,7 @@ const app = createApp({
   signIn:
     SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
   botCheck: null,
+  tracing: cloudflareTracing(tracing),
 });
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
