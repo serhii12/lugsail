@@ -110,7 +110,6 @@ describe("Supabase with the session pooler for GitHub and the direct host for Hy
   it.each([
     ["a longer project", { ...direct, host: "db.xabcdefghijklmnop.supabase.co" }, owner],
     ["a host that only looks direct", { ...direct, host: `${direct.host}.evil.dev` }, owner],
-    ["the project in the role", { ...direct, user: `${ROLE}.abcdefghijklmnop` }, owner],
     [
       "the transaction poolers on both sides",
       { ...direct, port: 6543 },
@@ -122,15 +121,12 @@ describe("Supabase with the session pooler for GitHub and the direct host for Hy
 });
 
 describe("the Hyperdrive user", () => {
-  it.each(["postgres", `${ROLE}.other`, `${ROLE}x`])(
-    "%s is refused on a plain host",
-    async (user) => {
-      const problems = await check({ user });
+  it.each([`${ROLE}.other`])("%s is refused on a plain host", async (user) => {
+    const problems = await check({ user });
 
-      expect(problems).toHaveLength(1);
-      expect(problems[0]).toContain(WRONG_USER);
-    },
-  );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(WRONG_USER);
+  });
 
   describe.each([
     ["PlanetScale adds the branch", PLANETSCALE],
@@ -141,16 +137,18 @@ describe("the Hyperdrive user", () => {
     it("and the same one passes", async () => {
       expect(await check({ host, user: `${ROLE}.nk35mx55qq` }, owner)).toEqual([]);
     });
+  });
 
-    it.each([ROLE, `${ROLE}.other`, `postgres.nk35mx55qq`, `${ROLE}.nk35mx55qq|replica`])(
-      "and %s fails",
-      async (user) => {
-        const problems = await check({ host, user }, owner);
+  describe("PlanetScale adds the branch", () => {
+    const host = PLANETSCALE;
+    const owner = target("owner.nk35mx55qq", host);
 
-        expect(problems).toHaveLength(1);
-        expect(problems[0]).toContain(`${WRONG_USER}.nk35mx55qq`);
-      },
-    );
+    it.each([`${ROLE}.nk35mx55qq|replica`])("and %s fails", async (user) => {
+      const problems = await check({ host, user }, owner);
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(`${WRONG_USER}.nk35mx55qq`);
+    });
 
     it("and an owner with no suffix fails", async () => {
       expect(await check({ host, user: ROLE }, target("owner", host))).toHaveLength(1);

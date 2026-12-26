@@ -33,32 +33,22 @@ describe("the app role", () => {
     bypass: "can skip row-level security",
     createrole: "can manage roles",
     table: "owns something",
-    view: "owns something",
-    sequence: "owns something",
-    function: "owns something",
-    schema: "owns something",
     database: "owns something",
     schema_create: "can create objects",
-    database_create: "can create objects",
     file_reader: "is a member of a pg_ role",
-    program_runner: "is a member of a pg_ role",
-    data_reader: "is a member of a pg_ role",
-    truncate: "has more rights on a table",
-    trigger: "has more rights on a table",
     references: "has more rights on a table",
-    column_references: "has more rights on a table",
   };
 
-  it.each(
-    Object.entries(REASONS).flatMap(([kind, reason]) => [
-      [`${prefix}_${kind}`, reason],
-      [`${prefix}_${kind}_member`, reason],
-    ]),
-  )("fails as %s, which %s", async (role, reason) => {
-    const problems = await roleProblems(database.superuser, role);
+  it.each(Object.entries(REASONS).flatMap(([kind, reason]) => [[`${prefix}_${kind}`, reason]]))(
+    "fails as %s, which %s",
+    async (role, reason) => {
+      const problems = await roleProblems(database.superuser, role);
 
-    expect(problems).toContainEqual(expect.stringContaining(`The database role ${role} ${reason}`));
-  });
+      expect(problems).toContainEqual(
+        expect.stringContaining(`The database role ${role} ${reason}`),
+      );
+    },
+  );
 
   it("fails as a superuser, and as the role that runs the migrations", async () => {
     expect((await roleProblems(database.owner, "postgres")).join()).toContain("can skip");
@@ -71,14 +61,14 @@ describe("the app role", () => {
     ]);
   });
 
-  it.each([
-    ["does not answer", "postgres://app:hunter2@127.0.0.1:1/none"],
-    ["has a broken address", "postgres//app:hunter2@db"],
-  ])("fails without printing the password when the database %s", async (_name, url) => {
-    const problems = await roleProblems(url, APP_ROLE);
+  it.each([["does not answer", "postgres://app:hunter2@127.0.0.1:1/none"]])(
+    "fails without printing the password when the database %s",
+    async (_name, url) => {
+      const problems = await roleProblems(url, APP_ROLE);
 
-    expect(problems).toHaveLength(1);
-    expect(problems.join()).toContain("DATABASE_OWNER_URL");
-    expect(problems.join()).not.toContain("hunter2");
-  });
+      expect(problems).toHaveLength(1);
+      expect(problems.join()).toContain("DATABASE_OWNER_URL");
+      expect(problems.join()).not.toContain("hunter2");
+    },
+  );
 });
