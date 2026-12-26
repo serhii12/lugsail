@@ -5,7 +5,7 @@
     "types": ["vite/client"],
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    // Effect language service rules. `pnpm effect` runs them with `effect-tsgo diagnostics`,
+    // Effect language service rules. `vp run effect` runs them with `effect-tsgo diagnostics`,
     // without patching node_modules.
     "plugins": [
       {

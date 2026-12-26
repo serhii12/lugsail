@@ -187,6 +187,36 @@ export default defineConfig({
     ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED, "pnpm-lock.yaml"],
   },
 
+  // `vp run check` starts `check:all`, which runs every task below at once. The script goes
+  // through `vp exec`, because a nested `vp run` is inlined and loses `--log grouped`.
+  run: {
+    // A failure never hides another one. The exit code is still non-zero.
+    bail: false,
+    // No cache: a check must never pass on a stale result.
+    cache: false,
+    tasks: {
+      // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
+      "check:types": "vp run -r types",
+      "check:static": { command: "vp check", dependsOn: ["check:types"] },
+      "check:tsc": { command: "vp run -r typecheck", dependsOn: ["check:types"] },
+      "check:effect": { command: "vp run -r effect", dependsOn: ["check:types"] },
+      "check:test": { command: "vp run -r test", dependsOn: ["check:types"] },
+      "check:migrations": "bash scripts/check-migrations.sh apps/app/migrations",
+      "check:knip": { command: "knip", dependsOn: ["check:types"] },
+      "check:all": {
+        command: [],
+        dependsOn: [
+          "check:static",
+          "check:tsc",
+          "check:effect",
+          "check:test",
+          "check:migrations",
+          "check:knip",
+        ],
+      },
+    },
+  },
+
   // `vp config` installs the hook. Every commit gets the same check as CI, on staged files.
   staged: { "*": "vp check --fix" },
 });

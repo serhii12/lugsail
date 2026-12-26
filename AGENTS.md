@@ -4,8 +4,8 @@ These rules apply to every change in this repository. Read them before you write
 
 ## Gate
 
-1. Run `pnpm check` before you finish a task. The task is not complete until it passes.
-2. If you change the client or the Worker entry, also run `pnpm --filter @lugsail/app e2e`.
+1. Run `vp run check` before you finish a task. The task is not complete until it passes. Plain `vp check` is only format, lint and types.
+2. If you change the client or the Worker entry, also run `vp run @lugsail/app#e2e`.
 3. Do not disable a lint rule to make the gate pass. Fix the code.
 4. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
 5. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.

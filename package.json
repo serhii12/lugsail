@@ -3,18 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "pnpm types && pnpm run --no-bail --aggregate-output \"/^check:/\"",
-    "check:static": "vp check",
-    "check:tsc": "pnpm -r run typecheck",
-    "check:effect": "pnpm -r run effect",
-    "check:test": "pnpm -r run test",
-    "check:migrations": "bash scripts/check-migrations.sh apps/app/migrations",
-    "check:knip": "knip",
+    "check": "vp exec vp run --log grouped check:all",
     "format": "vp fmt .",
     "lint:fix": "vp check --fix",
-    "test": "pnpm -r run test",
+    "test": "vp run -r test",
     "prepare": "vp config",
-    "types": "pnpm -r run types"
+    "types": "vp run -r types"
   },
   "devDependencies": {
     "knip": "catalog:",

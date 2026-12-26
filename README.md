@@ -10,29 +10,32 @@ Cloudflare Workers and D1, Hono, Effect (server only), React, TanStack Router an
 
 ## Start
 
-You need Node.js 26.15.1 or newer and pnpm 12.
+You need Node.js 26.15.1 or newer and pnpm.
 
-1. Run `pnpm install`. This also installs the pre-commit hook.
-2. Run `pnpm check`.
-3. Run `pnpm --filter @lugsail/app exec playwright install chromium` once, then `pnpm --filter @lugsail/app e2e`.
+1. Run `pnpm install`. It switches to the pnpm version in `package.json`, installs `vp` (Vite+) in the project and adds the pre-commit hook.
+2. Run `vp run check`.
+3. Run `vp run @lugsail/app#e2e`. The first time, install the browser: `cd apps/app`, then `vp exec playwright install chromium`.
+
+`vp` is in `node_modules/.bin`. If your shell does not find it, put `pnpm exec` in front: `pnpm exec vp run check`.
 
 To sign in without an identity provider, use the e2e mode. It has a fake one:
 
 ```
 cd apps/app
-pnpm build:e2e
-pnpm exec vp preview --mode e2e --port 4173
+vp run build:e2e
+vp preview --mode e2e --port 4173
 ```
 
 ## Commands
 
-| Command                             | Does                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm check`                        | Types, format, lint, `tsc`, Effect diagnostics, tests, migration rules and unused code |
-| `pnpm lint:fix`                     | Apply safe format and lint fixes                                                       |
-| `pnpm --filter @lugsail/app dev`    | Local dev server. Set your identity provider in `cloudflare.config.ts` first           |
-| `pnpm --filter @lugsail/app e2e`    | Build in e2e mode and run Playwright                                                   |
-| `pnpm --filter @lugsail/app routes` | Generate the route tree                                                                |
+| Command                      | Does                                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `vp run check`               | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, migrations, unused code |
+| `vp check`                   | Only format, lint and types                                                                    |
+| `vp run lint:fix`            | Apply safe format and lint fixes                                                               |
+| `vp run @lugsail/app#dev`    | Local dev server. Set your identity provider in `cloudflare.config.ts` first                   |
+| `vp run @lugsail/app#e2e`    | Build in e2e mode and run Playwright                                                           |
+| `vp run @lugsail/app#routes` | Generate the route tree                                                                        |
 
 ## Layout
 
