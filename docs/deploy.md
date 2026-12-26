@@ -144,8 +144,6 @@ First protect `main`. After this, only a pull request that is up to date and pas
 gh api --method POST repos/{owner}/{repo}/rulesets --input .github/rulesets/main.json
 ```
 
-On a free plan GitHub applies this to public repos only.
-
 Then make the environment, and let only `main` use it:
 
 ```sh
