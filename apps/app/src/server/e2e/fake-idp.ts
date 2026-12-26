@@ -1,4 +1,4 @@
-// e2e and tests only: a fake OpenID Provider. Never part of the production Worker.
+// Local modes and tests only: a fake OpenID Provider. Never part of the production Worker.
 //
 // It does what a real IdP does in the code flow: discovery, JWKS, an authorize page, and a
 // token endpoint that checks client auth, the code, the redirect URI and the PKCE

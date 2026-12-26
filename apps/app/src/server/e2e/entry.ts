@@ -1,8 +1,8 @@
 import { Redacted } from "effect";
 import type { ExecutionContext } from "hono";
 
-// e2e only: the Worker entry for browser tests (`--mode e2e`). The production entry is
-// src/server/index.ts. One difference, and nothing else: sign-in goes to the fake IdP
+// The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
+// One difference, and nothing else: sign-in goes to the fake IdP
 // (fake-idp.ts), mounted at /__e2e/idp. It approves at once.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
@@ -53,7 +53,9 @@ export default {
 
     // The fake IdP signs anyone in. This Worker answers on this machine only.
     if (!LOCAL_HOSTS.has(url.hostname)) {
-      return new Response("The e2e Worker runs on localhost only.", { status: 403 });
+      return new Response("This Worker signs anyone in, so it runs on localhost only.", {
+        status: 403,
+      });
     }
 
     if (url.pathname.startsWith(`${IDP_PATH}/`)) {

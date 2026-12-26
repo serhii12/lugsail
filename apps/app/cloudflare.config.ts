@@ -12,8 +12,8 @@ import type { Mode } from "./database/adapter.ts";
 // the SPA's index.html (see app.ts).
 const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
-// Modes: production, dev (default), and e2e. e2e is for browser tests on any machine: the e2e
-// entry and a fake IdP. Everything else (D1, sessions, assets, headers) is as in production.
+// Modes: production, dev (default), and e2e, which is for browser tests. The two local modes use
+// an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
 const MODES = {
   production: {
     name: "lugsail",
@@ -33,8 +33,8 @@ const MODES = {
 };
 
 export default defineConfig(({ mode }) => {
-  const e2e = mode === "e2e";
   const target: Mode = mode === "production" || mode === "e2e" ? mode : "dev";
+  const local = target !== "production";
   const settings = MODES[target];
   const database = databaseFor(target);
 
@@ -45,7 +45,7 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: "2026-12-17",
       // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
       // With an import that cycle leaves Env empty, depending on the order tsc checks files.
-      entrypoint: e2e ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
+      entrypoint: local ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
       // The client build is served as static assets, before the Worker runs. Unknown paths get
       // index.html, so client routes work on reload. Only /api and /auth reach the Worker.
       // Page headers (CSP) live in public/_headers. Cloudflare does not apply that file to
@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => {
       assets: {
         notFoundHandling: "single-page-application",
         htmlHandling: "auto-trailing-slash",
-        runWorkerFirst: e2e ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
+        runWorkerFirst: local ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
       },
       // Only the custom domain serves traffic. No public workers.dev or preview URLs.
       domains: settings.domains,
@@ -75,15 +75,15 @@ export default defineConfig(({ mode }) => {
         // The client build, for the /assets/* 404 check.
         ASSETS: bindings.assets(),
         // Plain config. Varies per environment, never secret.
-        AUTH_ISSUER: bindings.text(e2e ? "https://idp.e2e/" : "https://auth.example.com/"),
+        AUTH_ISSUER: bindings.text(local ? "https://idp.e2e/" : "https://auth.example.com/"),
         // The API's own audience. It must differ from AUTH_CLIENT_ID, so an ID token (whose
         // audience is the client ID) never works as an access token.
         AUTH_AUDIENCE: bindings.text("lugsail-api"),
         AUTH_JWKS_URL: bindings.text("https://auth.example.com/.well-known/jwks.json"),
         // Browser login (OIDC code flow with PKCE). The Worker is a confidential client.
         AUTH_CLIENT_ID: bindings.text("lugsail"),
-        AUTH_CLIENT_SECRET: e2e ? bindings.text("e2e-client-secret") : bindings.secret(),
-        AUTH_ID_TOKEN_ALG: bindings.text(e2e ? "ES256" : "RS256"),
+        AUTH_CLIENT_SECRET: local ? bindings.text("e2e-client-secret") : bindings.secret(),
+        AUTH_ID_TOKEN_ALG: bindings.text(local ? "ES256" : "RS256"),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
         APP_ORIGIN: bindings.text(settings.origin),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.
