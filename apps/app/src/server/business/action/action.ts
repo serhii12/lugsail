@@ -38,7 +38,7 @@ export interface Caller {
 // What a door hands to the gate.
 export interface Call {
   readonly caller: Caller;
-  // A retry with the same key gets the first answer, and nothing runs again.
+  // For a day, a retry with the same key gets the first answer. A run that failed frees the key.
   readonly idempotencyKey: string | null;
   // Asked only for a public action that costs money.
   readonly passesBotCheck: Effect.Effect<boolean>;
@@ -98,7 +98,7 @@ export type { FieldIssue as Issue } from "../../foundation/field-issues.ts";
 // A no that the caller may see: a code, and the bad fields when the code is invalid-input.
 export { Refused } from "./internal/refused.ts";
 
-// Declares an action.
+// Checks the types of an action, and adds it to the list that docs/system.md is made from.
 export const action = <const A extends Action>(declared: A & OnlyKnown<A>): A => declare(declared);
 
 // Every action declared so far. The system map compares it with what the features list.

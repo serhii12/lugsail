@@ -2,6 +2,7 @@
 import type { Context } from "hono";
 import type { CookieOptions } from "hono/utils/cookie";
 
+import type { UserId } from "../foundation/ids.ts";
 import type { AppEnv } from "./env.ts";
 
 // The project is in the name, because all ports of localhost share their cookies.
@@ -36,6 +37,11 @@ export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
 
   return c.req.header("origin") === c.env.APP_ORIGIN;
 };
+
+// Says whether the page that sent this was loaded for this user. After someone else signed in from
+// another tab, the old page must not act on the new account. Must match client/page-user.ts.
+export const isPageOf = (userId: UserId, pageUser: string | undefined): boolean =>
+  pageUser === encodeURIComponent(userId);
 
 // Open redirect defense: only a path on this origin. "//evil.com" and "/\\evil.com" fail.
 // A control character would make the Location header invalid, after the session has started.

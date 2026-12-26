@@ -1,8 +1,7 @@
-import type { Schema } from "effect";
-import { SchemaAST as AST } from "effect";
+import { Predicate, Schema, SchemaAST as AST } from "effect";
 
 import { PublicId } from "../../../foundation/ids.ts";
-import { isValue } from "./marks.ts";
+import { isFinite, isValue } from "./marks.ts";
 
 interface Place {
   readonly path: string;
@@ -74,25 +73,48 @@ const isKnown = ({ path, ast }: Place): boolean =>
   (AST.isObjects(ast) && isClosed(ast)) ||
   (AST.isDeclaration(ast) && (ast.encoding !== undefined || isValue(ast.annotations)));
 
+// JSON has no text for a missing item, a NaN or a big number: it would turn them into something else,
+// or fail after the action ran.
+const isJson = ({ path, ast }: Place): boolean =>
+  [
+    AST.isString,
+    AST.isTemplateLiteral,
+    AST.isBoolean,
+    AST.isNull,
+    AST.isArrays,
+    AST.isObjects,
+    AST.isUnion,
+    AST.isSuspend,
+  ].some((is) => is(ast)) ||
+  (AST.isNumber(ast) && isFinite(ast)) ||
+  (AST.isLiteral(ast) && !Predicate.isBigInt(ast.literal)) ||
+  (AST.isUndefined(ast) && !path.endsWith("[]"));
+
 // Accepts what it knows and refuses the rest, so a new kind of schema never slips through.
-export const outputProblems = ({ ast }: Schema.Constraint): ReadonlyArray<string> => [
-  ...new Set(
-    placesIn({ path: "output", ast }).flatMap((place) =>
-      isKnown(place)
-        ? []
-        : [
-            `${place.path} must name each of its fields. For an action with no answer, use Schema.Null.`,
-          ],
-    ),
-  ),
-];
+export const outputProblems = (output: Schema.Constraint): ReadonlyArray<string> => {
+  const open = placesIn({ path: "output", ast: output.ast })
+    .filter((place) => !isKnown(place))
+    .map(
+      ({ path }) =>
+        `${path} must name each of its fields. For an action with no answer, use Schema.Null.`,
+    );
+
+  const strange = placesIn({ path: "output", ast: Schema.toEncoded(output).ast })
+    .filter((place) => !isJson(place))
+    .map(
+      ({ path }) =>
+        `${path} must reach the caller as plain JSON. Use Schema.Finite or Int for a number, and a schema that makes text for a date, such as Schema.DateFromString.`,
+    );
+
+  return [...new Set([...open, ...strange])];
+};
 
 const isPublicId = ({ checks }: AST.AST): boolean =>
   PublicId.ast.checks?.every((check) => checks?.includes(check) === true) === true;
 
-const isGuessable = (ast: AST.AST): boolean =>
-  [AST.isString, AST.isNumber, AST.isBigInt, AST.isTemplateLiteral].some((is) => is(ast)) &&
-  !isPublicId(ast);
+// A list, a union and a recursion are looked at through their parts.
+const isUnguessable = (ast: AST.AST): boolean =>
+  isPublicId(ast) || [AST.isNull, AST.isArrays, AST.isUnion, AST.isSuspend].some((is) => is(ast));
 
 const isId = (path: string): boolean => /(?:\.id|Id)(?:\[\])*$/u.test(path);
 
@@ -103,8 +125,8 @@ export const publicIdProblems = (
 ): ReadonlyArray<string> => [
   ...new Set(
     placesIn({ path: side, ast }).flatMap(({ path, ast: held }) =>
-      isId(path) && isGuessable(held)
-        ? [`${path} must be a PublicId, because anyone can call this action.`]
+      isId(path) && !isUnguessable(held)
+        ? [`${path} must be a PublicId or null, because anyone can call this action.`]
         : [],
     ),
   ),

@@ -152,14 +152,14 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
           .get(
             "/results/:result",
             serve(ready.readResult, {
-              path: ({ result }) => ({ id: result }),
+              path: { id: "result" },
               respond: (c, result) => c.json(result, 200),
             }),
           )
           .post(
             "/results/:result/label",
             serveJson(ready.labelResult, {
-              path: ({ result }) => ({ id: result }),
+              path: { id: "result" },
               respond: (c, result) => c.json(result, 200),
             }),
           ),

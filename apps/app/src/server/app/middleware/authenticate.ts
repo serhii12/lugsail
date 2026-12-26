@@ -12,7 +12,7 @@ import { createRemoteJWKSet, errors, type JWTPayload, type JWTVerifyGetKey, jwtV
 
 import type { SignIn } from "../../business/action/action.ts";
 import { Auth, Principal } from "../../business/auth/auth.ts";
-import { isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
+import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
 import { refuse } from "../refusals.ts";
@@ -98,11 +98,6 @@ const signIn = (c: Context<AppEnv>, { userId }: Principal, signedInWith: SignIn)
   c.var.event.set("user_id", userId);
 };
 
-// Each write names the user that its page was loaded for. After someone else signed in from another
-// tab, a write from the old page must not land in the new account. Must match client/page-user.ts.
-const isFromPageOf = (c: Context<AppEnv>, { userId }: Principal): boolean =>
-  c.req.header("x-page-user") === encodeURIComponent(userId);
-
 export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
     const env = signInEnv(c.env);
@@ -149,7 +144,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
       return problems.unauthenticated(c);
     }
 
-    if (!isSafeMethod(c) && !isFromPageOf(c, principal.value)) {
+    if (!isSafeMethod(c) && !isPageOf(principal.value.userId, c.req.header("x-page-user"))) {
       return refuse(c, "session-changed");
     }
 

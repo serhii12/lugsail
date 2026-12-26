@@ -1,4 +1,4 @@
-import { hc } from "hono/client";
+import { hc, type InferRequestType } from "hono/client";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
 import { codeOf, type Sent, setup } from "../support/boards-client.ts";
@@ -344,6 +344,20 @@ describe("the typed client", () => {
 
     expectTypeOf(made.text).toEqualTypeOf<string>();
     expect(made.text).toBe("hello");
+
+    // The ID is in the address, so the body has only the text.
+    const label = client.public.results[":result"].label.$post;
+
+    expectTypeOf<InferRequestType<typeof label>["json"]>().toEqualTypeOf<{
+      readonly text: string;
+    }>();
+
+    const labelled = await label(
+      { param: { result: made.id }, json: { text: "new" } },
+      { headers: { "idempotency-key": crypto.randomUUID() } },
+    );
+
+    expect(labelled.status).toBe(200);
 
     // @ts-expect-error The text of the action is a string.
     const refused = await client.public.results.$post({ json: { text: 1 } });

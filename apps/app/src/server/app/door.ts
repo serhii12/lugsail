@@ -17,10 +17,16 @@ import { refuse } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
-const served = new WeakMap<object, Action>();
+interface Served {
+  readonly action: Action;
+  // The names in the address that the action gets as input.
+  readonly addressNames: ReadonlySet<string>;
+}
 
-// The action behind a route, or undefined when the route is not made with `serve`.
-export const actionOf = ({ handler }: Pick<RouterRoute, "handler">): Action | undefined =>
+const served = new WeakMap<object, Served>();
+
+// What a route runs, or undefined when it is not made with `serve`.
+export const servedBy = ({ handler }: Pick<RouterRoute, "handler">): Served | undefined =>
   served.get(findTargetHandler(handler));
 
 // Does not look inside: the gate checks every field, and its depth first.
@@ -44,29 +50,36 @@ const callOf = (c: Context<AppEnv>, action: Action): Call => ({
   deadline: c.var.deadline,
 });
 
-type PathInput = Readonly<Record<string, string | undefined>>;
-
 type Answer = Response | TypedResponse;
+
+type Encoded<A extends Action> = A["input"]["Encoded"];
+
+// For each input field that comes from the address, its name there.
+type Path<A extends Action> = { readonly [Field in keyof Encoded<A>]?: string };
 
 // How a route uses an action. The input is the JSON body, and over it the fields that `path` takes
 // from the address, so a body never replaces them.
-interface Use<A extends Action, B extends Answer> {
-  readonly path?: (values: PathInput) => PathInput;
+interface Use<A extends Action, P extends Path<A>, B extends Answer> {
+  readonly path?: P;
   readonly respond: (c: Context<AppEnv>, output: A["output"]["Encoded"]) => B;
 }
 
-const answer = <A extends Action, R extends Services, B extends Answer>(
+const namesIn = (path: Readonly<Record<string, string | undefined>> = {}) =>
+  new Map(Object.entries(path).map(([field, name = field]) => [field, name] as const));
+
+const answer = <A extends Action, R extends Services, P extends Path<A>, B extends Answer>(
   c: Context<AppEnv>,
   ready: Ready<A, R>,
-  { path = () => ({}), respond }: Use<A, B>,
+  { path, respond }: Use<A, P, B>,
   json: JsonObject,
 ) => {
   const call = callOf(c, ready.action);
-  const fromPath = new Map(Object.entries(path(c.req.param())));
+  const address = new Map(Object.entries(c.req.param()));
+  const fromPath = namesIn(path);
 
   const input = Object.fromEntries([
     ...Object.entries(json),
-    ...[...fromPath].map(([name, value]) => [name, value ?? null] as const),
+    ...[...fromPath].map(([field, name]) => [field, address.get(name) ?? null] as const),
   ]);
 
   // A bad value in the path is an address that does not exist, the same as one that nobody uses.
@@ -96,31 +109,53 @@ const answer = <A extends Action, R extends Services, B extends Answer>(
 const NO_BODY: JsonObject = {};
 
 // A route that runs an action and reads no body.
-export const serve = <A extends Action, R extends Services, B extends Answer>(
+export const serve = <
+  A extends Action,
+  R extends Services,
+  B extends Answer,
+  const P extends Path<A> = {},
+>(
   ready: Ready<A, R>,
-  use: Use<A, B>,
+  use: Use<A, P, B>,
 ) => {
   const handler = async (c: Context<AppEnv>) => answer(c, ready, use, NO_BODY);
 
-  served.set(handler, ready.action);
+  served.set(handler, {
+    action: ready.action,
+    addressNames: new Set(namesIn(use.path).values()),
+  });
 
   return handler;
 };
 
-// The same with a JSON body. The typed client then asks for the fields of the action.
-export const serveJson = <A extends Action, R extends Services, B extends Answer>(
+// The same with a JSON body. The typed client then asks for the fields that the address does not give.
+export const serveJson = <
+  A extends Action,
+  R extends Services,
+  B extends Answer,
+  const P extends Path<A> = {},
+>(
   ready: Ready<A, R>,
-  use: Use<A, B>,
+  use: Use<A, P, B>,
 ) => {
   const handler = async (
-    c: Context<AppEnv, string, { in: { json: A["input"]["Encoded"] }; out: { json: JsonObject } }>,
+    sent: Context<
+      AppEnv,
+      string,
+      { in: { json: Omit<Encoded<A>, keyof P> }; out: { json: JsonObject } }
+    >,
   ) => {
+    // SAFETY: `in` exists only as a type, and tells the client what to send.
+    const c = sent as Context<AppEnv, string, { out: { json: JsonObject } }>;
     const refused = await readJson(c, () => Promise.resolve());
 
     return refused === undefined ? answer(c, ready, use, c.req.valid("json")) : refused;
   };
 
-  served.set(handler, ready.action);
+  served.set(handler, {
+    action: ready.action,
+    addressNames: new Set(namesIn(use.path).values()),
+  });
 
   return handler;
 };

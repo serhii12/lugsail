@@ -2,7 +2,7 @@ import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
-import { isValue, marked } from "./marks.ts";
+import { hasCheck, isFinite, isValue, marked } from "./marks.ts";
 import { outputProblems, publicIdProblems } from "./output-rules.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
@@ -12,15 +12,7 @@ const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 const SECRET =
   /pass(?:word|wd|phrase)|secret|token|jwt|bearer|cookie|authorization|credential|session ?id|\b(?:otp|pin|cvv)\b|(?<!^|^idempotency )key$/u;
 
-const hasCheck = (isWanted: ReturnType<typeof marked>) => {
-  const isIn = (check: AST.Check<never>): boolean =>
-    "checks" in check ? check.checks.some(isIn) : isWanted(check.annotations);
-
-  return ({ checks }: AST.AST): boolean => checks?.some(isIn) === true;
-};
-
 const hasMaximum = hasCheck(marked("isMaxLength", "isBetweenLength", "isUUID"));
-const isFinite = hasCheck(marked("isFinite", "isInt"));
 
 // From the decoded type to what arrives on the wire, which is last.
 const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [

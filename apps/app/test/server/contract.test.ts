@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
-import { actionOf } from "../../src/server/app/door.ts";
+import { servedBy } from "../../src/server/app/door.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { SESSION } from "../support/cookies.ts";
@@ -43,7 +43,7 @@ const PLAIN_ROUTES = new Set([...PUBLIC_ROUTES, "GET /api/v1/me"]);
 const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
   ...new Set(
     app.routes
-      .filter((route) => route.method !== "ALL" && actionOf(route)?.allowed !== "anyone")
+      .filter((route) => route.method !== "ALL" && servedBy(route)?.action.allowed !== "anyone")
       .map((route) => `${route.method} ${route.path}`)
       .filter((route) => !PUBLIC_ROUTES.has(route)),
   ),

@@ -2,9 +2,10 @@ import { Schema } from "effect";
 import type { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
+import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { type Action, action, noInput } from "../../src/server/business/action/action.ts";
-import { actions, boardsApp } from "../support/boards.ts";
+import { actions, boardsApp, createBoards } from "../support/boards.ts";
 import { routeProblems } from "../support/route-inventory.ts";
 import { testDependencies } from "../support/server.ts";
 
@@ -53,6 +54,19 @@ describe("the check that routes and actions match", () => {
       app.post("/api/v1/extra", (c) => c.body(null, 204), real!.handler);
 
     expect(problemsWith(add)).toEqual(["POST /api/v1/extra has a handler that runs no action"]);
+  });
+
+  it.each([
+    ["no `path`", {}, "/results/:result/more", "does not use :result"],
+    ["a wrong name in `path`", { path: { id: "res" } } as const, "/results/more", "has no :res"],
+  ])("finds an address and an action that do not fit: %s", (_case, use, path, problem) => {
+    const { ready } = createBoards();
+    const { action: label } = ready.labelResult;
+
+    const add = (app: Hono<AppEnv>) =>
+      app.post(path, serveJson(ready.labelResult, { ...use, respond: (c) => c.body(null, 204) }));
+
+    expect(problemsWith(add, [...boards, label])).toEqual([`${path} ${problem}`]);
   });
 
   it("finds an action with no route", () => {

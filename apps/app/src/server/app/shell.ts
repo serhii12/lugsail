@@ -6,7 +6,7 @@ import type { Schema } from "hono/types";
 
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { BotCheck } from "./bot-check.ts";
-import { actionOf } from "./door.ts";
+import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { middleware } from "./middleware/known.ts";
@@ -37,7 +37,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 // At start-up, not at the first request: an action that nobody can ever run is a mistake.
 const refuseSignedInActions = (app: Hono<AppEnv>): void => {
   const names = app.routes.flatMap((route) => {
-    const action = actionOf(route);
+    const action = servedBy(route)?.action;
 
     return action === undefined || action.allowed === "anyone" ? [] : [action.name];
   });

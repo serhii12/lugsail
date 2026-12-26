@@ -12,6 +12,13 @@ const KEY = /^[!-~]{8,255}$/u;
 // What crypto.randomUUID() gives (version 4), or version 7. No check can prove that it is random.
 const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
 
+// Saved when the action ran, but its answer is lost. No JSON is empty.
+const NO_ANSWER = "";
+
+class AnswerLost extends Error {
+  override readonly name = "AnswerLost";
+}
+
 interface Claimed {
   readonly owner: KeyOwner;
   readonly key: string;
@@ -20,7 +27,8 @@ interface Claimed {
 }
 
 interface Answers<E, R> {
-  readonly work: Effect.Effect<string, E, R>;
+  // Fails when the action did not run to its end. Gives a failure when only its answer is broken.
+  readonly work: Effect.Effect<Exit.Exit<string>, E, R>;
   // Makes the answer of today from the one that was saved.
   readonly again: (saved: string) => Effect.Effect<string>;
 }
@@ -39,7 +47,9 @@ const withClaim = <E, R>(
       const claim = yield* waitUntil(deadline, store.claim(owner, key, fingerprint, now));
 
       if (claim.state === "replay") {
-        return yield* again(claim.answer);
+        return yield* claim.answer === NO_ANSWER
+          ? Effect.die(new AnswerLost())
+          : again(claim.answer);
       }
 
       if (claim.state === "in-progress") {
@@ -50,13 +60,18 @@ const withClaim = <E, R>(
         return yield* Effect.fail(new Refused("idempotency-key-reused"));
       }
 
-      const exit = yield* Effect.exit(inTime(deadline, work));
+      const ran = yield* inTime(deadline, work).pipe(
+        Effect.onError(() => store.release(owner, key, claim.claimId)),
+      );
 
-      yield* Exit.isSuccess(exit)
-        ? store.complete(owner, key, claim.claimId, exit.value)
-        : store.release(owner, key, claim.claimId);
+      const save = (answer: string) => store.complete(owner, key, claim.claimId, answer);
 
-      return yield* exit;
+      // It ran, so the key is never free again, also when the answer cannot be saved.
+      yield* save(Exit.isSuccess(ran) ? ran.value : NO_ANSWER).pipe(
+        Effect.onError(() => save(NO_ANSWER)),
+      );
+
+      return yield* ran;
     }),
   );
 
@@ -68,7 +83,7 @@ export const once = <E, R>(
   answers: Answers<E, R>,
 ): Effect.Effect<string, E | Refused<GateCode>, R | IdempotencyStore> => {
   if (key === null && isRequired !== true) {
-    return inTime(deadline, answers.work);
+    return Effect.flatten(inTime(deadline, answers.work));
   }
 
   const owner = "user" in caller ? caller.user.userId : NO_OWNER;

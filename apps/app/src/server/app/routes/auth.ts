@@ -5,13 +5,14 @@
 // /auth/login     -> stores state, nonce and PKCE verifier, redirects to the IdP
 // /auth/callback  -> checks the state cookie, exchanges the code, starts a session
 // /auth/logout    -> same-origin POST only, ends the session
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import {
   cookieOptions,
+  isPageOf,
   isSameOriginRequest,
   LOGIN_COOKIE,
   safeReturnTo,
@@ -35,6 +36,36 @@ const signInFailed = (c: Context<AppEnv>, reason: string) => {
 
 const withAuth = <A>(c: Context<AppEnv>, use: (auth: AuthContract) => Effect.Effect<A>) =>
   runEffect(c, Auth.use(use));
+
+const signOut = async (c: Context<AppEnv>) => {
+  if (!isSameOriginRequest(c)) {
+    c.var.event.set("auth_error", "cross_site");
+
+    return problems.forbidden(c);
+  }
+
+  const token = getCookie(c, SESSION_COOKIE, "host");
+
+  if (token !== undefined) {
+    const { "page-user": pageUser } = await c.req.parseBody();
+    const principal = await withAuth(c, (auth) => auth.resolveSession(token));
+
+    if (
+      Option.isSome(principal) &&
+      !(Predicate.isString(pageUser) && isPageOf(principal.value.userId, pageUser))
+    ) {
+      return c.redirect(SIGN_IN_PATH, 303);
+    }
+
+    await withAuth(c, (auth) => auth.endSession(token));
+  }
+
+  deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
+  // Also drops cached API data in this browser.
+  c.header("Clear-Site-Data", '"cookies", "storage"');
+
+  return c.redirect(SIGN_IN_PATH, 303);
+};
 
 export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
   new Hono<AppEnv>()
@@ -96,22 +127,4 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
       return c.redirect(safeReturnTo(attempt.value.returnTo), 303);
     })
 
-    .post("/logout", async (c) => {
-      if (!isSameOriginRequest(c)) {
-        c.var.event.set("auth_error", "cross_site");
-
-        return problems.forbidden(c);
-      }
-
-      const token = getCookie(c, SESSION_COOKIE, "host");
-
-      if (token !== undefined) {
-        await withAuth(c, (auth) => auth.endSession(token));
-      }
-
-      deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
-      // Also drops cached API data in this browser.
-      c.header("Clear-Site-Data", '"cookies", "storage"');
-
-      return c.redirect(SIGN_IN_PATH, 303);
-    });
+    .post("/logout", signOut);
