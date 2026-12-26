@@ -11,9 +11,8 @@ const MAX_TRIES = 8;
 const WAITS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR, 12 * HOUR];
 
 // Another service, such as Resend, forgets an idempotency key after 24 hours. A try after that could do
-// the work twice. So the last try is planned an hour before, and one that comes late does not run.
+// the work twice. So no try starts later than an hour before that.
 const LAST_TRY_MS = 23 * HOUR;
-const TOO_LATE_MS = LAST_TRY_MS + 30 * MINUTE;
 
 const CODE = /^[a-z][a-z0-9-]{0,63}$/u;
 
@@ -23,7 +22,7 @@ export const whyNotTry = ({ tries, firstTriedAt }: Held, now: number): StepFaile
     return new StepFailed({ outcome: "give-up", code: "runner-lost" });
   }
 
-  return now - firstTriedAt > TOO_LATE_MS
+  return now - firstTriedAt > LAST_TRY_MS
     ? new StepFailed({ outcome: "give-up", code: "too-late" })
     : null;
 };
@@ -38,10 +37,15 @@ export const moveAfterFailure = (
   { now, jitter }: { readonly now: number; readonly jitter: number },
 ): JobMove => {
   const wait = WAITS[tries - 1];
-  const wanted = now + Math.max(failed.afterMs ?? 0, (wait ?? 0) * (1 + jitter / 10));
-  const at = Math.min(wanted, firstTriedAt + LAST_TRY_MS);
 
-  return failed.outcome === "retry" && wait !== undefined && at > now
-    ? { to: "retry", at: Math.ceil(at) }
-    : { to: "failed", failure: safeCode(failed) };
+  if (failed.outcome === "give-up" || wait === undefined) {
+    return { to: "failed", failure: safeCode(failed) };
+  }
+
+  const at = Math.ceil(now + Math.max(failed.afterMs ?? 0, wait * (1 + jitter / 10)));
+
+  // The other service may ask for a longer wait than there is. A try before its end would be refused.
+  return at > firstTriedAt + LAST_TRY_MS
+    ? { to: "failed", failure: "too-late" }
+    : { to: "retry", at };
 };

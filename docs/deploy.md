@@ -117,7 +117,7 @@ Only for an app that sends mail. `deploy:check` refuses an app that declares a m
 4. Set `replyTo` to an inbox that a person reads, such as `SUPPORT_EMAIL`, or to `null`. With `null`, an answer goes to `from`, where nobody may read it.
 5. Add the key as `RESEND_API_KEY` in step 5 below.
 
-The free plan sends 100 mails a day and 3,000 a month. At that limit Resend refuses, and the app tries again after midnight UTC.
+The free plan sends 100 mails a day and 3,000 a month. At the limit of the day Resend refuses, and the app tries again after midnight UTC. A mail whose first try was in the first hour of that day fails with `too-late`, because the wait is longer than the 23 hours that a mail has.
 
 A mail that Resend refuses is tried 8 times in 23 hours. The log line of each try has a `job_code` with the status and the [name of the error](https://resend.com/docs/api-reference/errors). If you fix one of these in that time, the mail still goes out:
 

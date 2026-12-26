@@ -174,6 +174,58 @@ describe("a step that fails", () => {
   });
 });
 
+const STOP = 23 * HOUR;
+
+const waitFor = (afterMs: number) => new StepFailed({ outcome: "retry", code: "ai-busy", afterMs });
+
+describe("the stop, 23 hours after the first try", () => {
+  it.each([
+    ["a try right at it", STOP, 2, "done"],
+    ["no try after it, when the schedule comes late", STOP + 1, 1, "failed"],
+  ])("allows %s", async (_name, at, tries, status) => {
+    const { asked, order, play, tick } = start((_asked, turn) =>
+      turn === 1 ? Effect.fail(waitFor(STOP)) : Effect.succeed("Sunny"),
+    );
+
+    const view = await play(
+      Effect.gen(function* () {
+        const { jobId } = yield* order;
+
+        yield* tick;
+        yield* TestClock.adjust(at);
+        yield* tick;
+
+        return yield* see(jobId);
+      }),
+    );
+
+    expect(asked).toHaveLength(tries);
+    expect(view).toMatchObject({
+      status,
+      failure: status === "failed" ? "too-late" : null,
+    });
+  });
+
+  it("ends a job at once when the other service asks to wait past it", async () => {
+    const { asked, ended, order, play, tick } = start(() => Effect.fail(waitFor(STOP + 1)));
+
+    const view = await play(
+      Effect.gen(function* () {
+        const { jobId } = yield* order;
+
+        yield* tick;
+
+        return yield* see(jobId);
+      }),
+    );
+
+    expect(asked).toHaveLength(1);
+    expect(view).toMatchObject({ status: "failed", failure: "too-late" });
+    // The log still says why it had to wait.
+    expect(ended.at(-1)).toMatchObject({ outcome: "failed", code: "ai-busy" });
+  });
+});
+
 describe("a step that does not end", () => {
   it("is cut off at its limit, which ends its calls to other services", async () => {
     const { asked, ended, order, play, tick } = start(() => Effect.never);
