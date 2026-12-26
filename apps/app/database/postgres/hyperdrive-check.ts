@@ -11,12 +11,18 @@ const CF = join(import.meta.dirname, "../../node_modules/.bin/cf");
 // These hosts serve many databases and find yours by a suffix on the user name:
 // https://planetscale.com/docs/postgres/connecting/roles and
 // https://supabase.com/docs/guides/database/connecting-to-postgres
-const SUFFIX_HOSTS = [/\.psdb\.cloud$/u, /\.pooler\.supabase\.com$/u];
+const SUPABASE_POOLER = /\.pooler\.supabase\.com$/u;
+const SUFFIX_HOSTS = [/\.psdb\.cloud$/u, SUPABASE_POOLER];
+
+// Captures the project reference.
+const SUPABASE_DIRECT = /^db\.([a-z0-9]+)\.supabase\.co$/u;
+const SESSION_PORT = 5432;
 
 const decodeConfig = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       origin: Schema.Struct({
+        scheme: Schema.String,
         host: Schema.optionalKey(Schema.String),
         port: Schema.optionalKey(Schema.Number),
         database: Schema.String,
@@ -35,9 +41,31 @@ interface Expected {
   readonly owner: OwnerTarget;
 }
 
+// One spelling for each address. An IPv6 address comes with or without brackets.
+const canonicalHost = (host: string): string => {
+  const bare = host.replaceAll(/^\[|\]$/gu, "").toLowerCase();
+
+  return URL.canParse(`http://[${bare}]`) ? new URL(`http://[${bare}]`).hostname : bare;
+};
+
+// GitHub's runners have no IPv6, so they need the session pooler. Hyperdrive must use the direct
+// host. The project reference is in the user name of the first and the host name of the second.
+const isSupabasePair = (host: string, owner: OwnerTarget): boolean => {
+  const project = SUPABASE_DIRECT.exec(host)?.[1];
+
+  return (
+    project !== undefined &&
+    SUPABASE_POOLER.test(owner.host) &&
+    owner.port === SESSION_PORT &&
+    owner.user.endsWith(`.${project}`)
+  );
+};
+
 const targetProblems = (id: string, origin: Origin, owner: OwnerTarget): ReadonlyArray<string> => {
+  const host = canonicalHost(origin.host ?? "");
+
   const same = {
-    host: origin.host?.toLowerCase() === owner.host,
+    host: host === canonicalHost(owner.host) || isSupabasePair(host, owner),
     port: (origin.port ?? 5432) === owner.port,
     database: origin.database === owner.database,
   };
@@ -51,8 +79,11 @@ const targetProblems = (id: string, origin: Origin, owner: OwnerTarget): Readonl
   );
 };
 
-const userProblems = ({ id, role, owner }: Expected, user: string): ReadonlyArray<string> => {
-  const needsSuffix = SUFFIX_HOSTS.some((host) => host.test(owner.host));
+const userProblems = (
+  { id, role, owner }: Expected,
+  { host = "", user }: Origin,
+): ReadonlyArray<string> => {
+  const needsSuffix = SUFFIX_HOSTS.some((suffixHost) => suffixHost.test(canonicalHost(host)));
   const suffix = /\.[^.|]+$/u.exec(owner.user)?.[0];
 
   if (needsSuffix && suffix === undefined) {
@@ -90,8 +121,11 @@ export const hyperdriveProblems = async (
     const { origin, caching } = decodeConfig(stdout);
 
     return [
+      ...(/^postgres(?:ql)?$/u.test(origin.scheme)
+        ? []
+        : [`Hyperdrive ${id} is for ${origin.scheme}. It must be for postgres.`]),
       ...targetProblems(id, origin, owner),
-      ...userProblems(expected, origin.user),
+      ...userProblems(expected, origin),
       ...(caching?.disabled === true
         ? []
         : [

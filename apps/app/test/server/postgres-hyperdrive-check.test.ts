@@ -31,6 +31,7 @@ const target = (user: string, host: string) => {
 };
 
 interface Origin {
+  readonly scheme?: string;
   readonly host?: string;
   readonly port?: number;
   readonly database?: string;
@@ -45,7 +46,14 @@ const check = async (
   api.answer(`/hyperdrive/configs/${ID}`, {
     id: ID,
     name: "db",
-    origin: { host: PLAIN, port: 5432, database: "harbor", user: ROLE, ...origin },
+    origin: {
+      scheme: "postgres",
+      host: PLAIN,
+      port: 5432,
+      database: "harbor",
+      user: ROLE,
+      ...origin,
+    },
     caching,
   });
 
@@ -74,13 +82,70 @@ describe("the Hyperdrive target", () => {
     api.answer(`/hyperdrive/configs/${ID}`, {
       id: ID,
       name: "db",
-      origin: { database: "harbor", user: ROLE },
+      origin: { scheme: "postgres", database: "harbor", user: ROLE },
       caching: { disabled: true },
     });
 
     const owner = target("owner", PLAIN);
 
     expect(await hyperdriveProblems({ id: ID, role: ROLE, owner }, api.env)).toHaveLength(1);
+  });
+});
+
+describe("the Hyperdrive scheme", () => {
+  it("can be written in both ways of Postgres", async () => {
+    expect(await check({ scheme: "postgresql" })).toEqual([]);
+  });
+
+  it("is refused for another database", async () => {
+    expect(await check({ scheme: "mysql" })).toEqual([
+      `Hyperdrive ${ID} is for mysql. It must be for postgres.`,
+    ]);
+  });
+});
+
+describe("an IPv6 address", () => {
+  const owner = target("owner", "[2001:db8::1]");
+
+  it.each(["2001:db8::1", "[2001:db8::1]", "2001:DB8:0:0:0:0:0:1"])(
+    "%s is the same as [2001:db8::1]",
+    async (host) => {
+      expect(await check({ host }, owner)).toEqual([]);
+    },
+  );
+
+  it("does not match another one", async () => {
+    expect(await check({ host: "2001:db8::2" }, owner)).toHaveLength(1);
+  });
+});
+
+describe("Supabase with the session pooler for GitHub and the direct host for Hyperdrive", () => {
+  const owner = target("owner.abcdefghijklmnop", SUPABASE_POOLER);
+  const direct = { host: "db.abcdefghijklmnop.supabase.co", user: ROLE };
+
+  it("passes for the same project", async () => {
+    expect(await check(direct, owner)).toEqual([]);
+  });
+
+  it.each([
+    ["another project", { ...direct, host: "db.other.supabase.co" }, owner],
+    ["a longer project", { ...direct, host: "db.xabcdefghijklmnop.supabase.co" }, owner],
+    ["an owner with no project", direct, target("owner", SUPABASE_POOLER)],
+    ["a host that only looks direct", { ...direct, host: `${direct.host}.evil.dev` }, owner],
+    ["the project in the role", { ...direct, user: `${ROLE}.abcdefghijklmnop` }, owner],
+    ["the transaction pooler", direct, target("owner.abcdefghijklmnop", `${SUPABASE_POOLER}:6543`)],
+    [
+      "the transaction poolers on both sides",
+      { ...direct, port: 6543 },
+      target("owner.abcdefghijklmnop", `${SUPABASE_POOLER}:6543`),
+    ],
+    [
+      "the two the wrong way round",
+      { host: SUPABASE_POOLER, user: `${ROLE}.abcdefghijklmnop` },
+      target("owner", direct.host),
+    ],
+  ])("fails with %s", async (_name, origin, from) => {
+    expect((await check(origin, from)).length).toBeGreaterThan(0);
   });
 });
 

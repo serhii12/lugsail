@@ -43,20 +43,27 @@ The pipeline connects as the owner role, with this string in `DATABASE_OWNER_URL
 postgresql://lugsail_owner:<password>@<host>:5432/<database>?sslmode=verify-full
 ```
 
-- Use the direct address of the database, not one through a pooler.
 - Keep `sslmode=verify-full`. Without it, the driver sends the session unencrypted. `deploy:check` and `migrate` refuse any other mode.
 - In the password, write `%` as `%25`, `@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `:` as `%3A` and a space as `%20`.
-- On PlanetScale the user is `lugsail_owner.<branch-id>`. On the shared pooler of Supabase it is `lugsail_owner.<project-ref>`.
 - If the host signs its certificate with its own authority, download that root certificate and set `NODE_EXTRA_CA_CERTS` to its path. The deploy job then needs the file and the variable too.
+
+Which address goes where depends on the host:
+
+- **Any other host:** the direct address and the plain role names, in both places. Never a pooler: Hyperdrive is one.
+- **[PlanetScale](https://planetscale.com/docs/postgres/connecting/roles):** the same host with port 5432 in both places. The users are `lugsail_owner.<branch-id>` and `lugsail_app.<branch-id>`.
+- **[Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres), `DATABASE_OWNER_URL`:** the shared pooler in session mode, `<pooler-host>:5432`, with the user `lugsail_owner.<project-ref>`. Copy the host from the Connect dialog. GitHub's runners [cannot reach](https://supabase.com/docs/guides/troubleshooting/supabase--your-network-ipv4-and-ipv6-compatibility-cHe3BP) the direct address without the paid IPv4 add-on.
+- **[Supabase](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-database-providers/supabase/), Hyperdrive:** the direct address, `db.<project-ref>.supabase.co:5432`, with the user `lugsail_app`.
+
+`deploy:check` refuses any other pair, because it would check one database and serve another.
 
 ### Hyperdrive, with caching off
 
-Use the same host, port and database as in `DATABASE_OWNER_URL`, and the app role with the same suffix, if there is one.
+Take the host and the user from the list above. The database is the one in `DATABASE_OWNER_URL`.
 
 Put the app role's password in a file with no line break at the end, outside the repo. Delete it afterwards.
 
 ```sh
-vp exec cf hyperdrive create --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user lugsail_app --origin-password:file <file>
+vp exec cf hyperdrive create --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user <app-user> --origin-password:file <file>
 vp exec cf hyperdrive edit <hyperdrive-id> --caching-disabled
 ```
 

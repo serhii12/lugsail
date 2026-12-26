@@ -8,6 +8,7 @@ interface HyperdriveConfig {
   readonly id: string;
   readonly name: string;
   readonly origin: {
+    readonly scheme: string;
     readonly host?: string;
     readonly port?: number;
     readonly database: string;
