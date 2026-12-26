@@ -17,6 +17,7 @@ import { TenantStore } from "../../src/server/business/tenants/tenants.ts";
 import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
 import {
   inNewTenant,
+  oneStep,
   postgresClient,
   writeInTenant,
 } from "../../src/server/foundation/postgres.ts";
@@ -106,6 +107,18 @@ describe.each(["repeatable read", "serializable"])("a role whose default is %s",
 
     return id;
   };
+
+  it("changes the level of its own transaction only", async () => {
+    const levels = await Effect.runPromise(
+      SqlClient.use((sql) => {
+        const current = sql`SELECT current_setting('transaction_isolation') AS name`;
+
+        return Effect.all([oneStep(sql, [current]), current]);
+      }).pipe(Effect.provide(postgresClient(database.app))),
+    );
+
+    expect(levels).toEqual([[[{ name: "read committed" }]], [{ name: level }]]);
+  });
 
   it("gives a lapsed key to one of many requests at once", async () => {
     await claim(database.app, 1_000);
