@@ -2,8 +2,7 @@
 import { Context, type Effect, Layer, Schema } from "effect";
 
 import type { MessageKey } from "../../../language/language.ts";
-import { job, newJob, type StepFailed } from "../jobs/jobs.ts";
-import type { NewJob } from "../jobs/store.ts";
+import { job, newJob, type NewJob, type StepFailed } from "../jobs/jobs.ts";
 import { declareEmail, type OnlyKnown } from "./internal/declare.ts";
 import { type EmailSettings, emailFrom } from "./internal/service.ts";
 

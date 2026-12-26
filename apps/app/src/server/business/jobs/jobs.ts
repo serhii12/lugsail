@@ -94,6 +94,8 @@ export const actions = {
   }),
 };
 
+export type { NewJob } from "./store.ts";
+
 // A job for `startJob`, which adds it in the same atomic step as the change that causes it. The same job
 // and cause start once, so take a cause that names the change, such as its idempotency key.
 export const newJob = <J extends Job>(

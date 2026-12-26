@@ -58,7 +58,18 @@ const startsJobElsewhere = ({ importer, target }: Import): boolean => {
   );
 };
 
+const JOB_STORE = /\/business\/jobs\/store\.ts$/u;
+
+// The runner, what purges its jobs, what wires them, the local modes and tests.
+const MAY_USE_JOB_STORE =
+  /\/(?:business\/(?:jobs|cleanup)\/|src\/server\/app\/(?:jobs|services)\.ts$|src\/server\/e2e\/|database\/[^/]+\/composition\.ts$|test\/)/u;
+
+// With the store, a feature could add a job after its change was saved, and lose it in a crash.
+const takesJobStore = ({ importer, target }: Import): boolean =>
+  JOB_STORE.test(target) && !MAY_USE_JOB_STORE.test(importer);
+
 const CHECKS = [
+  ["jobStore", takesJobStore],
   ["startJob", startsJobElsewhere],
   ["foundation", leavesFoundation],
   ["language", leavesLanguage],
@@ -84,6 +95,8 @@ const imports = defineRule({
     messages: {
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
+      jobStore:
+        "A feature does not add jobs to the store itself. Fix: use startJob in the step of the change, and take the types from jobs.ts.",
       startJob:
         "Only a store of the same database adds a job. Fix: call it in the step that makes the change.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
