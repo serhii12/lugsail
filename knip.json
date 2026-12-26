@@ -4,8 +4,10 @@
   "workspaces": {
     "apps/app": {
       "entry": [
+        "src/client/main.tsx",
         "src/server/index.ts",
         "src/server/e2e/entry.ts",
+        "src/site/internal/{entry,view}.ts",
         "database/*/{binding,composition,tooling}.ts",
         "test/**/*.test.{ts,tsx}",
         "test/support/traced-worker.ts"
@@ -13,6 +15,7 @@
       "project": [
         "src/**/*.{ts,tsx}",
         "database/**/*.ts",
+        "hosting/**/*.ts",
         "test/**/*.{ts,tsx}",
         "e2e/**/*.ts",
         "scripts/**/*.ts"

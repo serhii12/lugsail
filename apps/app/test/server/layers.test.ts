@@ -66,6 +66,7 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/client/x.ts",
       'import type { A } from "../server/business/auth/internal/stores/sql.ts";',
     ),
+    refused("private", "src/server/app/x.ts", 'import { a } from "../../site/internal/draw.ts";'),
     refused(
       "private",
       "src/server/app/routes/x.ts",

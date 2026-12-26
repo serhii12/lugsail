@@ -1,7 +1,17 @@
 {
   "app": {
     "name": "Lugsail",
-    "signOut": "Abmelden"
+    "signOut": "Abmelden",
+    "languages": "Sprachen"
+  },
+  "landing": {
+    "title": "Lugsail, eine neue Web-App",
+    "description": "Das ist die erste Seite von Lugsail. Hier steht, was die App macht und für wen sie ist.",
+    "openApp": "App öffnen"
+  },
+  "blog": {
+    "title": "Blog",
+    "description": "Neues und Anleitungen von Lugsail."
   },
   "signIn": {
     "title": "Anmelden",

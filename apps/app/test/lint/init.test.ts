@@ -153,7 +153,7 @@ describe.each(DATABASES)("a new project with %s", (database) => {
     expect([...files.keys()].filter((path) => /lugsail/iu.test(path))).toEqual([]);
     expect(linesWith(files, /lugsail|github\.com\/[^/\s]+\/acme-notes/iu)).toEqual([]);
     expect(files.get("apps/app/package.json")).toContain('"name": "@acme-notes/app"');
-    expect(files.get("apps/app/index.html")).toContain("<title>Acme Notes</title>");
+    expect(files.get("apps/app/app-shell.html")).toContain("<title>Acme Notes</title>");
     expect(files.get("apps/app/src/server/app/browser.ts")).toContain('"acme_notes_session"');
     expect(readFileSync(join(folder, "NOTICE"), "utf8")).toBe(license);
   });

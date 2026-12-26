@@ -3,7 +3,9 @@
 // reports too. The API rate limit applies, keyed by IP for anonymous callers.
 import { Schema } from "effect";
 import { Hono } from "hono";
+import { addresses } from "virtual:site";
 
+import { DATA_PAGES, EVENTS } from "../../../site/names.ts";
 import { validJson } from "../decode.ts";
 import type { AppEnv } from "../env.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
@@ -26,11 +28,14 @@ const VitalEvent = Schema.Struct({
   route: Schema.Literals(CLIENT_ROUTES),
 });
 
-export const eventRoutes = new Hono<AppEnv>().post(
-  "/",
-  rateLimit("events", (env) => env.API_LIMITER),
-  validJson(VitalEvent),
-  (c) => {
+const NamedEvent = Schema.Struct({
+  name: Schema.Literals(EVENTS),
+  page: Schema.Literals([...CLIENT_ROUTES, ...DATA_PAGES, ...addresses]),
+});
+
+export const eventRoutes = new Hono<AppEnv>()
+  .use(rateLimit("events", (env) => env.API_LIMITER))
+  .post("/", validJson(VitalEvent), (c) => {
     const vital = c.req.valid("json");
 
     c.var.event.set("vital_name", vital.name);
@@ -40,5 +45,12 @@ export const eventRoutes = new Hono<AppEnv>().post(
     c.var.event.set("vital_route", vital.route);
 
     return c.body(null, 204);
-  },
-);
+  })
+  .post("/named", validJson(NamedEvent), (c) => {
+    const { name, page } = c.req.valid("json");
+
+    c.var.event.set("event_name", name);
+    c.var.event.set("event_page", page);
+
+    return c.body(null, 204);
+  });

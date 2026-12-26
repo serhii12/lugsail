@@ -8,9 +8,8 @@ import { databaseFor } from "#database/binding";
 import type { Mode } from "./database/adapter.ts";
 import { BOT_CHECK, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
 
-// Paths that reach the Worker. Everything else is a static asset.
-// /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
-// the SPA's index.html (see app.ts).
+// Paths that reach the Worker. Everything else is a static file. Add the path of each page made
+// from data, such as "/r/*". /assets/* is here for its cache header (see shell.ts).
 const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
@@ -84,12 +83,11 @@ export default defineConfig(({ mode }) => {
       // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
       // With an import that cycle leaves Env empty, depending on the order tsc checks files.
       entrypoint: local ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
-      // The client build is served as static assets, before the Worker runs. Unknown paths get
-      // index.html, so client routes work on reload. Only /api and /auth reach the Worker.
-      // Page headers (CSP) live in public/_headers. Cloudflare does not apply that file to
-      // Worker responses, so /assets/* sets its own headers in the Worker (app.ts).
+      // An unknown address gets the nearest 404.html. hosting/cloudflare.ts writes the rest
+      // of the rules: the addresses of the app, so a reload works, and the headers (CSP). Neither
+      // counts for an answer of the Worker.
       assets: {
-        notFoundHandling: "single-page-application",
+        notFoundHandling: "404-page",
         htmlHandling: "auto-trailing-slash",
         runWorkerFirst: local ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
       },
@@ -110,7 +108,7 @@ export default defineConfig(({ mode }) => {
         traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo("traces") },
       },
       env: {
-        // The client build, for the /assets/* 404 check.
+        // The client build, for /assets/*.
         ASSETS: bindings.assets(),
         ...signInBindings(SIGN_IN, local),
         ...botCheckBindings(BOT_CHECK && !local),

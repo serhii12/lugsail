@@ -4,7 +4,6 @@ import { type QueryClient, useQueryErrorResetBoundary } from "@tanstack/react-qu
 import {
   createRootRouteWithContext,
   type ErrorComponentProps,
-  Link,
   Outlet,
   useRouter,
 } from "@tanstack/react-router";
@@ -32,9 +31,9 @@ const NotFound = () => {
   return (
     <Page>
       <Title>{t("title")}</Title>
-      <Link to="/" {...stylex.props(layout.link)}>
+      <a href="/" {...stylex.props(layout.link)}>
         {t("goHome")}
-      </Link>
+      </a>
     </Page>
   );
 };

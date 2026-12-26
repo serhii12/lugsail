@@ -21,6 +21,8 @@ export const BUDGETS = {
   coldJs: 150 * 1024,
   routeJs: 50 * 1024,
   css: 20 * 1024,
+  // As sent with no compression. A public page has nothing else to run.
+  publicJs: 1_000,
 } as const;
 
 export interface BudgetRow {

@@ -56,10 +56,12 @@
     "babel-plugin-react-compiler": "catalog:",
     "cf": "catalog:",
     "happy-dom": "catalog:",
+    "markdown-it": "catalog:",
     "miniflare": "catalog:",
     "react-doctor": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "yaml": "catalog:"
   }
 }
