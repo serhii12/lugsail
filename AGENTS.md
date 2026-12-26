@@ -110,10 +110,10 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 ## Starting a project from this template
 
 1. Ask the person for the app name, the database (Postgres or D1) and, for Postgres, the host: PlanetScale, Supabase, Neon, another one, or decide later.
-2. Run `node scripts/init.ts <name> --db postgres --host <host> --yes`, or `node scripts/init.ts <name> --db d1 --yes`. Add `--dry-run` to see only the plan.
-3. Run the next steps that it prints.
+2. In a clone of the template, run `node scripts/init.ts <name> --db postgres --host <host> --yes`, or `node scripts/init.ts <name> --db d1 --yes`. It writes the project to `../<name>`, or to the folder after `--to`, and never changes the clone. Add `--dry-run` to see only what it would write.
+3. In the new folder, run the next steps that it prints. The folder is a Git repo with no commit yet.
 4. Follow `docs/deploy.md`. Stop and ask for a yes before each step that costs money or needs an account.
 
-To change the template itself, keep what belongs to one database in a folder or file with its name, such as `database/d1/` or `d1.test.ts`. In a shared file, put it between two comments, `only: d1` and `end`. The database names are `postgres` and `d1`, and `template` marks what no project gets. List the packages of an adapter in its `adapter.json`. `apps/app/test/lint/init.test.ts` holds this.
+To change the template itself, keep what belongs to one database in a folder or file with its name, such as `database/d1/` or `d1.test.ts`. In a shared file, put it between two comments, `only: <part>` and `end`, each on a line of its own. The parts are `postgres`, `d1` and `template`, which no project gets. The script stops at a marker that it cannot read. List the packages of an adapter in its `adapter.json`. `apps/app/test/lint/init.test.ts` holds this, and `node scripts/init/check-copy.ts --db postgres` runs the full check in a new project.
 
 <!-- end -->

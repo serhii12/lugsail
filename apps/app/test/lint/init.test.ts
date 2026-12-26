@@ -1,15 +1,23 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { Database } from "../../../../scripts/init/answers.ts";
-import { type Files, filesOnDisk } from "../../../../scripts/init/folder.ts";
-import { belongsTo } from "../../../../scripts/init/plan.ts";
-import { copyTemplate, removeCopies, REPO, runInit } from "./init-copy.ts";
+import { belongsTo } from "../../../../scripts/init/project.ts";
+import {
+  cloneTemplate,
+  commit,
+  git,
+  newFolder,
+  REPO,
+  runInit,
+  templateFiles,
+  textsIn,
+} from "./init-copy.ts";
 
-afterAll(removeCopies);
+type Texts = ReadonlyMap<string, string>;
 
 const DATABASES: ReadonlyArray<Database> = ["postgres", "d1"];
 
@@ -31,7 +39,7 @@ const ALLOWED: ReadonlyArray<readonly [path: RegExp, line: RegExp, reason: strin
 
 const isLicense = (path: string): boolean => /(?:LICENSE|NOTICE)[^/]*$/u.test(path);
 
-const linesWith = (files: Files, words: RegExp): ReadonlyArray<string> =>
+const linesWith = (files: Texts, words: RegExp): ReadonlyArray<string> =>
   [...files].flatMap(([path, text]) =>
     text.split("\n").flatMap((line, index) => {
       // A checksum can hold any letters.
@@ -50,7 +58,7 @@ const PATH_IN_DOCS =
 
 const LINK_IN_DOCS = /\]\((?![a-z]+:|#)([^)#\s]+)/gu;
 
-const deadPaths = (files: Files): ReadonlyArray<string> => {
+const deadPaths = (files: Texts): ReadonlyArray<string> => {
   const paths = [...files.keys()];
   const has = (named: string) => paths.some((path) => `${path}/`.startsWith(`${named}/`));
 
@@ -75,7 +83,7 @@ const deadPaths = (files: Files): ReadonlyArray<string> => {
   });
 };
 
-const docs = (link: string): Files =>
+const docs = (link: string): Texts =>
   new Map([
     ["README.md", ""],
     ["docs/backups.md", `[Guide](${link})`],
@@ -98,20 +106,48 @@ const isFormatted = (folder: string) => {
   return { status, output: stdout + stderr };
 };
 
+const clone = cloneTemplate();
+const license = "Copyright the lugsail authors. Has code for D1 and Postgres.\n";
+const image = Buffer.from([0x89, 0x50, 0xff, 0x00, 0x0a]);
+
+writeFileSync(join(clone, "NOTICE"), license);
+
+writeFileSync(join(clone, "docs/logo.png"), image);
+
+writeFileSync(join(clone, "docs/run.sh"), "#!/bin/sh\n", { mode: 0o755 });
+
+commit(clone);
+
+// Nobody added this file, so no project gets it.
+writeFileSync(join(clone, "draft.txt"), "mine");
+
 describe.each(DATABASES)("a new project with %s", (database) => {
-  const folder = copyTemplate();
-  const license = "Copyright the lugsail authors. Has code for D1 and Postgres.\n";
+  const folder = join(newFolder(), "acme-notes");
 
-  writeFileSync(join(folder, "NOTICE"), license);
+  const { status, output } = runInit(clone, [
+    "acme-notes",
+    "--db",
+    database,
+    "--to",
+    folder,
+    "--yes",
+  ]);
 
-  const { status, output } = runInit(folder, ["acme-notes", "--db", database, "--yes"]);
-  const files = new Map([...filesOnDisk(folder)].filter(([path]) => !isLicense(path)));
+  const files = new Map([...textsIn(folder)].filter(([path]) => !isLicense(path)));
   const other = database === "d1" ? "postgres" : "d1";
 
-  it("is written, and the next steps fit on six lines", () => {
+  it("is written, is a repo with no commit, and the next steps fit on six lines", () => {
     expect({ status, output }).toMatchObject({ status: 0 });
-    expect(output).toContain(`in ${folder}:`);
     expect(output.split("Next:\n")[1]?.trimEnd().split("\n").length).toBeLessThanOrEqual(6);
+    expect(output).toContain("no commit yet");
+    expect(git(folder, "rev-parse", "--show-toplevel")).toBe(`${folder}\n`);
+    expect(git(folder, "rev-list", "--all")).toBe("");
+  });
+
+  it("keeps every byte and mode of a file that has no text to edit", () => {
+    expect(readFileSync(join(folder, "docs/logo.png"))).toEqual(image);
+    expect(statSync(join(folder, "docs/run.sh")).mode % 0o1000).toBe(0o755);
+    expect(files.has("draft.txt")).toBe(false);
   });
 
   it("has its own name everywhere", () => {
@@ -150,17 +186,17 @@ describe("the format of a new project", () => {
       ["a", "abcdefghij-abcdefghij-abcdefghij-abcdefg"].map((name) => [database, name] as const),
     ),
   )("is right with %s and the name %s", (database, name) => {
-    const folder = copyTemplate();
+    const folder = join(newFolder(), name);
 
-    expect(runInit(folder, [name, "--db", database, "--yes"]).status).toBe(0);
+    expect(runInit(clone, [name, "--db", database, "--to", folder, "--yes"]).status).toBe(0);
     expect(isFormatted(folder)).toMatchObject({ status: 0 });
   });
 });
 
 describe("the packages in adapter.json", () => {
-  const code = [...filesOnDisk(REPO)].filter(
-    ([path]) => /\.tsx?$/u.test(path) && !/^scripts\/init|\/lint\/init/u.test(path),
-  );
+  const code = templateFiles()
+    .filter((path) => /\.tsx?$/u.test(path) && !/^scripts\/init|\/lint\/init/u.test(path))
+    .map((path) => [path, readFileSync(join(REPO, path), "utf8")] as const);
 
   const importedBy = (isMine: (path: string) => boolean): Set<string> => {
     const text = code.flatMap(([path, source]) => (isMine(path) ? [source] : [])).join("\n");

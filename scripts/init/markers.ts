@@ -1,78 +1,42 @@
-import { Refusal } from "./refusal.ts";
+import { Refusal } from "./answers.ts";
 
-// The form follows the kind of file, because "# end" is a heading in Markdown.
+// JSON has no comments, so it has no form here.
 const FORMS: ReadonlyArray<readonly [files: RegExp, start: string, end: string]> = [
   [/\.(?:md|html)$/u, "<!-- ", " -->"],
   [/\.(?:ya?ml|toml|gitignore)$/u, "# ", ""],
-  [/\.(?:tsx?|json)$/u, "// ", ""],
+  [/\.tsx?$/u, "// ", ""],
   [/\.sql$/u, "-- ", ""],
 ];
 
-const endsBlank = (text: string): boolean => text === "" || text.endsWith("\n\n");
+// Finds what a person meant as a marker, also in a file or a form that has none.
+const LOOSE = /only:\s*(?:postgres|d1|template)\b/giu;
 
-// One blank line stays where a marker, or a block between two of them, goes.
-const append = (text: string, body: string, blank: string): string => {
-  const joined = text + (endsBlank(text) ? body.replace(/^\n/u, "") : body);
+// Stands where lines were taken out.
+const CUT = "\u{E000}";
 
-  return endsBlank(joined) ? joined : joined + blank;
-};
-
-// The patterns for one kind of file: a whole block, and any marker line.
-const patternsFor = (path: string) => {
-  const [, start = "", end = ""] = FORMS.find(([files]) => files.test(path)) ?? [];
+// Keeps the blocks between `only: <part>` and `end` for the kept part, without the marker lines.
+export const keepPart = (path: string, text: string, kept: string): string => {
+  const [, start, end] = FORMS.find(([files]) => files.test(path)) ?? [/(?!)/u, "(?!)", ""];
   const line = (content: string) => `^[ \\t]*${start}${content}${end}\\n`;
+  const block = new RegExp(`${line("only: (postgres|d1|template)")}([^]*?)${line("end")}`, "gmu");
+  let taken = 0;
 
-  return start === ""
-    ? undefined
-    : {
-        block: new RegExp(`${line("only: (.+?)")}([\\s\\S]*?)${line("end")}(\\n?)`, "gmu"),
-        marker: new RegExp(line("(?:only: .+?|end)"), "mu"),
-      };
-};
+  const result = text.replaceAll(block, (_block, part: string, body: string) => {
+    taken += 1;
 
-// Keeps the blocks between `only: <part>` and `end` for the kept parts, without the marker lines.
-export const keepParts = (
-  path: string,
-  text: string,
-  parts: Readonly<Record<string, boolean>>,
-): string => {
-  const patterns = patternsFor(path);
+    return part === kept ? CUT + body + CUT : CUT;
+  });
 
-  if (patterns === undefined || !patterns.marker.test(text)) {
-    return text;
-  }
-
-  const { block, marker } = patterns;
-
-  const refuseMarkers = (rest: string, problem: string) => {
-    const [found] = marker.exec(rest) ?? [];
-
-    if (found !== undefined) {
-      throw new Refusal(`${path}: ${problem}: ${found.trim()}. Fix the template.`);
-    }
-  };
-
-  let result = "";
-  let position = 0;
-
-  for (const found of text.matchAll(block)) {
-    const [match, part = "", body = "", blank = ""] = found;
-
-    if (!Object.hasOwn(parts, part)) {
-      refuseMarkers(match, `a marker is not one of ${Object.keys(parts).join(", ")}`);
-    }
-
-    refuseMarkers(body, "a marker starts inside another block");
-    result = append(
-      result + text.slice(position, found.index),
-      parts[part] === true ? body : "",
-      blank,
+  if ((text.match(LOOSE)?.length ?? 0) !== taken || new RegExp(line("end"), "mu").test(result)) {
+    throw new Refusal(
+      `${path} has a broken marker. \`only: <postgres, d1 or template>\` and \`end\` each need a comment on a line of its own, and no block holds another.`,
     );
-    position = found.index + match.length;
   }
 
-  result += text.slice(position);
-  refuseMarkers(result, "a marker has no partner");
-
-  return result.replace(/\n{2,}$/u, "\n");
+  // One blank line stays where lines between two of them went.
+  return result
+    .replaceAll(new RegExp(`[\\n${CUT}]*${CUT}[\\n${CUT}]*`, "gu"), (gap) =>
+      gap.replaceAll(CUT, "").length > 1 ? "\n\n" : "\n",
+    )
+    .replace(taken > 0 ? /^\n+|(?<=\n)\n+$/gu : /(?!)/u, "");
 };

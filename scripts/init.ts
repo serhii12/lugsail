@@ -1,114 +1,101 @@
-import { createInterface } from "node:readline/promises";
+import fs from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { createInterface, type Interface } from "node:readline/promises";
 
-import { type Answers, type Ask, readAnswers, readFlags, USAGE } from "./init/answers.ts";
-import { type Journal, stage, swapSteps, unfinishedRun } from "./init/apply.ts";
-import { projectFiles, refuseOtherFolder } from "./init/folder.ts";
-import { nextSteps } from "./init/next-steps.ts";
-import { type Plan, planFor } from "./init/plan.ts";
-import { Refusal } from "./init/refusal.ts";
+import { type Answers, type Ask, readAnswers, readFlags, Refusal, USAGE } from "./init/answers.ts";
+import { type Files, git, projectFrom, readTemplate } from "./init/project.ts";
 
-const openTerminal = () => {
-  const lines = createInterface({ input: process.stdin, output: process.stdout });
-  const closed = new AbortController();
+const TEMPLATE = fs.realpathSync.native(join(import.meta.dirname, ".."));
 
-  // Ctrl-C and Ctrl-D close the input. Without the signal, a question would wait forever.
-  lines.once("close", () => closed.abort());
+const targetOf = (path: string): string => {
+  const target = join(fs.realpathSync.native(dirname(path)), basename(path));
 
-  const ask: Ask = async (question) => {
-    try {
-      return await lines.question(question, { signal: closed.signal });
-    } catch (error) {
-      throw closed.signal.aborted ? new Refusal("\nStopped. Nothing changed.") : error;
+  if (relative(TEMPLATE, target).split(sep)[0] !== "..") {
+    throw new Refusal(`${target} is inside the template. Pick a folder outside of it with --to.`);
+  }
+
+  const entry = fs.lstatSync(target, { throwIfNoEntry: false });
+
+  if (entry !== undefined && (!entry.isDirectory() || fs.readdirSync(target).length > 0)) {
+    throw new Refusal(`${target} is not an empty folder. Remove it, or pick another with --to.`);
+  }
+
+  return target;
+};
+
+const write = (target: string, files: Files): void => {
+  const isNew = fs.mkdirSync(target, { recursive: true }) !== undefined;
+
+  try {
+    for (const [path, { bytes, mode }] of files) {
+      fs.mkdirSync(dirname(join(target, path)), { recursive: true });
+      fs.writeFileSync(join(target, path), bytes, { mode, flag: "wx" });
     }
-  };
 
-  return { ask, close: () => lines.close() };
-};
+    git(target, "init", "--quiet");
+  } catch (error) {
+    for (const path of [".git", ...files.keys()]) {
+      fs.rmSync(join(target, path.split("/")[0] ?? path), { recursive: true, force: true });
+    }
 
-type Flags = ReturnType<typeof readFlags>;
+    if (isNew) {
+      fs.rmdirSync(target);
+    }
 
-const showPlan = ({ name, database }: Answers, plan: Plan, root: string): void => {
-  console.log(`\nPlan for ${name} with ${database}, in ${root}:`);
-
-  for (const [path, text] of plan) {
-    console.log(`  ${text === undefined ? "delete" : "edit  "}  ${path}`);
+    throw error;
   }
 };
 
-const confirm = async (ask: Ask | undefined): Promise<void> => {
-  const typed = (await ask?.("\nWrite this? [y/N]: ")) ?? "";
+const nextSteps = ({ database, host }: Answers, target: string): string => {
+  const postgres = database === "postgres";
 
-  if (!/^\s*y(?:es)?\s*$/iu.test(typed)) {
-    throw new Refusal("Nothing changed. Say yes, or pass --yes.");
-  }
+  return `
+Done. It is a new Git repo with no commit yet. Next:
+  cd ${relative(process.cwd(), target)}
+  mise install && vp install (with no mise, https://mise.jdx.dev: pnpm install)
+  ${postgres ? "docker compose up -d --wait (needs Docker)\n  " : ""}vp run check (with no mise: pnpm exec vp run check)
+To deploy, ${postgres ? `get a Postgres database (host: ${host}) and ` : ""}follow docs/deploy.md`;
 };
 
-const refuseOtherAnswers = ({ name, database }: Journal, answers: Answers): void => {
-  if (name !== answers.name || database !== answers.database) {
-    throw new Refusal(
-      `An earlier run stopped in the middle. Finish it first: node scripts/init.ts ${name} --db ${database} --yes`,
-    );
-  }
-};
-
-const run = async (flags: Flags, ask: Ask | undefined): Promise<void> => {
-  const root = process.cwd();
-  const unfinished = unfinishedRun(root);
-
-  if (unfinished === undefined) {
-    refuseOtherFolder(root);
-  }
-
+const run = async (flags: ReturnType<typeof readFlags>, ask?: Ask): Promise<void> => {
+  const template = readTemplate(TEMPLATE);
   const answers = await readAnswers(flags, ask);
-  const plan = unfinished === undefined ? planFor(projectFiles(root), answers) : undefined;
+  const target = targetOf(resolve(answers.to ?? join(TEMPLATE, "..", answers.name)));
+  const files = projectFrom(template, answers);
 
-  if (unfinished !== undefined) {
-    refuseOtherAnswers(unfinished, answers);
+  console.log(`\n${answers.name} with ${answers.database}: ${files.size} files to ${target}`);
+
+  if (flags["dry-run"]) {
+    console.log(`${[...files.keys()].join("\n")}\n\nDry run. Nothing was written.`);
+  } else if (flags.yes || /^\s*y(?:es)?\s*$/iu.test((await ask?.("Write them? [y/N]: ")) ?? "")) {
+    write(target, files);
+    console.log(nextSteps(answers, target));
+  } else {
+    throw new Refusal("Nothing was written. Say yes, or pass --yes.");
   }
-
-  if (plan !== undefined) {
-    showPlan(answers, plan, root);
-  }
-
-  if (flags.dryRun) {
-    console.log("\nDry run. Nothing changed.");
-
-    return;
-  }
-
-  if (plan !== undefined) {
-    if (!flags.yes) {
-      await confirm(ask);
-    }
-
-    stage(root, answers, plan);
-  }
-
-  for (const step of swapSteps(root)) {
-    step();
-  }
-
-  const steps = nextSteps(answers, root).map((step, index) => `  ${index + 1}. ${step}`);
-
-  console.log(`\n${answers.name} is ready. Next:\n${steps.join("\n")}`);
 };
+
+const { stdin: input, stdout: output } = process;
+let terminal: Interface | undefined;
+
+process.exitCode = 1;
 
 try {
   const flags = readFlags(process.argv.slice(2));
 
-  if (flags.help) {
-    console.log(USAGE);
-  } else {
-    const canAsk = process.stdin.isTTY && process.stdout.isTTY && !flags.yes;
-    const terminal = canAsk ? openTerminal() : undefined;
-
-    await run(flags, terminal?.ask).finally(() => terminal?.close());
+  if (input.isTTY && output.isTTY && !flags.yes && !flags.help) {
+    terminal = createInterface({ input, output });
+    // Ctrl-C and Ctrl-D close it. Without this, a question would wait forever.
+    terminal.once("close", () => process.exit());
   }
+
+  await (flags.help ? console.log(USAGE) : run(flags, terminal?.question.bind(terminal)));
+  process.exitCode = 0;
 } catch (error) {
-  if (!(error instanceof Refusal)) {
-    throw error;
-  }
+  // An error with a code or a status comes from the system, a flag or Git, and says enough.
+  const isPlain = error instanceof Refusal || "code" in Object(error) || "status" in Object(error);
 
-  console.error(error.message);
-  process.exitCode = 1;
+  console.error(isPlain ? Object(error).message : error);
+} finally {
+  terminal?.close();
 }
