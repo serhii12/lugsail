@@ -17,31 +17,51 @@ const LIMITS = {
   "out-of-range": ["min", "max"],
 } as const satisfies Record<FieldIssue["code"], ReadonlyArray<"min" | "max">>;
 
-const isText = (value: unknown): value is string => String(value) === value && value !== "";
+interface Issue {
+  readonly field: string;
+  readonly code: string;
+}
 
-const isKnownIssue = (issue: JSONValue | FieldIssue): issue is FieldIssue => {
-  const { code, params } = Object(issue);
-  const limits = new Map(Object.entries(LIMITS)).get(code);
+// Objects go first, because String() throws on one with its own toString.
+const isText = (value: unknown): value is string =>
+  Object(value) !== value && String(value) === value;
+
+const isIssue = (issue: unknown): issue is Issue =>
+  isText(Object(issue).field) && isText(Object(issue).code);
+
+interface AnyProblem extends Omit<ProblemBody, "errors"> {
+  readonly errors: ReadonlyArray<Issue> | null;
+}
+
+const isProblem = (data: JSONValue | AnyProblem | undefined): data is AnyProblem => {
+  const { type, status, code, errors, traceId } = Object(data);
+
+  return (
+    [type, code, traceId].every((text) => isText(text) && text.trim() !== "") &&
+    Number.isInteger(status) &&
+    (errors === null || (Array.isArray(errors) && errors.every(isIssue)))
+  );
+};
+
+const isKnownIssue = (issue: Issue | FieldIssue): issue is FieldIssue => {
+  const { params } = Object(issue);
+  const limits = new Map<string, ReadonlyArray<string>>(Object.entries(LIMITS)).get(issue.code);
 
   return limits?.every((limit) => Number.isFinite(Object(params)[limit])) === true;
 };
 
-const readIssue = (issue: JSONValue): FieldIssue =>
-  isKnownIssue(issue) ? issue : { field: String(Object(issue).field ?? ""), code: "invalid" };
-
-// A proxy or a newer server may answer with anything. Null means that the answer is not ours.
+// A proxy may answer with anything. Null means that the answer is not ours. A newer server may send
+// an issue that this page does not know, and that one is only invalid.
 export const readProblem = (data: JSONValue | undefined): ProblemBody | null => {
-  const { type, status, code, errors, traceId } = Object(data);
-
-  if (!isText(code) || !isText(traceId)) {
+  if (!isProblem(data)) {
     return null;
   }
 
-  return {
-    type: String(type),
-    status: Number(status),
-    code,
-    errors: Array.isArray(errors) ? errors.map(readIssue) : null,
-    traceId,
-  };
+  const { type, status, code, errors, traceId }: AnyProblem = data;
+
+  const known = errors?.map((issue): FieldIssue =>
+    isKnownIssue(issue) ? issue : { field: issue.field, code: "invalid" },
+  );
+
+  return { type, status, code, errors: known ?? null, traceId };
 };
