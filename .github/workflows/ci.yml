@@ -1,6 +1,6 @@
 # One pipeline for the app (Worker + client).
 #
-#   check   -> vp run check, route tree, React Doctor, secrets, audit, SBOM
+#   check   -> vp run check, route tree, secrets, audit, SBOM
 #   browser -> e2e build, bundle budget, Playwright
 #   deploy  -> main only, and only when the repo variable DEPLOY_ENABLED is true:
 #              apply migrations, deploy one tagged build
@@ -50,7 +50,8 @@ jobs:
       - name: Start Postgres 18
         run: docker compose up -d --wait
 
-      # Types, format, lint, tsc, Effect diagnostics, tests, migration rules and knip.
+      # Types, format, lint, tsc, Effect diagnostics, React Doctor, tests, migration rules
+      # and knip.
       - name: Check
         run: pnpm exec vp run check
 
@@ -59,10 +60,6 @@ jobs:
         run: docker compose up -d --wait && pnpm exec vp run test
         env:
           POSTGRES_VERSION: "15"
-
-      - name: React Doctor
-        working-directory: apps/app
-        run: pnpm exec vp exec react-doctor --no-telemetry --no-supply-chain --no-score --blocking error
 
       - name: Scan for committed secrets
         run: >

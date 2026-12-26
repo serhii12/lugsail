@@ -12,6 +12,7 @@
     "types": "cf workers types",
     "typecheck": "tsc --noEmit",
     "effect": "effect-tsgo diagnostics --project tsconfig.json --severity error --format text",
+    "doctor": "react-doctor --no-telemetry --no-supply-chain --no-score --blocking error",
     "test": "vp test run",
     "build": "vp build",
     "build:e2e": "vp build --mode e2e",
