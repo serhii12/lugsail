@@ -50,6 +50,9 @@ export const openSampleFolder = () => {
     read: (name: string) => readFileSync(join(folder, name), "utf8"),
     remove: () => rmSync(folder, { recursive: true, force: true }),
     vp: (...args: readonly string[]) => {
+      // With `CI` set, the linter colors its output, and the codes sit inside the text a test reads.
+      const { CI: _ci, ...env } = process.env;
+
       const { status, stdout, stderr } = spawnSync(
         process.execPath,
         [join(REPO, "node_modules/vite-plus/bin/vp"), ...args],
@@ -57,8 +60,7 @@ export const openSampleFolder = () => {
           cwd: folder,
           encoding: "utf8",
           maxBuffer: 256 * 1024 * 1024,
-          // CI turns colors on, and their codes would sit inside the text that a test reads.
-          env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+          env,
         },
       );
 
