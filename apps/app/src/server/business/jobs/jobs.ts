@@ -1,7 +1,12 @@
 // Jobs: work that runs after the answer, one step at a time, and survives a crash.
-import { Context, type Effect, type Option, Schema } from "effect";
+import { type Effect, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
+import { action } from "../action/action.ts";
+import { bindJob, type JobServices, type ReadyJob, type StepRuns } from "./internal/bind.ts";
+import { addable, declareJob, type OnlyKnown } from "./internal/declare.ts";
+import { runDue } from "./internal/run.ts";
+import { type JobMove, JobStore, type NewJob } from "./store.ts";
 
 export const JobStatus = Schema.Literals(["waiting", "running", "done", "failed"]);
 
@@ -16,6 +21,54 @@ export const JOB_MOVES: Readonly<Record<JobStatus, ReadonlyArray<JobStatus>>> = 
   failed: [],
 };
 
+export interface Step {
+  // What the step hands to the later ones, at most 64 KB of JSON. Schema.Null when there is nothing.
+  readonly output: Schema.ConstraintCodec<unknown, Schema.Json>;
+  // The step is cut off then, which counts as a failed try. At most 10 minutes. On Cloudflare, a step
+  // with a limit above 25 seconds starts up to a minute late.
+  readonly timeoutMs: number;
+}
+
+export interface Job {
+  // verb_noun, such as make_report. Saved jobs run by this name, so a job that changes its steps gets a
+  // new name, and the old one stays until its last row ended.
+  readonly name: string;
+  // One plain sentence for a reader who does not know the code.
+  readonly does: string;
+  readonly input: Schema.ConstraintCodec<object, Schema.Json>;
+  // In the order that they run.
+  readonly steps: Readonly<Record<string, Step>>;
+}
+
+// Checks the types of a job, and adds it to the list that the app must be able to run.
+export const job = <const J extends Job>(declared: J & OnlyKnown<J>): J => declareJob(declared);
+
+export { declaredJobs } from "./internal/declare.ts";
+
+// Why a step did not finish. Anything else that breaks in a step is tried again too. A code has small
+// letters and dashes, and anyone with the ID of the job can read it.
+export { StepFailed } from "./internal/step-failed.ts";
+
+export interface StepCall<J extends Job> {
+  readonly jobId: PublicId;
+  readonly input: J["input"]["Type"];
+  // The output of an earlier step.
+  readonly made: <K extends keyof J["steps"]>(step: K) => J["steps"][K]["output"]["Type"];
+  // The same on every try. Give it to another service as its idempotency key.
+  readonly key: string;
+  // Ends at the limit of the step, or when the host stops. Give it to every call to another service.
+  readonly signal: AbortSignal;
+}
+
+export type { ReadyJob } from "./internal/bind.ts";
+
+// Joins a job to the functions of its steps. It does not compile when one is missing or returns the
+// wrong output. A step can run more than once, so its second run must do no harm.
+export const implementJob = <J extends Job, Rs extends StepRuns<J>>(
+  declared: J,
+  runs: Rs,
+): ReadyJob<JobServices<Rs>> => bindJob(declared, runs);
+
 // What a caller may see. `step` is the one that it waits on, works on or failed at.
 export const JobView = Schema.Struct({
   id: PublicId,
@@ -27,60 +80,52 @@ export const JobView = Schema.Struct({
 
 export type JobView = typeof JobView.Type;
 
-// A job to add. Times are Unix milliseconds, and `input` is JSON.
-export interface NewJob {
-  readonly id: PublicId;
-  readonly name: string;
-  readonly cause: string;
-  readonly input: string;
-  readonly steps: ReadonlyArray<{ readonly name: string; readonly timeoutMs: number }>;
-  readonly now: number;
-}
+export const actions = {
+  readJob: action({
+    name: "read_job",
+    does: "Show how far a job got, to anyone who has its ID.",
+    allowed: "anyone",
+    input: Schema.Struct({ id: PublicId }),
+    output: JobView,
+    refuses: ["not-found"],
+  }),
+};
 
-// The current step of a job, held by one runner until its lease ends.
-export interface Held {
-  readonly id: PublicId;
-  readonly name: string;
-  readonly runner: string;
-  readonly input: string;
+// A job for `startJob`, which adds it in the same atomic step as the change that causes it. The same job
+// and cause start once, so take a cause that names the change, such as its idempotency key.
+export const newJob = <J extends Job>(
+  declared: J,
+  input: J["input"]["Type"],
+  start: { readonly cause: string; readonly now: number },
+): NewJob => addable(declared, input, start);
+
+// How one step ended, for the log. Never its input or its output.
+export interface StepEnd {
+  readonly job: string;
   readonly step: string;
-  readonly timeoutMs: number;
-  readonly isLast: boolean;
-  // This one included. One more than allowed means that every runner went silent.
+  // The start of the ID: enough to find the job, and too little to read it.
+  readonly ref: string;
   readonly tries: number;
-  readonly firstTriedAt: number;
-  // The saved output of each earlier step, as JSON.
-  readonly made: ReadonlyMap<string, string>;
+  readonly outcome: JobMove["to"] | "taken-over";
+  readonly code: string | null;
+  // The name of an unexpected error.
+  readonly error: string | null;
+  readonly durationMs: number;
 }
 
-export type JobMove =
-  | { readonly to: "next"; readonly output: string }
-  | { readonly to: "done" }
-  | { readonly to: "retry"; readonly at: number }
-  | { readonly to: "failed"; readonly failure: string };
-
-export interface Claim {
-  // The jobs that this runner knows. An older version of the app leaves a new job alone.
-  readonly names: ReadonlyArray<string>;
-  // Only a step whose limit is at most this.
-  readonly fitsMs: number;
-  // How many jobs may run at once, in all runners together.
+export interface Budget {
+  // A step starts only when its limit fits in the time that is left.
+  readonly forMs: number;
+  readonly atOnce: number;
+  // How many steps in all.
+  readonly atMost: number;
   readonly maxRunning: number;
-  readonly now: number;
+  readonly tell: (end: StepEnd) => void;
 }
 
-// Where jobs are kept. Each method is one atomic step.
-export interface JobStoreContract {
-  // Adds the jobs whose name and cause are new.
-  readonly add: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
-  readonly find: (id: PublicId) => Effect.Effect<Option.Option<JobView>>;
-  // Takes the job that is due longest, and counts one more try of its step. Of two runners at once, one
-  // gets it.
-  readonly claim: (claim: Claim) => Effect.Effect<Option.Option<Held>>;
-  // False, and nothing changes, when another runner took the job over.
-  readonly record: (held: Held, move: JobMove, now: number) => Effect.Effect<boolean>;
-  // Removes the jobs that ended before this time.
-  readonly purge: (endedBefore: number) => Effect.Effect<void>;
-}
-
-export class JobStore extends Context.Service<JobStore, JobStoreContract>()("JobStore") {}
+// Runs what is due, until nothing is or the budget is used. The only thing that moves a job.
+export const runDueJobs = <R>(
+  ready: ReadonlyArray<ReadyJob<R>>,
+  budget: Budget,
+): Effect.Effect<void, never, R | JobStore> =>
+  JobStore.use((store) => runDue(store, ready, budget));

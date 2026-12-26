@@ -18,6 +18,7 @@ import type { AppEnv } from "./env.ts";
 import type { ProblemBody } from "./problem.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes } from "./routes/health.ts";
+import { jobRoutes } from "./routes/jobs.ts";
 import { meRoutes } from "./routes/me.ts";
 import { tenantRoutes } from "./routes/tenants.ts";
 import { type AppDependencies, createShell } from "./shell.ts";
@@ -31,7 +32,7 @@ const createApi = ({ signIn }: AppDependencies) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes)
     .route("/events", eventRoutes)
-    .route("/public", publicArea())
+    .route("/public", publicArea().route("/jobs", jobRoutes))
     .route(
       "/v1",
       signedInArea(signIn)

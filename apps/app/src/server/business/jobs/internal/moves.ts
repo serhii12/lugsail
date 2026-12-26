@@ -1,4 +1,5 @@
-import type { Held, JobMove, JobStatus } from "../jobs.ts";
+import type { JobStatus } from "../jobs.ts";
+import type { Held, JobMove } from "../store.ts";
 
 // How long a runner may be silent after the limit of its step.
 export const LEASE_MARGIN_MS = 30_000;

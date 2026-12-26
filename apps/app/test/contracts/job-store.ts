@@ -1,15 +1,14 @@
 import { Effect, Exit, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { JOB_MOVES, JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import {
   type Claim,
   type Held,
-  JOB_MOVES,
-  JobStatus,
   JobStore,
   type JobStoreContract,
   type NewJob,
-} from "../../src/server/business/jobs/jobs.ts";
+} from "../../src/server/business/jobs/store.ts";
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
 
 const NOW = 1_800_000_000_000;

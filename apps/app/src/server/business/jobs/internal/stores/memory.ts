@@ -1,7 +1,13 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { type Claim, type Held, JobStore, type JobStoreContract, type NewJob } from "../../jobs.ts";
+import {
+  type Claim,
+  type Held,
+  JobStore,
+  type JobStoreContract,
+  type NewJob,
+} from "../../store.ts";
 import { type Change, changeFor, LEASE_MARGIN_MS } from "../moves.ts";
 
 interface Row extends NewJob, Pick<Change, "status" | "failure" | "finishedAt"> {

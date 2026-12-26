@@ -4,7 +4,8 @@ import type { Statement } from "effect/sql/Statement";
 
 import { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
-import { type Held, JobStore, type JobStoreContract, JobView, type NewJob } from "../../jobs.ts";
+import { JobView } from "../../jobs.ts";
+import { type Held, JobStore, type JobStoreContract, type NewJob } from "../../store.ts";
 import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 
 // Any number that no other lock of the app uses.

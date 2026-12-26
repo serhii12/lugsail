@@ -11,6 +11,7 @@ import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
 import {
   memoryTenantStore,
@@ -65,6 +66,7 @@ export const memoryServices = (
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
+    memoryJobStore(),
     memoryMemberStore(rows),
     memoryTenantStore(rows),
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),

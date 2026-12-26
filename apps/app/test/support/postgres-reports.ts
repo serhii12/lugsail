@@ -1,0 +1,44 @@
+import { Effect, Layer, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+
+import { startJob } from "../../src/server/business/jobs/start/postgres.ts";
+import { oneStep } from "../../src/server/foundation/postgres.ts";
+import { Report, ReportStore } from "./reports.ts";
+
+export const REPORTS_TABLE = [
+  `CREATE TABLE reports (
+     id text PRIMARY KEY,
+     city text NOT NULL UNIQUE,
+     body text
+   )`,
+  `CREATE TABLE cities (name text PRIMARY KEY CHECK (name <> 'Nowhere'))`,
+  "GRANT SELECT, INSERT, UPDATE ON reports, cities TO lugsail_app",
+];
+
+const decodeReports = Schema.decodeUnknownEffect(Schema.Array(Report));
+
+export const postgresReportStore: Layer.Layer<ReportStore, never, SqlClient> = Layer.effect(
+  ReportStore,
+)(
+  Effect.map(SqlClient, (sql) => ({
+    order: ({ id, city }, job) =>
+      oneStep(sql, [
+        sql`INSERT INTO reports (id, city) VALUES (${id}, ${city}) ON CONFLICT DO NOTHING`,
+        startJob(sql, job, sql`SELECT 1 FROM reports WHERE id = ${id}`),
+        sql`INSERT INTO cities (name) VALUES (${city}) ON CONFLICT DO NOTHING`,
+      ]).pipe(Effect.asVoid, Effect.orDie),
+
+    save: (id, body) =>
+      oneStep(sql, [sql`UPDATE reports SET body = ${body} WHERE id = ${id}`]).pipe(
+        Effect.asVoid,
+        Effect.orDie,
+      ),
+
+    find: (id) =>
+      sql`SELECT id, city, body FROM reports WHERE id = ${id}`.pipe(
+        Effect.flatMap(decodeReports),
+        Effect.map(([report]) => report ?? null),
+        Effect.orDie,
+      ),
+  })),
+);

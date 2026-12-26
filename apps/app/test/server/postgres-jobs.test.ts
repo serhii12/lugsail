@@ -5,12 +5,15 @@ import { postgresJobStore } from "../../src/server/business/jobs/internal/stores
 import type { JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { jobStoreContract } from "../contracts/job-store.ts";
+import { reportsContract } from "../contracts/reports.ts";
+import { postgresReportStore, REPORTS_TABLE } from "../support/postgres-reports.ts";
 import { asSuperuser, createPostgres } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
 beforeAll(async () => {
   database = await createPostgres();
+  await asSuperuser(database.owner, REPORTS_TABLE);
 });
 
 afterAll(async () => {
@@ -25,8 +28,14 @@ const SET: Record<JobStatus, string> = {
   failed: "runner = NULL, lease_until = NULL, failure = 'x', finished_at = now()",
 };
 
+const client = () => Layer.orDie(postgresClient(database.app));
+
+reportsContract(() =>
+  Layer.merge(postgresJobStore, postgresReportStore).pipe(Layer.provide(client())),
+);
+
 jobStoreContract(
-  () => postgresJobStore.pipe(Layer.provide(Layer.orDie(postgresClient(database.app)))),
+  () => postgresJobStore.pipe(Layer.provide(client())),
   () => (id, status) =>
     asSuperuser(database.superuser, [
       `UPDATE jobs SET status = '${status}', ${SET[status]} WHERE id = '${id}'`,

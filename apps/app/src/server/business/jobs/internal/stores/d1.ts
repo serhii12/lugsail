@@ -1,7 +1,8 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { PublicId } from "../../../../foundation/ids.ts";
-import { type Held, JobStore, type JobStoreContract, JobView, type NewJob } from "../../jobs.ts";
+import { JobView } from "../../jobs.ts";
+import { type Held, JobStore, type JobStoreContract, type NewJob } from "../../store.ts";
 import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 
 const HeldRow = Schema.Struct({
