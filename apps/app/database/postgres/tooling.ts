@@ -3,11 +3,8 @@ import { databaseFor } from "./binding.ts";
 import { roleProblems } from "./deploy-checks.ts";
 import { emptyIdProblems, hyperdriveProblems } from "./hyperdrive-check.ts";
 import { dropDatabase, migratedDatabase } from "./local-databases.ts";
-import { migrate, migrationFiles } from "./migrations.ts";
+import { APP_ROLE, migrate, migrationFiles } from "./migrations.ts";
 import { readOwnerUrl } from "./owner-url.ts";
-
-// Every migration grants to this role.
-const APP_ROLE = "lugsail_app";
 
 export const tooling: DatabaseTooling = {
   prepare: async (mode) => {

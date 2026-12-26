@@ -1,8 +1,16 @@
+import { readdirSync } from "node:fs";
+
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/d1/composition.ts";
-import { applyMigrations } from "../../database/d1/migrations.ts";
+import { openLocalD1 } from "../../database/d1/local.ts";
+import {
+  applyMigrations,
+  MIGRATIONS_DIR,
+  migrationFiles,
+  newestMigration,
+} from "../../database/d1/migrations.ts";
 import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
@@ -28,15 +36,16 @@ idempotencyStoreContract(() => d1IdempotencyStore(database.db));
 
 describe("migrations", () => {
   it("records each file and applies only files it has not seen", async () => {
-    // createD1 applied every file. A second pass finds nothing new.
-    expect(await applyMigrations(database.db, {})).toEqual([]);
+    const files = [
+      ...migrationFiles(),
+      {
+        name: "9999_probe.sql",
+        sql: "-- probe\nCREATE TABLE probe (id INTEGER PRIMARY KEY);\n",
+      },
+    ];
 
-    const added = await applyMigrations(database.db, {
-      "9999_probe.sql": "-- probe\nCREATE TABLE probe (id INTEGER PRIMARY KEY);\n",
-    });
-
-    expect(added).toEqual(["9999_probe.sql"]);
-    expect(await applyMigrations(database.db, { "9999_probe.sql": "SELECT 1;" })).toEqual([]);
+    expect(await applyMigrations(database.db, files)).toEqual(["9999_probe.sql"]);
+    expect(await applyMigrations(database.db, files)).toEqual([]);
 
     const names = await database.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all();
 
@@ -54,13 +63,52 @@ describe("migrations", () => {
   });
 });
 
+const filesNamed = (names: ReadonlyArray<string>) =>
+  names.map((name) => ({ name: `${name}.sql`, sql: `CREATE TABLE ${name.slice(5)} (n INTEGER);` }));
+
+describe("the order of migrations", () => {
+  it("names the newest file of the folder", () => {
+    expect(newestMigration()).toBe(readdirSync(MIGRATIONS_DIR).toSorted().at(-1));
+  });
+
+  it("is by number", async () => {
+    const scratch = await openLocalD1("order");
+    const files = ["0010_a.sql", "9_b.sql"].map((name) => ({ name, sql: "SELECT 1;" }));
+    const applied = await applyMigrations(scratch.db, files);
+
+    await scratch.dispose();
+    expect(applied).toEqual(["9_b.sql", "0010_a.sql"]);
+  });
+
+  it.each([
+    ["a late file", ["0001_a", "0002_late", "0003_b"], "0002_late.sql comes before 0003_b.sql"],
+    ["a number that ran", ["0001_a", "0003_b", "0003_z"], "0003_z.sql has the same number"],
+    ["two new with one number", ["0001_a", "0003_b", "0004_c", "0004_d"], "0004_d.sql has the"],
+    ["a file that is gone", ["0001_a"], "0003_b.sql was applied, but the file is gone"],
+    ["a file with a new name", ["0001_a", "0003_z"], "0003_b.sql was applied, but the file is"],
+  ])("refuses %s, and applies nothing", async (_name, names, problem) => {
+    const scratch = await openLocalD1("refused");
+
+    await applyMigrations(scratch.db, filesNamed(["0001_a", "0003_b"]));
+    await expect(applyMigrations(scratch.db, filesNamed(names))).rejects.toThrow(problem);
+
+    const ran = await scratch.db.prepare("SELECT name FROM d1_migrations").all();
+
+    await scratch.dispose();
+    expect(ran.results).toEqual([{ name: "0001_a.sql" }, { name: "0003_b.sql" }]);
+  });
+});
+
 describe("scope columns", () => {
   it("are on every table, or the table says why not", async () => {
     const scratch = await createD1();
     const migrated = await tablesWithoutScope(scratch.db);
 
-    await applyMigrations(scratch.db, {
-      "9001_tables.sql": `CREATE TABLE one_line (id INTEGER PRIMARY KEY, tenant TEXT);
+    await applyMigrations(scratch.db, [
+      ...migrationFiles(),
+      {
+        name: "9001_tables.sql",
+        sql: `CREATE TABLE one_line (id INTEGER PRIMARY KEY, tenant TEXT);
         CREATE TABLE several (
           id INTEGER PRIMARY KEY
           -- the tenant_id comes later
@@ -71,7 +119,8 @@ describe("scope columns", () => {
         );
         CREATE TABLE countries (code TEXT PRIMARY KEY -- allow: the same for every tenant
         );`,
-    });
+      },
+    ]);
 
     const found = await tablesWithoutScope(scratch.db);
 

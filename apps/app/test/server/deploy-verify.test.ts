@@ -21,11 +21,19 @@ afterEach(() => {
   stop = undefined;
 });
 
-type State = "ready" | "unsafe-role";
+type State = "ready" | "unsafe-role" | "schema-behind";
+
+interface Release {
+  readonly version: string;
+  readonly state?: State;
+  readonly secret?: string;
+}
+
+type Answer = Release | { status: number; body: string };
 
 const Port = Schema.Struct({ port: Schema.Number });
 
-const answerAs = async (version: string, state: State, path: string) => {
+const answerAs = async ({ version, state = "ready", secret = "set" }: Release, path: string) => {
   const app = createApp({
     ...testDependencies(),
     services: (env) =>
@@ -36,7 +44,12 @@ const answerAs = async (version: string, state: State, path: string) => {
   });
 
   const VERSION = { ...testEnv().VERSION, tag: version };
-  const response = await app.request(path, {}, { ...testEnv(), VERSION });
+
+  const response = await app.request(
+    path,
+    {},
+    { ...testEnv(), VERSION, AUTH_CLIENT_SECRET: secret },
+  );
 
   return {
     status: response.status,
@@ -44,8 +57,6 @@ const answerAs = async (version: string, state: State, path: string) => {
     cacheControl: response.headers.get("cache-control"),
   };
 };
-
-type Answer = { version: string; state?: State } | { status: number; body: string };
 
 interface Listening {
   readonly listen: (port: number, host: string, ready: () => void) => object;
@@ -76,11 +87,7 @@ const serve = async (answers: ReadonlyArray<Answer>) => {
       const { status, body } =
         "body" in answer
           ? answer
-          : await answerAs(
-              cached ? "cached" : answer.version,
-              answer.state ?? "ready",
-              request.url ?? "/",
-            );
+          : await answerAs(cached ? { ...answer, version: "cached" } : answer, request.url ?? "/");
 
       response.writeHead(status, { "content-type": "application/json" });
       response.end(body);
@@ -118,11 +125,13 @@ it("passes when the deployed version is ready", async () => {
 });
 
 it("asks an answer that no cache may keep", async () => {
-  expect(await answerAs("new", "ready", "/api/health/ready")).toMatchObject({
+  expect(await answerAs({ version: "new" }, "/api/health/ready")).toMatchObject({
     status: 200,
     cacheControl: "no-store",
   });
-  expect(await answerAs("new", "unsafe-role", "/api/health/ready")).toMatchObject({
+  expect(
+    await answerAs({ version: "new", state: "unsafe-role" }, "/api/health/ready"),
+  ).toMatchObject({
     status: 503,
     cacheControl: "no-store",
   });
@@ -147,10 +156,11 @@ describe("at the limit, it says what is wrong:", () => {
     );
   });
 
-  it("an app that is not ready", async () => {
-    expect(await failure(await serve([{ version: "new", state: "unsafe-role" }]))).toContain(
-      "Last answer: HTTP 503.",
-    );
+  it.each<[string, Release]>([
+    ["with a database that is behind", { version: "new", state: "schema-behind" }],
+    ["with a blank secret", { version: "new", secret: " " }],
+  ])("an app %s", async (_name, release) => {
+    expect(await failure(await serve([release]))).toContain("Last answer: HTTP 503.");
   });
 
   it.each([["a status that is not ready", '{"status":"not ready","version":"new"}']])(

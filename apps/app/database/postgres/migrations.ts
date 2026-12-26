@@ -1,28 +1,22 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
+import { type MigrationFile, migrationsOf } from "../migration-files.ts";
+import { runProblems } from "../migration-order.ts";
 import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
-const MIGRATIONS_DIR = join(import.meta.dirname, "../../migrations/postgres");
+// Every migration grants to this role.
+export const APP_ROLE = "lugsail_app";
 
 // Any fixed number. Every migration run takes the same lock.
 const MIGRATION_LOCK = 7_301_514;
 
-export interface MigrationFile {
-  readonly name: string;
-  readonly sql: string;
-}
+export const migrationFiles = (): ReadonlyArray<MigrationFile> => migrationsOf("postgres");
 
-export const migrationFiles = (): ReadonlyArray<MigrationFile> =>
-  readdirSync(MIGRATIONS_DIR)
-    .filter((name) => name.endsWith(".sql"))
-    .toSorted()
-    .map((name) => ({ name, sql: readFileSync(join(MIGRATIONS_DIR, name), "utf8") }));
+export const newestMigration = (): string => migrationFiles().at(-1)?.name ?? "";
 
 const checksumOf = (sql: string): string => createHash("sha256").update(sql).digest("hex");
 
@@ -84,18 +78,15 @@ const problemsOf = (
 ): ReadonlyArray<string> => {
   const checksums = new Map(files.map(({ name, sql }) => [name, checksumOf(sql)]));
 
-  const history = [...applied].flatMap(([name, checksum]) => {
-    if (!checksums.has(name)) {
-      return [`${name} was applied, but the file is gone. Put it back.`];
-    }
-
-    return checksums.get(name) === checksum
-      ? []
-      : [`${name} changed after it was applied. Undo the edit, and put the change in a new file.`];
-  });
+  const changed = [...applied].flatMap(([name, checksum]) =>
+    checksums.has(name) && checksums.get(name) !== checksum
+      ? [`${name} changed after it was applied. Undo the edit, and put the change in a new file.`]
+      : [],
+  );
 
   return [
-    ...history,
+    ...changed,
+    ...runProblems([...applied.keys()], [...checksums.keys()]),
     ...pending.flatMap(({ name, sql }) =>
       transactionProblems(sql).map((problem) => `${name}: ${problem}`),
     ),
@@ -103,7 +94,8 @@ const problemsOf = (
 };
 
 // Applies the new files in one transaction, so all of them apply or none does. Returns their
-// names. Fails when an applied file changed or is gone, or a new one cannot run that way.
+// names. Fails when an applied file changed or is gone, or a new one comes before it or cannot run
+// that way.
 export const migrate = (
   url: string,
   files: ReadonlyArray<MigrationFile>,
@@ -112,6 +104,10 @@ export const migrate = (
     sql.withTransaction(
       Effect.gen(function* () {
         const applied = yield* readApplied(sql);
+
+        // The app reads it to know whether it is ready.
+        yield* sql`GRANT SELECT ON schema_migrations TO ${sql(APP_ROLE)}`;
+
         const pending = files.filter(({ name }) => !applied.has(name));
 
         const problems = problemsOf(applied, files, pending);

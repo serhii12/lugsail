@@ -1,3 +1,10 @@
+import {
+  isBlank,
+  SIGN_IN_NAMES,
+  settingsProblems,
+  signInProblems,
+} from "../src/server/app/settings-rules.ts";
+
 interface Binding {
   readonly type: string;
   readonly value?: string;
@@ -27,49 +34,55 @@ interface ProductionSettings {
 // Split, so that renaming the project does not change what this check looks for.
 export const PLACEHOLDERS = [["example", "com"].join("."), ["lug", "sail"].join("")];
 
-const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
-
 const isHostname = (value: string): boolean =>
   URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
 
-// The fake provider of the local modes lives on a .e2e host.
-const isPublicHttps = (value = ""): boolean =>
-  URL.canParse(value) &&
-  new URL(value).protocol === "https:" &&
-  !new URL(value).hostname.endsWith(".e2e");
+const ADDRESSES: ReadonlyArray<string> = ["AUTH_ISSUER", "AUTH_JWKS_URL"];
 
-type Rule = (binding: Binding | undefined, env: Bindings) => string;
+// The rules of the running app, and two that only the config can answer.
+const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, string]> => {
+  const { AUTH_CLIENT_SECRET: secret } = env;
 
-const mustBeHttps: Rule = (binding) =>
-  isPublicHttps(binding?.value) ? "" : "must be a real https address";
+  const values = Object.fromEntries(
+    ["APP_ORIGIN", ...SIGN_IN_NAMES].map((name) => [
+      name,
+      env[name]?.type === "secret" ? "set later" : env[name]?.value,
+    ]),
+  );
 
-// What is wrong with a value that is there. A blank or missing one is empty for every setting.
-const SIGN_IN_RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
-  ["AUTH_ISSUER", mustBeHttps],
-  ["AUTH_JWKS_URL", mustBeHttps],
-  ["AUTH_CLIENT_ID", () => ""],
-  ["AUTH_ID_TOKEN_ALG", () => ""],
-  [
-    "AUTH_AUDIENCE",
-    (binding, env) =>
-      binding?.value === env["AUTH_CLIENT_ID"]?.value ? "must differ from AUTH_CLIENT_ID" : "",
-  ],
-  [
-    "AUTH_CLIENT_SECRET",
-    (binding) => (binding?.type === "secret" ? "" : "must be a secret, with no value in Git"),
-  ],
-]);
+  // The fake provider of the local modes lives on a .e2e host.
+  const fake = ADDRESSES.filter(
+    (name) =>
+      URL.canParse(env[name]?.value ?? "") &&
+      new URL(env[name]?.value ?? "").hostname.endsWith(".e2e"),
+  );
+
+  return [
+    ...signInProblems(values),
+    ...fake.map((name) => [name, "must be a real https address"] as const),
+    ...(secret === undefined || secret.type === "secret"
+      ? []
+      : [["AUTH_CLIENT_SECRET", "must be a secret, with no value in Git"] as const]),
+  ];
+};
+
+// The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
+const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
+  const origin = env["APP_ORIGIN"]?.value;
+  const wrong = settingsProblems({ APP_ORIGIN: origin }, { signIn: false, botCheck: false });
+  const isOurs = domains.some((domain) => origin === `https://${domain}`);
+
+  return (
+    wrong.get("APP_ORIGIN") ??
+    (isOurs ? "" : "must be https:// and the domain, with nothing after it")
+  );
+};
 
 const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  const isOurs = domains.some((domain) => env["APP_ORIGIN"]?.value === `https://${domain}`);
-
   // All of the provider or none of it: a part that is left out would fail at the first sign-in.
-  const signIn = [...SIGN_IN_RULES.keys()].some((name) => name in env) ? [...SIGN_IN_RULES] : [];
+  const signIn = SIGN_IN_NAMES.some((name) => name in env) ? signInBindingProblems(env) : [];
 
-  return new Map([
-    ["APP_ORIGIN", isOurs ? "" : "must be https:// and the domain, with nothing after it"],
-    ...signIn.map(([name, rule]) => [name, rule(env[name], env)] as const),
-  ]);
+  return new Map([...signIn, ["APP_ORIGIN", originProblem(env, domains)]]);
 };
 
 const exportProblem = ({ destinations, persist }: Export = {}): string => {

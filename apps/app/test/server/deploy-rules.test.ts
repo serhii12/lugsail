@@ -88,6 +88,7 @@ describe("the production settings", () => {
       withEnv({ APP_ORIGIN: text("https://harbor.example/") }),
       "env.APP_ORIGIN",
     ],
+    ["no address as origin", withEnv({ APP_ORIGIN: text("not-a-url") }), "env.APP_ORIGIN"],
     ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
     ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.example/") }), "env.AUTH_ISSUER"],
     ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
@@ -106,6 +107,12 @@ describe("the production settings", () => {
   ])("fail with %s", (_name, settings, setting) => {
     expect(settingProblems(settings).join("\n")).toContain(`The production setting ${setting} `);
   });
+});
+
+it("says what an origin must look like", () => {
+  expect(settingProblems(withEnv({ APP_ORIGIN: text("not-a-url") }))).toEqual([
+    "The production setting env.APP_ORIGIN must be an https origin with no path, such as https://app.example.com.",
+  ]);
 });
 
 describe("a blank setting", () => {
