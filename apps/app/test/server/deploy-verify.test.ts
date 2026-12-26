@@ -1,12 +1,15 @@
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import { createServer as createSocketServer } from "node:net";
 import { join } from "node:path";
 
 import { Effect, Layer, Schema } from "effect";
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
+import { createCertificate } from "../support/certificate.ts";
 import { memoryServices, testDependencies, testEnv } from "../support/server.ts";
 
 const SCRIPT = join(import.meta.dirname, "../../scripts/deploy-verify.ts");
@@ -35,18 +38,49 @@ const answerAs = async (version: string, state: State, path: string) => {
   const VERSION = { ...testEnv().VERSION, tag: version };
   const response = await app.request(path, {}, { ...testEnv(), VERSION });
 
-  return { status: response.status, body: await response.text() };
+  return {
+    status: response.status,
+    body: await response.text(),
+    cacheControl: response.headers.get("cache-control"),
+  };
 };
 
-// The real app over HTTP. Each request takes the next answer, and the last one repeats.
-const serve = async (answers: ReadonlyArray<{ version: string; state?: State }>) => {
+type Answer = { version: string; state?: State } | { status: number; body: string };
+
+interface Listening {
+  readonly listen: (port: number, host: string, ready: () => void) => object;
+  readonly address: () => object | string | null;
+  readonly close: () => object;
+}
+
+const listen = async (server: Listening): Promise<number> => {
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  stop = () => server.close();
+
+  return Schema.decodeUnknownSync(Port)(server.address()).port;
+};
+
+// The real app over HTTP. Each request takes the next answer, and the last one repeats. A
+// request that a cache may answer gets the version from before the deploy.
+const serve = async (answers: ReadonlyArray<Answer>) => {
   let count = 0;
 
   const server = createServer((request, response) => {
-    const { version, state = "ready" } = answers[Math.min(count, answers.length - 1)]!;
+    const answer = answers[Math.min(count, answers.length - 1)]!;
 
     const reply = async () => {
-      const { status, body } = await answerAs(version, state, request.url ?? "/");
+      const cached = request.headers["cache-control"] !== "no-cache";
+
+      const { status, body } =
+        "body" in answer
+          ? answer
+          : await answerAs(
+              cached ? "cached" : answer.version,
+              answer.state ?? "ready",
+              request.url ?? "/",
+            );
 
       response.writeHead(status, { "content-type": "application/json" });
       response.end(body);
@@ -56,13 +90,7 @@ const serve = async (answers: ReadonlyArray<{ version: string; state?: State }>)
     void reply();
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-
-  stop = () => server.close();
-
-  return `http://127.0.0.1:${Schema.decodeUnknownSync(Port)(server.address()).port}`;
+  return `http://127.0.0.1:${await listen(server)}`;
 };
 
 const verify = (args: ReadonlyArray<string>) =>
@@ -72,12 +100,31 @@ const verify = (args: ReadonlyArray<string>) =>
     });
   });
 
+const failure = async (origin: string): Promise<string> => {
+  const { code, output } = await verify(["new", "--origin", origin, "--limit", "1"]);
+
+  expect(code).toBe(1);
+
+  return output;
+};
+
 it("passes when the deployed version is ready", async () => {
   const origin = await serve([{ version: "new" }]);
 
   expect(await verify(["new", "--origin", origin])).toEqual({
     code: 0,
     output: `Version new is ready at ${origin}.\n`,
+  });
+});
+
+it("asks an answer that no cache may keep", async () => {
+  expect(await answerAs("new", "ready", "/api/health/ready")).toMatchObject({
+    status: 200,
+    cacheControl: "no-store",
+  });
+  expect(await answerAs("new", "unsafe-role", "/api/health/ready")).toMatchObject({
+    status: 503,
+    cacheControl: "no-store",
   });
 });
 
@@ -91,31 +138,78 @@ it("waits for the new version while the old one still answers", async () => {
   expect((await verify(["new", "--origin", origin, "--limit", "20"])).code).toBe(0);
 });
 
-it("fails at the limit when another version runs", async () => {
-  const origin = await serve([{ version: "old" }]);
+describe("at the limit, it says what is wrong:", () => {
+  it("another version", async () => {
+    const origin = await serve([{ version: "old" }]);
 
-  expect(await verify(["new", "--origin", origin, "--limit", "1"])).toEqual({
-    code: 1,
-    output: `Version new was not ready at ${origin} within 1 seconds. Last answer: version "old" is running.\n`,
+    expect(await failure(origin)).toBe(
+      `Version new was not ready at ${origin} within 1 seconds. Last answer: wrong version, "old" is running.\n`,
+    );
+  });
+
+  it("an app that is not ready", async () => {
+    expect(await failure(await serve([{ version: "new", state: "unsafe-role" }]))).toContain(
+      "Last answer: HTTP 503.",
+    );
+  });
+
+  it.each([
+    ["a status that is not ready", '{"status":"not ready","version":"new"}'],
+    ["no status", '{"version":"new"}'],
+    ["a page", "<html>new</html>"],
+  ])("%s, also with HTTP 200", async (_name, body) => {
+    expect(await failure(await serve([{ status: 200, body }]))).toContain(
+      "Last answer: HTTP 200, but not the answer of a ready app.",
+    );
+  });
+
+  it("a redirect", async () => {
+    expect(await failure(await serve([{ status: 302, body: "" }]))).toContain("HTTP 302");
+  });
+
+  it("an address that does not exist", async () => {
+    expect(await failure("https://app.invalid")).toContain("Last answer: bad address (ENOTFOUND)");
+  });
+
+  it("a server that is down", async () => {
+    const port = await listen(createSocketServer());
+
+    stop?.();
+
+    expect(await failure(`http://127.0.0.1:${port}`)).toContain(
+      "Last answer: no connection (ECONNREFUSED)",
+    );
+  });
+
+  it("a certificate that nobody trusts", async () => {
+    const certificate = createCertificate("localhost");
+
+    const port = await listen(
+      createTlsServer(certificate, (_request, response) => response.end("{}")),
+    );
+
+    certificate.dispose();
+
+    expect(await failure(`https://localhost:${port}`)).toContain("Last answer: bad certificate (");
+  });
+
+  it("a server that never answers", async () => {
+    const port = await listen(createSocketServer());
+
+    expect(await failure(`http://127.0.0.1:${port}`)).toContain("Last answer: too slow");
   });
 });
 
-it("fails at the limit when the app is not ready", async () => {
-  const origin = await serve([{ version: "new", state: "unsafe-role" }]);
-  const { code, output } = await verify(["new", "--origin", origin, "--limit", "1"]);
-
-  expect(code).toBe(1);
-  expect(output).toContain("Last answer: HTTP 503.");
-});
-
-it("fails at the limit when nothing answers", async () => {
-  const { code, output } = await verify(["new", "--origin", "http://127.0.0.1:1", "--limit", "1"]);
-
-  expect(code).toBe(1);
-  expect(output).toContain("Last answer: none.");
-});
-
-it.each([[[]], [[""]], [["new", "--limit", "soon"]]])("refuses the arguments %j", async (args) => {
+it.each([
+  [[]],
+  [[""]],
+  [["new", "--limit", "soon"]],
+  [["new", "--limit", "Infinity"]],
+  [["new", "--limit", "0"]],
+  [["new", "--limit", "-1"]],
+  [["new", "--origin", "app.dev"]],
+  [["new", "--origin", "ftp://app.dev"]],
+])("refuses the arguments %j", async (args) => {
   const { code, output } = await verify(args);
 
   expect(code).toBe(1);
