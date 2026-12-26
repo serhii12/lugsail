@@ -53,7 +53,13 @@ export const openSampleFolder = () => {
       const { status, stdout, stderr } = spawnSync(
         process.execPath,
         [join(REPO, "node_modules/vite-plus/bin/vp"), ...args],
-        { cwd: folder, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+        {
+          cwd: folder,
+          encoding: "utf8",
+          maxBuffer: 256 * 1024 * 1024,
+          // CI turns colors on, and their codes would sit inside the text that a test reads.
+          env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+        },
       );
 
       return { status, output: stdout + stderr };
