@@ -58,6 +58,11 @@ const isAtStart = (sourceCode: SourceCode, { comments: [comment] }: CommentUnit,
     : sourceCode.lines.slice(0, first - 1).every(isBlank);
 };
 
+const offsetOf = (sourceCode: SourceCode, line: number): number =>
+  line > sourceCode.lines.length
+    ? sourceCode.text.length
+    : sourceCode.getIndexFromLoc({ line, column: 0 });
+
 // Deletes whole lines, counted from 1, and one blank line where two would meet. Null when the
 // code that is left would need the formatter, because that runs before the fix.
 export function deleteLines(
@@ -65,7 +70,7 @@ export function deleteLines(
   unit: CommentUnit,
   [first, last]: readonly [number, number],
 ): TextFix | null {
-  const { lines, text } = sourceCode;
+  const { lines } = sourceCode;
   const below = lines[last] ?? "";
   const isAtEnd = /^\s*\}/u.test(below) || lines.slice(last).every(isBlank);
   const opens = isAtStart(sourceCode, unit, first);
@@ -76,8 +81,6 @@ export function deleteLines(
   const from = followsBlank && isBlank(below) ? first - 1 : first;
   const to = opens && isBlank(below) ? last + 1 : last;
 
-  const offsetOf = (line: number) =>
-    line > lines.length ? text.length : sourceCode.getIndexFromLoc({ line, column: 0 });
 
-  return { range: [offsetOf(from), offsetOf(to + 1)], text: "" };
+  return { range: [offsetOf(sourceCode, from), offsetOf(sourceCode, to + 1)], text: "" };
 }
