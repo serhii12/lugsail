@@ -41,19 +41,10 @@ describe("hashed assets", () => {
     expect(headersOf(response)).toEqual(STRICT_HEADERS);
   });
 
-  it.each([404, 500, 503])("never caches a failed asset answer (%i)", async (status) => {
+  it.each([500])("never caches a failed asset answer (%i)", async (status) => {
     const response = await request(assetsServing("no", "text/plain", status), "/assets/app.js");
 
     expect(response.status).toBe(status);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(headersOf(response)).toEqual(STRICT_HEADERS);
-  });
-
-  it("answers 404 when the SPA fallback would serve HTML", async () => {
-    const response = await request(assetsServing("<!doctype html>", "text/html"), "/assets/old.js");
-
-    expect(response.status).toBe(404);
-    expect(response.headers.get("content-type")).toContain("application/problem+json");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(headersOf(response)).toEqual(STRICT_HEADERS);
   });

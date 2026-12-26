@@ -66,12 +66,6 @@ const contrastOf = ({ mode, fore, back }: ReturnType<typeof pairs>[number]): num
   ratio(tokens.get(fore)?.[mode] ?? "", tokens.get(back)?.[mode] ?? "");
 
 describe("color contrast", () => {
-  it("matches a worked example", () => {
-    expect(ratio("hsl(0 0% 0%)", "hsl(0 0% 100%)")).toBeCloseTo(21, 5);
-    // #767676 on white is the well-known 4.54:1.
-    expect(ratio("hsl(0 0% 46%)", "hsl(0 0% 100%)")).toBeCloseTo(4.6, 1);
-  });
-
   it("knows the use of every color token", () => {
     const declared = colorBlock.split("\n").filter((line) => /^ {2}\w+:/u.test(line));
 

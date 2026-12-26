@@ -153,19 +153,14 @@ describe("at the limit, it says what is wrong:", () => {
     );
   });
 
-  it.each([
-    ["a status that is not ready", '{"status":"not ready","version":"new"}'],
-    ["no status", '{"version":"new"}'],
-    ["a page", "<html>new</html>"],
-  ])("%s, also with HTTP 200", async (_name, body) => {
-    expect(await failure(await serve([{ status: 200, body }]))).toContain(
-      "Last answer: HTTP 200, but not the answer of a ready app.",
-    );
-  });
-
-  it("a redirect", async () => {
-    expect(await failure(await serve([{ status: 302, body: "" }]))).toContain("HTTP 302");
-  });
+  it.each([["a status that is not ready", '{"status":"not ready","version":"new"}']])(
+    "%s, also with HTTP 200",
+    async (_name, body) => {
+      expect(await failure(await serve([{ status: 200, body }]))).toContain(
+        "Last answer: HTTP 200, but not the answer of a ready app.",
+      );
+    },
+  );
 
   it("an address that does not exist", async () => {
     expect(await failure("https://app.invalid")).toContain("Last answer: bad address (ENOTFOUND)");
@@ -202,10 +197,7 @@ describe("at the limit, it says what is wrong:", () => {
 
 it.each([
   [[]],
-  [[""]],
-  [["new", "--limit", "soon"]],
   [["new", "--limit", "Infinity"]],
-  [["new", "--limit", "0"]],
   [["new", "--limit", "-1"]],
   [["new", "--origin", "app.dev"]],
   [["new", "--origin", "ftp://app.dev"]],

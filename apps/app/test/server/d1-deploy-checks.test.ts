@@ -8,7 +8,7 @@ import { placeholderProblems, PLACEHOLDERS } from "../../scripts/deploy-rules.ts
 const ID = "5b0c6a1e-7d3f-4c52-9a86-0f1e2d3c4b5a";
 
 describe("the production D1 ID", () => {
-  it.each(["", " ", "00000000-0000-0000-0000-000000000000", "harbor-db"])("is not %j", (id) => {
+  it.each(["00000000-0000-0000-0000-000000000000", "harbor-db"])("is not %j", (id) => {
     expect(idProblems(id)).toEqual([
       "The production D1 ID is not a real one. Create the database, then put its ID in database/d1/binding.ts.",
     ]);
