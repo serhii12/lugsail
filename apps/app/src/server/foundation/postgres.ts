@@ -24,10 +24,9 @@ export const postgresClient = (connectionString: string): Layer.Layer<SqlClient,
 // A timestamptz parameter from Unix milliseconds.
 export const timestamp = (milliseconds: number): Date => new Date(milliseconds);
 
-// Every transaction here names its level, because a host can set another default for the role. A
+// Every transaction here names READ COMMITTED, because a host can set another default for the role. A
 // statement that waited for a lock must see what the other one wrote. At a higher level it would work
 // with old rows, or fail with 40001.
-const LEVEL = "ISOLATION LEVEL READ COMMITTED";
 
 // Runs the statements as one transaction in one round trip. Returns the rows of each.
 export const oneStep = (
@@ -39,7 +38,7 @@ export const oneStep = (
       // Postgres sees that the batch is a transaction when its first statement ends, and takes a level
       // only before the first query. SHOW is not a query, so it can come first.
       sql`SHOW transaction_isolation`,
-      sql.unsafe(`SET TRANSACTION ${LEVEL}`),
+      sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`,
       // Local to the transaction. A session setting would leak to the next user of the connection.
       sql`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
       ...statements,
@@ -71,7 +70,12 @@ const inScope = <A, E, R>(
                 program,
               ),
             )
-            .pipe(Effect.provideService(BeginTransaction, `BEGIN ${LEVEL}, ${access}`)),
+            .pipe(
+              Effect.provideService(
+                BeginTransaction,
+                `BEGIN ISOLATION LEVEL READ COMMITTED, ${access}`,
+              ),
+            ),
     ),
   );
 
