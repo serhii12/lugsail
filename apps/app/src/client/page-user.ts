@@ -1,7 +1,7 @@
 import type { Fetcher } from "./api.ts";
 
 export interface PageUser {
-  // Only the first user counts, until the page loads again.
+  // Only the first user counts until the page reloads.
   readonly remember: (userId: string) => void;
   // The form that the header and the hidden field of a form carry. Empty before anyone is known.
   readonly encoded: () => string;
