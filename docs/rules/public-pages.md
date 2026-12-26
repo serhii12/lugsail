@@ -38,7 +38,7 @@ With no `content/blog`, nothing about a blog is built.
 For a result that a person shares, such as `/r?id=<id>`:
 
 1. Declare a public action that takes a `PublicId`. Its `output` is all that the page can show.
-2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: "id" }, … }))` and answer with `showPage`, both from `app/pages.ts`. Pass them to `createShell` in `app/app.ts` as the third value.
+2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: String }, … }))` and answer with `showPage`, both from `app/pages.ts`. Pass them to `createShell` in `app/app.ts` as the third value.
 3. Add `"/r"` to `WORKER_PATHS` in `cloudflare.config.ts`.
 
 Keep the ID in the query string, never in the path. Whoever has the ID can read the page, and Cloudflare stores the [path of every request](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/) in its traces. It has no setting to leave out a path. [`redactQueryString`](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) leaves out the query string, in traces and logs.
@@ -76,7 +76,7 @@ For each page: HTML, a Markdown copy at the same address with `.md`, a canonical
 | A picture with no size or no text, or a first picture that loads late   | The build                                  |
 | A public page at an address of the app                                  | The build                                  |
 | More than 1 kB of script on a public page                               | `scripts/bundle-budget.ts`                 |
-| The ID of a shared page in its path                                     | The start-up of the Worker                 |
+| The `PublicId` of a public page or API route in its path                | The start-up of the Worker                 |
 | Traces and logs that keep the query string                              | `vp run deploy:check`                      |
 | A name of an event that is not on the list                              | Types, and the server                      |
 | A field that is not public, or an ID, in a page made from data          | `test/server/pages.test.ts` and the action |

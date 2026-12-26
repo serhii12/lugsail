@@ -1,6 +1,7 @@
 import { Predicate, Schema, SchemaAST as AST } from "effect";
 
 import { PublicId } from "../../../foundation/ids.ts";
+import type { Action } from "../action.ts";
 import { isFinite, isValue } from "./marks.ts";
 
 interface Place {
@@ -139,6 +140,14 @@ export const outputProblems = (output: Schema.Constraint): ReadonlyArray<string>
 
 const isPublicId = ({ checks }: AST.AST): boolean =>
   PublicId.ast.checks?.every((check) => checks?.includes(check) === true) === true;
+
+// One of its checks is enough: a description or a second brand replaces the last one.
+export const holdsPublicId = ({ input }: Pick<Action, "input">, field: string): boolean =>
+  placesIn(rootOf("input", input)).some(
+    ({ path, ast }) =>
+      path === `input.${field}` &&
+      PublicId.ast.checks?.some((check) => ast.checks?.includes(check) === true) === true,
+  );
 
 // A list, a union and a recursion are looked at through their parts.
 const isUnguessable = (ast: AST.AST): boolean =>

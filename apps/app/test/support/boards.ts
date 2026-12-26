@@ -48,6 +48,14 @@ export const actions = {
     output: Result,
     refuses: ["not-found"],
   }),
+  openBoard: action({
+    name: "open_board",
+    does: "Open one of my boards.",
+    allowed: "signed-in",
+    input: Schema.Struct({ id: PublicId }),
+    output: Schema.Struct({ id: PublicId }),
+    refuses: [],
+  }),
   listBoards: action({
     name: "list_boards",
     does: "List my boards.",
@@ -120,6 +128,7 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
             return { id, text };
           });
     },
+    openBoard: (_call, { id }) => Effect.succeed({ id }),
     listBoards: ({ caller }) => Effect.succeed({ owner: caller.user.userId }),
     renameBoard: (_call, { name }) => {
       runs.rename += 1;
@@ -150,16 +159,16 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
             }),
           )
           .get(
-            "/results/:result",
+            "/result",
             serve(ready.readResult, {
-              path: { id: "result" },
+              query: { id: String },
               respond: (c, result) => c.json(result, 200),
             }),
           )
           .post(
-            "/results/:result/label",
+            "/result/label",
             serveJson(ready.labelResult, {
-              path: { id: "result" },
+              query: { id: String },
               respond: (c, result) => c.json(result, 200),
             }),
           ),
@@ -172,6 +181,13 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
             "/boards",
             serve(ready.listBoards, {
               respond: (c, boards) => c.json(boards, 200),
+            }),
+          )
+          .get(
+            "/boards/:board",
+            serve(ready.openBoard, {
+              path: { id: "board" },
+              respond: (c, board) => c.json(board, 200),
             }),
           )
           .use("/tenants/:tenantId/*", membership(findRole))

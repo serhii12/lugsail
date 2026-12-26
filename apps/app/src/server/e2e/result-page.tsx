@@ -32,7 +32,7 @@ const { showResult } = implement(actions, {
 export const resultPages = pagesAt("/__e2e/r").get(
   "/",
   serve(showResult, {
-    query: { id: "id" },
+    query: { id: String },
     respond: (c, { title, summary }) =>
       showPage(c, {
         name: "result",

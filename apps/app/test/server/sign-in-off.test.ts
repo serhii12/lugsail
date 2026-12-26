@@ -47,7 +47,7 @@ describe("an app where nobody signs in", () => {
     const { routes } = createBoards();
 
     expect(() => createShell(off, routes(off))).toThrow(
-      "Sign-in is off, but these actions need someone signed in: list_boards, rename_board, delete_board. Set SIGN_IN in settings.ts, or allow anyone.",
+      "Sign-in is off, but these actions need someone signed in: list_boards, open_board, rename_board, delete_board. Set SIGN_IN in settings.ts, or allow anyone.",
     );
   });
 

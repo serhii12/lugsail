@@ -92,7 +92,7 @@ const answerTo = async (
     return { status: 200, name: shell, text: readFileSync(join(APP_DIR, shell), "utf8") };
   }
 
-  if (method !== "GET" || NOT_A_PAGE.test(address) || isPublicFile(address)) {
+  if (!/^(?:GET|HEAD)$/u.test(method ?? "") || NOT_A_PAGE.test(address) || isPublicFile(address)) {
     return undefined;
   }
 
