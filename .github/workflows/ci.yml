@@ -1,6 +1,8 @@
 # One pipeline for the app (Worker + client).
 #
-#   check   -> vp run check, route tree, secrets, audit, SBOM
+#   static  -> check:static-all (format, lint, tsc, Effect, React Doctor, messages, migrations, knip),
+#              route tree, secrets, audit, SBOM
+#   test    -> sharded unit and integration tests
 #   browser -> e2e build, bundle budget, Playwright
 #   checks-passed -> fails unless every job above passed
 #   deploy  -> main only, and only when the repo variable DEPLOY_ENABLED is true:
@@ -29,9 +31,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,23 +55,10 @@ jobs:
           pnpm exec vp run routes
           git diff --exit-code -- src/client/routeTree.gen.ts
 
-      # only: postgres
-      - name: Start Postgres 18
-        run: docker compose up -d --wait
-      # end
-
-      # Types, format, lint, tsc, Effect diagnostics, React Doctor, tests, migration rules
-      # and knip.
-      - name: Check
-        run: pnpm exec vp run check
-
-      # only: postgres
-      # Some hosts still run 15, so no SQL here may need a newer version.
-      - name: Tests on Postgres 15
-        run: docker compose up -d --wait && pnpm exec vp run test
-        env:
-          POSTGRES_VERSION: "15"
-      # end
+      # Types, format, lint, tsc, Effect diagnostics, React Doctor, messages, migrations and knip.
+      # Defined in root vite.config.ts with bail: false so one failure never hides another.
+      - name: Static checks
+        run: pnpm exec vp run --log grouped check:static-all
 
       - name: Scan for committed secrets
         run: >
@@ -88,9 +77,74 @@ jobs:
           name: sbom
           path: sbom.cdx.json
 
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - run: pnpm install --frozen-lockfile
+
+      # only: postgres
+      - name: Start Postgres 18
+        run: docker compose up -d --wait
+      # end
+
+      - name: Generate runtime types
+        run: pnpm exec vp run -r types
+
+      - name: Tests (shard ${{ matrix.shard }}/2)
+        working-directory: apps/app
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+
+  # only: postgres
+  # Some hosts still run 15, so no SQL here may need a newer version.
+  test-postgres-15:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Start Postgres 15
+        run: docker compose up -d --wait
+        env:
+          POSTGRES_VERSION: "15"
+
+      - name: Generate runtime types
+        run: pnpm exec vp run -r types
+
+      - name: Tests on Postgres 15 (shard ${{ matrix.shard }}/2)
+        working-directory: apps/app
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+  # end
+
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       CI: "true"
     steps:
@@ -137,12 +191,9 @@ jobs:
             apps/app/test-results
 
   # only: template
-  template:
+  template-d1:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      matrix:
-        db: [postgres, d1]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,19 +205,58 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - working-directory: apps/app
         run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
-      - run: node scripts/init/check-copy.ts --db ${{ matrix.db }}
+      - run: node scripts/init/check-copy.ts --db d1
+
+  template-postgres-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: node scripts/init/check-copy.ts --db postgres --only check --shard "${{ matrix.shard }}"
+
+  template-postgres-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - working-directory: apps/app
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
+      - run: node scripts/init/check-copy.ts --db postgres --only e2e
   # end
 
   # The one check that `main` requires. See .github/rulesets/main.json.
   checks-passed:
     if: always()
     needs:
-      - check
+      - static
+      - test
+      # only: postgres
+      - test-postgres-15
+      # end
       - browser
       # only: template
-      - template
+      - template-d1
+      - template-postgres-check
+      - template-postgres-e2e
       # end
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Every job passed
@@ -178,7 +268,13 @@ jobs:
     if: >-
       vars.DEPLOY_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: [check, browser]
+    needs:
+      - static
+      - test
+      # only: postgres
+      - test-postgres-15
+      # end
+      - browser
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production

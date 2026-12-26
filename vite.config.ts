@@ -181,7 +181,8 @@ export default defineConfig({
     tasks: {
       // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
       "check:types": "vp run -r types",
-      "check:static": { command: "vp check", dependsOn: ["check:types"] },
+      "check:format": "vp fmt --check .",
+      "check:lint": { command: "vp lint", dependsOn: ["check:types"] },
       "check:tsc": { command: "vp run -r typecheck", dependsOn: ["check:types"] },
       "check:effect": { command: "vp run -r effect", dependsOn: ["check:types"] },
       "check:react": { command: "vp run -r doctor", dependsOn: ["check:types"] },
@@ -189,18 +190,22 @@ export default defineConfig({
       "check:messages": "node apps/app/scripts/messages.ts --check",
       "check:migrations": "node apps/app/scripts/check-migrations.ts",
       "check:knip": { command: "knip", dependsOn: ["check:types"] },
-      "check:all": {
+      "check:static-all": {
         command: [],
         dependsOn: [
-          "check:static",
+          "check:format",
+          "check:lint",
           "check:tsc",
           "check:effect",
           "check:react",
-          "check:test",
           "check:messages",
           "check:migrations",
           "check:knip",
         ],
+      },
+      "check:all": {
+        command: [],
+        dependsOn: ["check:static-all", "check:test"],
       },
     },
   },
