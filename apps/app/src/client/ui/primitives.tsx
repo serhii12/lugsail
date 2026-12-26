@@ -1,5 +1,6 @@
 // client: the few UI primitives every screen uses. Accessible by default: real buttons,
 // visible focus, 44 px touch targets on primary actions.
+import { Button as BaseButton } from "@base-ui/react/button";
 import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type ReactNode } from "react";
 
@@ -102,6 +103,6 @@ type ButtonProps = Omit<ComponentProps<"button">, "className" | "style"> & {
   readonly variant?: "primary" | "quiet";
 };
 
-export const Button = ({ variant = "primary", type = "button", ...props }: ButtonProps) => (
-  <button type={type} {...props} {...stylex.props(styles.button, styles[variant])} />
+export const Button = ({ variant = "primary", ...props }: ButtonProps) => (
+  <BaseButton {...props} {...stylex.props(styles.button, styles[variant])} />
 );

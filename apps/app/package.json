@@ -20,6 +20,7 @@
     "budget": "node scripts/bundle-budget.ts"
   },
   "dependencies": {
+    "@base-ui/react": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-query": "catalog:",
