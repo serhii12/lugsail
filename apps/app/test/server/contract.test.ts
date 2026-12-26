@@ -3,14 +3,20 @@
 // - every route is public by choice, or refuses a caller with no credentials
 // - security headers on every Worker response, errors included
 // - no token, cookie or secret reaches the logs
+import { globSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
 import { Effect, Layer, Redacted } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
+import { actionOf } from "../../src/server/app/door.ts";
+import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { SESSION } from "../support/cookies.ts";
+import { routeProblems } from "../support/route-inventory.ts";
 import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
 // The only routes a caller may reach with no credentials. A new public route must be added
@@ -28,45 +34,57 @@ const PUBLIC_ROUTES = new Set([
   "POST /auth/logout",
 ]);
 
-// Every method and path the app registered, from the router itself.
-const routesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
+// The routes that run no action on purpose. Everything else a caller can do is an action.
+const PLAIN_ROUTES = new Set([...PUBLIC_ROUTES, "GET /api/v1/me"]);
+
+// Every method and path the app registered, from the router itself. A public action says so in its
+// declaration and in docs/system.md, so it needs no second list here.
+const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
   ...new Set(
-    app.routes.filter((route) => route.method !== "ALL").map((r) => `${r.method} ${r.path}`),
+    app.routes
+      .filter((route) => route.method !== "ALL" && actionOf(route)?.allowed !== "anyone")
+      .map((route) => `${route.method} ${route.path}`)
+      .filter((route) => !PUBLIC_ROUTES.has(route)),
   ),
 ];
+
+const BUSINESS = join(import.meta.dirname, "../../src/server/business");
 
 describe("route inventory", () => {
   const app = createApp(testDependencies());
 
   it("refuses every non-public route without credentials", async () => {
     const results = await Promise.all(
-      routesOf(app)
-        .filter((route) => !PUBLIC_ROUTES.has(route))
-        .map(async (route) => {
-          const [method = "GET", path = "/"] = route.split(" ");
+      privateRoutesOf(app).map(async (route) => {
+        const [method = "GET", path = "/"] = route.split(" ");
 
-          const response = await app.request(
-            path,
-            {
-              method,
-              headers: { "content-type": "application/json" },
-              body: method === "GET" ? null : "{}",
-            },
-            testEnv(),
-          );
+        const response = await app.request(
+          path,
+          {
+            method,
+            headers: { "content-type": "application/json" },
+            body: method === "GET" ? null : "{}",
+          },
+          testEnv(),
+        );
 
-          return `${route} -> ${response.status}`;
-        }),
+        return `${route} -> ${response.status}`;
+      }),
     );
 
     expect(results.filter((line) => !line.endsWith("-> 401"))).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
   });
 
-  it("lists only routes that exist, so the public list cannot go stale", () => {
-    const routes = new Set(routesOf(app));
+  it("has a route for every action, and an action behind every other route", async () => {
+    // Loads every feature, so an action that the app forgot to import counts too.
+    await Promise.all(
+      globSync("*/*.ts", { cwd: BUSINESS }).map(
+        (path) => import(pathToFileURL(join(BUSINESS, path)).href),
+      ),
+    );
 
-    expect([...PUBLIC_ROUTES].filter((route) => !routes.has(route))).toEqual([]);
+    expect(routeProblems(app, declaredActions(), PLAIN_ROUTES)).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@ import type { AppEnv } from "./env.ts";
 const WORK_MS = 15_000;
 
 // Extra time to save or free an idempotency key. Its handler still stops at the deadline.
-export const SAVE_MS = 3_000;
+const SAVE_MS = 3_000;
 
 // Must stay below CLAIM_LAPSE_MS, or a retry could take over the key of a request that still runs.
 export const LONGEST_REQUEST_MS = WORK_MS + SAVE_MS;
@@ -19,24 +19,6 @@ export class DeadlineExceeded extends Error {
     super("The request ran out of time");
   }
 }
-
-// Says whether the work ended before the deadline. Stops waiting for it then, and never starts it
-// after.
-export const endsInTime = async (
-  { var: { deadline, signal } }: Context<AppEnv>,
-  work: () => Promise<void>,
-): Promise<boolean> => {
-  if (Date.now() >= deadline) {
-    return false;
-  }
-
-  const expired = Promise.withResolvers<boolean>();
-
-  signal.addEventListener("abort", () => expired.resolve(false), { once: true });
-
-  // The clock decides, because a timer can fire late.
-  return Promise.race([work().then(() => Date.now() < deadline), expired.promise]);
-};
 
 // Runs the rest of the request, then closes what it used. Waits for neither past the deadline: a
 // frozen database connection takes seconds to close, and the platform drops it with the request.

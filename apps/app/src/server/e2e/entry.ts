@@ -7,9 +7,12 @@ import type { ExecutionContext } from "hono";
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
 
+import { BOT_CHECK, SIGN_IN } from "../../../settings.ts";
 import { createApp } from "../app/app.ts";
+import { turnstile } from "../app/bot-check.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
+import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
 import { createFakeIdp } from "./fake-idp.ts";
 
 const IDP_PATH = "/__e2e/idp";
@@ -18,7 +21,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 let idp: ReturnType<typeof createFakeIdp> | undefined;
 
-const fakeIdpFor = (env: Env) => {
+const fakeIdpFor = (env: SignInEnv) => {
   idp ??= createFakeIdp({
     issuer: env.AUTH_ISSUER,
     authorizationEndpoint: `${env.APP_ORIGIN}${IDP_PATH}/authorize`,
@@ -29,20 +32,23 @@ const fakeIdpFor = (env: Env) => {
   return idp;
 };
 
+const fakeProvider = (env: SignInEnv) =>
+  oidcProvider(
+    {
+      issuer: new URL(env.AUTH_ISSUER),
+      clientId: env.AUTH_CLIENT_ID,
+      clientSecret: Redacted.make(env.AUTH_CLIENT_SECRET),
+      redirectUri: new URL("/auth/callback", env.APP_ORIGIN).href,
+      idTokenAlgorithm: env.AUTH_ID_TOKEN_ALG,
+    },
+    fakeIdpFor(env).fetcher,
+  );
+
 const app = createApp({
-  resolveKey: remoteKeyResolver,
   services: liveServices,
-  identityProvider: (env) =>
-    oidcProvider(
-      {
-        issuer: new URL(env.AUTH_ISSUER),
-        clientId: env.AUTH_CLIENT_ID,
-        clientSecret: Redacted.make(env.AUTH_CLIENT_SECRET),
-        redirectUri: new URL("/auth/callback", env.APP_ORIGIN).href,
-        idTokenAlgorithm: env.AUTH_ID_TOKEN_ALG,
-      },
-      fakeIdpFor(env).fetcher,
-    ),
+  signIn:
+    SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
+  botCheck: BOT_CHECK ? turnstile() : null,
 });
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
@@ -58,10 +64,10 @@ export default {
       });
     }
 
-    if (url.pathname.startsWith(`${IDP_PATH}/`)) {
+    if (SIGN_IN !== null && url.pathname.startsWith(`${IDP_PATH}/`)) {
       const inner = new URL(url.pathname.slice(IDP_PATH.length) + url.search, url.origin);
 
-      return fakeIdpFor(env).app.fetch(new Request(inner, request), env, ctx);
+      return fakeIdpFor(signInEnv(env)).app.fetch(new Request(inner, request), env, ctx);
     }
 
     return app.fetch(request, env, ctx);

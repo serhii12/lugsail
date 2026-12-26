@@ -1,0 +1,24 @@
+// What this app turns on. The Worker, its config, the pages and the deploy check all read it here.
+
+export interface SignInProvider {
+  readonly issuer: string;
+  readonly jwksUrl: string;
+  // Of the API's access tokens. It must differ from clientId, or an ID token would work as one.
+  readonly audience: string;
+  readonly clientId: string;
+  readonly idTokenAlgorithm: string;
+}
+
+// The OpenID Connect provider that signs people in. Set it to null for an app with only public
+// actions: then there is no /auth route, no sign-in page and no secret to give.
+export const SIGN_IN: SignInProvider | null = {
+  issuer: "https://auth.example.com/",
+  jwksUrl: "https://auth.example.com/.well-known/jwks.json",
+  audience: "lugsail-api",
+  clientId: "lugsail",
+  idTokenAlgorithm: "RS256",
+};
+
+// Cloudflare Turnstile in front of public actions that cost money. It needs TURNSTILE_SECRET_KEY,
+// and its widget on the page that calls them.
+export const BOT_CHECK: boolean = false;

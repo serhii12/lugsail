@@ -20,6 +20,15 @@ These rules apply to every change in this repository. Read them before you write
 6. Write the path of an `import()` as a plain string, not in backticks. Lint holds this.
 7. Do not import from `src/server/e2e/` in production code. The dev and e2e modes load it by path. `test/server/production-build.test.ts` holds this.
 
+## Actions
+
+1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/`. Start-up fails on a declaration that breaks a rule.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. `test/server/contract.test.ts` holds this for every route.
+3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
+4. A public action names what it makes with a `PublicId`. Start-up holds this.
+5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
+6. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
+
 ## Database
 
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
@@ -59,7 +68,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 
 ## Input and output
 
-1. Decode every request body and query with `validJson` or `validQuery` from `app/decode.ts`.
+1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
 2. Reject unknown fields. Do not bind a body directly to a domain object.
 3. Return a response DTO with plain fields. Branded types do not survive JSON.
 4. Use parameterized SQL. Do not build SQL, shell commands or HTML from strings.
@@ -76,7 +85,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 2. Return 404 when the caller may not see an object.
 3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
 4. Do not store a session token. Store its hash.
-5. Every unsafe request with a session cookie must pass `isSameOriginRequest`.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. One that names another user in `x-page-user` gets a 409.
 6. Every redirect target from a request must pass `safeReturnTo`.
 
 ## Telemetry

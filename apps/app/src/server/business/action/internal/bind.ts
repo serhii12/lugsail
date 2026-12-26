@@ -53,7 +53,8 @@ class UndeclaredRefusal extends Error {
 
 // Encoding keeps only the fields of the schema, so a column that a store returned too much stops here.
 const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, input }: Admitted) =>
-  run({ caller, idempotencyKey: call.idempotencyKey }, input).pipe(
+  // Suspended, so nothing of the run function happens before its key is claimed.
+  Effect.suspend(() => run({ caller, idempotencyKey: call.idempotencyKey }, input)).pipe(
     Effect.catchIf(
       ({ code }) => !action.refuses.includes(code),
       ({ code }) => Effect.die(new UndeclaredRefusal(code)),

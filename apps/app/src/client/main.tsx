@@ -5,7 +5,10 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { SIGN_IN } from "../../settings.ts";
 import { createApi } from "./api.ts";
+import { sendPageUser } from "./page-user.ts";
+import { meQuery } from "./queries.ts";
 import { createQueryClient } from "./query-client.ts";
 import { createAppRouter } from "./router.tsx";
 import { reportWebVitals } from "./telemetry.ts";
@@ -22,7 +25,13 @@ if (import.meta.env.DEV) {
 }
 
 const queryClient = createQueryClient();
-const router = createAppRouter({ queryClient, api: createApi() });
+
+const api = createApi(
+  "/api",
+  sendPageUser(() => queryClient.getQueryData(meQuery(api).queryKey)?.userId),
+);
+
+const router = createAppRouter({ queryClient, api, hasSignIn: SIGN_IN !== null });
 const container = document.querySelector("#root");
 
 if (container === null) {

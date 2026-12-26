@@ -10,10 +10,4 @@ describe("worker entries", () => {
     expectTypeOf<typeof production>().toExtend<ExportedHandler<Env>>();
     expectTypeOf<typeof endToEnd>().toExtend<ExportedHandler<Env>>();
   });
-
-  it("keeps the API audience apart from the client ID", () => {
-    // Bindings are literal types from cloudflare.config.ts. Equal values stop this compiling,
-    // because an ID token would then pass as an access token.
-    expectTypeOf<Env["AUTH_AUDIENCE"]>().not.toEqualTypeOf<Env["AUTH_CLIENT_ID"]>();
-  });
 });

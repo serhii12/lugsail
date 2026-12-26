@@ -6,6 +6,7 @@ import { bindings, defineConfig } from "cf/config";
 import { databaseFor } from "#database/binding";
 
 import type { Mode } from "./database/adapter.ts";
+import { BOT_CHECK, SIGN_IN, type SignInProvider } from "./settings.ts";
 
 // Paths that reach the Worker. Everything else is a static asset.
 // /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
@@ -45,6 +46,30 @@ const targetOf = (mode = "production"): Mode => {
 
   throw new Error(`Unknown mode "${mode}". Use production, dev or e2e.`);
 };
+
+// All of them or none. The local modes replace the provider with the fake one.
+const signInBindings = (provider: SignInProvider | null, local: boolean) =>
+  provider === null
+    ? {}
+    : {
+        AUTH_ISSUER: bindings.text(local ? "https://idp.e2e/" : provider.issuer),
+        AUTH_AUDIENCE: bindings.text(provider.audience),
+        AUTH_JWKS_URL: bindings.text(provider.jwksUrl),
+        // The Worker is a confidential client, with the code flow and PKCE.
+        AUTH_CLIENT_ID: bindings.text(provider.clientId),
+        AUTH_CLIENT_SECRET: local ? bindings.text("e2e-client-secret") : bindings.secret(),
+        AUTH_ID_TOKEN_ALG: bindings.text(local ? "ES256" : provider.idTokenAlgorithm),
+      };
+
+// Cloudflare's test key, which accepts only the token of its test widget.
+const TURNSTILE_TEST_SECRET = "1x0000000000000000000000000000000AA";
+
+const botCheckBindings = (on: boolean, local: boolean) =>
+  on
+    ? {
+        TURNSTILE_SECRET_KEY: local ? bindings.text(TURNSTILE_TEST_SECRET) : bindings.secret(),
+      }
+    : {};
 
 export default defineConfig(({ mode }) => {
   const target = targetOf(mode);
@@ -88,16 +113,8 @@ export default defineConfig(({ mode }) => {
       env: {
         // The client build, for the /assets/* 404 check.
         ASSETS: bindings.assets(),
-        // Plain config. Varies per environment, never secret.
-        AUTH_ISSUER: bindings.text(local ? "https://idp.e2e/" : "https://auth.example.com/"),
-        // The API's own audience. It must differ from AUTH_CLIENT_ID, so an ID token (whose
-        // audience is the client ID) never works as an access token.
-        AUTH_AUDIENCE: bindings.text("lugsail-api"),
-        AUTH_JWKS_URL: bindings.text("https://auth.example.com/.well-known/jwks.json"),
-        // Browser login (OIDC code flow with PKCE). The Worker is a confidential client.
-        AUTH_CLIENT_ID: bindings.text("lugsail"),
-        AUTH_CLIENT_SECRET: local ? bindings.text("e2e-client-secret") : bindings.secret(),
-        AUTH_ID_TOKEN_ALG: bindings.text(local ? "ES256" : "RS256"),
+        ...signInBindings(SIGN_IN, local),
+        ...botCheckBindings(BOT_CHECK, local),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
         APP_ORIGIN: bindings.text(settings.origin),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.

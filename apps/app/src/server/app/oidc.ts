@@ -8,6 +8,7 @@ import * as oauth from "oauth4webapi";
 
 import { Principal } from "../business/auth/auth.ts";
 import type { LoginAttempt } from "../business/auth/auth.ts";
+import type { SignInEnv } from "./sign-in-env.ts";
 
 export interface OidcConfig {
   readonly issuer: URL;
@@ -48,7 +49,7 @@ export interface FetchInit {
 
 export type Fetcher = (url: string, init: FetchInit) => Promise<Response>;
 
-const platformFetch: Fetcher = (url, init) =>
+export const platformFetch: Fetcher = (url, init) =>
   fetch(url, {
     method: init.method,
     headers: init.headers,
@@ -178,7 +179,7 @@ export const oidcProvider = (
 // Production wiring: one provider per isolate, built from the Worker's bindings.
 let cached: { readonly key: string; readonly provider: IdentityProvider } | undefined;
 
-export const envIdentityProvider = (env: Env): IdentityProvider => {
+export const envIdentityProvider = (env: SignInEnv): IdentityProvider => {
   const key = `${env.AUTH_ISSUER}|${env.AUTH_CLIENT_ID}|${env.APP_ORIGIN}`;
 
   if (cached?.key !== key) {

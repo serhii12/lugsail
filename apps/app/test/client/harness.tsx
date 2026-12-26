@@ -22,7 +22,12 @@ export interface Outage {
 }
 
 // Signed in as `user` with a Bearer token, or signed out with null.
-export const renderApp = async (path: string, user: string | null, outage?: Outage) => {
+export const renderApp = async (
+  path: string,
+  user: string | null,
+  outage?: Outage,
+  hasSignIn = true,
+) => {
   const server = createApp(testDependencies());
   const authorization = user === null ? null : `Bearer ${await signToken(user)}`;
 
@@ -50,7 +55,7 @@ export const renderApp = async (path: string, user: string | null, outage?: Outa
   }
 
   const history = createMemoryHistory({ initialEntries: [path] });
-  const router = createAppRouter({ queryClient, api }, history);
+  const router = createAppRouter({ queryClient, api, hasSignIn }, history);
   const container = document.createElement("div");
 
   document.body.appendChild(container);

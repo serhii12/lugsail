@@ -84,9 +84,12 @@ export const testApp = (
   );
 
   const dependencies: AppDependencies = {
-    resolveKey: () => createLocalJWKSet({ keys: [publicJwk] }),
     services: memoryServices(sessions),
-    identityProvider: () => identityProvider,
+    signIn: {
+      resolveKey: () => createLocalJWKSet({ keys: [publicJwk] }),
+      identityProvider: () => identityProvider,
+    },
+    botCheck: null,
   };
 
   return { dependencies, idp };

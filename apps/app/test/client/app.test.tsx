@@ -77,6 +77,30 @@ describe("signed in", () => {
   });
 });
 
+const openWithout = async (path: string) => {
+  const view = await renderApp(path, null, undefined, false);
+
+  cleanup = view.unmount;
+
+  return view;
+};
+
+describe("sign-in turned off", () => {
+  it.each(["/signin", "/home"])("has no page at %s", async (path) => {
+    const { container } = await openWithout(path);
+
+    await eventually(() => expect(container.textContent).toContain("Page not found"));
+    expect(container.querySelector('a[href^="/auth"]')).toBeNull();
+  });
+
+  it("opens / with no question about who is there", async () => {
+    const { container, router } = await openWithout("/");
+
+    await eventually(() => expect(container.querySelector("h1")).not.toBeNull());
+    expect(router.state.location.pathname).toBe("/");
+  });
+});
+
 describe("errors", () => {
   it("shows an error screen and loads the page again on Try again", async () => {
     const outage: Outage = { down: true };

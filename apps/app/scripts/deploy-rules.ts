@@ -28,24 +28,43 @@ const isPublicHttps = (value = ""): boolean =>
   new URL(value).protocol === "https:" &&
   !new URL(value).hostname.endsWith(".e2e");
 
-const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  const valueOf = (name: string): string | undefined => env[name]?.value;
-  const isOurs = domains.some((domain) => valueOf("APP_ORIGIN") === `https://${domain}`);
-  const sameAudience = valueOf("AUTH_AUDIENCE") === valueOf("AUTH_CLIENT_ID");
+type Rule = (binding: Binding | undefined, env: Bindings) => string;
 
-  return {
-    APP_ORIGIN: isOurs ? "" : "must be https:// and the domain, with nothing after it",
-    AUTH_ISSUER: isPublicHttps(valueOf("AUTH_ISSUER")) ? "" : "must be a real https address",
-    AUTH_JWKS_URL: isPublicHttps(valueOf("AUTH_JWKS_URL")) ? "" : "must be a real https address",
-    AUTH_AUDIENCE: sameAudience ? "must differ from AUTH_CLIENT_ID" : "",
-    AUTH_CLIENT_SECRET:
-      env["AUTH_CLIENT_SECRET"]?.type === "secret" ? "" : "must be a secret, with no value in Git",
-  };
+const mustBeHttps: Rule = (binding) =>
+  isPublicHttps(binding?.value) ? "" : "must be a real https address";
+
+// What is wrong with a value that is there. A blank or missing one is empty for every setting.
+const SIGN_IN_RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
+  ["AUTH_ISSUER", mustBeHttps],
+  ["AUTH_JWKS_URL", mustBeHttps],
+  ["AUTH_CLIENT_ID", () => ""],
+  ["AUTH_ID_TOKEN_ALG", () => ""],
+  [
+    "AUTH_AUDIENCE",
+    (binding, env) =>
+      binding?.value === env["AUTH_CLIENT_ID"]?.value ? "must differ from AUTH_CLIENT_ID" : "",
+  ],
+  [
+    "AUTH_CLIENT_SECRET",
+    (binding) => (binding?.type === "secret" ? "" : "must be a secret, with no value in Git"),
+  ],
+]);
+
+const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
+  const isOurs = domains.some((domain) => env["APP_ORIGIN"]?.value === `https://${domain}`);
+
+  // All of the provider or none of it: a part that is left out would fail at the first sign-in.
+  const signIn = [...SIGN_IN_RULES.keys()].some((name) => name in env) ? [...SIGN_IN_RULES] : [];
+
+  return new Map([
+    ["APP_ORIGIN", isOurs ? "" : "must be https:// and the domain, with nothing after it"],
+    ...signIn.map(([name, rule]) => [name, rule(env[name], env)] as const),
+  ]);
 };
 
 const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<string> => {
   const { name, domains, entrypoint, workersDev, previewUrls } = worker;
-  const wrongEnv = new Map(Object.entries(envProblems(env, domains)));
+  const wrongEnv = envProblems(env, domains);
 
   const settings = [...new Set([...wrongEnv.keys(), ...Object.keys(env)])].map((key) => {
     const { type, value } = env[key] ?? { type: "text" };

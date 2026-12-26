@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 // client: sign-in. The link is a full-page navigation to the Worker, which redirects to the
 // identity provider. No password or token ever touches this page.
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 
 import { layout } from "../ui/layout.ts";
 import { Alert, Card, Muted, Page, Title } from "../ui/primitives.tsx";
@@ -51,5 +51,10 @@ const SignIn = () => {
 
 export const Route = createFileRoute("/signin")({
   validateSearch: parseSearch,
+  beforeLoad: ({ context }) => {
+    if (!context.hasSignIn) {
+      throw notFound();
+    }
+  },
   component: SignIn,
 });

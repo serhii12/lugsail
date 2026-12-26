@@ -7,6 +7,7 @@ import {
   secretNames,
   settingProblems,
 } from "../../scripts/deploy-rules.ts";
+import { BOT_CHECK, SIGN_IN } from "../../settings.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
@@ -100,6 +101,39 @@ describe("a blank setting", () => {
   });
 });
 
+const SIGN_IN_NAMES = [
+  "AUTH_ISSUER",
+  "AUTH_JWKS_URL",
+  "AUTH_AUDIENCE",
+  "AUTH_CLIENT_ID",
+  "AUTH_ID_TOKEN_ALG",
+  "AUTH_CLIENT_SECRET",
+] as const;
+
+const without = (...names: ReadonlyArray<string>) => ({
+  ...FINISHED,
+  env: Object.fromEntries(Object.entries(ENV).filter(([name]) => !names.includes(name))),
+});
+
+describe("the sign-in provider", () => {
+  it("may be left out, and then needs no secret", () => {
+    const off = without(...SIGN_IN_NAMES);
+
+    expect(settingProblems(off)).toEqual([]);
+    expect(secretNames(off.env)).toEqual([]);
+  });
+
+  it.each(SIGN_IN_NAMES)("fails without %s", (name) => {
+    expect(settingProblems(without(name)).join("\n")).toContain(`setting env.${name} `);
+  });
+
+  it.each(SIGN_IN_NAMES)("fails with only %s", (name) => {
+    const others = SIGN_IN_NAMES.filter((other) => other !== name);
+
+    expect(settingProblems(without(...others)).length).toBeGreaterThanOrEqual(others.length);
+  });
+});
+
 describe("placeholders", () => {
   it("are found in every setting and in any letter case", () => {
     const problems = settingProblems({
@@ -125,7 +159,10 @@ describe("secrets", () => {
     expect(secretNames(ENV)).toEqual(["AUTH_CLIENT_SECRET"]);
     expect(
       secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env),
-    ).toContain("AUTH_CLIENT_SECRET");
+    ).toEqual([
+      ...(SIGN_IN === null ? [] : ["AUTH_CLIENT_SECRET"]),
+      ...(BOT_CHECK ? ["TURNSTILE_SECRET_KEY"] : []),
+    ]);
   });
 
   it("need a value that is more than spaces, and no value is printed", () => {

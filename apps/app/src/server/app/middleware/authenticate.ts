@@ -10,13 +10,16 @@ import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import { createRemoteJWKSet, errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from "jose";
 
+import type { SignIn } from "../../business/action/action.ts";
 import { Auth, Principal } from "../../business/auth/auth.ts";
 import { isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
+import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
+import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
 
-export type KeyResolver = (env: Env) => JWTVerifyGetKey;
+export type KeyResolver = (env: SignInEnv) => JWTVerifyGetKey;
 
 const ALGORITHMS = ["ES256", "RS256"];
 
@@ -48,7 +51,7 @@ type Verification =
   | { readonly ok: true; readonly payload: JWTPayload }
   | { readonly ok: false; readonly reason: string };
 
-const verify = (token: string, env: Env, resolveKey: KeyResolver): Promise<Verification> =>
+const verify = (token: string, env: SignInEnv, resolveKey: KeyResolver): Promise<Verification> =>
   jwtVerify(token, resolveKey(env), {
     algorithms: ALGORITHMS,
     issuer: env.AUTH_ISSUER,
@@ -70,13 +73,14 @@ const fromBearer = async (c: Context<AppEnv>, header: string, resolveKey: KeyRes
     return { ok: false, reason: "scheme" } as const;
   }
 
-  const verified = await verify(header.slice("Bearer ".length), c.env, resolveKey);
+  const env = signInEnv(c.env);
+  const verified = await verify(header.slice("Bearer ".length), env, resolveKey);
 
   if (!verified.ok) {
     return verified;
   }
 
-  if (isIdTokenAudience(verified.payload, c.env.AUTH_CLIENT_ID)) {
+  if (isIdTokenAudience(verified.payload, env.AUTH_CLIENT_ID)) {
     return { ok: false, reason: "id_token" } as const;
   }
 
@@ -85,6 +89,21 @@ const fromBearer = async (c: Context<AppEnv>, header: string, resolveKey: KeyRes
   return Option.isSome(principal)
     ? ({ ok: true, principal: principal.value } as const)
     : ({ ok: false, reason: "claims" } as const);
+};
+
+// `signedInWith` comes from the credential that was checked, never from what the client says.
+const signIn = (c: Context<AppEnv>, { userId }: Principal, signedInWith: SignIn): void => {
+  c.set("principal", { userId, signedInWith });
+  c.var.event.set("auth_method", signedInWith);
+  c.var.event.set("user_id", userId);
+};
+
+// The page sends the user that it was loaded for. After someone else signed in from another tab,
+// a write from the old page must not land in the new account. Must match client/page-user.ts.
+const isFromOtherUser = (c: Context<AppEnv>, { userId }: Principal): boolean => {
+  const pageUser = c.req.header("x-page-user");
+
+  return !isSafeMethod(c) && pageUser !== undefined && pageUser !== encodeURIComponent(userId);
 };
 
 export const authenticate =
@@ -102,9 +121,7 @@ export const authenticate =
         return problems.unauthenticated(c);
       }
 
-      c.set("principal", result.principal);
-      c.var.event.set("auth_method", "bearer");
-      c.var.event.set("user_id", result.principal.userId);
+      signIn(c, result.principal, "token");
 
       return next();
     }
@@ -135,9 +152,11 @@ export const authenticate =
       return problems.unauthenticated(c);
     }
 
-    c.set("principal", principal.value);
-    c.var.event.set("auth_method", "session");
-    c.var.event.set("user_id", principal.value.userId);
+    if (isFromOtherUser(c, principal.value)) {
+      return refuse(c, "session-changed");
+    }
+
+    signIn(c, principal.value, "session");
 
     return next();
   };

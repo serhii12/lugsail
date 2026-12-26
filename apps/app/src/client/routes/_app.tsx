@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 // client: the signed-in area. beforeLoad asks the server who we are. A 401 sends the user
 // to sign-in and brings them back here after.
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
 
 import { isApiError } from "../api.ts";
 import { meQuery } from "../queries.ts";
@@ -47,6 +47,10 @@ const AppLayout = () => {
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => {
+    if (!context.hasSignIn) {
+      throw notFound();
+    }
+
     try {
       return { me: await context.queryClient.query(meQuery(context.api)) };
     } catch (error) {

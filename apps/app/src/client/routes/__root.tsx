@@ -17,12 +17,15 @@ import { Alert, Button, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 export interface RouterContext {
   readonly queryClient: QueryClient;
   readonly api: Api;
+  // False for an app with only public actions. Then the sign-in page and the pages behind it are
+  // not found.
+  readonly hasSignIn: boolean;
 }
 
 const NotFound = () => (
   <Page>
     <Title>Page not found</Title>
-    <Link to="/home" {...stylex.props(layout.link)}>
+    <Link to="/" {...stylex.props(layout.link)}>
       Go to the home page
     </Link>
   </Page>

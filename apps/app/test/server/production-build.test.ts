@@ -23,6 +23,7 @@ const FILES = [
   "tsr.config.json",
   "vite.config.ts",
   "cloudflare.config.ts",
+  "settings.ts",
 ];
 
 let copy: string;

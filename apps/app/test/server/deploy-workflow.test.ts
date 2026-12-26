@@ -23,7 +23,10 @@ const scriptOf = (name: string): string =>
     "",
   );
 
-const names = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
+const declared = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
+
+// Every secret that a setting can turn on.
+const names = ["AUTH_CLIENT_SECRET", "TURNSTILE_SECRET_KEY"];
 
 let folder: string;
 
@@ -36,7 +39,7 @@ afterEach(() => {
 });
 
 // Runs the real step, as GitHub does, with a `pnpm` that records what it got.
-const runDeployStep = (exitCode: number) => {
+const runDeployStep = (exitCode: number, given: ReadonlyArray<string> = names) => {
   const pnpm = join(folder, "pnpm");
 
   writeFileSync(
@@ -54,7 +57,10 @@ exit ${exitCode}
     encoding: "utf8",
     env: {
       ...process.env,
-      ...Object.fromEntries(names.map((name) => [name, `value "of" $${name}`])),
+      // GitHub gives an empty text for a secret that nobody set.
+      ...Object.fromEntries(
+        names.map((name) => [name, given.includes(name) ? `value "of" $${name}` : ""]),
+      ),
       PATH: `${folder}${delimiter}${process.env["PATH"] ?? ""}`,
       RECORD: folder,
       RUNNER_TEMP: folder,
@@ -92,6 +98,13 @@ describe("the deploy step", () => {
     );
   });
 
+  it.each([[[]], [["AUTH_CLIENT_SECRET"]]])("sends only the secrets that are set: %j", (given) => {
+    const { status, read } = runDeployStep(0, given);
+
+    expect(status).toBe(0);
+    expect(Object.keys(JSON.parse(read("uploaded")))).toEqual(given);
+  });
+
   it.each([0, 3])("keeps the secrets file private and removes it, with exit code %i", (code) => {
     const { status, read, left } = runDeployStep(code);
 
@@ -105,7 +118,7 @@ describe("the deploy job", () => {
   it("gives every secret to the check and to the deploy", () => {
     const steps = [stepText("Check the settings, secrets and database"), stepText("Deploy")];
 
-    expect(names).toContain("AUTH_CLIENT_SECRET");
+    expect(names).toEqual(expect.arrayContaining([...declared]));
 
     for (const step of steps) {
       expect(names.filter((name) => !step.includes(`${name}: \${{ secrets.${name} }}`))).toEqual(

@@ -87,13 +87,23 @@ Put the ID that it prints in `database/d1/binding.ts`. The migrations and the Wo
 
 ## 2. Sign-in provider
 
+An app with only public actions needs none. Set `SIGN_IN` to `null` in `apps/app/settings.ts` and skip this step: there is then no `/auth` route, no sign-in page and no `AUTH_CLIENT_SECRET`.
+
 Register a web app with a client secret at any OpenID Connect provider:
 
 - Redirect URI: `https://<domain>/auth/callback`
 - Flow: authorization code with PKCE
 - Client authentication: `client_secret_basic`
 
-In `cloudflare.config.ts`, set `AUTH_ISSUER`, `AUTH_JWKS_URL`, `AUTH_CLIENT_ID`, `AUTH_ID_TOKEN_ALG` and `AUTH_AUDIENCE`. The audience must differ from the client ID.
+In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
+
+### A check against bots (optional)
+
+It stands in front of public actions that cost money (`costs: true`). It stops scripts, so it also stops an agent with no account.
+
+1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
+2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`, and add the secret key as `TURNSTILE_SECRET_KEY` in step 5.
+3. Put the widget on the page. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `public/_headers`.
 
 ## 3. Domain and names
 
@@ -146,6 +156,8 @@ gh secret set CLOUDFLARE_API_TOKEN --env production
 gh secret set AUTH_CLIENT_SECRET --env production
 ```
 
+Leave out `AUTH_CLIENT_SECRET` when sign-in is off.
+
 <!-- only: postgres -->
 
 Add the connection string of step 1 too:
@@ -184,7 +196,7 @@ The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/
 vp run @lugsail/app#deploy:verify <commit>
 ```
 
-Then sign in once in a browser. No tool here checks the real provider.
+Then sign in once in a browser, if the app has sign-in. No tool here checks the real provider.
 
 # Roll back
 
