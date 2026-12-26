@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { byMigrationOrder, orderProblems } from "../migration-order.ts";
 import { statementsOf } from "../sql-statements.ts";
 
 export const MIGRATIONS_DIR = join(import.meta.dirname, "../../migrations/d1");
@@ -33,7 +34,16 @@ export const applyMigrations = async (
 
   const pending = Object.entries(files)
     .filter(([name]) => !applied.has(name))
-    .toSorted(([a], [b]) => a.localeCompare(b));
+    .toSorted(([a], [b]) => byMigrationOrder(a, b));
+
+  const problems = orderProblems(
+    [...applied],
+    pending.map(([name]) => name),
+  );
+
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
+  }
 
   if (pending.length > 0) {
     await db.batch(

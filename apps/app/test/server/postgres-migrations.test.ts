@@ -52,6 +52,15 @@ describe("migrate", () => {
     expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname = 'c'`)).toBe(0);
   });
 
+  it("refuses a file that comes before one that ran already, and applies nothing", async () => {
+    const late = { name: "0001_z.sql", sql: "CREATE TABLE z (n int);" };
+
+    await expect(migrate(url, [FIRST, late, SECOND])).rejects.toThrow(
+      "0001_z.sql comes before 0002_b.sql",
+    );
+    expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname = 'z'`)).toBe(0);
+  });
+
   it("keeps nothing of a run that fails halfway", async () => {
     const good = { name: "0004_d.sql", sql: "CREATE TABLE d (n int);" };
     const bad = { name: "0005_e.sql", sql: "CREATE TABLE e (n int);\nSELECT missing FROM e;" };

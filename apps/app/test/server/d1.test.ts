@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { openLocalD1 } from "../../database/d1/local.ts";
 import { applyMigrations } from "../../database/d1/migrations.ts";
 import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
@@ -46,6 +47,35 @@ describe("migrations", () => {
       "0003_tenants.sql",
       "9999_probe.sql",
     ]);
+  });
+});
+
+describe("the order of migrations", () => {
+  it("is by number, then by code point, as cf has it", async () => {
+    const scratch = await openLocalD1("order");
+
+    const applied = await applyMigrations(scratch.db, {
+      "0010_a.sql": "SELECT 1;",
+      "9_b.sql": "SELECT 1;",
+      "0010_B.sql": "SELECT 1;",
+    });
+
+    await scratch.dispose();
+    expect(applied).toEqual(["9_b.sql", "0010_B.sql", "0010_a.sql"]);
+  });
+
+  it("refuses a file that comes before one that ran already, and applies nothing", async () => {
+    const scratch = await createD1();
+    const late = { "0001_late.sql": "CREATE TABLE late (user_id TEXT);" };
+
+    await expect(applyMigrations(scratch.db, late)).rejects.toThrow("0001_late.sql comes before");
+
+    const found = await scratch.db
+      .prepare("SELECT 1 FROM sqlite_master WHERE name = 'late'")
+      .first();
+
+    await scratch.dispose();
+    expect(found).toBeNull();
   });
 });
 

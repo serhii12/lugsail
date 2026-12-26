@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
+import { byMigrationOrder, orderProblems } from "../migration-order.ts";
 import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
@@ -21,7 +22,7 @@ export interface MigrationFile {
 export const migrationFiles = (): ReadonlyArray<MigrationFile> =>
   readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith(".sql"))
-    .toSorted()
+    .toSorted(byMigrationOrder)
     .map((name) => ({ name, sql: readFileSync(join(MIGRATIONS_DIR, name), "utf8") }));
 
 const checksumOf = (sql: string): string => createHash("sha256").update(sql).digest("hex");
@@ -96,6 +97,10 @@ const problemsOf = (
 
   return [
     ...history,
+    ...orderProblems(
+      [...applied.keys()],
+      pending.map(({ name }) => name),
+    ),
     ...pending.flatMap(({ name, sql }) =>
       transactionProblems(sql).map((problem) => `${name}: ${problem}`),
     ),
@@ -103,7 +108,8 @@ const problemsOf = (
 };
 
 // Applies the new files in one transaction, so all of them apply or none does. Returns their
-// names. Fails when an applied file changed or is gone, or a new one cannot run that way.
+// names. Fails when an applied file changed or is gone, or a new one comes before it or cannot run
+// that way.
 export const migrate = (
   url: string,
   files: ReadonlyArray<MigrationFile>,

@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { statementsOf } from "../../database/sql-statements.ts";
 import { transactionProblems } from "../../database/transaction-rules.ts";
-import { destructiveStatements } from "../../scripts/migration-rules.ts";
+import {
+  destructiveStatements,
+  nameProblems,
+  strictStatements,
+} from "../../scripts/migration-rules.ts";
 
 describe("destructiveStatements", () => {
   it.each([
@@ -12,6 +16,7 @@ describe("destructiveStatements", () => {
     ["as a type change with no spaces", 'ALTER TABLE "t"ALTER"user_id"TYPE varchar(1);'],
     ["as row security turned off", "ALTER TABLE notes NO FORCE ROW LEVEL SECURITY;"],
     ["inside a DO block", "DO $$ BEGIN EXECUTE format('DROP TABLE notes'); END $$;"],
+    ["as a lost default", "ALTER TABLE notes ALTER COLUMN body DROP DEFAULT;"],
     ["next to a marker with no reason", "-- allow:\nDROP TABLE notes;"],
   ])("finds one written %s", (_name, sql) => {
     expect(destructiveStatements(sql)).toHaveLength(1);
@@ -32,6 +37,55 @@ describe("destructiveStatements", () => {
     const sql = "-- allow: unused since v3\nDROP TABLE a;\nDROP TABLE b;";
 
     expect(destructiveStatements(sql)).toEqual(["DROP TABLE b"]);
+  });
+});
+
+// The release that runs during a deploy does not know the new column or constraint.
+describe("strictStatements", () => {
+  it.each([
+    ["ALTER TABLE login_attempts ADD COLUMN extra text NOT NULL"],
+    ["ALTER TABLE t ADD COLUMN a text DEFAULT 'x', ADD b text NOT NULL"],
+    ["ALTER TABLE t ADD a text NOT NULL, ADD COLUMN b text DEFAULT 'x'"],
+    ["ALTER TABLE t ADD a text NOT NULL DEFAULT NULL"],
+    ['ALTER TABLE "t"ADD"a"text NOT NULL'],
+    ["ALTER TABLE t ADD a text CHECK (a IS NOT NULL)"],
+    ["DO $$ BEGIN ALTER TABLE t ADD a text NOT NULL; END $$"],
+    ["ALTER TABLE t ALTER COLUMN a SET NOT NULL"],
+    ["ALTER TABLE t ADD CONSTRAINT c CHECK (n > 0)"],
+    ["ALTER TABLE t ADD CONSTRAINT c CHECK (a IS NOT NULL) NOT VALID"],
+    ["ALTER TABLE t ADD CONSTRAINT c NOT NULL a NOT VALID"],
+    ["ALTER TABLE t ADD UNIQUE (a)"],
+    ["CREATE UNIQUE INDEX i ON t (a)"],
+  ])("refuses %s, and accepts it with a reason", (statement) => {
+    expect(strictStatements(`${statement};`)).toEqual([expect.stringContaining(statement)]);
+    expect(strictStatements(`-- allow: every release writes it\n${statement};`)).toEqual([]);
+  });
+
+  it.each([
+    ["ALTER TABLE t ADD COLUMN a text"],
+    ["ALTER TABLE t ADD COLUMN a numeric(4, 2) NOT NULL DEFAULT 0, ADD b text"],
+    ["ALTER TABLE t ADD COLUMN id bigint GENERATED ALWAYS AS IDENTITY NOT NULL"],
+    ["ALTER TABLE t ADD CONSTRAINT c CHECK (n > 0) NOT VALID"],
+    ["ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES b (id) NOT VALID"],
+    ["ALTER TABLE t VALIDATE CONSTRAINT c"],
+    ["CREATE INDEX i ON t (a)"],
+    ["CREATE TABLE n (a text NOT NULL); ALTER TABLE n ADD CHECK (a <> ''), ADD b text NOT NULL"],
+    ["CREATE TABLE n (a text NOT NULL); CREATE UNIQUE INDEX i ON n (a)"],
+  ])("accepts %s", (sql) => {
+    expect(strictStatements(`${sql};`)).toEqual([]);
+  });
+});
+
+describe("nameProblems", () => {
+  it.each(["2_late.sql", "0002-late.sql", "0002_Late.sql", "0002_late.SQL", "old/0002_late.sql"])(
+    "refuses %s",
+    (name) => {
+      expect(nameProblems(name)).toHaveLength(1);
+    },
+  );
+
+  it("accepts four digits and a name", () => {
+    expect(nameProblems("0002_idempotency_answer.sql")).toEqual([]);
   });
 });
 
