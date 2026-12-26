@@ -1,6 +1,7 @@
 // The time limits of one request, counted from its start.
 import type { Context } from "hono";
 
+import { DeadlineExceeded } from "../foundation/deadline-exceeded.ts";
 import type { AppEnv } from "./env.ts";
 
 // Covers everything, also calls to other services. Nothing new starts after it.
@@ -11,14 +12,6 @@ const SAVE_MS = 3_000;
 
 // Must stay below CLAIM_LAPSE_MS, or a retry could take over the key of a request that still runs.
 export const LONGEST_REQUEST_MS = WORK_MS + SAVE_MS;
-
-export class DeadlineExceeded extends Error {
-  override readonly name = "DeadlineExceeded";
-
-  constructor() {
-    super("The request ran out of time");
-  }
-}
 
 // Runs the rest of the request, then closes what it used. Waits for neither past the deadline: a
 // frozen database connection takes seconds to close, and the platform drops it with the request.

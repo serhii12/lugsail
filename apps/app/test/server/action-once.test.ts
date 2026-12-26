@@ -207,6 +207,13 @@ describe("a key of a signed-in user", () => {
     expect(runs.count).toBe(3);
   });
 
+  it.each(["short", "has a space in it", "a".repeat(256)])("may not be %j", async (key) => {
+    const { runs, send } = setup();
+
+    expect(await send(add(withKey(key, owner())))).toEqual({ code: "idempotency-key-required" });
+    expect(runs.count).toBe(0);
+  });
+
   it("belongs to that user alone", async () => {
     const { send } = setup();
 

@@ -16,6 +16,7 @@ export const publicCall = (door: Door = "http"): Call => ({
   approval: null,
   idempotencyKey: null,
   passesBotCheck: Effect.succeed(true),
+  deadline: Number.MAX_SAFE_INTEGER,
 });
 
 export const callFrom = (door: Door, signedInWith: SignIn, role: Role): Call => ({

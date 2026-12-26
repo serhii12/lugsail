@@ -82,7 +82,7 @@ export interface Plans {
 
 export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
   const results = new Map<string, typeof Result.Type & { readonly ip: string }>();
-  const runs = { make: 0, rename: 0 };
+  const runs = { make: 0, rename: 0, delete: 0 };
 
   const ready = implement(actions, {
     // The row has one column more than the answer.
@@ -110,7 +110,12 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
         ? Effect.fail(new Refused("name-taken"))
         : Effect.as(renaming(run), { name, run });
     },
-    deleteBoard: () => Effect.succeed(null),
+    deleteBoard: () =>
+      Effect.sync(() => {
+        runs.delete += 1;
+
+        return null;
+      }),
   });
 
   const routes = ({ signIn }: Pick<AppDependencies, "signIn">) =>

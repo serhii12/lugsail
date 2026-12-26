@@ -6,7 +6,7 @@ import {
   IdempotencyStore,
 } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { boardsApp } from "../support/boards.ts";
+import { boardsApp, type Plans } from "../support/boards.ts";
 import { TENANT } from "../support/calls.ts";
 import { memoryServices, signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -56,6 +56,21 @@ const settle = async <A>(pending: Promise<A>): Promise<A> => {
   return watched;
 };
 
+const rename = (app: ReturnType<typeof boardsApp>["app"], authorization: string) =>
+  app.request(
+    `/api/v1/tenants/${TENANT}/board`,
+    {
+      method: "PUT",
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        "idempotency-key": "retry-key-0001",
+      },
+      body: '{"name":"New"}',
+    },
+    testEnv(),
+  );
+
 // Sends the first request and waits until its action runs.
 const start = async (first: (zero: number) => Effect.Effect<void>) => {
   const authorization = `Bearer ${await signToken("olga")}`;
@@ -76,20 +91,7 @@ const start = async (first: (zero: number) => Effect.Effect<void>) => {
     },
   );
 
-  const send = async () =>
-    app.request(
-      `/api/v1/tenants/${TENANT}/board`,
-      {
-        method: "PUT",
-        headers: {
-          authorization,
-          "content-type": "application/json",
-          "idempotency-key": "retry-key-0001",
-        },
-        body: '{"name":"New"}',
-      },
-      testEnv(),
-    );
+  const send = async () => rename(app, authorization);
 
   const pending = send();
 
@@ -108,18 +110,35 @@ afterEach(() => {
 });
 
 describe("an idempotency key at the request deadline, with a store that takes time", () => {
-  it("is free again after an action that is stopped at 15 seconds", async () => {
-    const { runs, pending, retry, goTo } = await start(() => Effect.never);
+  it.each([
+    ["never answers", () => Effect.never],
+    ["answers at 16 seconds", (zero: number) => sleepUntil(zero + 16_000)],
+    ["cannot be stopped", () => Effect.uninterruptible(Effect.never)],
+    [
+      "cannot be stopped and answers at 16 seconds",
+      (zero: number) => Effect.uninterruptible(sleepUntil(zero + 16_000)),
+    ],
+  ])(
+    "is free again after an action that %s, and its caller waits no longer",
+    async (_name, first) => {
+      const { runs, pending, retry, goTo } = await start(first);
+      const answered = vi.fn<() => void>();
 
-    await goTo(15_100);
-    expect((await pending).status).toBe(500);
+      void pending.then(answered);
+      await goTo(14_999);
+      expect(answered).not.toHaveBeenCalled();
 
-    const again = await retry();
+      // The deadline, and the 15 ms that the store takes to free the key.
+      await goTo(15_020);
+      expect(answered).toHaveBeenCalledOnce();
+      expect((await pending).status).toBe(500);
 
-    expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ name: "New", run: 2 });
-    expect(runs.rename).toBe(2);
-  });
+      await goTo(17_000);
+      expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
+      expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
+      expect(runs.rename).toBe(2);
+    },
+  );
 
   it("keeps an answer that is ready just before the deadline", async () => {
     const { runs, pending, retry, goTo } = await start((zero) => sleepUntil(zero + 14_995));
@@ -129,22 +148,92 @@ describe("an idempotency key at the request deadline, with a store that takes ti
     expect(await (await retry()).json()).toEqual({ name: "New", run: 1 });
     expect(runs.rename).toBe(1);
   });
+});
 
-  it("stays claimed when the action cannot be stopped, and the request ends at 18 seconds", async () => {
-    const { runs, pending, retry, goTo } = await start(() => Effect.uninterruptible(Effect.never));
+describe("a store that hangs", () => {
+  it("does not keep the caller past the deadline when it gives no claim", async () => {
+    const claimed = Promise.withResolvers<void>();
 
-    const answered = vi.fn<() => void>();
+    const store = Layer.effect(IdempotencyStore)(
+      IdempotencyStore.use((inner) =>
+        Effect.succeed<IdempotencyContract>({
+          ...inner,
+          claim: () => Effect.andThen(Effect.sync(claimed.resolve), Effect.never),
+        }),
+      ),
+    ).pipe(Layer.provide(memoryIdempotencyStore()));
 
-    void pending.then(answered);
-    await goTo(17_900);
-    expect(answered).not.toHaveBeenCalled();
+    const authorization = `Bearer ${await signToken("olga")}`;
 
-    await goTo(18_100);
-    expect((await pending).status).toBe(500);
-    expect((await retry()).status).toBe(409);
+    const { app, runs } = boardsApp({
+      ...testDependencies(),
+      services: memoryServices(undefined, store),
+    });
 
-    await goTo(31_000);
-    expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
+
+    const answered = vi.fn<(response: Response) => void>();
+    const pending = Promise.resolve(rename(app, authorization)).then(answered);
+
+    await settle(claimed.promise);
+    await vi.advanceTimersByTimeAsync(15_010);
+    expect(answered.mock.lastCall?.[0].status).toBe(500);
+    expect(runs.rename).toBe(0);
+    await pending;
+  });
+});
+
+// Moves only the clock, as when a busy Worker runs its timers late.
+const jump = (milliseconds: number) =>
+  Effect.sync(() => {
+    vi.setSystemTime(Date.now() + milliseconds);
+  });
+
+const setup = async (renaming: Plans["renaming"], store = memoryIdempotencyStore()) => {
+  const authorization = `Bearer ${await signToken("olga")}`;
+
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+
+  const { app, runs } = boardsApp(
+    { ...testDependencies(), services: memoryServices(undefined, store) },
+    renaming === undefined ? {} : { renaming },
+  );
+
+  return { runs, send: async () => rename(app, authorization) };
+};
+
+describe("the clock at the deadline, when the timer is late", () => {
+  it("does not save a late answer as a success", async () => {
+    const { runs, send } = await setup((run) => (run === 1 ? jump(15_001) : Effect.void));
+
+    expect((await send()).status).toBe(500);
+    expect(await (await send()).json()).toEqual({ name: "New", run: 2 });
     expect(runs.rename).toBe(2);
+  });
+
+  it("starts no action when the claim took until the deadline, and frees the key", async () => {
+    let wait = 15_000;
+
+    const slowClaim = Layer.effect(IdempotencyStore)(
+      IdempotencyStore.use((store) =>
+        Effect.succeed<IdempotencyContract>({
+          ...store,
+          claim: (...claim) =>
+            Effect.tap(store.claim(...claim), () => {
+              const late = jump(wait);
+
+              wait = 0;
+
+              return late;
+            }),
+        }),
+      ),
+    ).pipe(Layer.provide(memoryIdempotencyStore()));
+
+    const { runs, send } = await setup(undefined, slowClaim);
+
+    expect((await send()).status).toBe(500);
+    expect(runs.rename).toBe(0);
+    expect(await (await send()).json()).toEqual({ name: "New", run: 1 });
   });
 });

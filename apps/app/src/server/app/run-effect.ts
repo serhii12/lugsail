@@ -1,15 +1,13 @@
 import { Cause, Effect, Exit } from "effect";
 import type { Context } from "hono";
 
-import { DeadlineExceeded } from "./deadline.ts";
+import { DeadlineExceeded } from "../foundation/deadline-exceeded.ts";
 import type { AppEnv } from "./env.ts";
 import type { Services } from "./services.ts";
 
 class UntrustedFailure extends Error {
   override readonly name = "UntrustedFailure";
 }
-
-const isTooLate = (c: Context<AppEnv>): boolean => Date.now() >= c.var.deadline;
 
 const valueOf = <A>(exit: Exit.Exit<A>): A => {
   if (Exit.isSuccess(exit)) {
@@ -26,7 +24,7 @@ export const runEffect = async <A>(
   c: Context<AppEnv>,
   program: Effect.Effect<A, never, Services>,
 ): Promise<A> => {
-  if (isTooLate(c)) {
+  if (Date.now() >= c.var.deadline) {
     throw new DeadlineExceeded();
   }
 
@@ -38,24 +36,8 @@ export const runEffect = async <A>(
   return valueOf(await c.var.runtime.runPromiseExit(inTime));
 };
 
-// For an action, which may hold an idempotency key. The deadline stops only the parts that say they
-// can be interrupted, so an answer that is ready in time is still saved, and a key is still freed.
+// For an action. The gate stops it at the deadline, and may then need a moment to free its key.
 export const runAction = async <A>(
   c: Context<AppEnv>,
   program: Effect.Effect<A, never, Services>,
-): Promise<A> => {
-  if (isTooLate(c)) {
-    throw new DeadlineExceeded();
-  }
-
-  const exit = await c.var.runtime.runPromiseExit(program, {
-    signal: c.var.signal,
-    uninterruptible: true,
-  });
-
-  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
-    throw new DeadlineExceeded();
-  }
-
-  return valueOf(exit);
-};
+): Promise<A> => valueOf(await c.var.runtime.runPromiseExit(program));

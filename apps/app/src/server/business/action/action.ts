@@ -52,6 +52,8 @@ export interface Call {
   readonly idempotencyKey: string | null;
   // Asked only for a public action that costs money.
   readonly passesBotCheck: Effect.Effect<boolean>;
+  // Unix milliseconds. The action stops then, and an answer after it counts as none.
+  readonly deadline: number;
 }
 
 export interface Action {

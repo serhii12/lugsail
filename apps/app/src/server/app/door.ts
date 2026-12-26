@@ -42,6 +42,7 @@ const callOf = (c: Context<AppEnv>): Call => ({
   // A read is never saved, or a retry would show old data.
   idempotencyKey: isSafeMethod(c) ? null : (c.req.header("idempotency-key") ?? null),
   passesBotCheck: Effect.promise(() => c.var.botCheck?.(c) ?? Promise.resolve(true)),
+  deadline: c.var.deadline,
 });
 
 // What a request brings: the values in its path, and the fields of its JSON body.

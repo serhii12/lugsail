@@ -1,5 +1,5 @@
 import type { SignIn } from "../../src/server/business/action/action.ts";
-import { boardsApp } from "./boards.ts";
+import { boardsApp, type Plans } from "./boards.ts";
 import { cookieJar } from "./cookies.ts";
 import { APP_ORIGIN, signToken, testApp, testEnv } from "./server.ts";
 
@@ -10,9 +10,9 @@ export interface Sent {
   readonly env?: Partial<Env>;
 }
 
-export const setup = () => {
+export const setup = (plans?: Plans) => {
   const { dependencies, idp } = testApp();
-  const boards = boardsApp(dependencies);
+  const boards = boardsApp(dependencies, plans);
 
   const send = async (path: string, { method = "GET", json, headers = {}, env = {} }: Sent = {}) =>
     boards.app.request(
