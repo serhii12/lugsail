@@ -7,7 +7,7 @@ import { boardsApp } from "../support/boards.ts";
 import { captureEvents } from "../support/logs.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
-const KEY = "bm90LWEtdXVpZC1idXQtMTI4LWJpdHM";
+const KEY = crypto.randomUUID();
 
 const setup = (answer: () => Promise<Response>) => {
   const asked: Array<{ readonly url: string; readonly init: FetchInit }> = [];
@@ -41,8 +41,17 @@ const setup = (answer: () => Promise<Response>) => {
   return { app, asked, make, runs };
 };
 
+const broken = () =>
+  new Response(new ReadableStream({ start: (stream) => stream.error(new Error("cut")) }));
+
 const says = (body: Schema.Json) => () => Promise.resolve(Response.json(body));
-const PASSED = { success: true, "error-codes": [], hostname: "example.com" };
+
+const PASSED = {
+  success: true,
+  "error-codes": [],
+  hostname: "localhost",
+  action: "make_result",
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -79,8 +88,16 @@ describe("the check against bots", () => {
       says({ success: false, "error-codes": ["timeout-or-duplicate"] }),
       "timeout-or-duplicate",
     ],
+    [
+      "a token of another site",
+      "a-token",
+      says({ ...PASSED, hostname: "evil.example" }),
+      "other-hostname",
+    ],
+    ["a token for another action", "a-token", says({ ...PASSED, action: "x" }), "other-action"],
     ["an answer that is no verdict", "a-token", says({ ok: true }), "unreadable"],
     ["no answer", "a-token", () => Promise.reject(new Error("offline")), "unreachable"],
+    ["an answer that breaks off", "a-token", () => Promise.resolve(broken()), "unreachable"],
   ])("refuses %s, runs nothing and logs why", async (_case, token, answer, verdict) => {
     const { make, runs } = setup(answer);
     const events = captureEvents();

@@ -13,7 +13,6 @@ export const userCalled = (userId: string, signedInWith: SignIn = "session") => 
 // A call with no account, no tenant and no key. Each test adds what it is about.
 export const publicCall = (door: Door = "http"): Call => ({
   caller: { door, user: null, membership: null },
-  approval: null,
   idempotencyKey: null,
   passesBotCheck: Effect.succeed(true),
   deadline: Number.MAX_SAFE_INTEGER,

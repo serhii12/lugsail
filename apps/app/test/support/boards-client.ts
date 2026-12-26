@@ -25,7 +25,7 @@ export const setup = (plans?: Plans) => {
       { ...testEnv(), ...env },
     );
 
-  // The headers of a browser or of software, after a real sign-in or with a real token.
+  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
   const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
     if (how === "token") {
       return { authorization: `Bearer ${await signToken(user)}` };
@@ -43,7 +43,7 @@ export const setup = (plans?: Plans) => {
 
     jar.store(await send(`${back.pathname}${back.search}`, { headers: { cookie: jar.header() } }));
 
-    return { cookie: jar.header(), "sec-fetch-site": "same-origin" };
+    return { cookie: jar.header(), "sec-fetch-site": "same-origin", "x-page-user": user };
   };
 
   return { ...boards, send, signedIn };

@@ -9,21 +9,8 @@ import { Refused } from "./refused.ts";
 
 const KEY = /^[!-~]{8,255}$/u;
 
-// 22 characters of base64url hold 132 bits. A random UUID holds 122, which is enough too.
-const STRONG_KEY = /^[\w-]{22,255}$/u;
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
-const RANDOM_UUID = /^.{14}4.{4}[89ab]/iu;
-
-// Of 3 million random UUIDs, none had fewer than 9 different characters.
-const MIN_DIFFERENT = 8;
-
-const looksRandom = (key: string): boolean =>
-  STRONG_KEY.test(key) &&
-  (!UUID.test(key) || RANDOM_UUID.test(key)) &&
-  new Set(key.toLowerCase()).size >= MIN_DIFFERENT;
-
-const isUsable = (key: string, owner: KeyOwner): boolean =>
-  owner === NO_OWNER ? looksRandom(key) : KEY.test(key);
+// What crypto.randomUUID() gives (version 4), or version 7. No check can prove that it is random.
+const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
 
 interface Claimed {
   readonly owner: KeyOwner;
@@ -32,11 +19,17 @@ interface Claimed {
   readonly deadline: number;
 }
 
+interface Answers<E, R> {
+  readonly work: Effect.Effect<string, E, R>;
+  // Makes the answer of today from the one that was saved.
+  readonly again: (saved: string) => Effect.Effect<string>;
+}
+
 // Cannot be interrupted, so the key is always saved or freed, also after the deadline. The claim and
 // the work have no such extra time.
 const withClaim = <E, R>(
   { owner, key, fingerprint, deadline }: Claimed,
-  work: Effect.Effect<string, E, R>,
+  { work, again }: Answers<E, R>,
 ): Effect.Effect<string, E | Refused<GateCode>, R | IdempotencyStore> =>
   Effect.uninterruptible(
     Effect.gen(function* () {
@@ -46,7 +39,7 @@ const withClaim = <E, R>(
       const claim = yield* waitUntil(deadline, store.claim(owner, key, fingerprint, now));
 
       if (claim.state === "replay") {
-        return claim.response.body;
+        return yield* again(claim.answer);
       }
 
       if (claim.state === "in-progress") {
@@ -60,39 +53,33 @@ const withClaim = <E, R>(
       const exit = yield* Effect.exit(inTime(deadline, work));
 
       yield* Exit.isSuccess(exit)
-        ? store.complete(owner, key, claim.claimId, {
-            status: 200,
-            body: exit.value,
-            contentType: null,
-            location: null,
-            etag: null,
-          })
+        ? store.complete(owner, key, claim.claimId, exit.value)
         : store.release(owner, key, claim.claimId);
 
       return yield* exit;
     }),
   );
 
-// Runs the work, or gives the JSON that an earlier run with the same key saved.
+// Runs the work, or gives the answer of an earlier run with the same key.
 export const once = <E, R>(
-  { name, allowed, once: isRequired }: Action,
-  { caller: { user, membership }, idempotencyKey: key, deadline }: Call,
-  { input }: Admitted,
-  work: Effect.Effect<string, E, R>,
+  { name, once: isRequired }: Action,
+  { idempotencyKey: key, deadline }: Call,
+  { caller, input }: Admitted,
+  answers: Answers<E, R>,
 ): Effect.Effect<string, E | Refused<GateCode>, R | IdempotencyStore> => {
   if (key === null && isRequired !== true) {
-    return inTime(deadline, work);
+    return inTime(deadline, answers.work);
   }
 
-  const owner = allowed === "anyone" || user === null ? NO_OWNER : user.userId;
-  const tenant = allowed === "anyone" || allowed === "signed-in" ? null : membership?.tenantId;
+  const owner = "user" in caller ? caller.user.userId : NO_OWNER;
+  const tenant = "membership" in caller ? caller.membership.tenantId : null;
 
-  if (key === null || !isUsable(key, owner)) {
+  if (key === null || !(owner === NO_OWNER ? PUBLIC_KEY : KEY).test(key)) {
     return Effect.fail(new Refused("idempotency-key-required"));
   }
 
   return Effect.flatMap(
     Effect.promise(() => sha256Hex(JSON.stringify([name, tenant, input]))),
-    (fingerprint) => withClaim({ owner, key, fingerprint, deadline }, work),
+    (fingerprint) => withClaim({ owner, key, fingerprint, deadline }, answers),
   );
 };

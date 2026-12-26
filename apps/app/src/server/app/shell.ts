@@ -9,6 +9,7 @@ import type { BotCheck } from "./bot-check.ts";
 import { actionOf } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
+import { middleware } from "./middleware/known.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
@@ -48,6 +49,14 @@ const refuseSignedInActions = (app: Hono<AppEnv>): void => {
   }
 };
 
+const noStore = middleware(async (c, next) => {
+  await next();
+
+  if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
+    c.header("Cache-Control", "no-store");
+  }
+});
+
 // The SPA fallback answers a missing hashed file with index.html. A tab still open from the
 // last deploy would then run HTML as a script, so that answer becomes a 404.
 const assetOr404 = async (c: Context<AppEnv>) => {
@@ -78,35 +87,35 @@ export const createShell = <S extends Schema>(
   // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
   // policy lives in public/_headers.
   app.use(
-    secureHeaders({
-      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
-      // Two years. Hono's default is 180 days.
-      strictTransportSecurity: "max-age=63072000; includeSubDomains",
-    }),
+    middleware(
+      secureHeaders({
+        contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+        // Two years. Hono's default is 180 days.
+        strictTransportSecurity: "max-age=63072000; includeSubDomains",
+      }),
+    ),
   );
-  app.use(async (c, next) => {
-    await next();
-
-    if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
-      c.header("Cache-Control", "no-store");
-    }
-  });
+  app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
   app.use(requestServices(services));
 
   app.get("/assets/*", assetOr404);
   app.use(
-    bodyLimit({
-      maxSize: MAX_BODY_BYTES,
-      onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
-    }),
+    middleware(
+      bodyLimit({
+        maxSize: MAX_BODY_BYTES,
+        onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
+      }),
+    ),
   );
 
-  app.use(async (c, next) => {
-    c.set("botCheck", botCheck);
+  app.use(
+    middleware(async (c, next) => {
+      c.set("botCheck", botCheck);
 
-    return next();
-  });
+      return next();
+    }),
+  );
   app.route("/api", api);
 
   if (signIn === null) {

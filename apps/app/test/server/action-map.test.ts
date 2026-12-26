@@ -28,6 +28,8 @@ const DELETE = `action({
     refuses: [],
   })`;
 
+const LOST = DELETE.replace("delete_board", "lose_board");
+
 const boardsFile = (allowed = '["owner", "admin"]') => `${IMPORTS}
 // Each action( here has a run function in internal/.
 export const NO_BOARD = null;
@@ -72,7 +74,9 @@ const rowFor = (allowed: "anyone" | "signed-in") =>
   systemMap([
     {
       title: "Boards",
-      actions: [{ name: "show_board", does: "Show it.", allowed, refuses: [], once: true }],
+      actions: [
+        { name: "show_board", does: "Show it.", allowed, refuses: [], once: true, costs: true },
+      ],
     },
   ]);
 
@@ -162,10 +166,10 @@ describe("the system map", () => {
   it.each([
     [
       "that is missing while another is listed twice",
-      `${IMPORTS}\nconst a = ${DELETE};\nconst b = ${DELETE};\nexport const actions = { a, again: a };`,
+      `${IMPORTS}\nconst a = ${DELETE};\nconst b = ${LOST};\nexport const actions = { a, again: a };`,
     ],
-    ["in another export", `${boardsFile()}\nexport const deleteBoard = ${DELETE};`],
-    ["in a value that is not exported", `${boardsFile()}\nconst deleteBoard = ${DELETE};`],
+    ["in another export", `${boardsFile()}\nexport const deleteBoard = ${LOST};`],
+    ["in a value that is not exported", `${boardsFile()}\nconst deleteBoard = ${LOST};`],
     ["under another export name", boardsFile().replace("const actions", "const boards")],
     [
       "under a second name in the same list",
@@ -192,20 +196,20 @@ describe("the system map", () => {
   });
 
   it.each([
-    ["shared-boards/members.ts", `${IMPORTS}\nexport const remove = ${DELETE};`],
-    ["shared-boards/internal/run.ts", `${IMPORTS}\nconst remove = ${DELETE};`],
+    ["shared-boards/members.ts", `${IMPORTS}\nexport const remove = ${LOST};`],
+    ["shared-boards/internal/run.ts", `${IMPORTS}\nconst remove = ${LOST};`],
     [
       "shared-boards/internal/alias.ts",
-      `${IMPORTS.replace("{ action,", "{ action as make,")}\nconst remove = ${DELETE.replace("action(", "make (")};`,
+      `${IMPORTS.replace("{ action,", "{ action as make,")}\nconst remove = ${LOST.replace("action(", "make (")};`,
     ],
-    ["loose.ts", `${IMPORTS}\nexport const actions = { remove: ${DELETE} };`],
+    ["loose.ts", `${IMPORTS}\nexport const actions = { remove: ${LOST} };`],
   ])("refuses an action in %s", (path, source) => {
     writeBoards();
     write(path, source);
 
     expect(runMap("--check", ...inFolder())).toEqual({
       status: 1,
-      stderr: expect.stringContaining("delete_board: list it once, in `actions` of business"),
+      stderr: expect.stringContaining("lose_board: list it once, in `actions` of business"),
     });
   });
 
@@ -229,7 +233,9 @@ describe("the system map", () => {
   it("makes an action for anyone stand out from one that needs an account", () => {
     expect(rowFor("anyone")).toContain("| Show it.     | **anyone** |");
     expect(rowFor("signed-in")).toContain("| Show it.     | anyone signed in |");
-    expect(rowFor("anyone")).toContain("`idempotency-key-required`");
+    expect(rowFor("anyone")).toContain(
+      "`bot-check-failed`, `idempotency-key-required`, `idempotency-key-in-use`, `idempotency-key-reused`",
+    );
   });
 
   it("matches docs/system.md in this repo", () => {

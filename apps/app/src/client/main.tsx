@@ -9,8 +9,7 @@ import { SIGN_IN } from "../../settings.ts";
 import { loadCatalog, pickLanguage } from "../language/language.ts";
 import { createApi } from "./api.ts";
 import { showLanguage, wantedLanguages } from "./language.ts";
-import { sendPageUser } from "./page-user.ts";
-import { meQuery } from "./queries.ts";
+import { createPageUser } from "./page-user.ts";
 import { createQueryClient } from "./query-client.ts";
 import { createAppRouter } from "./router.tsx";
 import { reportWebVitals } from "./telemetry.ts";
@@ -29,12 +28,9 @@ if (import.meta.env.DEV) {
 
 const queryClient = createQueryClient();
 
-const api = createApi(
-  "/api",
-  sendPageUser(() => queryClient.getQueryData(meQuery(api).queryKey)?.userId),
-);
-
-const router = createAppRouter({ queryClient, api, hasSignIn: SIGN_IN !== null });
+const pageUser = createPageUser();
+const api = createApi("/api", pageUser.send(fetch));
+const router = createAppRouter({ queryClient, api, pageUser, hasSignIn: SIGN_IN !== null });
 
 const container = document.querySelector("#root");
 

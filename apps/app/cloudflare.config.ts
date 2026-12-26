@@ -61,15 +61,8 @@ const signInBindings = (provider: SignInProvider | null, local: boolean) =>
         AUTH_ID_TOKEN_ALG: bindings.text(local ? "ES256" : provider.idTokenAlgorithm),
       };
 
-// Cloudflare's test key, which accepts only the token of its test widget.
-const TURNSTILE_TEST_SECRET = "1x0000000000000000000000000000000AA";
-
-const botCheckBindings = (on: boolean, local: boolean) =>
-  on
-    ? {
-        TURNSTILE_SECRET_KEY: local ? bindings.text(TURNSTILE_TEST_SECRET) : bindings.secret(),
-      }
-    : {};
+// Off in the local modes: the test keys of Turnstile answer with another hostname and no action.
+const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings.secret() } : {});
 
 export default defineConfig(({ mode }) => {
   const target = targetOf(mode);
@@ -114,7 +107,7 @@ export default defineConfig(({ mode }) => {
         // The client build, for the /assets/* 404 check.
         ASSETS: bindings.assets(),
         ...signInBindings(SIGN_IN, local),
-        ...botCheckBindings(BOT_CHECK, local),
+        ...botCheckBindings(BOT_CHECK && !local),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
         APP_ORIGIN: bindings.text(settings.origin),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.

@@ -9,6 +9,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import { createApi } from "../../src/client/api.ts";
+import { createPageUser } from "../../src/client/page-user.ts";
 import { createQueryClient } from "../../src/client/query-client.ts";
 import { createAppRouter } from "../../src/client/router.tsx";
 import { LanguageProvider } from "../../src/client/ui/language-provider.tsx";
@@ -64,7 +65,12 @@ export const renderApp = async (
   }
 
   const history = createMemoryHistory({ initialEntries: [path] });
-  const router = createAppRouter({ queryClient, api, hasSignIn }, history);
+
+  const router = createAppRouter(
+    { queryClient, api, pageUser: createPageUser(), hasSignIn },
+    history,
+  );
+
   const container = document.createElement("div");
 
   document.body.appendChild(container);

@@ -8,18 +8,11 @@ import {
   type IdempotencyContract,
   IdempotencyStore,
   NO_OWNER,
-  type SavedResponse,
 } from "../../src/server/business/idempotency/idempotency.ts";
 
 const KEY = "key-00001";
 
-const CREATED: SavedResponse = {
-  status: 201,
-  body: '{"ok":true}',
-  contentType: "application/json",
-  location: "/things/1",
-  etag: '"1"',
-};
+const CREATED = '{"ok":true}';
 
 // The ID of a claim that must succeed.
 const claimed = (claim: Effect.Effect<Claim>): Effect.Effect<string> =>
@@ -64,7 +57,7 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
 
       expect(claims).toEqual([
         { state: "in-progress" },
-        { state: "replay", response: CREATED },
+        { state: "replay", answer: CREATED },
         { state: "mismatch" },
       ]);
     });
@@ -117,7 +110,7 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
         }),
       );
 
-      expect(claims).toEqual([{ state: "replay", response: CREATED }, { state: "in-progress" }]);
+      expect(claims).toEqual([{ state: "replay", answer: CREATED }, { state: "in-progress" }]);
     });
 
     it("frees a released key and drops keys older than the TTL", async () => {
@@ -168,7 +161,7 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
         }),
       );
 
-      expect(claim).toEqual({ state: "replay", response: CREATED });
+      expect(claim).toEqual({ state: "replay", answer: CREATED });
     });
 
     it("ignores a late finisher whose claim was taken over", async () => {
@@ -178,19 +171,19 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
           const current = yield* claimed(store.claim(ana, KEY, "fp-1", 40_000));
 
           // Neither its answer nor its failure touches the newer claim.
-          yield* store.complete(ana, KEY, late, { ...CREATED, body: "late" });
+          yield* store.complete(ana, KEY, late, '"late"');
           yield* store.release(ana, KEY, late);
 
           const during = yield* store.claim(ana, KEY, "fp-1", 40_001);
 
           yield* store.complete(ana, KEY, current, CREATED);
-          yield* store.complete(ana, KEY, late, { ...CREATED, body: "late" });
+          yield* store.complete(ana, KEY, late, '"late"');
           yield* store.release(ana, KEY, late);
 
           return [during, yield* store.claim(ana, KEY, "fp-1", 40_002)];
         }),
       );
 
-      expect(claims).toEqual([{ state: "in-progress" }, { state: "replay", response: CREATED }]);
+      expect(claims).toEqual([{ state: "in-progress" }, { state: "replay", answer: CREATED }]);
     });
   });

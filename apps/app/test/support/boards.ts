@@ -6,6 +6,7 @@ import { publicArea, signedInArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { type FindRole, membership } from "../../src/server/app/middleware/membership.ts";
+import { meRoutes } from "../../src/server/app/routes/me.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import {
   action,
@@ -36,6 +37,14 @@ export const actions = {
     does: "Read a result.",
     allowed: "anyone",
     input: Schema.Struct({ id: PublicId }),
+    output: Result,
+    refuses: ["not-found"],
+  }),
+  labelResult: action({
+    name: "label_result",
+    does: "Change the text of a result.",
+    allowed: "anyone",
+    input: Schema.Struct({ id: PublicId, text: Text }),
     output: Result,
     refuses: ["not-found"],
   }),
@@ -100,6 +109,17 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
 
       return row === undefined ? Effect.fail(new Refused("not-found")) : Effect.succeed(row);
     },
+    labelResult: (_call, { id, text }) => {
+      const row = results.get(id);
+
+      return row === undefined
+        ? Effect.fail(new Refused("not-found"))
+        : Effect.sync(() => {
+            results.set(id, { ...row, text });
+
+            return { id, text };
+          });
+    },
     listBoards: ({ caller }) => Effect.succeed({ owner: caller.user.userId }),
     renameBoard: (_call, { name }) => {
       runs.rename += 1;
@@ -126,14 +146,20 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
           .post(
             "/results",
             serveJson(ready.makeResult, {
-              input: ({ json }) => json,
               respond: (c, result) => c.json(result, 201),
             }),
           )
           .get(
-            "/results/:id",
+            "/results/:result",
             serve(ready.readResult, {
-              input: ({ path }) => ({ id: path["id"] }),
+              path: ({ result }) => ({ id: result }),
+              respond: (c, result) => c.json(result, 200),
+            }),
+          )
+          .post(
+            "/results/:result/label",
+            serveJson(ready.labelResult, {
+              path: ({ result }) => ({ id: result }),
               respond: (c, result) => c.json(result, 200),
             }),
           ),
@@ -141,10 +167,10 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
       .route(
         "/v1",
         signedInArea(signIn)
+          .route("/me", meRoutes)
           .get(
             "/boards",
             serve(ready.listBoards, {
-              input: () => ({}),
               respond: (c, boards) => c.json(boards, 200),
             }),
           )
@@ -152,14 +178,12 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
           .put(
             "/tenants/:tenantId/board",
             serveJson(ready.renameBoard, {
-              input: ({ json }) => json,
               respond: (c, board) => c.json(board, 200),
             }),
           )
           .post(
             "/tenants/:tenantId/board/delete",
             serveJson(ready.deleteBoard, {
-              input: ({ json }) => json,
               respond: (c) => c.body(null, 204),
             }),
           ),

@@ -119,8 +119,8 @@ const setup = (
   return { claims, runs, send };
 };
 
-const KEY = "bm90LWEtdXVpZC1idXQtMTI4LWJpdHM";
-const OTHER_KEY = "0123456789abcdef0123456789abcdef";
+const KEY = crypto.randomUUID();
+const OTHER_KEY = crypto.randomUUID();
 
 const withKey = (idempotencyKey: string | null, call: Call = publicCall()): Call => ({
   ...call,
@@ -140,14 +140,15 @@ afterEach(() => {
 const make = (call: Call, text = "a") => execute(ready.make, call, { text });
 
 describe("a public action with a key", () => {
-  it("takes any random UUID, in small or capital letters", async () => {
+  it.each([
+    ["version 4", OTHER_KEY],
+    ["version 7", `${KEY.slice(0, 14)}7${KEY.slice(15)}`],
+    ["capital letters", KEY.toUpperCase()],
+  ])("may be a UUID in %s", async (_case, key) => {
     const { runs, send } = setup();
-    const keys = Array.from({ length: 500 }, () => crypto.randomUUID());
-    const all = [...keys, ...keys.slice(0, 9).map((key) => key.toUpperCase())];
-    const answers = await Promise.all(all.map((key) => send(make(withKey(key)))));
 
-    expect(answers.filter((answer) => "code" in answer)).toEqual([]);
-    expect(runs.count).toBe(509);
+    await send(make(withKey(key)));
+    expect(runs.count).toBe(1);
   });
 
   it("runs once for two calls with one key, and gives both the same answer", async () => {
@@ -191,14 +192,10 @@ describe("a public action with a key", () => {
 
   it.each([
     ["no key", null],
-    ["a short key", "key-1234567890"],
-    ["21 characters, which hold too few random bits", KEY.slice(0, 21)],
-    ["a long key of few characters", "abcabc".repeat(6)],
-    ["the nil UUID", "00000000-0000-0000-0000-000000000000"],
-    ["a UUID made from the time", "0198c1f2-7b3a-7cde-8f01-23456789abcd"],
-    ["a version 4 UUID with no random digits", "00000000-0000-4000-8000-000000000000"],
-    ["a key with a space", `${KEY} ${KEY}`],
-    ["a key that is too long", "a".repeat(256)],
+    ["a word", "order-1234567890"],
+    ["a UUID with no dashes", KEY.replaceAll("-", "")],
+    ["a UUID of another version", `${KEY.slice(0, 14)}1${KEY.slice(15)}`],
+    ["a UUID with something after it", `${KEY}0`],
   ])("refuses %s and runs nothing", async (_case, key) => {
     const { runs, send } = setup();
 

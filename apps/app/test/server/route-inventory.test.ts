@@ -13,6 +13,7 @@ const PLAIN = new Set([
   "GET /auth/callback",
   "POST /auth/logout",
   "GET /assets/*",
+  "GET /api/v1/me",
 ]);
 
 const boards = Object.values(actions);
@@ -36,23 +37,22 @@ describe("the check that routes and actions match", () => {
     expect(problemsWith(nothing)).toEqual([]);
   });
 
-  it.each(["get", "post", "put", "patch", "delete"] as const)(
-    "finds a %s route that runs no action",
-    (method) => {
-      const add = (app: Hono<AppEnv>) => app[method]("/api/v1/extra", (c) => c.body(null, 204));
+  it.each(["post", "all"] as const)("finds a route made with %s that runs no action", (method) => {
+    const add = (app: Hono<AppEnv>) => app[method]("/api/v1/extra", (c) => c.body(null, 204));
 
-      expect(problemsWith(add)).toEqual([`${method.toUpperCase()} /api/v1/extra runs no action`]);
-    },
-  );
+    expect(problemsWith(add)).toEqual([
+      `${method.toUpperCase()} /api/v1/extra has a handler that runs no action`,
+    ]);
+  });
 
-  it("finds a route that answers before its action could", () => {
+  it("finds a handler that can answer before the action does", () => {
     const { app: other } = boardsApp(testDependencies());
     const real = other.routes.findLast(({ path }) => path.endsWith("/board/delete"));
 
     const add = (app: Hono<AppEnv>) =>
-      app.post("/api/v1/extra", real!.handler, (c) => c.body(null, 204));
+      app.post("/api/v1/extra", (c) => c.body(null, 204), real!.handler);
 
-    expect(problemsWith(add)).toEqual(["POST /api/v1/extra runs no action"]);
+    expect(problemsWith(add)).toEqual(["POST /api/v1/extra has a handler that runs no action"]);
   });
 
   it("finds an action with no route", () => {

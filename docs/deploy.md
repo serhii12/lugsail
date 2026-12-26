@@ -103,7 +103,9 @@ It stands in front of public actions that cost money (`costs: true`). It stops s
 
 1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`, and add the secret key as `TURNSTILE_SECRET_KEY` in step 5.
-3. Put the widget on the page. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `public/_headers`.
+3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `public/_headers`.
+
+A token counts only for the host of `APP_ORIGIN` and for that action. The check is off in the local modes, because Cloudflare's test keys name neither.
 
 ## 3. Domain and names
 
@@ -174,7 +176,7 @@ gh secret set DATABASE_OWNER_URL --env production
 
 <!-- end -->
 
-The deploy job sends the Worker's secrets with each version. For a new secret, declare it in `cloudflare.config.ts` and add it to the deploy job in `.github/workflows/ci.yml`. A test fails when the two differ.
+The deploy job sends the secrets that `cloudflare.config.ts` declares with each version. For a new secret, declare it in `cloudflare.config.ts` and add it to the deploy job in `.github/workflows/ci.yml`. A test fails when the two differ.
 
 ## 6. Check
 

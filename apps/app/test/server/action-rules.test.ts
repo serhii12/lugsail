@@ -7,9 +7,17 @@ import {
   implement,
   noInput,
 } from "../../src/server/business/action/action.ts";
-import { PublicId } from "../../src/server/foundation/ids.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(80));
+
+// Two actions may not share a name, so each test makes one of its own.
+let made = 0;
+
+const newAction = (changes: Partial<Action> = {}): Action => {
+  made += 1;
+
+  return action({ ...good, name: `invite_member_${made}`, ...changes });
+};
 
 const good = {
   name: "invite_member",
@@ -28,7 +36,7 @@ const good = {
 const start = (declared: Action) => () =>
   implement({ it: declared }, { it: () => Effect.die("never runs") });
 
-const withInput = (input: Action["input"]) => action({ ...good, input });
+const withInput = (input: Action["input"]) => newAction({ input });
 
 const withField = (field: Schema.ConstraintDecoder<unknown>) => withInput(Schema.Struct({ field }));
 
@@ -107,7 +115,7 @@ describe("an action that may start", () => {
   });
 
   it("with a sentence of 200 characters", () => {
-    expect(start(action({ ...good, does: `${"a".repeat(199)}.` }))).not.toThrow();
+    expect(start(newAction({ does: `${"a".repeat(199)}.` }))).not.toThrow();
   });
 });
 
@@ -225,13 +233,19 @@ describe("an input that stops the start-up", () => {
 
 describe("a declaration that stops the start-up", () => {
   it.each([
-    ["one word as a name", { ...good, name: "invite" }, "name must be verb_noun"],
-    ["a name in camel case", { ...good, name: "inviteMember" }, "name must be verb_noun"],
-    ["a sentence with no full stop", { ...good, does: "Invite a person" }, "one sentence"],
-    ["two sentences", { ...good, does: "Invite a person. They get mail." }, "one sentence"],
-    ["201 characters", { ...good, does: `${"a".repeat(200)}.` }, "at most 200 characters"],
+    ["one word as a name", { name: "invite" }, "name must be verb_noun"],
+    ["a name in camel case", { name: "inviteMember" }, "name must be verb_noun"],
+    ["a sentence with no full stop", { does: "Invite a person" }, "one sentence"],
+    ["two sentences", { does: "Invite a person. They get mail." }, "one sentence"],
+    ["201 characters", { does: `${"a".repeat(200)}.` }, "at most 200 characters"],
   ])("%s", (_case, declared, message) => {
-    expect(start(action(declared))).toThrow(message);
+    expect(start(newAction(declared))).toThrow(message);
+  });
+
+  it("a name that another action has", () => {
+    const { name } = newAction();
+
+    expect(() => newAction({ name })).toThrow(`Two actions are named ${name}`);
   });
 
   it("a plain object that skipped action()", () => {
@@ -241,73 +255,15 @@ describe("a declaration that stops the start-up", () => {
   it.each(["input", "output"] as const)("an %s with no JSON Schema", (side) => {
     const schema = Schema.Struct({ [Symbol.for("hidden")]: Text });
 
-    expect(start(action({ ...good, [side]: schema }))).toThrow(`${side} has no JSON Schema`);
+    expect(start(newAction({ [side]: schema }))).toThrow(`${side} has no JSON Schema`);
   });
 
   it("and the message lists every problem, with the action's name", () => {
     const input = Schema.Struct({ a: Schema.String, b: Schema.Unknown });
 
-    expect(start(action({ ...good, name: "invite", does: "Invite", input }))).toThrow(
-      /^invite: name must .*\ninvite: does must .*\ninvite: input\.a .*\ninvite: input\.b .*$/u,
+    expect(start(newAction({ name: "ask", does: "Ask", input }))).toThrow(
+      /^ask: name must .*\nask: does must .*\nask: input\.a .*\nask: input\.b .*$/u,
     );
-  });
-});
-
-const withOutput = (output: Action["output"]) => start(action({ ...good, output }));
-
-describe("an output that stops the start-up", () => {
-  const OPEN = "must name each of its fields";
-
-  it.each([
-    ["an empty struct, which lets every field through", Schema.Struct({}), "output"],
-    ["nothing at all", Schema.Void, "output"],
-    ["unknown JSON", Schema.Unknown, "output"],
-    ["an unknown field", Schema.Struct({ row: Schema.Unknown }), "output.row"],
-    ["any field", Schema.Struct({ row: Schema.NullOr(Schema.Any) }), "output.row"],
-    ["a list of empty structs", Schema.Array(Schema.Struct({})), "output[]"],
-    ["a record of anything", Schema.Record(Schema.String, Schema.Unknown), "output.*"],
-    ["anything behind a recursion", Schema.suspend(() => Schema.Struct({})), "output"],
-  ])("%s", (_case, output, path) => {
-    expect(withOutput(output)).toThrow(`${path} ${OPEN}`);
-  });
-
-  it.each([
-    ["null", Schema.Null],
-    ["a list", Schema.Array(Schema.Struct({ id: Text }))],
-    ["an optional field", Schema.Struct({ note: Schema.optional(Text) })],
-    ["recursion", DeepNode],
-  ])("but not %s", (_case, output) => {
-    expect(withOutput(output)).not.toThrow();
-  });
-});
-
-const forAnyone = (changes: Partial<Action>) =>
-  start(action({ ...good, allowed: "anyone", output: Schema.Null, ...changes }));
-
-describe("an action for anyone", () => {
-  it.each([
-    ["id", Schema.Struct({ id: Schema.String })],
-    ["resultId", Schema.Struct({ resultId: Schema.NullOr(Text) })],
-    ["id", Schema.Struct({ results: Schema.Array(Schema.Struct({ id: Text })) })],
-    ["id", Schema.Struct({ id: Schema.Int })],
-  ])("may not answer with a guessable %s", (name, output) => {
-    expect(forAnyone({ output })).toThrow(`${name} must be a PublicId`);
-  });
-
-  it("may not take a guessable ID", () => {
-    expect(forAnyone({ input: Schema.Struct({ id: Text }) })).toThrow(
-      "input.id must be a PublicId",
-    );
-  });
-
-  it("may use IDs that nobody can guess", () => {
-    const ids = Schema.Struct({ id: PublicId, parentId: Schema.NullOr(PublicId) });
-
-    expect(forAnyone({ input: ids, output: ids })).not.toThrow();
-  });
-
-  it("may not ask for a person's yes, because nobody is signed in", () => {
-    expect(forAnyone({ confirm: true })).toThrow("confirm needs someone signed in");
   });
 });
 

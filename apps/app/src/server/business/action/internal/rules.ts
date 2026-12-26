@@ -2,6 +2,7 @@ import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
+import { isValue, marked } from "./marks.ts";
 import { outputProblems, publicIdProblems } from "./output-rules.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
@@ -10,12 +11,6 @@ const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 // A hint for the author, not a guard: a secret under any other name passes.
 const SECRET =
   /pass(?:word|wd|phrase)|secret|token|jwt|bearer|cookie|authorization|credential|session ?id|\b(?:otp|pin|cvv)\b|(?<!^|^idempotency )key$/u;
-
-const marked = (...names: ReadonlyArray<string>) => {
-  const id = Schema.Literals(names.map((name) => `effect/schema/${name}`));
-
-  return Schema.is(Schema.Struct({ representation: Schema.Struct({ id }) }));
-};
 
 const hasCheck = (isWanted: ReturnType<typeof marked>) => {
   const isIn = (check: AST.Check<never>): boolean =>
@@ -26,7 +21,6 @@ const hasCheck = (isWanted: ReturnType<typeof marked>) => {
 
 const hasMaximum = hasCheck(marked("isMaxLength", "isBetweenLength", "isUUID"));
 const isFinite = hasCheck(marked("isFinite", "isInt"));
-const isValue = marked("Date", "DateTimeUtc", "BigDecimal", "Option");
 
 // From the decoded type to what arrives on the wire, which is last.
 const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
@@ -124,10 +118,25 @@ const jsonProblems = (side: string, schema: Schema.Constraint): ReadonlyArray<st
     { onSuccess: () => [], onFailure: (error) => [`${side} has no JSON Schema. ${String(error)}`] },
   );
 
-const publicProblems = ({ allowed, confirm, input, output }: Action): ReadonlyArray<string> =>
+// The limit of an action name in Cloudflare Turnstile, which ties a token to one action.
+const MAX_BOT_CHECK_NAME = 32;
+
+const publicProblems = ({
+  name,
+  allowed,
+  confirm,
+  costs,
+  input,
+  output,
+}: Action): ReadonlyArray<string> =>
   allowed === "anyone"
     ? [
         ...(confirm === true ? ["confirm needs someone signed in, so nobody could run this."] : []),
+        ...(costs === true && name.length > MAX_BOT_CHECK_NAME
+          ? [
+              `a public action that costs money needs a name of at most ${MAX_BOT_CHECK_NAME} characters.`,
+            ]
+          : []),
         ...publicIdProblems("input", input),
         ...publicIdProblems("output", output),
       ]

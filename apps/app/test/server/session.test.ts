@@ -174,7 +174,10 @@ describe("session cookie on the API", () => {
 
     await signIn("ana");
 
-    const response = await visit("/api/v1/me", { method: "POST", headers: SAME_ORIGIN });
+    const response = await visit("/api/v1/me", {
+      method: "POST",
+      headers: { ...SAME_ORIGIN, "x-page-user": "ana" },
+    });
 
     expect(response.status).toBe(404);
   });

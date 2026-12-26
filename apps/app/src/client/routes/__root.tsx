@@ -13,12 +13,14 @@ import { useTranslations } from "use-intl";
 
 import { type Api, ApiError } from "../api.ts";
 import { useProblemText } from "../error-text.ts";
+import type { PageUser } from "../page-user.ts";
 import { layout } from "../ui/layout.ts";
 import { Alert, Button, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 
 export interface RouterContext {
   readonly queryClient: QueryClient;
   readonly api: Api;
+  readonly pageUser: PageUser;
   // False for an app with only public actions. Then the sign-in page and the pages behind it are
   // not found.
   readonly hasSignIn: boolean;

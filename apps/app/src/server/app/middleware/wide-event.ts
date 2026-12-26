@@ -5,6 +5,7 @@ import { matchedRoutes } from "hono/route";
 
 import { createWideEvent, emit } from "../../foundation/telemetry.ts";
 import type { AppEnv } from "../env.ts";
+import { middleware } from "./known.ts";
 
 // W3C Trace Context: version 00, a 32-hex trace ID, a 16-hex parent ID, flags.
 const TRACEPARENT = /^00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/u;
@@ -18,28 +19,29 @@ const traceIdOf = (header: string | undefined): string | null =>
 const routeOf = (c: Context<AppEnv>): string | null =>
   matchedRoutes(c).findLast((route) => route.method !== "ALL")?.path ?? null;
 
-export const wideEvent = (): MiddlewareHandler<AppEnv> => async (c, next) => {
-  const started = Date.now();
-  const requestId = c.req.header("cf-ray") ?? crypto.randomUUID();
+export const wideEvent = (): MiddlewareHandler<AppEnv> =>
+  middleware(async (c, next) => {
+    const started = Date.now();
+    const requestId = c.req.header("cf-ray") ?? crypto.randomUUID();
 
-  const event = createWideEvent({
-    request_id: requestId,
-    method: c.req.method,
-    version: c.env.VERSION.id,
-    trace_id: traceIdOf(c.req.header("traceparent")),
+    const event = createWideEvent({
+      request_id: requestId,
+      method: c.req.method,
+      version: c.env.VERSION.id,
+      trace_id: traceIdOf(c.req.header("traceparent")),
+    });
+
+    c.set("requestId", requestId);
+    c.set("event", event);
+
+    try {
+      await next();
+    } finally {
+      // Support asks for this ID. It finds the one log line for the request.
+      c.header("X-Request-Id", requestId);
+      event.set("route", routeOf(c));
+      event.set("status", c.res.status);
+      event.set("duration_ms", Date.now() - started);
+      emit(event);
+    }
   });
-
-  c.set("requestId", requestId);
-  c.set("event", event);
-
-  try {
-    await next();
-  } finally {
-    // Support asks for this ID. It finds the one log line for the request.
-    c.header("X-Request-Id", requestId);
-    event.set("route", routeOf(c));
-    event.set("status", c.res.status);
-    event.set("duration_ms", Date.now() - started);
-    emit(event);
-  }
-};

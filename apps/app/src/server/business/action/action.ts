@@ -5,7 +5,6 @@ import type { TenantId, UserId } from "../../foundation/ids.ts";
 import type { IdempotencyStore } from "../idempotency/idempotency.ts";
 import { bind, type Implemented, type Ready, type Runs, start } from "./internal/bind.ts";
 import { declare, type OnlyKnown } from "./internal/declare.ts";
-import type { Approval } from "./internal/gate.ts";
 import type { Refused } from "./internal/refused.ts";
 
 export type Role = "owner" | "admin" | "member";
@@ -36,18 +35,9 @@ export interface Caller {
   readonly membership: Membership | null;
 }
 
-// What a run function learns about its caller. It depends on `allowed`, and is never null.
-export type Anyone = Pick<Caller, "door">;
-
-export type SignedIn = Anyone & { readonly user: User };
-
-export type Member = SignedIn & { readonly membership: Membership };
-
 // What a door hands to the gate.
 export interface Call {
   readonly caller: Caller;
-  // A person's yes that the server checked before this call. Nothing can make one yet.
-  readonly approval: Approval | null;
   // A retry with the same key gets the first answer, and nothing runs again.
   readonly idempotencyKey: string | null;
   // Asked only for a public action that costs money.
@@ -62,7 +52,7 @@ export interface Action {
   // One plain sentence for a reader who does not know the code.
   readonly does: string;
   readonly allowed: Allowed;
-  // Set when only a person may do this. Software needs an approval.
+  // Set when only a person in a browser may do this. Software is refused.
   readonly confirm?: true;
   // Set when doing it twice is harmful. Every call then needs an idempotency key.
   readonly once?: true;
@@ -71,7 +61,7 @@ export interface Action {
   // A struct with named fields, where every text and list has a maximum.
   readonly input: Schema.ConstraintDecoder<object>;
   // Only the fields named here reach the caller. Use Schema.Null when there is nothing to say.
-  readonly output: Schema.ConstraintEncoder<unknown>;
+  readonly output: Schema.ConstraintCodec<unknown, unknown>;
   // The reasons this action itself can say no. The gate adds its own.
   readonly refuses: ReadonlyArray<string>;
   // The audit event that the change writes.
@@ -94,7 +84,8 @@ export type GateCode =
   // Only a person in a signed-in browser may do this, and the caller is software.
   | "needs-confirmation"
   | "bot-check-failed"
-  // The key is missing or too weak. A public call needs a random one, such as a version 4 UUID.
+  // The key is missing or malformed. For a public action, the client must make it with
+  // crypto.randomUUID(): whoever has the key gets the answer.
   | "idempotency-key-required"
   // The first call with this key still runs.
   | "idempotency-key-in-use"

@@ -5,6 +5,7 @@ import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createShell } from "../../src/server/app/shell.ts";
 import { createBoards } from "../support/boards.ts";
+import { SESSION } from "../support/cookies.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
 const off = { ...testDependencies(), signIn: null };
@@ -66,7 +67,7 @@ describe("an app where nobody signs in", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "idempotency-key": "bm90LWEtdXVpZC1idXQtMTI4LWJpdHM",
+          "idempotency-key": crypto.randomUUID(),
         },
         body: '{"text":"hello"}',
       },
@@ -83,9 +84,11 @@ describe("an app where sign-in is on but half set", () => {
     async (name) => {
       const env = { ...testEnv(), [name]: "" };
       const headers = { authorization: `Bearer ${await signToken("ana")}` };
+      const session = { cookie: `${SESSION}=any` };
       const app = createApp(testDependencies());
 
       expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
+      expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
       expect((await app.request("/auth/login", {}, env)).status).toBe(500);
     },
   );

@@ -13,17 +13,12 @@ import {
 const SavedKey = Schema.Struct({
   fingerprint: Schema.String,
   claimId: Schema.String,
-  status: Schema.NullOr(Schema.Finite),
-  body: Schema.NullOr(Schema.String),
-  contentType: Schema.NullOr(Schema.String),
-  location: Schema.NullOr(Schema.String),
-  etag: Schema.NullOr(Schema.String),
+  answer: Schema.NullOr(Schema.String),
 });
 
 const decodeSavedKey = Schema.decodeUnknownEffect(SavedKey);
 
-const COLUMNS =
-  "fingerprint, claim_id AS claimId, status, body, content_type AS contentType, location, etag";
+const COLUMNS = "fingerprint, claim_id AS claimId, body AS answer";
 
 // `saved` is the row after this request tried to claim it with `claimId`.
 const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: string): Claim => {
@@ -35,11 +30,9 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: stri
     return { state: "mismatch" };
   }
 
-  const { status, body, contentType, location, etag } = saved;
-
-  return status === null || body === null
+  return saved.answer === null
     ? { state: "in-progress" }
-    : { state: "replay", response: { status, body, contentType, location, etag } };
+    : { state: "replay", answer: saved.answer };
 };
 
 // One batch is one transaction: drop old keys, claim, read the row back. The claim is one
@@ -62,7 +55,7 @@ const claimKey =
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (user_id, request_key) DO UPDATE
              SET claim_id = excluded.claim_id, claimed_at = excluded.claimed_at
-             WHERE status IS NULL AND fingerprint = excluded.fingerprint AND claimed_at <= ?6`,
+             WHERE body IS NULL AND fingerprint = excluded.fingerprint AND claimed_at <= ?6`,
             )
             .bind(userId, key, fingerprint, claimId, now, now - CLAIM_LAPSE_MS),
           db
@@ -84,24 +77,15 @@ export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore
   Layer.succeed(IdempotencyStore)({
     claim: claimKey(db),
 
-    complete: (userId, key, claimId, response) =>
+    complete: (userId, key, claimId, answer) =>
       Effect.promise(() =>
         db
           .prepare(
             `UPDATE idempotency_keys
-             SET status = ?4, body = ?5, content_type = ?6, location = ?7, etag = ?8
-             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND status IS NULL`,
+             SET body = ?4
+             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND body IS NULL`,
           )
-          .bind(
-            userId,
-            key,
-            claimId,
-            response.status,
-            response.body,
-            response.contentType,
-            response.location,
-            response.etag,
-          )
+          .bind(userId, key, claimId, answer)
           .run(),
       ).pipe(Effect.asVoid, Effect.withSpan("d1.idempotency_keys.complete")),
 
@@ -110,7 +94,7 @@ export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore
         db
           .prepare(
             `DELETE FROM idempotency_keys
-             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND status IS NULL`,
+             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND body IS NULL`,
           )
           .bind(userId, key, claimId)
           .run(),

@@ -261,12 +261,14 @@ describe("what does not compile", () => {
   });
 
   it("a property that no action has", async () => {
+    const { rename: board } = boards;
+
     // @ts-expect-error The property is `refuses`.
-    expect(action({ ...boards.rename, refuse: ["not-found"] })).toHaveProperty("name");
+    expect(action({ ...board, name: "rename_it", refuse: ["not-found"] })).toHaveProperty("name");
   });
 
   it("a yes that a door makes up from client input", async () => {
-    // @ts-expect-error Only the server can make an approval.
+    // @ts-expect-error Nothing can approve for a person.
     const forged: Call = { ...callFrom("mcp", "token", "owner"), approval: true };
 
     expect(outcome(await remove(forged))).toBe(ASK);

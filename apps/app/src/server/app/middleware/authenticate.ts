@@ -18,6 +18,7 @@ import { problems } from "../problem.ts";
 import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
 import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
+import { middleware } from "./known.ts";
 
 export type KeyResolver = (env: SignInEnv) => JWTVerifyGetKey;
 
@@ -68,12 +69,11 @@ const verify = (token: string, env: SignInEnv, resolveKey: KeyResolver): Promise
 const isIdTokenAudience = (payload: JWTPayload, clientId: string): boolean =>
   [payload.aud ?? []].flat().includes(clientId);
 
-const fromBearer = async (c: Context<AppEnv>, header: string, resolveKey: KeyResolver) => {
+const fromBearer = async (env: SignInEnv, header: string, resolveKey: KeyResolver) => {
   if (!header.startsWith("Bearer ")) {
     return { ok: false, reason: "scheme" } as const;
   }
 
-  const env = signInEnv(c.env);
   const verified = await verify(header.slice("Bearer ".length), env, resolveKey);
 
   if (!verified.ok) {
@@ -98,21 +98,18 @@ const signIn = (c: Context<AppEnv>, { userId }: Principal, signedInWith: SignIn)
   c.var.event.set("user_id", userId);
 };
 
-// The page sends the user that it was loaded for. After someone else signed in from another tab,
-// a write from the old page must not land in the new account. Must match client/page-user.ts.
-const isFromOtherUser = (c: Context<AppEnv>, { userId }: Principal): boolean => {
-  const pageUser = c.req.header("x-page-user");
+// Each write names the user that its page was loaded for. After someone else signed in from another
+// tab, a write from the old page must not land in the new account. Must match client/page-user.ts.
+const isFromPageOf = (c: Context<AppEnv>, { userId }: Principal): boolean =>
+  c.req.header("x-page-user") === encodeURIComponent(userId);
 
-  return !isSafeMethod(c) && pageUser !== undefined && pageUser !== encodeURIComponent(userId);
-};
-
-export const authenticate =
-  (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
-  async (c, next) => {
+export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
+  middleware(async (c, next) => {
+    const env = signInEnv(c.env);
     const header = c.req.header("authorization");
 
     if (header !== undefined) {
-      const result = await fromBearer(c, header, resolveKey);
+      const result = await fromBearer(env, header, resolveKey);
 
       if (!result.ok) {
         // The reason goes to the log only. The client always gets the same 401.
@@ -152,11 +149,11 @@ export const authenticate =
       return problems.unauthenticated(c);
     }
 
-    if (isFromOtherUser(c, principal.value)) {
+    if (!isSafeMethod(c) && !isFromPageOf(c, principal.value)) {
       return refuse(c, "session-changed");
     }
 
     signIn(c, principal.value, "session");
 
     return next();
-  };
+  });

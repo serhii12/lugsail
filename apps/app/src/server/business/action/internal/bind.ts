@@ -52,6 +52,17 @@ class UndeclaredRefusal extends Error {
 }
 
 // Encoding keeps only the fields of the schema, so a column that a store returned too much stops here.
+const toJson = ({ output }: Action, value: Action["output"]["Type"]) =>
+  Schema.encodeUnknownEffect(output)(value).pipe(Effect.map(JSON.stringify), Effect.orDie);
+
+// The action may have changed since the answer was saved. One that no longer fits is a defect: to
+// show it could leak a removed field, and to run again could do the work twice.
+const again = (action: Action, saved: string) =>
+  Schema.decodeUnknownEffect(action.output)(JSON.parse(saved)).pipe(
+    Effect.orDie,
+    Effect.flatMap((value) => toJson(action, value)),
+  );
+
 const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, input }: Admitted) =>
   // Suspended, so nothing of the run function happens before its key is claimed.
   Effect.suspend(() => run({ caller, idempotencyKey: call.idempotencyKey }, input)).pipe(
@@ -59,8 +70,7 @@ const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, in
       ({ code }) => !action.refuses.includes(code),
       ({ code }) => Effect.die(new UndeclaredRefusal(code)),
     ),
-    Effect.flatMap((output) => Effect.orDie(Schema.encodeUnknownEffect(action.output)(output))),
-    Effect.map((encoded) => JSON.stringify(encoded)),
+    Effect.flatMap((output) => toJson(action, output)),
   );
 
 const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
@@ -71,7 +81,9 @@ const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
 
       const work = Effect.andThen(checkBots(action, call), answer(action, run, call, admitted));
 
-      return JSON.parse(yield* once(action, call, admitted, work));
+      return JSON.parse(
+        yield* once(action, call, admitted, { work, again: (saved) => again(action, saved) }),
+      );
     }),
 });
 

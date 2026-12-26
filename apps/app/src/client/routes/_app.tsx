@@ -54,7 +54,11 @@ export const Route = createFileRoute("/_app")({
     }
 
     try {
-      return { me: await context.queryClient.query(meQuery(context.api)) };
+      const me = await context.queryClient.query(meQuery(context.api));
+
+      context.pageUser.remember(me.userId);
+
+      return { me };
     } catch (error) {
       if (error instanceof Error && isApiError(error, 401)) {
         throw redirect({ to: "/signin", search: { returnTo: location.href } });

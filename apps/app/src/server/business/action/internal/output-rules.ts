@@ -2,6 +2,7 @@ import type { Schema } from "effect";
 import { SchemaAST as AST } from "effect";
 
 import { PublicId } from "../../../foundation/ids.ts";
+import { isValue } from "./marks.ts";
 
 interface Place {
   readonly path: string;
@@ -34,42 +35,57 @@ const inside = ({ path, ast }: Place): ReadonlyArray<Place> => {
   return AST.isDeclaration(ast) ? ast.typeParameters.map((held) => ({ path, ast: held })) : [];
 };
 
-// Every value in a schema, in each form from the decoded one to the one on the wire.
-const placesIn = (path: string, schema: Schema.Constraint): ReadonlyArray<Place> => {
-  const seen = new Set<AST.AST>();
-  const found: Array<Place> = [];
-  const next: Array<Place> = [{ path, ast: schema.ast }];
-
-  for (let place = next.pop(); place !== undefined; place = next.pop()) {
-    if (!seen.has(place.ast)) {
-      seen.add(place.ast);
-      found.push(place);
-      next.push(
-        ...inside(place),
-        ...(place.ast.encoding ?? []).map(({ to }) => ({ path: place?.path ?? path, ast: to })),
-      );
-    }
+// Every value in a schema, at each path, in each form from the decoded one to the one on the wire.
+// A schema that contains itself ends where it starts again.
+const placesIn = (place: Place, above: ReadonlySet<AST.AST> = new Set()): ReadonlyArray<Place> => {
+  if (above.has(place.ast)) {
+    return [];
   }
 
-  return found;
+  const next = [
+    ...inside(place),
+    ...(place.ast.encoding ?? []).map(({ to }) => ({ path: place.path, ast: to })),
+  ];
+
+  const around = new Set([...above, place.ast]);
+
+  return [place, ...next.flatMap((found) => placesIn(found, around))];
 };
 
-const isEmptyStruct = (ast: AST.AST): boolean =>
-  AST.isObjects(ast) && ast.propertySignatures.length + ast.indexSignatures.length === 0;
+// Has a fixed set of names, because encoding keeps whatever an open struct lets in.
+const isClosed = (ast: AST.Objects): boolean =>
+  ast.propertySignatures.length > 0 && ast.indexSignatures.length === 0;
 
-const holdsAnything = (ast: AST.AST): boolean =>
-  isEmptyStruct(ast) || [AST.isUnknown, AST.isAny, AST.isObjectKeyword].some((is) => is(ast));
+// One value, or something whose parts are places of their own.
+const isKnown = ({ path, ast }: Place): boolean =>
+  [
+    AST.isString,
+    AST.isNumber,
+    AST.isBoolean,
+    AST.isBigInt,
+    AST.isLiteral,
+    AST.isTemplateLiteral,
+    AST.isNull,
+    AST.isArrays,
+    AST.isUnion,
+    AST.isSuspend,
+  ].some((is) => is(ast)) ||
+  (AST.isUndefined(ast) && path !== "output") ||
+  (AST.isObjects(ast) && isClosed(ast)) ||
+  (AST.isDeclaration(ast) && (ast.encoding !== undefined || isValue(ast.annotations)));
 
-// JSON has no text for it, so there would be nothing to save under an idempotency key.
-const isNothing = (ast: AST.AST): boolean => AST.isVoid(ast) || AST.isUndefined(ast);
-
-// Encoding drops what the schema does not name, and an open schema names nothing.
-export const outputProblems = (output: Schema.Constraint): ReadonlyArray<string> =>
-  placesIn("output", output).flatMap(({ path, ast }) =>
-    holdsAnything(ast) || (path === "output" && isNothing(ast))
-      ? [`${path} must name each of its fields. For an action with no answer, use Schema.Null.`]
-      : [],
-  );
+// Accepts what it knows and refuses the rest, so a new kind of schema never slips through.
+export const outputProblems = ({ ast }: Schema.Constraint): ReadonlyArray<string> => [
+  ...new Set(
+    placesIn({ path: "output", ast }).flatMap((place) =>
+      isKnown(place)
+        ? []
+        : [
+            `${place.path} must name each of its fields. For an action with no answer, use Schema.Null.`,
+          ],
+    ),
+  ),
+];
 
 const isPublicId = ({ checks }: AST.AST): boolean =>
   PublicId.ast.checks?.every((check) => checks?.includes(check) === true) === true;
@@ -83,11 +99,11 @@ const isId = (path: string): boolean => /(?:\.id|Id)(?:\[\])*$/u.test(path);
 // With no account to check, the ID itself decides who may read.
 export const publicIdProblems = (
   side: string,
-  schema: Schema.Constraint,
+  { ast }: Schema.Constraint,
 ): ReadonlyArray<string> => [
   ...new Set(
-    placesIn(side, schema).flatMap(({ path, ast }) =>
-      isId(path) && isGuessable(ast)
+    placesIn({ path: side, ast }).flatMap(({ path, ast: held }) =>
+      isId(path) && isGuessable(held)
         ? [`${path} must be a PublicId, because anyone can call this action.`]
         : [],
     ),

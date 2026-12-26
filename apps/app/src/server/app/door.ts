@@ -32,59 +32,53 @@ type JsonObject = typeof JsonObject.Type;
 
 const readJson = validJson(JsonObject);
 
-const callOf = (c: Context<AppEnv>): Call => ({
+const callOf = (c: Context<AppEnv>, action: Action): Call => ({
   caller: {
     door: "http",
     user: c.var.principal ?? null,
     membership: c.var.membership ?? null,
   },
-  approval: null,
   // A read is never saved, or a retry would show old data.
   idempotencyKey: isSafeMethod(c) ? null : (c.req.header("idempotency-key") ?? null),
-  passesBotCheck: Effect.promise(() => c.var.botCheck?.(c) ?? Promise.resolve(true)),
+  passesBotCheck: Effect.promise(() => c.var.botCheck?.(c, action.name) ?? Promise.resolve(true)),
   deadline: c.var.deadline,
 });
 
-// What a request brings: the values in its path, and the fields of its JSON body.
-interface Sent {
-  readonly path: Readonly<Record<string, string>>;
-  readonly json: JsonObject;
-}
-
-type ActionInput = Readonly<Record<string, Schema.Json | undefined>>;
-
-const jsonOf = (input: ActionInput): Schema.Json =>
-  Object.fromEntries(
-    Object.entries(input).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]])),
-  );
-
-// A bad value in the path is an address that does not exist, the same as one that nobody uses.
-const isBadPath = ({ path, json }: Sent, issues: ReadonlyArray<Issue>): boolean =>
-  issues.some(({ field }) => Object.hasOwn(path, field) && !Object.hasOwn(json, field));
+type PathInput = Readonly<Record<string, string | undefined>>;
 
 type Answer = Response | TypedResponse;
 
-// How a route uses an action: what goes in, and which response the answer becomes.
+// How a route uses an action. The input is the JSON body, and over it the fields that `path` takes
+// from the address, so a body never replaces them.
 interface Use<A extends Action, B extends Answer> {
-  readonly input: (sent: Sent) => ActionInput;
+  readonly path?: (values: PathInput) => PathInput;
   readonly respond: (c: Context<AppEnv>, output: A["output"]["Encoded"]) => B;
 }
 
 const answer = <A extends Action, R extends Services, B extends Answer>(
   c: Context<AppEnv>,
   ready: Ready<A, R>,
-  { input, respond }: Use<A, B>,
+  { path = () => ({}), respond }: Use<A, B>,
   json: JsonObject,
 ) => {
-  const call = callOf(c);
-  const sent = { path: c.req.param(), json };
+  const call = callOf(c, ready.action);
+  const fromPath = new Map(Object.entries(path(c.req.param())));
+
+  const input = Object.fromEntries([
+    ...Object.entries(json),
+    ...[...fromPath].map(([name, value]) => [name, value ?? null] as const),
+  ]);
+
+  // A bad value in the path is an address that does not exist, the same as one that nobody uses.
+  const isBadPath = (issues: ReadonlyArray<Issue>): boolean =>
+    issues.some(({ field }) => fromPath.has(field));
 
   c.set("holdsKey", call.idempotencyKey !== null);
   c.var.event.set("action", ready.action.name);
 
   return runAction(
     c,
-    execute(ready, call, jsonOf(input(sent))).pipe(
+    execute(ready, call, input).pipe(
       Effect.map((output) => respond(c, output)),
       Effect.catchTag("Refused", ({ code, issues, denied }) =>
         Effect.sync(() => {
@@ -92,7 +86,7 @@ const answer = <A extends Action, R extends Services, B extends Answer>(
             c.var.event.set("access_denied", code);
           }
 
-          return isBadPath(sent, issues) ? refuse(c, "not-found") : refuse(c, code, issues);
+          return isBadPath(issues) ? refuse(c, "not-found") : refuse(c, code, issues);
         }),
       ),
     ),

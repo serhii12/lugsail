@@ -6,14 +6,13 @@ import {
   CLAIM_LAPSE_MS,
   IDEMPOTENCY_TTL_MS,
   IdempotencyStore,
-  type SavedResponse,
 } from "../../idempotency.ts";
 
 interface SavedKey {
   readonly fingerprint: string;
   readonly claimId: string;
   readonly claimedAt: number;
-  readonly response: SavedResponse | null;
+  readonly answer: string | null;
 }
 
 // Null when the claim got no answer in time, so this request may take it over.
@@ -22,8 +21,8 @@ const toClaim = (saved: SavedKey, fingerprint: string, now: number): Claim | nul
     return { state: "mismatch" };
   }
 
-  if (saved.response !== null) {
-    return { state: "replay", response: saved.response };
+  if (saved.answer !== null) {
+    return { state: "replay", answer: saved.answer };
   }
 
   return now - saved.claimedAt >= CLAIM_LAPSE_MS ? null : { state: "in-progress" };
@@ -38,7 +37,7 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
   const held = (entry: string, claimId: string): SavedKey | undefined => {
     const saved = keys.get(entry);
 
-    return saved?.claimId === claimId && saved.response === null ? saved : undefined;
+    return saved?.claimId === claimId && saved.answer === null ? saved : undefined;
   };
 
   return Layer.succeed(IdempotencyStore)({
@@ -59,17 +58,17 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
 
         const claimId = randomToken();
 
-        keys.set(id(userId, key), { fingerprint, claimId, claimedAt: now, response: null });
+        keys.set(id(userId, key), { fingerprint, claimId, claimedAt: now, answer: null });
 
         return { state: "claimed", claimId };
       }),
 
-    complete: (userId, key, claimId, response) =>
+    complete: (userId, key, claimId, answer) =>
       Effect.sync(() => {
         const saved = held(id(userId, key), claimId);
 
         if (saved !== undefined) {
-          keys.set(id(userId, key), { ...saved, response });
+          keys.set(id(userId, key), { ...saved, answer });
         }
       }),
 

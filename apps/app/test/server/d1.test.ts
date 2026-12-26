@@ -40,7 +40,11 @@ describe("migrations", () => {
       names.results,
     );
 
-    expect(rows.map((row) => row.name)).toEqual(["0001_init.sql", "9999_probe.sql"]);
+    expect(rows.map((row) => row.name)).toEqual([
+      "0001_init.sql",
+      "0002_idempotency_answer.sql",
+      "9999_probe.sql",
+    ]);
   });
 });
 

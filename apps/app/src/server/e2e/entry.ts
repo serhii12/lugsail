@@ -2,14 +2,14 @@ import { Redacted } from "effect";
 import type { ExecutionContext } from "hono";
 
 // The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
-// Two differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
-// /__e2e/idp, which approves at once, and /__e2e/text answers with text made in the Worker.
+// Three differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
+// /__e2e/idp, which approves at once, /__e2e/text answers with text made in the Worker, and the check
+// against bots is off.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
 
-import { BOT_CHECK, SIGN_IN } from "../../../settings.ts";
+import { SIGN_IN } from "../../../settings.ts";
 import { createApp } from "../app/app.ts";
-import { turnstile } from "../app/bot-check.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
@@ -49,7 +49,7 @@ const app = createApp({
   services: liveServices,
   signIn:
     SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
-  botCheck: BOT_CHECK ? turnstile() : null,
+  botCheck: null,
 });
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.

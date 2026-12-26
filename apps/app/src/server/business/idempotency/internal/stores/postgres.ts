@@ -14,11 +14,7 @@ const SavedKeys = Schema.Tuple([
   Schema.Struct({
     fingerprint: Schema.String,
     claimId: Schema.String,
-    status: Schema.NullOr(Schema.Finite),
-    body: Schema.NullOr(Schema.String),
-    contentType: Schema.NullOr(Schema.String),
-    location: Schema.NullOr(Schema.String),
-    etag: Schema.NullOr(Schema.String),
+    answer: Schema.NullOr(Schema.String),
   }),
 ]);
 
@@ -36,11 +32,9 @@ const toClaim = (saved: SavedKey, fingerprint: string, claimId: string): Claim =
     return { state: "mismatch" };
   }
 
-  const { status, body, contentType, location, etag } = saved;
-
-  return status === null || body === null
+  return saved.answer === null
     ? { state: "in-progress" }
-    : { state: "replay", response: { status, body, contentType, location, etag } };
+    : { state: "replay", answer: saved.answer };
 };
 
 const claimKey =
@@ -63,13 +57,11 @@ const claimKey =
           VALUES (${userId}, ${key}, ${fingerprint}, ${claimId}, ${timestamp(now)})
           ON CONFLICT (user_id, request_key) DO UPDATE
           SET fingerprint = excluded.fingerprint, claim_id = excluded.claim_id,
-              claimed_at = excluded.claimed_at, status = NULL, body = NULL,
-              content_type = NULL, location = NULL, etag = NULL
+              claimed_at = excluded.claimed_at, body = NULL
           WHERE saved.claimed_at < ${expired}
-             OR (saved.status IS NULL AND saved.fingerprint = excluded.fingerprint
+             OR (saved.body IS NULL AND saved.fingerprint = excluded.fingerprint
                  AND saved.claimed_at <= ${lapsed})`,
-        sql`SELECT fingerprint, claim_id AS "claimId", status, body,
-                 content_type AS "contentType", location, etag
+        sql`SELECT fingerprint, claim_id AS "claimId", body AS answer
           FROM idempotency_keys WHERE user_id = ${userId} AND request_key = ${key}`,
       ]).pipe(
         Effect.flatMap(([, , rows]) => decodeSavedKeys(rows)),
@@ -85,21 +77,19 @@ export const postgresIdempotencyStore: Layer.Layer<IdempotencyStore, never, SqlC
       claim: claimKey(sql),
 
       // Both writes name the claim, so a request that lost its claim changes nothing.
-      complete: (userId, key, claimId, response) =>
+      complete: (userId, key, claimId, answer) =>
         oneStep(sql, [
           sql`UPDATE idempotency_keys
-                SET status = ${response.status}, body = ${response.body},
-                    content_type = ${response.contentType}, location = ${response.location},
-                    etag = ${response.etag}
+                SET body = ${answer}
                 WHERE user_id = ${userId} AND request_key = ${key} AND claim_id = ${claimId}
-                  AND status IS NULL`,
+                  AND body IS NULL`,
         ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.idempotency_keys.complete")),
 
       release: (userId, key, claimId) =>
         oneStep(sql, [
           sql`DELETE FROM idempotency_keys
                 WHERE user_id = ${userId} AND request_key = ${key} AND claim_id = ${claimId}
-                  AND status IS NULL`,
+                  AND body IS NULL`,
         ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.idempotency_keys.release")),
     })),
   );

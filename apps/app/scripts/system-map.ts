@@ -16,6 +16,7 @@ const Listed = Schema.Struct({
   ]),
   confirm: Schema.optionalKey(Schema.Boolean),
   once: Schema.optionalKey(Schema.Boolean),
+  costs: Schema.optionalKey(Schema.Boolean),
   refuses: Schema.Array(Schema.String),
   records: Schema.optionalKey(Schema.String),
 });
@@ -37,7 +38,7 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 
 - **Who may**: roles are roles in one tenant. **anyone** needs no account, so read those rows twice in a review.
 - **Needs a person**: only a signed-in person in a browser can do it. An agent, a script or any other software is refused with \`needs-confirmation\`.
-- **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with \`invalid-input\`. One that is not for anyone refuses a caller who is not signed in with \`unauthenticated\`. One with roles refuses someone outside the tenant with \`not-found\`, and another role with \`forbidden\`.
+- **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with \`invalid-input\`. One that is not for anyone refuses a caller who is not signed in with \`unauthenticated\`. One with roles refuses someone outside the tenant with \`not-found\`, and another role with \`forbidden\`. A call that brings an idempotency key can also get \`idempotency-key-in-use\` or \`idempotency-key-reused\`.
 - **Records**: the event that the change leaves in the audit log.
 `;
 
@@ -51,17 +52,24 @@ const whoMay = ({ allowed }: Listed): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
+const KEY_REFUSALS = [
+  "idempotency-key-required",
+  "idempotency-key-in-use",
+  "idempotency-key-reused",
+];
+
+const refusalsOf = ({ allowed, refuses, once, costs }: Listed): ReadonlyArray<string> => [
+  ...refuses,
+  ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
+  ...(once === true ? KEY_REFUSALS : []),
+];
+
 const COLUMNS: ReadonlyArray<readonly [title: string, cell: (action: Listed) => string]> = [
   ["Action", ({ name }) => code(name)],
   ["What it does", ({ does }) => does.replaceAll("|", String.raw`\|`)],
   ["Who may", whoMay],
   ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
-  [
-    "Can refuse with",
-    ({ refuses, once }) =>
-      [...refuses, ...(once === true ? ["idempotency-key-required"] : [])].map(code).join(", ") ||
-      "nothing more",
-  ],
+  ["Can refuse with", (action) => refusalsOf(action).map(code).join(", ") || "nothing more"],
   ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
 

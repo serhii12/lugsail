@@ -10,7 +10,7 @@ import { captureEvents } from "../support/logs.ts";
 import { APP_ORIGIN, deny, testEnv } from "../support/server.ts";
 
 const OTHER_TENANT = "0b6b3c1e-1f7e-4a55-8a53-1d6f3b1c2e4f";
-const KEY = "bm90LWEtdXVpZC1idXQtMTI4LWJpdHM";
+const KEY = crypto.randomUUID();
 
 const make = (key: string | null, text = "hello"): Sent => ({
   method: "POST",
@@ -137,7 +137,7 @@ describe("a public result", () => {
   it("gives two people with different keys their own results", async () => {
     const { send, runs } = setup();
     const first = await (await send("/api/public/results", make(KEY))).text();
-    const second = await (await send("/api/public/results", make(`${KEY}2`))).text();
+    const second = await (await send("/api/public/results", make(crypto.randomUUID()))).text();
 
     expect(second).not.toBe(first);
     expect(runs.make).toBe(2);
@@ -145,7 +145,7 @@ describe("a public result", () => {
 
   it.each([
     [null, "hello", 400, "idempotency-key-required"],
-    ["order-0000000000000000000001", "hello", 400, "idempotency-key-required"],
+    ["order-1", "hello", 400, "idempotency-key-required"],
     [crypto.randomUUID(), "hello", 201, null],
     [KEY, "other", 422, "idempotency-key-reused"],
   ] as const)("answers the key %s with the text %s with %i", async (key, text, status, code) => {
@@ -207,6 +207,24 @@ describe("a public result", () => {
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
   });
 
+  it("takes the ID from the address, whatever the body says", async () => {
+    const { send } = setup();
+
+    const post = async (sent: Sent) =>
+      (await send("/api/public/results", sent)).json<{ id: string }>();
+
+    const [mine, other] = [await post(make(KEY)), await post(make(crypto.randomUUID()))];
+
+    const label = (address: string) =>
+      send(`/api/public/results/${address}/label`, {
+        method: "POST",
+        json: { id: other.id, text: "new" },
+      });
+
+    expect(await (await label(mine.id)).json()).toEqual({ id: mine.id, text: "new" });
+    expect((await label("short")).status).toBe(404);
+  });
+
   it("works with an expired session, a bad token and a request from another site", async () => {
     const { send } = setup();
 
@@ -215,8 +233,8 @@ describe("a public result", () => {
         { cookie: `${SESSION}=expired` },
         { authorization: "Bearer nonsense" },
         { "sec-fetch-site": "cross-site" },
-      ].map((headers, index) => {
-        const sent = make(`${KEY}${index}`);
+      ].map((headers) => {
+        const sent = make(crypto.randomUUID());
 
         return send("/api/public/results", { ...sent, headers: { ...sent.headers, ...headers } });
       }),

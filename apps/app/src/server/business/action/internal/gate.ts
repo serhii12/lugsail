@@ -1,25 +1,16 @@
 import { Effect, Predicate, Schema } from "effect";
 
 import { fieldIssues } from "../../../foundation/field-issues.ts";
-import type {
-  Action,
-  Allowed,
-  Anyone,
-  Call,
-  Caller,
-  GateCode,
-  Member,
-  SignedIn,
-} from "../action.ts";
+import type { Action, Allowed, Call, Caller, GateCode, Membership, User } from "../action.ts";
 import { Refused } from "./refused.ts";
 
-declare const APPROVED: unique symbol;
+type Anyone = Pick<Caller, "door">;
 
-// Has no maker, so no door can build one from what a client sent.
-export interface Approval {
-  readonly [APPROVED]: true;
-}
+type SignedIn = Anyone & { readonly user: User };
 
+type Member = SignedIn & { readonly membership: Membership };
+
+// What a run function learns about its caller: what `allowed` proves, and nothing that is null.
 export type CallerFor<A extends Allowed> = A extends "anyone"
   ? Anyone
   : A extends "signed-in"

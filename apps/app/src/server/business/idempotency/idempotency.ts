@@ -3,21 +3,11 @@ import { Context, type Effect } from "effect";
 
 import type { UserId } from "../auth/auth.ts";
 
-// A saved response is kept for 24 hours. A retry after that runs the request again.
+// A saved answer is kept for 24 hours. A retry after that runs the request again.
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 
 // A claim with no answer lapses after 30 seconds, and a retry may then run the request again.
 export const CLAIM_LAPSE_MS = 30 * 1_000;
-
-// What a retry gets back. Only a success is saved. The gate of the actions fills in `body` alone,
-// with the JSON of the answer, and each door makes its own response from it.
-export interface SavedResponse {
-  readonly status: number;
-  readonly body: string;
-  readonly contentType: string | null;
-  readonly location: string | null;
-  readonly etag: string | null;
-}
 
 // A call with no account has no owner. The empty text can never be a user ID, which has at least one
 // character.
@@ -27,7 +17,7 @@ export type KeyOwner = UserId | typeof NO_OWNER;
 
 export type Claim =
   | { readonly state: "claimed"; readonly claimId: string }
-  | { readonly state: "replay"; readonly response: SavedResponse }
+  | { readonly state: "replay"; readonly answer: string }
   | { readonly state: "in-progress" }
   | { readonly state: "mismatch" };
 
@@ -43,12 +33,12 @@ export interface IdempotencyContract {
     fingerprint: string,
     now: number,
   ) => Effect.Effect<Claim>;
-  // Saves the response that every later retry will get. Does nothing if another request took over.
+  // Saves the JSON answer that every later retry will get. Does nothing if another request took over.
   readonly complete: (
     owner: KeyOwner,
     key: string,
     claimId: string,
-    response: SavedResponse,
+    answer: string,
   ) => Effect.Effect<void>;
   // Frees the key after any other answer, so a retry runs the request again.
   // Does nothing if another request took over.

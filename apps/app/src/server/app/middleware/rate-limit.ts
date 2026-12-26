@@ -6,10 +6,13 @@ import type { MiddlewareHandler } from "hono";
 
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
+import { middleware } from "./known.ts";
 
-export const rateLimit =
-  (scope: string, limiter: (env: Env) => RateLimit): MiddlewareHandler<AppEnv> =>
-  async (c, next) => {
+export const rateLimit = (
+  scope: string,
+  limiter: (env: Env) => RateLimit,
+): MiddlewareHandler<AppEnv> =>
+  middleware(async (c, next) => {
     const caller = c.var.principal?.userId ?? c.req.header("cf-connecting-ip") ?? "anonymous";
     const outcome = await limiter(c.env).limit({ key: `${scope}:${caller}` });
 
@@ -24,4 +27,4 @@ export const rateLimit =
     }
 
     return next();
-  };
+  });
