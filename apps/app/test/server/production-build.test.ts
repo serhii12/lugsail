@@ -5,6 +5,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { newestMigration } from "#database/migrations";
+
 import { SIGN_IN } from "../../settings.ts";
 
 // Real builds: about 3 seconds here, and many times that on a busy machine.
@@ -22,6 +24,7 @@ const FILES = [
   "database",
   "hosting",
   "messages",
+  "migrations",
   "scripts",
   "e2e/content",
   "app-shell.html",
@@ -135,6 +138,7 @@ describe("a production build", () => {
     expect({ status, output }).toMatchObject({ status: 0 });
     expect([...MARKERS, "planted-secret"].filter(found)).toEqual([]);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
+    expect(found(newestMigration())).toBe(true);
     expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
   });
 });

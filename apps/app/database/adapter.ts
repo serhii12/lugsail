@@ -9,7 +9,8 @@ export type LocalMode = "dev" | "e2e";
 
 export type Mode = LocalMode | "production";
 
-// In three files, because the config, the Worker and the scripts must not load each other's code.
+// In four files, because the config, the Worker, the scripts and the build must not load each other's
+// code.
 export interface DatabaseAdapter<Binding> {
   // binding.ts: names the database of a mode, and the Worker settings that this database needs.
   readonly databaseFor: (mode: Mode) => {
@@ -18,6 +19,8 @@ export interface DatabaseAdapter<Binding> {
   };
   // composition.ts: gives one request its stores and its readiness check, all on this database.
   readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<Services>;
+  // migrations.ts: the name of the newest file, which the build puts into the server.
+  readonly newestMigration: () => string;
   // tooling.ts: what the command-line scripts run.
   readonly tooling: DatabaseTooling;
 }

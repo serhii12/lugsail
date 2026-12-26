@@ -39,10 +39,10 @@ const NEEDS_VALUE =
   "The code that runs during the deploy does not write this column, so its inserts would fail. Give the column a default, or leave out NOT NULL.";
 
 const NEEDS_EVERY_VALUE =
-  "The code that runs during the deploy may still write null. First release code that always writes a value, and fill the old rows. On Postgres, then add CHECK (... IS NOT NULL) NOT VALID, run VALIDATE CONSTRAINT in a later release, and SET NOT NULL after that.";
+  "The code that runs during the deploy may still write null. First release code that always writes a value, and fill the old rows. If the database knows NOT VALID, then add CHECK (... IS NOT NULL) NOT VALID, run VALIDATE CONSTRAINT in a later release, and SET NOT NULL after that.";
 
 const NEEDS_NOT_VALID =
-  "This locks the table while Postgres reads every row. Add the constraint with NOT VALID, and run VALIDATE CONSTRAINT in a later release.";
+  "This locks the table while the database reads every row. Add the constraint with NOT VALID, and run VALIDATE CONSTRAINT in a later release.";
 
 const NEEDS_UNIQUE_WRITES =
   "The code that runs during the deploy may still write the same value two times. First release code that does not.";

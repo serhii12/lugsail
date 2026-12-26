@@ -37,7 +37,7 @@ beforeEach(() => {
   git("init", "--quiet", "--initial-branch=main");
   git("remote", "add", "origin", "https://git.invalid/x.git");
 
-  for (const database of ["d1", "postgres"]) {
+  for (const database of ["one", "two"]) {
     mkdirSync(join(folder(), database), { recursive: true });
     write(`${database}/0001_init.sql`);
     write(`${database}/0003_more.sql`);
@@ -53,38 +53,38 @@ afterEach(() => {
 });
 
 it("accepts a new file that comes last, committed or not", () => {
-  write("d1/0004_next.sql");
+  write("one/0004_next.sql");
   expect(problems()).toBe("");
   commit();
   expect(problems()).toBe("");
 });
 
 it("refuses a new file that comes before one on the base branch", () => {
-  write("d1/0002_late.sql");
+  write("one/0002_late.sql");
   commit();
 
-  expect(problems()).toContain("d1/0002_late.sql comes before 0003_more.sql");
+  expect(problems()).toContain("one/0002_late.sql comes before 0003_more.sql");
 });
 
 it("refuses an edit and a removal of a file on the base branch", () => {
-  write("d1/0001_init.sql", "-- edited");
-  rmSync(join(folder(), "postgres/0001_init.sql"));
+  write("one/0001_init.sql", "-- edited");
+  rmSync(join(folder(), "two/0001_init.sql"));
   commit();
 
-  expect(problems()).toContain("d1/0001_init.sql changed");
-  expect(problems()).toContain("postgres/0001_init.sql is gone");
+  expect(problems()).toContain("one/0001_init.sql changed");
+  expect(problems()).toContain("two/0001_init.sql is gone");
 });
 
 it("compares with the newest base, but does not ask a branch for files that it never had", () => {
-  write("d1/0004_ours.sql");
+  write("one/0004_ours.sql");
   commit();
   git("switch", "--quiet", "main");
-  write("d1/0005_theirs.sql");
+  write("one/0005_theirs.sql");
   commit();
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("switch", "--quiet", "feature");
 
-  expect(problems()).toContain("d1/0004_ours.sql comes before 0005_theirs.sql");
+  expect(problems()).toContain("one/0004_ours.sql comes before 0005_theirs.sql");
   expect(problems()).not.toContain("is gone");
 });
 
@@ -92,14 +92,14 @@ it("compares a push to main with the commit before it, because origin/main has m
   const before = git("rev-parse", "HEAD");
   const event = join(repo, ".git/event.json");
 
-  write("d1/0001_init.sql", "-- edited");
+  write("one/0001_init.sql", "-- edited");
   commit();
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   writeFileSync(event, JSON.stringify({ before }));
 
   const env = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push", GITHUB_EVENT_PATH: event };
 
-  expect(problems(env)).toContain("d1/0001_init.sql changed");
+  expect(problems(env)).toContain("one/0001_init.sql changed");
 });
 
 it("passes and says so with nothing to compare, but fails in CI when the base was not fetched", () => {

@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { liveServices } from "../../database/postgres/composition.ts";
+import { withConnection } from "../../database/postgres/connect.ts";
 import { roleProblems } from "../../database/postgres/deploy-checks.ts";
+import { dropDatabase } from "../../database/postgres/local-databases.ts";
+import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
+import { newestMigration } from "../../database/postgres/migrations.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { SESSION } from "../support/cookies.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
@@ -56,7 +60,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const get = async (connectionString: string, path: string, headers: HeadersInit = {}) => {
+const get = async (
+  connectionString: string,
+  path: string,
+  headers: HeadersInit = {},
+  newest = newestMigration(),
+) => {
   const lines: string[] = [];
 
   vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
@@ -64,6 +73,7 @@ const get = async (connectionString: string, path: string, headers: HeadersInit 
   const app = createApp({
     ...testDependencies(),
     services: () => liveServices({ DB: { connectionString } }),
+    newestMigration: newest,
   });
 
   const response = await app.request(path, { headers }, testEnv());
@@ -92,8 +102,38 @@ describe("readiness", () => {
     expect((await get(database.app, "/api/health/ready")).status).toBe(200);
   });
 
-  it("is ready as another role that has no such right", async () => {
-    expect((await get(urlAs(plain, "test"), "/api/health/ready")).status).toBe(200);
+  it("is ready as another role that has no such right, once it may read the migrations", async () => {
+    const before = await get(urlAs(plain, "test"), READY);
+
+    await asSuperuser(database.superuser, [`GRANT SELECT ON schema_migrations TO ${plain}`]);
+
+    const after = await get(urlAs(plain, "test"), READY);
+
+    await asSuperuser(database.superuser, [`REVOKE SELECT ON schema_migrations FROM ${plain}`]);
+    expect(JSON.parse(before.log)).toMatchObject({ database: "schema-behind", status: 503 });
+    expect(after.status).toBe(200);
+  });
+
+  it("is ready when the database is ahead, so that an older release can come back", async () => {
+    expect((await get(database.app, READY, {}, "0001_init.sql")).status).toBe(200);
+  });
+
+  it("is not ready on a database that is behind", async () => {
+    const answer = await get(database.app, READY, {}, "9999_next.sql");
+
+    expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind" });
+  });
+
+  it("is not ready on an empty database", async () => {
+    const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
+
+    await withConnection(ownerUrl("postgres"), (sql) => sql`CREATE DATABASE ${sql(name)}`);
+
+    const answer = await get(appUrl(name), READY);
+
+    await dropDatabase(name);
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind", status: 503 });
   });
 
   it.each(UNSAFE)("is not ready as %s", async (_name, url) => {

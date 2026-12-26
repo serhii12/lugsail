@@ -9,6 +9,9 @@ import { byMigrationOrder, orderProblems } from "../migration-order.ts";
 import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
+// Every migration grants to this role.
+export const APP_ROLE = "lugsail_app";
+
 const MIGRATIONS_DIR = join(import.meta.dirname, "../../migrations/postgres");
 
 // Any fixed number. Every migration run takes the same lock.
@@ -24,6 +27,8 @@ export const migrationFiles = (): ReadonlyArray<MigrationFile> =>
     .filter((name) => name.endsWith(".sql"))
     .toSorted(byMigrationOrder)
     .map((name) => ({ name, sql: readFileSync(join(MIGRATIONS_DIR, name), "utf8") }));
+
+export const newestMigration = (): string => migrationFiles().at(-1)?.name ?? "";
 
 const checksumOf = (sql: string): string => createHash("sha256").update(sql).digest("hex");
 
@@ -118,6 +123,10 @@ export const migrate = (
     sql.withTransaction(
       Effect.gen(function* () {
         const applied = yield* readApplied(sql);
+
+        // The app reads it to know whether it is ready.
+        yield* sql`GRANT SELECT ON schema_migrations TO ${sql(APP_ROLE)}`;
+
         const pending = files.filter(({ name }) => !applied.has(name));
 
         const problems = problemsOf(applied, files, pending);

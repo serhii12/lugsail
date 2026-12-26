@@ -1,12 +1,18 @@
 import { Hono } from "hono";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createShell } from "../../src/server/app/shell.ts";
+import { recordSpans } from "../contracts/tracing.ts";
 import { createBoards } from "../support/boards.ts";
 import { SESSION } from "../support/cookies.ts";
+import { captureEvents } from "../support/logs.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const off = { ...testDependencies(), signIn: null };
 
@@ -79,17 +85,43 @@ describe("an app where nobody signs in", () => {
 });
 
 describe("an app where sign-in is on but half set", () => {
-  it.each(["AUTH_ISSUER", "AUTH_CLIENT_SECRET", "AUTH_ID_TOKEN_ALG"] as const)(
-    "refuses everyone without %s",
-    async (name) => {
-      const env = { ...testEnv(), [name]: "" };
-      const headers = { authorization: `Bearer ${await signToken("ana")}` };
-      const session = { cookie: `${SESSION}=any` };
-      const app = createApp(testDependencies());
+  it.each([
+    ["AUTH_ISSUER", ""],
+    ["AUTH_ISSUER", "http://auth.test/"],
+    ["AUTH_CLIENT_SECRET", ""],
+    ["AUTH_CLIENT_SECRET", " \n"],
+    ["AUTH_ID_TOKEN_ALG", undefined],
+  ] as const)("is not ready and refuses everyone when %s is %j", async (name, value) => {
+    const env = { ...testEnv(), [name]: value };
+    const headers = { authorization: `Bearer ${await signToken("ana")}` };
+    const session = { cookie: `${SESSION}=any` };
+    const app = createApp(testDependencies());
 
-      expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
-      expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
-      expect((await app.request("/auth/login", {}, env)).status).toBe(500);
-    },
-  );
+    const events = captureEvents();
+    const ready = await app.request("/api/health/ready", {}, env);
+
+    expect(await ready.text()).toBe('{"status":"not ready"}');
+    expect(events.last()).toMatchObject({
+      status: 503,
+      database: "ready",
+      settings: expect.stringMatching(new RegExp(`^${name} `, "u")),
+    });
+    expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
+    expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
+    expect((await app.request("/auth/login", {}, env)).status).toBe(500);
+  });
+});
+
+it("is not ready when the check against bots is on and has no secret", async () => {
+  const { spans, tracing } = recordSpans();
+  const app = createApp({ ...off, tracing, botCheck: () => Promise.resolve(true) });
+
+  const ready = (TURNSTILE_SECRET_KEY: string) =>
+    app.request("/api/health/ready", {}, { ...bareEnv(), TURNSTILE_SECRET_KEY });
+
+  expect((await ready(" ")).status).toBe(503);
+  expect(spans.map(({ name, attributes }) => [name, Object.fromEntries(attributes)])).toEqual([
+    ["readiness", { database: "ready", settings: "TURNSTILE_SECRET_KEY is empty" }],
+  ]);
+  expect((await ready("set")).status).toBe(200);
 });

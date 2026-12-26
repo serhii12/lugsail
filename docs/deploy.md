@@ -210,7 +210,14 @@ The next push to `main` checks, migrates and deploys. To stop deploys, set it to
 
 ## 8. Watch the deploy
 
-The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`. To ask by hand:
+The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
+
+`HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. The log line of the request does:
+
+- `database`: `schema-behind` when the newest migration of this release did not run on the database that the app uses, `unsafe-role` when its role can do too much, `unreachable` when there is no answer.
+- `settings`: the name of each setting that is empty or wrong.
+
+To ask by hand:
 
 ```sh
 vp run @lugsail/app#deploy:verify <commit>

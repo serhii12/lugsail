@@ -39,7 +39,8 @@ These rules apply to every change in this repository. Read them before you write
 5. Write the `audit_events` row in the same step as the change, and only when the change took effect. For an action with `once`, save its key in that row, so that a second run finds it. `test/contracts/tenants-api.ts` holds this for tenants and members.
 6. Let the database refuse a state that must not exist, with a constraint, a trigger or a missing right (review only).
 7. In a store write, check the role of the caller again, in the same step, against `allowed` of the action. The check of the gate is older. `test/contracts/tenants-access.ts` holds this for tenants and members.
-8. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+8. A release is ready only when its newest migration ran and its settings are whole. Put the rule for a new setting in `app/settings-rules.ts`, which `deploy:check` shares. `test/server/sign-in-off.test.ts` holds this for the settings of today.
+9. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
 
 <!-- only: postgres -->
 

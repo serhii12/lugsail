@@ -1,5 +1,4 @@
-// The one order of migration files, here and in `cf d1 migrations apply`: by the number in front, then
-// by code point.
+// The one order of migration files, which `cf` has too: by the number in front, then by code point.
 export const byMigrationOrder = (a: string, b: string): number =>
   Number.parseInt(a, 10) - Number.parseInt(b, 10) || (a < b ? -1 : Number(a > b));
 

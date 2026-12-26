@@ -7,6 +7,8 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
+import { newestMigration } from "#database/migrations";
+
 import { localStatePath } from "./database/adapter.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
 import { settingsPlugin } from "./scripts/settings-plugin.ts";
@@ -48,6 +50,7 @@ export default defineConfig(({ command, mode }) => {
         ? []
         : [cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } })]),
     ],
+    define: { NEWEST_MIGRATION: JSON.stringify(newestMigration()) },
     build: {
       // The bundle budget script reads this manifest.
       manifest: true,

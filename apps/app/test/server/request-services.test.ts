@@ -10,7 +10,7 @@ import type { ServicesFactory } from "../../src/server/app/services.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
 
-const check = DatabaseProbe.use((probe) => probe.check);
+const check = DatabaseProbe.use((probe) => probe.check("0001_test.sql"));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -32,7 +32,7 @@ const tracked = (
           Effect.sync(() => {
             log.push("open");
 
-            return { check: probe };
+            return { check: () => probe };
           }),
           () =>
             Effect.andThen(

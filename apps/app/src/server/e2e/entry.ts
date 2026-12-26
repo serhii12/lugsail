@@ -52,6 +52,7 @@ const fakeProvider = (env: SignInEnv) =>
 
 const dependencies: AppDependencies = {
   services: liveServices,
+  newestMigration: NEWEST_MIGRATION,
   signIn:
     SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
   botCheck: null,

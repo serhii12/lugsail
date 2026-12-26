@@ -22,6 +22,9 @@ export const migrationFiles = (): MigrationFiles =>
       .map((name) => [name, readFileSync(join(MIGRATIONS_DIR, name), "utf8")]),
   );
 
+export const newestMigration = (): string =>
+  Object.keys(migrationFiles()).toSorted(byMigrationOrder).at(-1) ?? "";
+
 // One batch is one transaction, so all the new files apply or none does.
 export const applyMigrations = async (
   db: D1Database,
