@@ -102,7 +102,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs.
 3. Make a span with `Effect.withSpan`, on any host. Give it a fixed name of at most 64 bytes.
 4. Never put input, output, SQL values, an email, a name, a token or a URL on a span. `test/contracts/tracing.ts` holds this for the gate and the stores.
-5. Keep all of Cloudflare's tracing in `foundation/cloudflare-tracing.ts`. Other code uses Effect's tracer only (review only).
+5. Only `foundation/cloudflare-tracing.ts` uses Cloudflare's tracing. Another host needs its own `HostTracing`.
 
 ## Tests
 

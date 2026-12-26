@@ -21,6 +21,16 @@ afterAll(async () => {
   await Promise.all([traced.miniflare.dispose(), database.dispose()]);
 });
 
-tracingContract(() => () => liveServices({ ...testEnv(), DB: database.db }));
+tracingContract(() => ({
+  services: () => liveServices({ ...testEnv(), DB: database.db }),
+  refuseClaims: async () => {
+    await database.db
+      .prepare(
+        `CREATE TRIGGER refuse BEFORE INSERT ON idempotency_keys
+         BEGIN SELECT RAISE(ABORT, 'refused ' || NEW.request_key); END`,
+      )
+      .run();
+  },
+}));
 
 cloudflareTracingContract(() => traced);

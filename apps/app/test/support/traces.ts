@@ -123,16 +123,13 @@ export const startTraced = async (composition: string, database: Binding) => {
 
   return {
     miniflare,
-    ask: async (
-      text: string,
-      { key = crypto.randomUUID(), tracing }: { key?: string; tracing?: string } = {},
-    ) => {
+    ask: async (text: string, tracing = "") => {
       const response = await fetch(new URL("/api/public/ask", origin), {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "idempotency-key": key,
-          ...(tracing !== undefined && { "x-tracing": tracing }),
+          "idempotency-key": crypto.randomUUID(),
+          "x-tracing": tracing,
         },
         body: JSON.stringify({ text }),
       });

@@ -5,6 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
 import { summarizeFailure } from "../foundation/failure.ts";
+import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
 import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
@@ -30,6 +31,8 @@ export interface AppDependencies {
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
+  // Null when nothing collects traces.
+  readonly tracing: HostTracing | null;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -77,12 +80,12 @@ const assetOr404 = async (c: Context<AppEnv>) => {
 
 // Puts an API behind everything that each request goes through, and adds browser sign-in.
 export const createShell = <S extends Schema>(
-  { services, signIn, botCheck }: AppDependencies,
+  { services, signIn, botCheck, tracing }: AppDependencies,
   api: HonoBase<AppEnv, S>,
 ): Hono<AppEnv> => {
   const app = new Hono<AppEnv>();
 
-  app.use(wideEvent());
+  app.use(wideEvent(tracing));
 
   // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
   // policy lives in public/_headers.
@@ -97,7 +100,7 @@ export const createShell = <S extends Schema>(
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services));
+  app.use(requestServices(services, tracing));
 
   app.get("/assets/*", assetOr404);
   app.use(

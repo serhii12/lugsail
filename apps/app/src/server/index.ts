@@ -6,6 +6,7 @@ import { createApp } from "./app/app.ts";
 import { turnstile } from "./app/bot-check.ts";
 import { remoteKeyResolver } from "./app/middleware/authenticate.ts";
 import { envIdentityProvider } from "./app/oidc.ts";
+import { cloudflareTracing } from "./foundation/cloudflare-tracing.ts";
 
 const app = createApp({
   services: liveServices,
@@ -14,6 +15,7 @@ const app = createApp({
       ? null
       : { resolveKey: remoteKeyResolver, identityProvider: envIdentityProvider },
   botCheck: BOT_CHECK ? turnstile() : null,
+  tracing: cloudflareTracing(),
 });
 
 export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
