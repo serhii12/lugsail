@@ -1,57 +1,47 @@
 import type { SourceCode } from "vite-plus/lint/plugins";
 
-import { type CommentUnit, isPlainSeparator, ownLines } from "./comments.ts";
+import { type CommentUnit, ownLines } from "./comments.ts";
 
 export interface TextFix {
   readonly range: [number, number];
   readonly text: string;
 }
 
-// Places with one statement or member per line. A comment there is in no expression.
-const PLAIN_PARENTS = new Set([
-  "Program",
-  "BlockStatement",
-  "StaticBlock",
-  "ClassBody",
-  "SwitchStatement",
-  "SwitchCase",
-  "TSEnumBody",
-  "TSInterfaceBody",
-  "TSModuleBlock",
+// Where a comment stands between statements or members, and the tokens that can come before it.
+// The parser puts a decorator's arguments and the head of a switch in some of these too.
+const PLACES = new Map([
+  ["Program", ";}"],
+  ["BlockStatement", ";}{"],
+  ["StaticBlock", ";}{"],
+  ["ClassBody", ";}{"],
+  ["SwitchStatement", ";}{:"],
+  ["SwitchCase", ";}:"],
+  ["TSEnumBody", "{"],
+  ["TSInterfaceBody", ";}{"],
+  ["TSModuleBlock", ";}{"],
 ]);
 
-const DECLARED_NAME =
-  /^\s*(?:(?:export|default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|interface|type|enum)\s+([\p{L}\d_$]+)/u;
-
-const wordsOf = (name: string): string =>
-  name
-    .replaceAll(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2")
-    .replaceAll(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
-    .replaceAll(/[\s_$]+/gu, " ")
-    .trim()
-    .toLowerCase();
-
-// True when the comment is one line, with the name that the next line declares.
-export function repeatsName({ lines }: SourceCode, unit: CommentUnit): boolean {
-  const [text, ...rest] = unit.lines.filter((line) => !isPlainSeparator(line));
-  const name = DECLARED_NAME.exec(lines[unit.loc.end.line] ?? "")?.[1];
-
-  if (text === undefined || rest.length > 0 || name === undefined || !unit.alone) return false;
-
-  return /^[\p{L} ]+$/u.test(text) && wordsOf(text) === wordsOf(name);
-}
+const tokenBefore = (sourceCode: SourceCode, { comments: [comment] }: CommentUnit) =>
+  comment && sourceCode.getTokenBefore(comment);
 
 // U+2028, U+2029 and a lone carriage return end a `//` comment, so text after one becomes code.
-export const isFixable = (sourceCode: SourceCode, unit: CommentUnit): boolean =>
-  ownLines(sourceCode.text, unit) &&
-  !/[\u2028\u2029]|\r(?!\n)/u.test(sourceCode.text.slice(unit.start, unit.end)) &&
-  PLAIN_PARENTS.has(sourceCode.getNodeByRangeIndex(unit.start)?.type ?? "");
+export const isFixable = (sourceCode: SourceCode, unit: CommentUnit): boolean => {
+  const token = tokenBefore(sourceCode, unit);
+  const tokens = PLACES.get(sourceCode.getNodeByRangeIndex(unit.start)?.type ?? "");
+
+  return (
+    tokens !== undefined &&
+    (!token || tokens.includes(token.value)) &&
+    ownLines(sourceCode.text, unit) &&
+    !/[\u2028\u2029]|\r(?!\n)/u.test(sourceCode.text.slice(unit.start, unit.end))
+  );
+};
 
 const isBlank = (line: string | undefined): boolean => (line ?? "").trim() === "";
 
 // True when the lines are the first in a block, a case or the file.
-const isAtStart = (sourceCode: SourceCode, { comments: [comment] }: CommentUnit, first: number) => {
-  const token = comment && sourceCode.getTokenBefore(comment);
+const isAtStart = (sourceCode: SourceCode, unit: CommentUnit, first: number): boolean => {
+  const token = tokenBefore(sourceCode, unit);
 
   return token
     ? token.loc.end.line === first - 1 && /^[{:]$/u.test(token.value)

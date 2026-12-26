@@ -32,10 +32,6 @@ export const linesOf = ({ type, value }: Comment): readonly string[] =>
 export const isSeparator = (line: string): boolean =>
   /^[-=*_#~/─━═]{4,}$/u.test(line.replaceAll(/\s/gu, ""));
 
-// The separators that a fix may delete. The other marks can be part of a drawing.
-export const isPlainSeparator = (line: string): boolean =>
-  isSeparator(line) && /^[-=*_#~\s]*$/u.test(line);
-
 export const hasText = (line: string): boolean => line.trim() !== "" && !isSeparator(line);
 
 export const ownLines = (text: string, { start, end }: { start: number; end: number }): boolean =>

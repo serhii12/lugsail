@@ -19,6 +19,9 @@ const TEXTS = [
   "the user name %",
   "not user name %",
   "read row",
+  "enum",
+  "extends",
+  "implements",
   "Never reorder lock %: it comes first.",
   "Keep hazard %! ",
   "Matches foo % *",
@@ -52,6 +55,14 @@ const STATEMENTS = [
   'const url = "// user name"; @',
   "const jsx = <p>left {@} <b>right</b>\n{@}\n<i>end</i> // ---- </p>;",
   "const jsx = <><b>left</b> {@}\n<i>{@}</i></>;",
+  "switch ( @ x @ ) { @ case 1: @ case 2: @ b(); @ }",
+  "@dec([ @ 1, @ 2 @ ])\nexport class Listed { @ }",
+  "@dec( @ 1, @ () => { @ b(); @ } @ )\nexport class Called { @ a = 1; }",
+  "@dec({ @ a: @ 1, @ b: 2 @ })\n@\nexport class Mapped {}",
+  "export @dec( @ 1 @ ) class Inner { @dec( @ ) @ a = 1; }",
+  "export const enum Direction { @ Up = 1, @ Down @ }",
+  "export default class extends Base { @ a = 1; @ }",
+  "export default class implements UserName { @ }",
   "a = b @\n(c);",
   "@",
 ];
@@ -100,7 +111,7 @@ const comment = (pick: Pick, inJsx: boolean): string =>
   inJsx || pick([true, false]) ? blockComment(pick) : `// ${textFrom(pick)}\n`;
 
 const fill = (pick: Pick, template: string): string =>
-  template.replaceAll(/\{@\}|@/gu, (hole) => {
+  template.replaceAll(/\{@\}|@(?!dec)/gu, (hole) => {
     const inJsx = hole === "{@}";
 
     if (inJsx) return `{${comment(pick, true)}}`;
@@ -131,17 +142,7 @@ const isSeparatorOnly = (value: string): boolean =>
   /^[-=*_#~]{4,}$/u.test(value.replaceAll(/\s/gu, ""));
 
 const commentsOf = (code: string) =>
-  parseSync("sample.tsx", code).comments.map(({ type, value, start }) => ({
-    type,
-    value,
-    // Separator lines go too, so the name is on the first line after them.
-    below:
-      code
-        .slice(start)
-        .split("\n")
-        .slice(1)
-        .find((line) => !isSeparatorOnly(line.replace("//", ""))) ?? "",
-  }));
+  parseSync("sample.tsx", code).comments.map(({ type, value }) => ({ type, value }));
 
 type Found = ReturnType<typeof commentsOf>[number];
 
@@ -150,13 +151,6 @@ const withoutSeparators = (value: string): string =>
     .split("\n")
     .filter((line, index) => index === 0 || !isSeparatorOnly(line.replace(/^\s*\*/u, "")))
     .join("\n");
-
-const NAME = /^(?:user name|read row)$/iu;
-
-const isNameOnly = ({ type, value, below }: Found): boolean =>
-  type === "Line" &&
-  NAME.test(value.trim()) &&
-  below.replaceAll(/[\s_]/gu, "").toLowerCase().includes(value.replaceAll(" ", "").toLowerCase());
 
 // Pairs off the comments that are in both. What is left on each side is what the fix changed.
 const changed = (before: readonly Found[], after: readonly Found[]) => {
@@ -174,16 +168,8 @@ const changed = (before: readonly Found[], after: readonly Found[]) => {
 };
 
 const unexplained = (before: string, after: string): readonly string[] => {
-  const all = commentsOf(before);
-  const left = commentsOf(after);
-  const { gone, added } = changed(all, left);
+  const { gone, added } = changed(commentsOf(before), commentsOf(after));
   const addedLines = new Set(added.map(({ value }) => value.trim()));
-  const names = new Set(left.map(({ value }) => value.trim()).filter((text) => NAME.test(text)));
-
-  // Two equal comments cannot be told apart, so the repeats are counted.
-  const isRepeat = ({ value }: Found) =>
-    gone.filter((other) => other.value === value).length <=
-    all.filter((other) => other.value === value && isNameOnly(other)).length;
 
   const isRewrite = ({ type, value }: Found) =>
     type === "Block" &&
@@ -191,16 +177,14 @@ const unexplained = (before: string, after: string): readonly string[] => {
       .replace(/^\*/u, "")
       .split("\n")
       .map((line, index) => (index === 0 ? line : line.replace(/^\s*\*? ?/u, "")).trim())
-      .every((line) =>
-        [line === "", isSeparatorOnly(line), addedLines.has(line), names.has(line)].includes(true),
-      );
+      .every((line) => line === "" || isSeparatorOnly(line) || addedLines.has(line));
 
   // A block can lose only its separator lines.
   const isTrimmed = ({ type, value }: Found) =>
     type === "Block" && added.some((other) => other.value === withoutSeparators(value));
 
   return gone
-    .filter((found) => !isSeparatorOnly(found.value) && !isRepeat(found))
+    .filter((found) => !isSeparatorOnly(found.value))
     .filter((found) => !isRewrite(found) && !isTrimmed(found))
     .map(({ value }) => value);
 };

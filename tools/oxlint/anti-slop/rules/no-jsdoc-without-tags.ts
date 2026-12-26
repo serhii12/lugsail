@@ -1,6 +1,6 @@
 import { defineRule, type SourceCode } from "vite-plus/lint/plugins";
 
-import { isFixable, repeatsName, type TextFix } from "../shared/comment-fixes.ts";
+import { isFixable, type TextFix } from "../shared/comment-fixes.ts";
 import { type CommentUnit, commentUnits, isJsdoc } from "../shared/comments.ts";
 
 const lineCommentsFix = (sourceCode: SourceCode, unit: CommentUnit): TextFix | null => {
@@ -8,8 +8,6 @@ const lineCommentsFix = (sourceCode: SourceCode, unit: CommentUnit): TextFix | n
   const isStarred = rest.every((line) => /^\s*(?:\*(?: |$)|$)/u.test(line));
 
   if (!unit.alone || !isStarred || !isFixable(sourceCode, unit)) return null;
-
-  if (repeatsName(sourceCode, unit)) return null;
 
   const lines = [first.replace(/^ /u, ""), ...rest.map((line) => line.replace(/^\s*\*? ?/u, ""))]
     .join("\n")

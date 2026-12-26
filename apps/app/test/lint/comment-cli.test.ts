@@ -14,7 +14,7 @@ export const pool = 5;
 
 // --------------------------
 
-// Max lines
+// The body is parsed once.
 export const MAX_LINES = parseBody(pool);
 
 export const read = () => {
@@ -34,6 +34,7 @@ export const lock = 1;
 // The pool closes idle sockets after 30 s.
 export const pool = 5;
 
+// The body is parsed once.
 export const MAX_LINES = parseBody(pool);
 
 export const read = () => {
@@ -58,6 +59,9 @@ export const list = [
   // --------
   1,
 ];
+
+// user name
+export const userName = 3;
 `;
 
 const TIMEOUT = 30_000;
@@ -92,6 +96,7 @@ it(
     expect(folder.read("person.ts")).toBe(FOR_A_PERSON);
     expect(output).toContain("anti-slop(no-file-header-comment)");
     expect(output).toContain("anti-slop(no-narration-comments)");
+    expect(output).toContain("anti-slop(no-restating-comments)");
     expect(output).toContain("anti-slop(no-section-comments)");
     expect(output).toContain("comments(max-comment-lines)");
     expect(output).toContain("comments(no-process-comments)");

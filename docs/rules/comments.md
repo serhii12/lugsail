@@ -22,15 +22,14 @@ A config file may explain a setting when its effect is not obvious. One line eac
 
 Keep a comment to one or two lines. If it needs a paragraph, make the code simpler or write a decision record. A better name beats a comment.
 
-## The three fixes
+## The two fixes
 
-`vp check --fix` changes a comment in three cases only. The comment must be on lines of its own, between statements or members. In JSX, in an expression, a call, an object or an array, or at the end of a code line, it is only reported.
+`vp check --fix` changes a comment in two cases only. The comment must be on lines of its own, between statements or members. In JSX, in an expression, a call, an object or an array, or at the end of a code line, it is only reported.
 
 1. A separator line is deleted. It has at least four of `- = * _ # ~`, with or without spaces, and nothing else.
 2. A JSDoc block with no tag becomes `//` lines. The text stays the same.
-3. A `//` line is deleted when it is only the name that the next line declares, such as `// user name` above `const userName`. Separator lines around it go too.
 
-Everything else is reported and never changed. A wrong report costs a minute. A wrong deletion costs a reason that nobody can get back. Even these three are only reported when the code around them would need the formatter again.
+Everything else is reported and never changed. A wrong report costs a minute. A wrong deletion costs a reason that nobody can get back. Even these two are only reported when the code around them would need the formatter again.
 
 ## What holds each part
 

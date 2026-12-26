@@ -1,12 +1,11 @@
 import { defineRule, type SourceCode } from "vite-plus/lint/plugins";
 
-import { deleteLines, isFixable, repeatsName, type TextFix } from "../shared/comment-fixes.ts";
+import { deleteLines, isFixable, type TextFix } from "../shared/comment-fixes.ts";
 import {
   type CommentUnit,
   commentUnits,
   hasText,
   isJsdoc,
-  isPlainSeparator,
   isSeparator,
 } from "../shared/comments.ts";
 
@@ -50,7 +49,8 @@ const separatorsOf = (
   const isBlock = comments.some(({ type }) => type === "Block");
   // The first and last line of a block also hold its marks, so they cannot go alone.
   const isEdge = runs.some(([first, last]) => first === 0 || last === lines.length - 1);
-  const isPlain = lines.every((line) => !isSeparator(line) || isPlainSeparator(line));
+  // The other marks, such as box characters, can be part of a drawing.
+  const isPlain = lines.every((line) => !isSeparator(line) || /^[-=*_#~\s]*$/u.test(line));
   const { line } = loc.start;
 
   if (runs.length > 0 && (!isPlain || !isFixable(sourceCode, unit) || comments.some(isJsdoc))) {
@@ -86,8 +86,6 @@ export const noSectionCommentsRule = defineRule({
 
         for (const unit of commentUnits(sourceCode)) {
           if (hasTitle(unit)) context.report({ loc: unit.loc, messageId: "section" });
-
-          if (repeatsName(sourceCode, unit)) continue;
 
           for (const { line, fix } of separatorsOf(sourceCode, unit)) {
             context.report({

@@ -4,7 +4,6 @@ import { noSectionCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/
 import { ruleTester } from "./rule-tester.ts";
 
 const FIXING_RULES = {
-  restating: noRestatingCommentsRule,
   separator: noSectionCommentsRule,
   preamble: noJsdocWithoutTagsRule,
 } as const;
@@ -92,6 +91,12 @@ fixes("separator", [
     output: "const a = 5;\n",
   },
   {
+    name: "deletes the line between two cases",
+    code: "switch (a) {\n  // ----\n  case 1:\n    // ----\n    b();\n  // ----\n  case 2:\n  // ----\n  case 3:\n}\n",
+    output: "switch (a) {\n  case 1:\n    b();\n  case 2:\n  case 3:\n}\n",
+    reports: 4,
+  },
+  {
     name: "leaves no blank line at the start of a block",
     code: "const f = () => {\n  // -----\n\n  g();\n};\n",
     output: "const f = () => {\n  g();\n};\n",
@@ -119,6 +124,10 @@ reportsOnly("separator", [
   "/*****\n * The lock comes first.\n *****/\nconst a = 1;",
   "/**\n * -----\n * The lock comes first.\n */\nconst a = 1;",
   "// ----\u2028g();\nconst a = 1;",
+  "@dec([\n  // ----\n  1,\n])\nexport class Foo {}",
+  "@dec({\n  // ----\n  a: 1,\n})\nexport class Foo {}",
+  "@dec({\n  a:\n    // ----\n    1,\n})\nexport class Foo {}",
+  "switch (\n  // ----\n  x\n) {\n}",
 ]);
 
 fixes("preamble", [
@@ -150,31 +159,19 @@ reportsOnly("preamble", [
   "/**\n  No star here.\n */\nconst a = 1;",
   "/** */\nconst a = 1;",
   "// The pool\n/** closes. */\nconst a = 1;",
-  "/** User name */\nconst userName = 1;",
+  "@dec(\n  /** Keeps order. */\n  1,\n)\nexport class Foo {}",
+  "@dec({\n  /** Keeps order. */\n  a: 1,\n})\nexport class Foo {}",
+  "switch (\n  /** Must branch on raw code. */\n  x\n) {\n}",
 ]);
 
-fixes("restating", [
-  {
-    name: "deletes the words of a constant",
-    code: "const a = 1;\n// user name\nconst userName = 1;\n",
-    output: "const a = 1;\nconst userName = 1;\n",
-  },
-  {
-    name: "reads every way to write a name",
-    code: "// Max HTTP lines\nexport const MAX_HTTP_LINES = 1;\n",
-    output: "export const MAX_HTTP_LINES = 1;\n",
-  },
-  {
-    name: "splits a short form from the word after it",
-    code: "// http server\nexport default abstract class HTTPServer {}\n",
-    output: "export default abstract class HTTPServer {}\n",
-  },
-  {
-    name: "deletes the separators around it",
-    code: "// -----\n// Read row\n// -----\nexport async function readRow() {}\n",
-    output: "export async function readRow() {}\n",
-  },
-]);
+const REPEATS = [
+  "// user name\nconst userName = 1;",
+  "/** user name */\nconst userName = 1;",
+  "/**\n * user name\n */\nexport const userName = 1;",
+  "// -----\n// Read row\n// -----\nexport async function readRow() {}",
+  "// Max HTTP lines\nexport const MAX_HTTP_LINES = 1;",
+  "// http server\nexport default abstract class HTTPServer {}",
+];
 
 const NOT_A_REPEAT = [
   above("// name user"),
@@ -184,18 +181,25 @@ const NOT_A_REPEAT = [
   above("// user name\n// comes from the session."),
   above("// It is not the\n// user name"),
   above("const a = 1; // It is not the\n// user name"),
-  above("/* user name */"),
   above("// SAFETY: user name"),
   "// user name\n\nconst userName = 1;",
   "// user name\nsave(userName);",
   "const a = [\n  // user name\n  userName,\n];",
   '// Import React\nimport React from "react";',
   "// Return the value\nreturn value;",
+  "// enum\nexport const enum Direction { Up = 1 }",
+  "// extends\nexport default class extends Base {}",
+  "// implements\nexport default class implements I {}",
 ];
 
 tester.run("restating reports only the exact name", noRestatingCommentsRule, {
   valid: NOT_A_REPEAT.map((code) => ({ code, languageOptions })),
-  invalid: [],
+  invalid: REPEATS.map((code) => ({
+    code,
+    output: null,
+    languageOptions,
+    errors: [{ messageId: "restating" }],
+  })),
 });
 
 function above(comment: string) {

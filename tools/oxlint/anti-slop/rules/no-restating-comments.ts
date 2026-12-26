@@ -1,12 +1,21 @@
 import { defineRule } from "vite-plus/lint/plugins";
 
-import { deleteLines, isFixable, repeatsName } from "../shared/comment-fixes.ts";
-import { commentUnits } from "../shared/comments.ts";
+import { commentUnits, hasText } from "../shared/comments.ts";
+
+const DECLARED_NAME =
+  /^\s*(?:(?:export|default|declare|abstract|async)\s+)*(?:const|let|var|function\*?|class|interface|type|enum)\s+(?!(?:enum|extends|implements)\b)([\p{L}\d_$]+)/u;
+
+const wordsOf = (name: string): string =>
+  name
+    .replaceAll(/(\p{Ll}|\d)(\p{Lu})/gu, "$1 $2")
+    .replaceAll(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .replaceAll(/[\s_$]+/gu, " ")
+    .trim()
+    .toLowerCase();
 
 export const noRestatingCommentsRule = defineRule({
   meta: {
     type: "suggestion",
-    fixable: "code",
     docs: { description: "Disallow a comment that is only the name on the next line." },
     messages: {
       restating:
@@ -16,24 +25,15 @@ export const noRestatingCommentsRule = defineRule({
   createOnce(context) {
     return {
       Program() {
-        const { sourceCode } = context;
+        for (const { alone, lines, loc } of commentUnits(context.sourceCode)) {
+          const [text = "", ...rest] = lines.filter(hasText);
+          const name = DECLARED_NAME.exec(context.sourceCode.lines[loc.end.line] ?? "")?.[1];
 
-        for (const unit of commentUnits(sourceCode)) {
-          const isLines = unit.comments.every(({ type }) => type === "Line");
+          if (!alone || rest.length > 0 || !/^[\p{L} ]+$/u.test(text)) continue;
 
-          if (!isLines || !repeatsName(sourceCode, unit)) continue;
-
-          const { start, end } = unit.loc;
-
-          const fix = isFixable(sourceCode, unit)
-            ? deleteLines(sourceCode, unit, [start.line, end.line])
-            : null;
-
-          context.report({
-            loc: unit.loc,
-            messageId: "restating",
-            fix: (fixer) => fix && fixer.replaceTextRange(fix.range, fix.text),
-          });
+          if (name !== undefined && wordsOf(text) === wordsOf(name)) {
+            context.report({ loc, messageId: "restating" });
+          }
         }
       },
     };
