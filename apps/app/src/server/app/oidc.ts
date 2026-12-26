@@ -24,8 +24,8 @@ type LoginOutcome =
   | { readonly ok: false; readonly reason: string };
 
 export interface IdentityProvider {
-  readonly authorizationUrl: (attempt: LoginAttempt) => Promise<URL>;
   // The signal ends the calls to the provider at the request deadline.
+  readonly authorizationUrl: (attempt: LoginAttempt, signal: AbortSignal) => Promise<URL>;
   readonly completeLogin: (
     callbackUrl: URL,
     attempt: LoginAttempt,
@@ -59,9 +59,9 @@ export const platformFetch: Fetcher = (url, init) =>
   });
 
 // Every IdP request gets its own 5 second timeout. Tests point the fetcher at a fake IdP.
-const httpOptions = (fetcher: Fetcher, limits: ReadonlyArray<AbortSignal> = []) => ({
+const httpOptions = (fetcher: Fetcher, limit: AbortSignal) => ({
   [oauth.customFetch]: (url: string, init: FetchInit) => fetcher(url, init),
-  signal: () => AbortSignal.any([...limits, AbortSignal.timeout(5_000)]),
+  signal: () => AbortSignal.any([limit, AbortSignal.timeout(5_000)]),
 });
 
 interface OidcClient {
@@ -69,27 +69,22 @@ interface OidcClient {
   readonly client: oauth.Client;
   readonly clientAuth: oauth.ClientAuth;
   readonly fetcher: Fetcher;
-  readonly discover: () => Promise<oauth.AuthorizationServer>;
+  readonly discover: (signal: AbortSignal) => Promise<oauth.AuthorizationServer>;
 }
 
 const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
-  // Without the signal of a request, because other requests wait for the same answer.
-  const http = httpOptions(fetcher);
+  let known: oauth.AuthorizationServer | undefined;
 
-  // Discovery once per isolate. A failed discovery is retried on the next login.
-  let server: Promise<oauth.AuthorizationServer> | undefined;
+  // Never share the promise between requests. Workers can drop the calls of a request whose caller
+  // went away, and then the promise never settles for the others either.
+  const discover = async (signal: AbortSignal): Promise<oauth.AuthorizationServer> => {
+    if (known === undefined) {
+      const response = await oauth.discoveryRequest(config.issuer, httpOptions(fetcher, signal));
 
-  const discover = (): Promise<oauth.AuthorizationServer> => {
-    server ??= oauth
-      .discoveryRequest(config.issuer, http)
-      .then((response) => oauth.processDiscoveryResponse(config.issuer, response))
-      .catch((error: Error) => {
-        server = undefined;
+      known = await oauth.processDiscoveryResponse(config.issuer, response);
+    }
 
-        throw error;
-      });
-
-    return server;
+    return known;
   };
 
   return {
@@ -101,8 +96,12 @@ const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
   };
 };
 
-const authorizationUrl = async (oidc: OidcClient, attempt: LoginAttempt): Promise<URL> => {
-  const as = await oidc.discover();
+const authorizationUrl = async (
+  oidc: OidcClient,
+  attempt: LoginAttempt,
+  signal: AbortSignal,
+): Promise<URL> => {
+  const as = await oidc.discover(signal);
   const url = new URL(as.authorization_endpoint ?? "");
 
   url.searchParams.set("response_type", "code");
@@ -126,10 +125,10 @@ const completeLogin = async (
   attempt: LoginAttempt,
   signal: AbortSignal,
 ): Promise<LoginOutcome> => {
-  const http = httpOptions(oidc.fetcher, [signal]);
+  const http = httpOptions(oidc.fetcher, signal);
 
   try {
-    const as = await oidc.discover();
+    const as = await oidc.discover(signal);
     const parameters = oauth.validateAuthResponse(as, oidc.client, callbackUrl, attempt.state);
 
     const response = await oauth.authorizationCodeGrantRequest(
@@ -170,7 +169,7 @@ export const oidcProvider = (
   const oidc = createOidcClient(config, fetcher);
 
   return {
-    authorizationUrl: (attempt) => authorizationUrl(oidc, attempt),
+    authorizationUrl: (attempt, signal) => authorizationUrl(oidc, attempt, signal),
     completeLogin: (callbackUrl, attempt, signal) =>
       completeLogin(oidc, callbackUrl, attempt, signal),
   };

@@ -352,19 +352,22 @@ describe("session cookie on the API", () => {
     expect(await finish("ana")).toBe("/one");
   });
 
-  it.each([["raj"], [undefined]])("leaves the session alone for a page of %s", async (user) => {
-    const { visit, signIn, jar } = browser();
+  it.each([["raj"], [undefined]])(
+    "leaves the session alone for a page of %s, and says so",
+    async (user) => {
+      const { visit, signIn, jar } = browser();
 
-    await signIn("ana");
+      await signIn("ana");
 
-    const before = jar.header();
-    const response = await visit("/auth/logout", signOutFrom(user));
+      const before = jar.header();
+      const response = await visit("/auth/logout", signOutFrom(user));
 
-    expect(response.headers.get("location")).toBe("/signin");
-    expect(response.headers.get("clear-site-data")).toBeNull();
-    expect(jar.header()).toBe(before);
-    expect((await visit("/api/v1/me")).status).toBe(200);
-  });
+      expect(response.headers.get("location")).toBe("/signin?error=session-changed");
+      expect(response.headers.get("clear-site-data")).toBeNull();
+      expect(jar.header()).toBe(before);
+      expect((await visit("/api/v1/me")).status).toBe(200);
+    },
+  );
 
   it("refuses a cross-site logout", async () => {
     const { visit, signIn } = browser();

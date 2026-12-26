@@ -11,7 +11,6 @@ import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
-import { rateLimit } from "./middleware/rate-limit.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
@@ -152,10 +151,6 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   if (signIn === null) {
     refuseSignedInActions(app);
   } else {
-    app.use(
-      "/auth/*",
-      rateLimit("auth", (env) => env.AUTH_LIMITER),
-    );
     app.route(
       "/auth",
       authRoutes((env) => signIn.identityProvider(signInEnv(env))),

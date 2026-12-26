@@ -69,6 +69,8 @@ vp exec cf hyperdrive edit <hyperdrive-id> --caching-disabled
 
 The second command matters. Caching is on by default and serves reads up to a minute old, sessions included.
 
+Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. If the host signs with its own authority, as Supabase does, upload that root certificate as the same page says, and add `--mtls-ca-certificate-id <id> --mtls-sslmode verify-full` to the first command.
+
 In `database/postgres/binding.ts`, set the ID, and set `placement` to the region of the database.
 
 <!-- end -->
@@ -96,6 +98,10 @@ Register a web app with a client secret at any OpenID Connect provider:
 - Client authentication: `client_secret_basic`
 
 In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
+
+**Every access token for that audience gets the full access of its user.** The API does not look at the scope or at the client of a token. So let the provider issue tokens for this audience only to clients that you fully trust.
+
+To change the provider later, or when a person leaves, read `docs/accounts.md`.
 
 ### A check against bots
 
@@ -212,7 +218,7 @@ The next push to `main` checks, migrates and deploys. To stop deploys, set it to
 
 The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
 
-`HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. The log line of the request does:
+`HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. Each instance keeps its last answer, `ready` for at most five seconds and `not ready` for at most one. The log line of the request does:
 
 - `database`: `schema-behind` when the newest migration of this release did not run on the database that the app uses, `unsafe-role` when its role can do too much, `unreachable` when there is no answer within 3 seconds.
 - `settings`: the name of each setting that is empty or wrong. `APP_ORIGIN` must be an `https` origin with nothing after it.

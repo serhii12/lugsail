@@ -2,6 +2,7 @@
 import { Context, type Effect, type Option, Schema } from "effect";
 
 import { UserId } from "../../foundation/ids.ts";
+import { action, noInput } from "../action/action.ts";
 
 export { UserId };
 
@@ -58,6 +59,17 @@ export interface Browser {
   readonly ids: ReadonlyArray<string>;
 }
 
+export const actions = {
+  signOutEverywhere: action({
+    name: "sign_out_everywhere",
+    does: "End every browser session of the caller, this one too, while access tokens stay valid until they expire.",
+    allowed: "signed-in",
+    input: noInput,
+    output: Schema.Null,
+    refuses: [],
+  }),
+};
+
 export interface AuthContract {
   readonly beginLogin: (returnTo: string) => Effect.Effect<LoginAttempt>;
   // Works once for each attempt.
@@ -69,6 +81,8 @@ export interface AuthContract {
   readonly resolveSession: (token: string) => Effect.Effect<Option.Option<Principal>>;
   // Ends every session that this browser ever got, also one whose cookie it lost.
   readonly endSessions: (browser: Browser) => Effect.Effect<void>;
+  // Ends every session of this user, in every browser.
+  readonly endAllSessionsOf: (userId: UserId) => Effect.Effect<void>;
 }
 
 export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
@@ -92,6 +106,7 @@ export interface SessionStoreContract {
   // Records a use. An earlier time than the saved one changes nothing.
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
   readonly removeAll: (browser: BrowserHashes) => Effect.Effect<void>;
+  readonly removeAllOf: (userId: UserId) => Effect.Effect<void>;
   // Removes the session only if nobody used it after `lastSeenAt`.
   readonly removeUnused: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
 }

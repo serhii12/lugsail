@@ -59,7 +59,7 @@ const logins = (
 
 const sessions = (
   store: SessionStoreContract,
-): Pick<AuthContract, "startSession" | "resolveSession" | "endSessions"> => ({
+): Pick<AuthContract, "startSession" | "resolveSession" | "endSessions" | "endAllSessionsOf"> => ({
   startSession: Effect.fn("auth.startSession")(function* (principal, browser) {
     const now = yield* Clock.currentTimeMillis;
     const token = randomToken();
@@ -101,6 +101,8 @@ const sessions = (
   endSessions: Effect.fn("auth.endSessions")(function* (browser) {
     yield* store.removeAll(yield* hashesOf(browser));
   }),
+
+  endAllSessionsOf: Effect.fn("auth.endAllSessionsOf")(store.removeAllOf),
 });
 
 export const authLayer: Layer.Layer<Auth, never, SessionStore> = Layer.effect(Auth)(

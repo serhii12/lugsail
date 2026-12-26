@@ -69,7 +69,10 @@ const removeAll = (db: D1Database, { sessionHash, idHashes }: BrowserHashes) =>
 // Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "removeAll" | "removeUnused"> => ({
+): Pick<
+  SessionStoreContract,
+  "insert" | "find" | "touch" | "removeAll" | "removeAllOf" | "removeUnused"
+> => ({
   insert: (session, browser) =>
     Effect.promise(() =>
       db.batch([
@@ -113,6 +116,11 @@ const sessions = (
       Effect.asVoid,
       Effect.withSpan("d1.sessions.remove_all"),
     ),
+
+  removeAllOf: (userId) =>
+    Effect.promise(() =>
+      db.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(userId).run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove_all_of")),
 
   removeUnused: (idHash, lastSeenAt) =>
     Effect.promise(() =>

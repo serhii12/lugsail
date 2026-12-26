@@ -53,6 +53,24 @@ const jumpAt = (path: string) => (called: string) => {
   return Promise.resolve();
 };
 
+// Workers can drop the calls of a request whose caller went away. Its promises then never settle.
+it("starts a sign-in while an earlier one waits for the provider for ever, and asks once more", async () => {
+  let asked = 0;
+
+  const { visit } = browser((path) => {
+    asked += path === "/.well-known/openid-configuration" ? 1 : 0;
+
+    return asked === 1 ? new Promise(() => {}) : Promise.resolve();
+  });
+
+  void visit("/auth/login");
+  await vi.waitFor(() => expect(asked).toBe(1));
+
+  expect((await visit("/auth/login")).status).toBe(302);
+  expect((await visit("/auth/login")).status).toBe(302);
+  expect(asked).toBe(2);
+}, 2_000);
+
 describe("the request deadline", () => {
   it("leaves time before another request may take over a claim", () => {
     expect(LONGEST_REQUEST_MS).toBeLessThan(CLAIM_LAPSE_MS);
@@ -78,11 +96,14 @@ describe("the request deadline", () => {
     },
   );
 
-  it("answers at 15 seconds when the provider hangs, and cancels the call", async () => {
+  it.each([
+    ["/.well-known/openid-configuration", "a sign-in starts"],
+    ["/token", "a sign-in comes back"],
+  ])("answers at 15 seconds when %s hangs as %s, and cancels the call", async (hanging, when) => {
     const called = Promise.withResolvers<AbortSignal | undefined>();
 
     const { visit, callbackPath } = browser((path, signal) => {
-      if (path !== "/token") {
+      if (path !== hanging) {
         return Promise.resolve();
       }
 
@@ -91,7 +112,7 @@ describe("the request deadline", () => {
       return new Promise(() => {});
     });
 
-    const path = await callbackPath();
+    const path = when === "a sign-in starts" ? "/auth/login" : await callbackPath();
 
     vi.useFakeTimers();
 

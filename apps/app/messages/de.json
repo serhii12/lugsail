@@ -18,7 +18,9 @@
     "hint": "Verwenden Sie Ihr Firmenkonto, um fortzufahren.",
     "continue": "Weiter zur Anmeldung",
     "expired": "Die Anmeldung hat zu lange gedauert. Bitte versuchen Sie es noch einmal.",
-    "failed": "Wir konnten Sie nicht anmelden. Bitte versuchen Sie es noch einmal."
+    "failed": "Wir konnten Sie nicht anmelden. Bitte versuchen Sie es noch einmal.",
+    "session-changed": "In diesem Browser ist noch ein Konto angemeldet, weil sich hier nach dem Öffnen der Seite jemand mit einem anderen Konto angemeldet hat. Öffnen Sie die App und melden Sie sich dort ab.",
+    "openApp": "App öffnen"
   },
   "home": {
     "title": "Startseite",
