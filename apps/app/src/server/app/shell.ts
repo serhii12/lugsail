@@ -10,7 +10,7 @@ import type { BotCheck } from "./bot-check.ts";
 import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
-import { middleware } from "./middleware/known.ts";
+import { isMiddleware, middleware } from "./middleware/known.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
@@ -49,6 +49,18 @@ const refuseSignedInActions = (app: Hono<AppEnv>): void => {
     throw new Error(
       `Sign-in is off, but these actions need someone signed in: ${names.join(", ")}. Set SIGN_IN in settings.ts, or allow anyone.`,
     );
+  }
+};
+
+// The ID in the address of such a page is all that it takes to read it. Cloudflare's traces keep the
+// path of each request, and `redactQueryString` in cloudflare.config.ts keeps out only the query.
+const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
+  for (const route of pages.routes) {
+    if (!isMiddleware(route) && /[:*]/u.test(route.path)) {
+      throw new Error(
+        `The page ${route.path} takes a value from its path, which the traces keep. Take it from the query string: get("/", serve(action, { query: { id: "id" } })).`,
+      );
+    }
   }
 };
 
@@ -133,6 +145,7 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   app.route("/api", api);
 
   if (pages !== undefined) {
+    refuseSecretsInPath(pages);
     app.route("/", pages);
   }
 

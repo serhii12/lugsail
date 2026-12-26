@@ -1,9 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { SIGN_IN } from "../settings.ts";
 import { SESSION } from "../test/support/cookies.ts";
 
-const RESULT = `/__e2e/r/${"result".padEnd(43, "-")}`;
+const RESULT = `/__e2e/r?id=${"result".padEnd(43, "-")}`;
 
 const PAGES = [
   ["/", "en"],
@@ -29,6 +29,14 @@ const complaintsOf = (page: Page) => {
   page.on("pageerror", (error) => complaints.push(error.message));
 
   return complaints;
+};
+
+// A real session: the fake IdP approves at once. With sign-in off there is none.
+const signIn = async (context: BrowserContext) => {
+  if (SIGN_IN !== null) {
+    await context.request.get("/auth/login");
+    expect((await context.cookies()).map(({ name }) => name)).toContain(SESSION);
+  }
 };
 
 for (const [colorScheme, background] of [
@@ -65,9 +73,7 @@ test("runs one small script, which reports the page and a click with no cookie",
   page,
   context,
 }) => {
-  await context.addCookies([
-    { name: SESSION, value: "any", domain: "localhost", path: "/", secure: true },
-  ]);
+  await signIn(context);
 
   const complaints = complaintsOf(page);
   const scripts: string[] = [];
@@ -91,9 +97,9 @@ test("runs one small script, which reports the page and a click with no cookie",
   };
 
   await visit("/blog/paper", "/blog/paper");
+  expect(await page.evaluate(() => "injected" in window)).toBe(false);
   await visit(RESULT, "result");
   expect(scripts).toHaveLength(2);
-  expect(await page.evaluate(() => "injected" in window)).toBe(false);
 
   if (SIGN_IN !== null) {
     await Promise.all([reported(), page.goto("/")]);
@@ -104,22 +110,47 @@ test("runs one small script, which reports the page and a click with no cookie",
     ]);
 
     expect(click.postDataJSON()).toEqual({ name: "app_opened", page: "/" });
-    await expect(page).toHaveURL(/\/signin/u);
+    await expect(page).toHaveURL("/home");
   }
 
   expect(complaints.filter((text) => !text.includes("status of 401"))).toEqual([]);
 });
 
-test("sends the same page with and without a session", async ({ request }) => {
+test("sends the same page with and without a session", async ({ request, context }) => {
+  test.skip(SIGN_IN === null, "Sign-in is off");
+  await signIn(context);
+  expect((await context.request.get("/api/v1/me")).status()).toBe(200);
+  expect((await request.get("/api/v1/me")).status()).toBe(401);
+
   const compare = async ([address]: (typeof PAGES)[number]) => {
     const plain = await request.get(address);
-    const signedIn = await request.get(address, { headers: { cookie: `${SESSION}=any` } });
+    const signedIn = await context.request.get(address);
 
+    expect(signedIn.status()).toBe(200);
     expect(await signedIn.text()).toBe(await plain.text());
     expect(signedIn.headers()["set-cookie"]).toBeUndefined();
   };
 
   await Promise.all(PAGES.map(compare));
+});
+
+test("leads each other way to write an address to the one of the page", async ({ request }) => {
+  const ways = ["/es?from=mail", "/es/index.html", "/blog/paper/", "/blog/paper.html"];
+
+  const places = await Promise.all(
+    ways.map(async (way) => {
+      const response = await request.get(way, { maxRedirects: 0 });
+
+      return [response.status(), response.headers()["location"]];
+    }),
+  );
+
+  expect(places).toEqual([
+    [307, "/es/?from=mail"],
+    [307, "/es/"],
+    [307, "/blog/paper"],
+    [307, "/blog/paper"],
+  ]);
 });
 
 for (const [address, language] of [

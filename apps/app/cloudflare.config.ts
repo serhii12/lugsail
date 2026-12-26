@@ -9,7 +9,7 @@ import type { Mode } from "./database/adapter.ts";
 import { BOT_CHECK, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
 
 // Paths that reach the Worker. Everything else is a static file. Add the path of each page made
-// from data, such as "/r/*". /assets/* is here for its cache header (see shell.ts).
+// from data, such as "/r" for /r?id=<id>. /assets/* is here for its cache header (see shell.ts).
 const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
@@ -103,6 +103,8 @@ export default defineConfig(({ mode }) => {
       // Lower headSamplingRate when the volume makes that cost matter.
       observability: {
         enabled: true,
+        // Traces keep the path of a request. The ID of a shared page is in the query string, so
+        // this line keeps it out. deploy:check asks for it.
         redactQueryString: true,
         logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo("logs") },
         traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo("traces") },

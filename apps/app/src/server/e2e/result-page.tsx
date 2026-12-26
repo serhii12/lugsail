@@ -30,9 +30,9 @@ const { showResult } = implement(actions, {
 });
 
 export const resultPages = pagesAt("/__e2e/r").get(
-  "/:id",
+  "/",
   serve(showResult, {
-    path: { id: "id" },
+    query: { id: "id" },
     respond: (c, { title, summary }) =>
       showPage(c, {
         name: "result",

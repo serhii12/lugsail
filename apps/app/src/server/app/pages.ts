@@ -39,8 +39,9 @@ const asPage = middleware(async (c, next) => {
   c.res = response;
 });
 
-// The place for pages made from data, such as /r. Give each one a `get` route that runs a public
-// action with `serve`, and answer with `showPage`. It reads no cookie, and the limit counts by IP.
+// The place for a page made from data, such as /r?id=<id>. Give it a `get("/")` that runs a public
+// action with `serve`, takes the ID with `query`, and answers with `showPage`. The start-up refuses an
+// ID in the path. The page reads no cookie, and the limit counts by IP.
 export const pagesAt = (path: `/${string}`) =>
   new Hono<AppEnv>()
     .basePath(path)

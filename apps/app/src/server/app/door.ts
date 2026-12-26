@@ -64,27 +64,41 @@ interface Use<A extends Action, P extends Path<A>, B extends Answer> {
   readonly respond: (c: Context<AppEnv>, output: A["output"]["Encoded"]) => B;
 }
 
+// For each input field that comes from the query string, its name there. Other names are ignored.
+interface FromQuery<A extends Action> {
+  readonly query?: Path<A>;
+}
+
 const namesIn = (path: Readonly<Record<string, string | undefined>> = {}) =>
   new Map(Object.entries(path).map(([field, name = field]) => [field, name] as const));
+
+// A name that is sent twice has no one value, so no log or proxy can read another than the action.
+const onlyValueOf = (c: Context<AppEnv>, name: string): string | null => {
+  const [value = null, ...more] = c.req.queries(name) ?? [];
+
+  return more.length === 0 ? value : null;
+};
 
 const answer = <A extends Action, R extends Services, P extends Path<A>, B extends Answer>(
   c: Context<AppEnv>,
   ready: Ready<A, R>,
-  { path, respond }: Use<A, P, B>,
+  { path, query, respond }: Use<A, P, B> & FromQuery<A>,
   json: JsonObject,
 ) => {
   const call = callOf(c, ready.action);
   const address = new Map(Object.entries(c.req.param()));
   const fromPath = namesIn(path);
+  const fromQuery = namesIn(query);
 
   const input = Object.fromEntries([
     ...Object.entries(json),
     ...[...fromPath].map(([field, name]) => [field, address.get(name) ?? null] as const),
+    ...[...fromQuery].map(([field, name]) => [field, onlyValueOf(c, name)] as const),
   ]);
 
-  // A bad value in the path is an address that does not exist, the same as one that nobody uses.
-  const isBadPath = (issues: ReadonlyArray<Issue>): boolean =>
-    issues.some(({ field }) => fromPath.has(field));
+  // A bad value in the address is an address that does not exist, the same as one that nobody uses.
+  const isBadAddress = (issues: ReadonlyArray<Issue>): boolean =>
+    issues.some(({ field }) => fromPath.has(field) || fromQuery.has(field));
 
   c.set("holdsKey", call.idempotencyKey !== null);
   c.var.event.set("action", ready.action.name);
@@ -99,7 +113,7 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
             c.var.event.set("access_denied", code);
           }
 
-          return isBadPath(issues) ? refuse(c, "not-found") : refuse(c, code, issues);
+          return isBadAddress(issues) ? refuse(c, "not-found") : refuse(c, code, issues);
         }),
       ),
     ),
@@ -108,7 +122,8 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
 
 const NO_BODY: JsonObject = {};
 
-// A route that runs an action and reads no body.
+// A route that runs an action and reads no body. Take a secret, such as a PublicId, from `query`:
+// Cloudflare's traces keep the path of a request and drop its query string.
 export const serve = <
   A extends Action,
   R extends Services,
@@ -116,7 +131,7 @@ export const serve = <
   const P extends Path<A> = {},
 >(
   ready: Ready<A, R>,
-  use: Use<A, P, B>,
+  use: Use<A, P, B> & FromQuery<A>,
 ) => {
   const handler = async (c: Context<AppEnv>) => answer(c, ready, use, NO_BODY);
 

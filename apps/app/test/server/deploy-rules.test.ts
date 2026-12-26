@@ -30,6 +30,7 @@ const FINISHED = {
   workersDev: false,
   previewUrls: false,
   env: ENV,
+  observability: { redactQueryString: true },
 };
 
 const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
@@ -38,6 +39,12 @@ const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: s
 });
 
 describe("the production settings", () => {
+  it("keep the query string, which holds the ID of a shared page, out of traces and logs", () => {
+    const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
+
+    expect(settingProblems(worker).join("\n")).not.toContain("redactQueryString");
+  });
+
   it("pass when they are finished", () => {
     expect(settingProblems(FINISHED)).toEqual([]);
   });
@@ -48,6 +55,11 @@ describe("the production settings", () => {
     ["a domain with a path", { ...FINISHED, domains: ["harbor.dev/app"] }, "domains"],
     ["a public workers.dev address", { ...FINISHED, workersDev: true }, "workersDev"],
     ["public preview addresses", { ...FINISHED, previewUrls: true }, "previewUrls"],
+    [
+      "addresses that keep their query string in the traces",
+      { ...FINISHED, observability: { redactQueryString: false } },
+      "observability.redactQueryString",
+    ],
     [
       "the entry of the local modes",
       { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
@@ -137,7 +149,11 @@ describe("the sign-in provider", () => {
 const exporting = (traces?: ReadonlyArray<string>, logs?: ReadonlyArray<string>) =>
   settingProblems({
     ...FINISHED,
-    observability: { traces: { destinations: traces }, logs: { destinations: logs } },
+    observability: {
+      ...FINISHED.observability,
+      traces: { destinations: traces },
+      logs: { destinations: logs },
+    },
   });
 
 describe("the export of traces and logs", () => {

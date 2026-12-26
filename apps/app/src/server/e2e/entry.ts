@@ -83,7 +83,7 @@ export default {
       return workerText(url);
     }
 
-    if (url.pathname.startsWith("/__e2e/r/")) {
+    if (url.pathname === "/__e2e/r") {
       return pages.fetch(request, env, ctx);
     }
 
