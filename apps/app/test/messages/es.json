@@ -1,0 +1,29 @@
+{
+  "sample": {
+    "title": "Tu pedido",
+    "invites": "{name}, tienes {count, plural, one {# invitación} many {# de invitaciones} other {# invitaciones}}.",
+    "price": "Total: {price}",
+    "date": "Pagado el {date}",
+    "people": "Con {people}",
+    "email": "Correo electrónico",
+    "send": "Enviar"
+  },
+  "app": { "signOut": "Cerrar sesión" },
+  "signIn": {
+    "title": "Iniciar sesión",
+    "hint": "Usa tu cuenta de empresa para continuar.",
+    "continue": "Continuar para iniciar sesión",
+    "expired": "Se agotó el tiempo. Inténtalo de nuevo."
+  },
+  "home": { "title": "Inicio", "signedInAs": "Sesión iniciada como <user>{name}</user>" },
+  "notFound": { "title": "Página no encontrada", "goHome": "Ir a la página de inicio" },
+  "error": {
+    "title": "Algo salió mal",
+    "tryAgain": "Reintentar",
+    "reference": "Referencia: <code>{id}</code>"
+  },
+  "problem": { "rate-limited": "Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo." },
+  "field": {
+    "too-long": "Usa como máximo {max, plural, one {# carácter} many {# de caracteres} other {# caracteres}}."
+  }
+}

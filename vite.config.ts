@@ -11,7 +11,7 @@ const GENERATED = [
   "**/node_modules/**",
   "**/dist/**",
   "**/coverage/**",
-  "**/routeTree.gen.ts",
+  "**/*.gen.ts",
   "tools/oxlint/anti-slop/**",
 ];
 
@@ -180,6 +180,7 @@ export default defineConfig({
       "check:effect": { command: "vp run -r effect", dependsOn: ["check:types"] },
       "check:react": { command: "vp run -r doctor", dependsOn: ["check:types"] },
       "check:test": { command: "vp run -r test", dependsOn: ["check:types"] },
+      "check:messages": "node apps/app/scripts/messages.ts --check",
       "check:migrations": "node apps/app/scripts/check-migrations.ts",
       "check:knip": { command: "knip", dependsOn: ["check:types"] },
       "check:all": {
@@ -190,6 +191,7 @@ export default defineConfig({
           "check:effect",
           "check:react",
           "check:test",
+          "check:messages",
           "check:migrations",
           "check:knip",
         ],

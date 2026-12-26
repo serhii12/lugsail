@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import { defineRule, eslintCompatPlugin, type ESTree } from "vite-plus/lint/plugins";
 
 const FOUNDATION = "/src/server/foundation/";
+const LANGUAGE = "/src/language/";
 const BUSINESS = "/src/server/business/";
 
 const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
@@ -23,6 +24,13 @@ interface Import {
 const leavesFoundation = ({ importer, source, target }: Import): boolean =>
   importer.includes(FOUNDATION) && /^[./#]/u.test(source) && !target.includes(FOUNDATION);
 
+// The browser and the Worker both load it, so server code here would reach the browser.
+const leavesLanguage = ({ importer, source, target }: Import): boolean =>
+  importer.includes(LANGUAGE) &&
+  /^[./#]/u.test(source) &&
+  !target.includes(LANGUAGE) &&
+  !target.endsWith(".json");
+
 const bringsHttpToBusiness = ({ importer, source, target }: Import): boolean =>
   importer.includes(BUSINESS) && (HTTP_PATH.test(target) || HTTP_PACKAGE.test(source));
 
@@ -36,6 +44,7 @@ const reachesPrivateCode = ({ importer, target }: Import): boolean => {
 
 const CHECKS = [
   ["foundation", leavesFoundation],
+  ["language", leavesLanguage],
   ["http", bringsHttpToBusiness],
   ["private", reachesPrivateCode],
 ] as const;
@@ -53,6 +62,7 @@ const imports = defineRule({
     docs: { description: "Keep the server layers apart." },
     messages: {
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
+      language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
       private:

@@ -21,6 +21,7 @@
     "e2e": "playwright test",
     "routes": "tsr generate",
     "map": "node scripts/system-map.ts",
+    "messages": "node scripts/messages.ts",
     "budget": "node scripts/bundle-budget.ts"
   },
   "dependencies": {
@@ -35,12 +36,14 @@
     "oauth4webapi": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "use-intl": "catalog:",
     "web-vitals": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "catalog:",
     "@cloudflare/vite-plugin": "catalog:",
     "@effect/tsgo": "catalog:",
+    "@formatjs/icu-messageformat-parser": "catalog:",
     "@playwright/test": "catalog:",
     "@rolldown/plugin-babel": "catalog:",
     "@stylexjs/unplugin": "catalog:",

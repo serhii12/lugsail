@@ -1,0 +1,11 @@
+{
+  "sample": {
+    "title": "Your order",
+    "invites": "{name}, you have {count, plural, one {# invitation} other {# invitations}}.",
+    "price": "Total: {price}",
+    "date": "Paid on {date}",
+    "people": "With {people}",
+    "email": "Email",
+    "send": "Send"
+  }
+}

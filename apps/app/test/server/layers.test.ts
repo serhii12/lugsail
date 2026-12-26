@@ -19,6 +19,7 @@ const refused = (messageId: string, path: string, code: string) => ({
 });
 
 const FOUNDATION = "src/server/foundation/x.ts";
+const LANGUAGE = "src/language/x.ts";
 const FEATURE = "src/server/business/auth/internal/service.ts";
 
 new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
@@ -26,6 +27,9 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from(FOUNDATION, 'import { a } from "./crypto.ts";'),
     from(FOUNDATION, 'import { Effect } from "effect";'),
     from(FEATURE, 'import { a } from "../../../foundation/crypto.ts";'),
+    from(LANGUAGE, 'import { a } from "./format.ts";'),
+    from(LANGUAGE, 'import { a } from "use-intl/core";'),
+    from(LANGUAGE, 'const a = import("../../messages/en.json");'),
     from(FEATURE, 'import { a } from "./stores/memory.ts";'),
     from(
       "database/any/composition.ts",
@@ -43,6 +47,8 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused("foundation", FOUNDATION, 'const a = import("./../app/app.ts");'),
     refused("foundation", FOUNDATION, 'type A = import("../app/env.ts").AppEnv;'),
     refused("foundation", FOUNDATION, 'import { a } from "#database/composition";'),
+    refused("language", LANGUAGE, 'import { a } from "../server/foundation/ids.ts";'),
+    refused("language", LANGUAGE, 'import { a } from "../client/api.ts";'),
     // Backticks hide the path from every import rule, also from the ones for the client.
     refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
     refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),

@@ -57,10 +57,13 @@ catalog:
   "@babel/core": 8.1.9
   babel-plugin-react-compiler: 1.0.0
   web-vitals: 6.2.3
+  use-intl: 4.16.2
   # Client tests
   "@playwright/test": 1.66.1
   happy-dom: 21.0.4
   react-doctor: 0.9.23
+  # Checks the message files. It never reaches the browser or the Worker.
+  "@formatjs/icu-messageformat-parser": 3.5.23
 
 # Every plugin loads the Vite copy that Vite+ ships.
 overrides:
