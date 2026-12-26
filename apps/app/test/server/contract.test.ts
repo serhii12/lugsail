@@ -17,7 +17,7 @@ import { servedBy } from "../../src/server/app/door.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { SESSION } from "../support/cookies.ts";
-import { routeProblems } from "../support/route-inventory.ts";
+import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
 // The only routes a caller may reach with no credentials. A new public route must be added
@@ -92,12 +92,10 @@ describe("route inventory", () => {
   });
 
   // The codes of an action are plain strings, so no type asks for their text.
-  it("has a text in messages/en.json for every code of an action", async () => {
+  it("has a plain text in messages/en.json for every code of an action", async () => {
     await loadFeatures();
 
-    const codes = [...declaredActions()].flatMap(({ refuses }) => refuses);
-
-    expect(codes.filter((code) => !Object.hasOwn(en.problem, code))).toEqual([]);
+    expect(codesWithoutText(declaredActions(), en.problem)).toEqual([]);
   });
 });
 

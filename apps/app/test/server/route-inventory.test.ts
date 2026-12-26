@@ -6,7 +6,7 @@ import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { type Action, action, noInput } from "../../src/server/business/action/action.ts";
 import { actions, boardsApp, createBoards } from "../support/boards.ts";
-import { routeProblems } from "../support/route-inventory.ts";
+import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import { testDependencies } from "../support/server.ts";
 
 const PLAIN = new Set([
@@ -87,4 +87,14 @@ describe("the check that routes and actions match", () => {
       problemsWith(nothing, boards, new Set([...PLAIN, "GET /old", "GET /api/v1/boards"])),
     ).toEqual(["GET /api/v1/boards runs an action, so it is not plain", "GET /old does not exist"]);
   });
+});
+
+it("finds an action code whose text is missing, a group or waits for a value", () => {
+  const texts = { fine: "Taken.", group: { a: "Taken." }, open: "{name} is taken." };
+
+  expect(codesWithoutText([{ refuses: ["fine", "group", "open", "constructor"] }], texts)).toEqual([
+    "group",
+    "open",
+    "constructor",
+  ]);
 });

@@ -34,7 +34,7 @@ describe("the generated catalogs", () => {
   it("refuse a repeated key, because JSON.parse drops the first text in silence", () => {
     put(
       "messages/en.json",
-      '{ "a": "{ \\"b\\": }", "g": { "a": "x", "b": "x" }, "g": { "a": "x" } }',
+      '{ "a": "{ \\"b\\": }", "g": { "a": "x", "b": "x" }, "\\u0067": { "a": "x" } }',
     );
 
     expect(() => updateCatalogs(app)).toThrow('has "g" twice');
