@@ -3,8 +3,6 @@
 // Secrets are declared here and set with `cf workers secrets update`. Values never live in Git.
 import { bindings, defineConfig } from "cf/config";
 
-import * as entrypoint from "./src/server/index.ts" with { type: "cf-worker" };
-
 // Paths that reach the Worker. Everything else is a static asset.
 // /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
 // the SPA's index.html (see app.ts).
@@ -41,8 +39,9 @@ export default defineConfig(({ mode }) => {
     worker: {
       name: settings.name,
       compatibilityDate: "2026-12-17",
-      // The e2e entry is given by path, so its types stay out of the Env inference.
-      entrypoint: e2e ? "./src/server/e2e/entry.ts" : entrypoint,
+      // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
+      // With an import that cycle leaves Env empty, depending on the order tsc checks files.
+      entrypoint: e2e ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
       // The client build is served as static assets, before the Worker runs. Unknown paths get
       // index.html, so client routes work on reload. Only /api and /auth reach the Worker.
       // Page headers (CSP) live in public/_headers. Cloudflare does not apply that file to

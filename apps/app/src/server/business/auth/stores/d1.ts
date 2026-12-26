@@ -22,10 +22,10 @@ const loginAttempts = (
   db: D1Database,
 ): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
   // Expired attempts are removed in the same batch, so the table stays small.
-  saveAttempt: (attempt) =>
+  saveAttempt: (attempt, now) =>
     Effect.promise(() =>
       db.batch([
-        db.prepare("DELETE FROM login_attempts WHERE expires_at < ?1").bind(Date.now()),
+        db.prepare("DELETE FROM login_attempts WHERE expires_at < ?1").bind(now),
         db
           .prepare(
             `INSERT INTO login_attempts (state, nonce, code_verifier, return_to, expires_at)
@@ -61,15 +61,17 @@ const loginAttempts = (
 const sessions = (
   db: D1Database,
 ): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
-  insert: (session) =>
+  insert: (session, replacesIdHash) =>
     Effect.promise(() =>
-      db
-        .prepare(
-          `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+      db.batch([
+        db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(replacesIdHash),
+        db
+          .prepare(
+            `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
              VALUES (?1, ?2, ?3, ?4)`,
-        )
-        .bind(session.idHash, session.userId, session.createdAt, session.lastSeenAt)
-        .run(),
+          )
+          .bind(session.idHash, session.userId, session.createdAt, session.lastSeenAt),
+      ]),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.insert")),
 
   find: (idHash) =>

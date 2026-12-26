@@ -37,5 +37,7 @@ export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
 };
 
 // Open redirect defense: only a path on this origin. "//evil.com" and "/\\evil.com" fail.
+// A control character would make the Location header invalid, after the session has started.
+// The client has the same pattern in routes/signin.tsx.
 export const safeReturnTo = (raw: string | undefined): string =>
-  raw !== undefined && raw.length <= 512 && /^\/(?![/\\])[^\s\\]*$/u.test(raw) ? raw : "/";
+  raw !== undefined && raw.length <= 512 && /^\/(?![/\\])[^\s\p{Cc}\\]*$/u.test(raw) ? raw : "/";

@@ -15,6 +15,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { ApplyGlobalResponse } from "hono/client";
 import { secureHeaders } from "hono/secure-headers";
 
+import { summarizeFailure } from "../foundation/failure.ts";
 import type { AppEnv } from "./env.ts";
 import { authenticate, type KeyResolver } from "./middleware/authenticate.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
@@ -73,28 +74,6 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
 
   app.use(wideEvent());
 
-  // A missing hashed file must be a 404. The SPA fallback would answer with index.html, and a
-  // tab still open from the last deploy would then run HTML as a script. Registered before
-  // the no-store middleware.
-  //
-  // Cloudflare does not apply _headers rules to responses from Worker code. This route runs
-  // in the Worker (runWorkerFirst), so it sets the asset headers itself.
-  app.get("/assets/*", async (c) => {
-    const asset = await c.env.ASSETS.fetch(c.req.raw);
-
-    if (asset.headers.get("content-type")?.startsWith("text/html") === true) {
-      return problems.notFound(c);
-    }
-
-    const response = new Response(asset.body, asset);
-
-    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
-    response.headers.set("X-Content-Type-Options", "nosniff");
-    response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
-
-    return response;
-  });
-
   // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
   // policy lives in public/_headers.
   app.use(
@@ -106,7 +85,28 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
   );
   app.use(async (c, next) => {
     await next();
-    c.header("Cache-Control", "no-store");
+
+    if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "no-store");
+    }
+  });
+
+  // The SPA fallback answers a missing hashed file with index.html. A tab still open from the
+  // last deploy would then run HTML as a script, so that answer becomes a 404.
+  app.get("/assets/*", async (c) => {
+    const asset = await c.env.ASSETS.fetch(c.req.raw);
+
+    if (asset.headers.get("content-type")?.startsWith("text/html") === true) {
+      return problems.notFound(c);
+    }
+
+    const response = new Response(asset.body, asset);
+
+    if (asset.status === 200) {
+      response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+    }
+
+    return response;
   });
   app.use(
     bodyLimit({
@@ -131,11 +131,11 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
 
   app.notFound((c) => problems.notFound(c));
   app.onError((error, c) => {
-    // The error goes on the request's wide event: one log line per request, with the
-    // request ID. The client never sees the detail.
-    c.var.event.set("error_type", "internal");
-    c.var.event.set("error_name", error.name);
-    c.var.event.set("error_message", error.message.slice(0, 500));
+    const failure = summarizeFailure(error);
+
+    c.var.event.set("error_name", failure.name);
+    c.var.event.set("error_code", failure.code);
+    c.var.event.set("error_stack", failure.stack);
 
     return problems.internal(c);
   });

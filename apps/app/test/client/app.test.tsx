@@ -32,6 +32,16 @@ describe("signed out", () => {
     expect(router.state.location.search).toEqual({ returnTo: "/home" });
   });
 
+  it.each(["/home%00evil", "//evil.example"])("drops the unsafe return path %s", async (path) => {
+    const { container } = await open(`/signin?returnTo=${path}`, null);
+
+    await eventually(() =>
+      expect(container.querySelector("a")?.getAttribute("href")).toBe(
+        "/auth/login?returnTo=%2Fhome",
+      ),
+    );
+  });
+
   it("shows why the last sign-in failed", async () => {
     const { container } = await open("/signin?error=expired", null);
 

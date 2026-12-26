@@ -1,16 +1,22 @@
 // The app in a real browser. Every test also fails on any console error or CSP violation,
 // so the strict CSP (no inline script or style, Trusted Types) is proven on every page.
-import { expect, type Page, test } from "@playwright/test";
+import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
 const problems = new Map<Page, string[]>();
+
+// Chrome logs every failed response as a console error. This one is expected: the client asks
+// who is signed in before anyone is.
+const isSignedOutAnswer = (message: ConsoleMessage): boolean =>
+  message.text().includes("the server responded with a status of 401") &&
+  new URL(message.location().url).pathname === "/api/v1/me";
 
 test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
 
   problems.set(page, seen);
   page.on("console", (message) => {
-    if (message.type() === "error") {
-      seen.push(message.text());
+    if (message.type() === "error" && !isSignedOutAnswer(message)) {
+      seen.push(`${message.text()} ${message.location().url}`);
     }
   });
   page.on("pageerror", (error) => seen.push(error.message));
@@ -22,13 +28,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(({ page }) => {
-  // Chrome logs every 4xx response. The tests expect some (401 before sign-in) and
-  // assert on them directly. CSP violations and script errors still fail here.
-  const unexpected = (problems.get(page) ?? []).filter(
-    (text) => !text.startsWith("Failed to load resource: the server responded with a status of 4"),
-  );
-
-  expect(unexpected).toEqual([]);
+  expect(problems.get(page)).toEqual([]);
 });
 
 const signIn = async (page: Page, path = "/home") => {
@@ -37,6 +37,19 @@ const signIn = async (page: Page, path = "/home") => {
   await page.getByRole("link", { name: "Continue to sign in" }).click();
   await expect(page).toHaveURL(path);
 };
+
+for (const path of ["/", "/signin", "/a/deep/link"]) {
+  test(`sends the strict policy with the HTML at ${path}`, async ({ request }) => {
+    const headers = (await request.get(path)).headers();
+
+    expect(headers["content-type"]).toContain("text/html");
+    expect(headers["content-security-policy"]).toContain(
+      "default-src 'self'; script-src 'self'; style-src 'self';",
+    );
+    expect(headers["content-security-policy"]).toContain("require-trusted-types-for 'script'");
+    expect(headers["content-security-policy"]).not.toMatch(/unsafe-|\*/u);
+  });
+}
 
 test("signs in through the IdP and returns to the page it started on", async ({ page }) => {
   await signIn(page);

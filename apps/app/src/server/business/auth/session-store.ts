@@ -26,10 +26,12 @@ export const LoginAttempt = Schema.Struct({
 export type LoginAttempt = typeof LoginAttempt.Type;
 
 export interface SessionStoreContract {
-  readonly saveAttempt: (attempt: LoginAttempt) => Effect.Effect<void>;
+  // Also removes the attempts that expired before `now`.
+  readonly saveAttempt: (attempt: LoginAttempt, now: number) => Effect.Effect<void>;
   // Removes the attempt and returns it. A second call with the same state finds nothing.
   readonly takeAttempt: (state: string) => Effect.Effect<Option.Option<LoginAttempt>>;
-  readonly insert: (session: SessionRecord) => Effect.Effect<void>;
+  // Removes the session it replaces in the same step.
+  readonly insert: (session: SessionRecord, replacesIdHash: string | null) => Effect.Effect<void>;
   readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
   readonly remove: (idHash: string) => Effect.Effect<void>;

@@ -36,5 +36,7 @@ export const runEffect = async <A>(
     return exit.value;
   }
 
-  throw new UntrustedFailure(Cause.pretty(exit.cause));
+  const defect = Cause.squash(exit.cause);
+
+  throw defect instanceof Error ? defect : new UntrustedFailure("The program failed");
 };

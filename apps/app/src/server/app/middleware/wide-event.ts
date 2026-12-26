@@ -25,7 +25,6 @@ export const wideEvent = (): MiddlewareHandler<AppEnv> => async (c, next) => {
   const event = createWideEvent({
     request_id: requestId,
     method: c.req.method,
-    path: c.req.path,
     version: c.env.VERSION.id,
     trace_id: traceIdOf(c.req.header("traceparent")),
   });

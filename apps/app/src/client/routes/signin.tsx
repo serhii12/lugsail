@@ -9,8 +9,8 @@ import { Alert, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 type SignInError = "expired" | "failed";
 
 interface SignInSearch {
-  error?: SignInError;
-  returnTo?: string;
+  error?: SignInError | undefined;
+  returnTo?: string | undefined;
 }
 
 const MESSAGES: Readonly<Record<SignInError, string>> = {
@@ -19,26 +19,15 @@ const MESSAGES: Readonly<Record<SignInError, string>> = {
 };
 
 // Only a path on this site. The server checks again before it redirects.
-const SAFE_PATH = /^\/(?![/\\])[^\s\\]*$/u;
+const SAFE_PATH = /^\/(?![/\\])[^\s\p{Cc}\\]*$/u;
 
-const parseSearch = (search: Readonly<Record<string, string | undefined>>): SignInSearch => {
-  const error =
-    search["error"] === "expired" || search["error"] === "failed" ? search["error"] : undefined;
-
-  const returnTo = SAFE_PATH.test(search["returnTo"] ?? "") ? search["returnTo"] : undefined;
-
-  const parsed: SignInSearch = {};
-
-  if (error !== undefined) {
-    parsed.error = error;
-  }
-
-  if (returnTo !== undefined) {
-    parsed.returnTo = returnTo;
-  }
-
-  return parsed;
-};
+// The router merges this over the raw search, so a refused value must be set to undefined. A
+// key that is left out keeps its raw value.
+const parseSearch = (search: Readonly<Record<string, string | undefined>>): SignInSearch => ({
+  error:
+    search["error"] === "expired" || search["error"] === "failed" ? search["error"] : undefined,
+  returnTo: SAFE_PATH.test(search["returnTo"] ?? "") ? search["returnTo"] : undefined,
+});
 
 const SignIn = () => {
   const { error, returnTo = "/home" } = Route.useSearch();

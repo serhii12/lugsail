@@ -37,4 +37,10 @@ describe("the route field of the wide event", () => {
   it("is null when only middleware matched, never a middleware pattern", async () => {
     expect(await eventOf("/nothing-here")).toMatchObject({ route: null, status: 404 });
   });
+
+  it("never carries the raw path, which can hold a token or an email", async () => {
+    const event = await eventOf("/api/reset/secret-token-123?email=ana@example.com");
+
+    expect(JSON.stringify(event)).not.toMatch(/secret-token-123|ana@example\.com/u);
+  });
 });

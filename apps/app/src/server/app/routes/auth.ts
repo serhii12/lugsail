@@ -89,7 +89,11 @@ export const authRoutes = (
         return signInFailed(c, outcome.reason);
       }
 
-      const token = await runEffect(c, layers, startSession(outcome.principal));
+      const token = await runEffect(
+        c,
+        layers,
+        startSession(outcome.principal, getCookie(c, SESSION_COOKIE, "host")),
+      );
 
       setCookie(c, SESSION_COOKIE, token, cookieOptions(seconds(SESSION_POLICY.absoluteTimeout)));
       c.var.event.set("user_id", outcome.principal.userId);

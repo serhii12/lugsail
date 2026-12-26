@@ -17,23 +17,6 @@ const GENERATED = [
 
 const BROWSER_GLOBAL = "Browser global. The server runs in a Worker.";
 
-// Import fences. A later override replaces the options of an earlier one, so each layer
-// lists every fence that applies to it.
-const NO_STORES = {
-  group: ["**/stores/**"],
-  message: "Only app/run-effect.ts, the e2e entry and tests pick a store. Fix: use the contract.",
-};
-
-const NO_HTTP = {
-  group: ["**/app/**", "**/api/**", "effect/http", "effect/http-api", "hono", "hono/*"],
-  message: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
-};
-
-const NO_PROJECT_CODE = {
-  regex: String.raw`^\.\./`,
-  message: "foundation/ imports nothing from the project. Fix: pass the value in.",
-};
-
 export default defineConfig({
   lint: {
     ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED],
@@ -44,6 +27,7 @@ export default defineConfig({
     jsPlugins: [
       { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
       { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
+      { name: "layers", specifier: "./tools/oxlint/layers/index.ts" },
     ],
     rules: {
       // Complexity limits.
@@ -68,6 +52,8 @@ export default defineConfig({
       "react/react-in-jsx-scope": "off",
       // Only the wide-event module writes logs. See the override below.
       "eslint/no-console": "error",
+
+      "layers/imports": "error",
 
       "oxc/no-accumulating-spread": "error",
       "anti-slop/no-array-filter-map": "error",
@@ -115,24 +101,6 @@ export default defineConfig({
         },
       },
       {
-        // Stores are wired in one place, so business code depends on the contract only.
-        files: ["**/src/server/**"],
-        rules: { "eslint/no-restricted-imports": ["error", { patterns: [NO_STORES] }] },
-      },
-      {
-        files: ["**/src/server/business/**"],
-        rules: { "eslint/no-restricted-imports": ["error", { patterns: [NO_HTTP, NO_STORES] }] },
-      },
-      {
-        files: ["**/src/server/foundation/**"],
-        rules: { "eslint/no-restricted-imports": ["error", { patterns: [NO_PROJECT_CODE] }] },
-      },
-      {
-        // The composition file and the e2e entry are the two places that pick stores.
-        files: ["**/src/server/app/run-effect.ts", "**/src/server/e2e/entry.ts"],
-        rules: { "eslint/no-restricted-imports": "off" },
-      },
-      {
         // The browser bundle may take types from the server, never server code.
         files: ["**/src/client/**"],
         rules: {
@@ -147,7 +115,6 @@ export default defineConfig({
                 { name: "jose", message: "Tokens never reach the browser." },
               ],
               patterns: [
-                NO_STORES,
                 {
                   group: ["**/server/**"],
                   allowTypeImports: true,
@@ -201,7 +168,7 @@ export default defineConfig({
       "check:tsc": { command: "vp run -r typecheck", dependsOn: ["check:types"] },
       "check:effect": { command: "vp run -r effect", dependsOn: ["check:types"] },
       "check:test": { command: "vp run -r test", dependsOn: ["check:types"] },
-      "check:migrations": "bash scripts/check-migrations.sh apps/app/migrations",
+      "check:migrations": "node apps/app/scripts/check-migrations.ts",
       "check:knip": { command: "knip", dependsOn: ["check:types"] },
       "check:all": {
         command: [],

@@ -70,6 +70,16 @@ describe("JSON bodies", () => {
     expect(await response.json()).toMatchObject({ errors: [{ field: "userId" }] });
   });
 
+  it.each([
+    ["route", "/invite/secret-token-123"],
+    ["navigationType", "ana@example.com"],
+  ])("refuses a free-text %s, because it would go to the log", async (field, value) => {
+    const response = await sendEvent(JSON.stringify({ ...VITAL, [field]: value }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ field }] });
+  });
+
   it("answers 400 for a body that is not JSON and 415 for another media type", async () => {
     expect((await sendEvent("{")).status).toBe(400);
     expect((await sendEvent("{}", "text/plain")).status).toBe(415);

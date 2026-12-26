@@ -1,11 +1,14 @@
+import { hc } from "hono/client";
+import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 // The browser's contract with the server: the typed Hono client against the real app.
 // Each test checks the runtime answer and, with expectTypeOf, the type the client sees.
 // If a route changes its input or output, these tests stop compiling.
-import { hc } from "hono/client";
-import { describe, expect, expectTypeOf, it } from "vite-plus/test";
+import type { Metric } from "web-vitals";
 
+import type { FileRouteTypes } from "../../src/client/routeTree.gen.ts";
 import { type AppType, createApp } from "../../src/server/app/app.ts";
 import type { ProblemBody } from "../../src/server/app/problem.ts";
+import type { CLIENT_ROUTES } from "../../src/server/app/routes/client-routes.ts";
 import { assertStatus } from "../support/http.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -41,5 +44,12 @@ describe("typed client", () => {
 
     expectTypeOf(body).toEqualTypeOf<ProblemBody>();
     expect(body.errors?.[0]?.field).toBe("value");
+  });
+
+  it("may report every client route and navigation type, and nothing else", () => {
+    type Vital = Parameters<ReturnType<typeof clientFor>["events"]["$post"]>[0]["json"];
+
+    expectTypeOf<(typeof CLIENT_ROUTES)[number]>().toEqualTypeOf<FileRouteTypes["id"]>();
+    expectTypeOf<Vital["navigationType"]>().toEqualTypeOf<Metric["navigationType"]>();
   });
 });

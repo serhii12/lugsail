@@ -5,8 +5,7 @@
 // Wrangler use. So a database that already exists gets only the new files, the same as
 // in production. All pending files and their records run in one batch: D1 runs a batch
 // in order, as one transaction, so the whole set applies or none of it does.
-//
-// Comments are removed. Statements end with a semicolon at the end of a line.
+import { statementsOf } from "./sql-statements.ts";
 
 const TRACKING_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -15,13 +14,6 @@ const TRACKING_TABLE = `CREATE TABLE IF NOT EXISTS d1_migrations (
 )`;
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
-
-const statementsOf = (sql: string): ReadonlyArray<string> =>
-  sql.split(/;\s*$/mu).flatMap((chunk) => {
-    const statement = chunk.replaceAll(/^\s*--.*$/gmu, "").trim();
-
-    return statement === "" ? [] : [statement];
-  });
 
 // Keys are file paths. Files run in name order. Returns the names it applied.
 export const applyMigrations = async (
@@ -41,7 +33,7 @@ export const applyMigrations = async (
   if (pending.length > 0) {
     await db.batch(
       pending.flatMap((file) => [
-        ...statementsOf(file.sql).map((statement) => db.prepare(statement)),
+        ...statementsOf(file.sql).map(({ text }) => db.prepare(text)),
         db.prepare("INSERT INTO d1_migrations (name) VALUES (?1)").bind(file.name),
       ]),
     );

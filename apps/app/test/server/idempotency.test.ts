@@ -29,14 +29,14 @@ const setup = (handler: Handler) => {
     })
     .onError((_error, c) => problems.internal(c));
 
-  const send = (key: string | null, body = "{}", user = "ana") => {
+  const send = (key: string | null, body = "{}", user = "ana", query = "") => {
     const headers = new Headers({ "x-user": user });
 
     if (key !== null) {
       headers.set("idempotency-key", key);
     }
 
-    return app.request("/things", { method: "POST", headers, body }, testEnv());
+    return app.request(`/things${query}`, { method: "POST", headers, body }, testEnv());
   };
 
   return { calls, send };
@@ -133,6 +133,15 @@ describe("Idempotency-Key", () => {
     await send(KEY, '{"name":"one"}');
 
     expect((await send(KEY, '{"name":"two"}')).status).toBe(422);
+    expect(calls.count).toBe(1);
+  });
+
+  it("refuses the same key with a different query string", async () => {
+    const { calls, send } = setup(() => Response.json({}));
+
+    await send(KEY, "{}", "ana", "?dryRun=true");
+
+    expect((await send(KEY, "{}", "ana", "?dryRun=false")).status).toBe(422);
     expect(calls.count).toBe(1);
   });
 

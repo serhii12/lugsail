@@ -1,11 +1,17 @@
 // Browser sign-in, end to end in process: the app, the real OIDC client, a fake IdP.
 // Covers the attacks the design exists to stop: login CSRF, callback replay, open
 // redirects, cross-site writes with a session cookie, and use after logout.
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import { cookieJar, setCookieFor } from "../support/cookies.ts";
 import { APP_ORIGIN, testApp, testEnv } from "../support/server.ts";
+
+const HOUR = 60 * 60 * 1_000;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
 
@@ -127,15 +133,37 @@ describe("callback", () => {
     expect(response.headers.get("location")).toBe("/signin?error=failed");
   });
 
-  it.each(["//evil.example", "/\\evil.example", "https://evil.example", "javascript:alert(1)"])(
-    "never redirects off this origin (returnTo=%s)",
-    async (returnTo) => {
-      const { signIn } = browser();
-      const callback = await signIn("ana", returnTo);
+  // %j prints control characters as escapes.
+  it.each([
+    "//evil.example",
+    "/\\evil.example",
+    "https://evil.example",
+    "javascript:alert(1)",
+    "/home\u0000evil",
+    "/home\u001bevil",
+    "/home\u007fevil",
+    "/home\u0085evil",
+  ])("never redirects off this origin or to a broken path (returnTo=%j)", async (returnTo) => {
+    const { signIn } = browser();
+    const callback = await signIn("ana", returnTo);
 
-      expect(callback.headers.get("location")).toBe("/");
-    },
-  );
+    expect(callback.headers.get("location")).toBe("/");
+  });
+});
+
+describe("a second sign-in", () => {
+  it("ends the session this browser had before", async () => {
+    const { visit, signIn, jar } = browser();
+
+    await signIn("ana");
+
+    const before = jar.header();
+
+    await signIn("raj");
+
+    expect((await visit("/api/v1/me", { headers: { cookie: before } })).status).toBe(401);
+    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: "raj" });
+  });
 });
 
 describe("session cookie on the API", () => {
@@ -164,6 +192,28 @@ describe("session cookie on the API", () => {
     const response = await visit("/api/v1/me", { method: "POST", headers: new Headers(headers) });
 
     expect(response.status).toBe(403);
+  });
+
+  it("does not extend the session for a refused cross-site write", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+    const { visit, signIn } = browser();
+
+    await signIn("ana");
+
+    // Seven hours in, another site sends a write. Two hours later the session is nine hours
+    // idle, one more than the limit.
+    vi.setSystemTime(7 * HOUR);
+
+    const refused = await visit("/api/v1/me", {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+
+    vi.setSystemTime(9 * HOUR);
+
+    expect(refused.status).toBe(403);
+    expect((await visit("/api/v1/me")).status).toBe(401);
   });
 
   it("ends the session on logout, server side", async () => {

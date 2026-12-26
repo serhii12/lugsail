@@ -7,7 +7,7 @@ import { UserId } from "../../src/server/business/auth/principal.ts";
 import { SessionStore } from "../../src/server/business/auth/session-store.ts";
 import { d1SessionStore } from "../../src/server/business/auth/stores/d1.ts";
 import { applyMigrations } from "../../src/server/foundation/migrations.ts";
-import { createD1 } from "../support/d1.ts";
+import { createD1, tablesWithoutScope } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 
@@ -36,7 +36,7 @@ describe("d1SessionStore", () => {
       Effect.gen(function* () {
         const store = yield* SessionStore;
 
-        yield* store.saveAttempt(attempt("once", Date.now() + 60_000));
+        yield* store.saveAttempt(attempt("once", 60_000), 0);
 
         return [yield* store.takeAttempt("once"), yield* store.takeAttempt("once")];
       }),
@@ -50,8 +50,8 @@ describe("d1SessionStore", () => {
       Effect.gen(function* () {
         const store = yield* SessionStore;
 
-        yield* store.saveAttempt(attempt("old", Date.now() - 1));
-        yield* store.saveAttempt(attempt("new", Date.now() + 60_000));
+        yield* store.saveAttempt(attempt("old", 999), 0);
+        yield* store.saveAttempt(attempt("new", 60_000), 1_000);
 
         return yield* store.takeAttempt("old");
       }),
@@ -72,7 +72,7 @@ describe("d1SessionStore", () => {
           lastSeenAt: 1,
         };
 
-        yield* store.insert(session);
+        yield* store.insert(session, null);
         yield* store.touch("hash-1", 5);
 
         const touched = yield* store.find("hash-1");
@@ -114,5 +114,30 @@ describe("migrations", () => {
     );
 
     expect(rows.map((row) => row.name)).toEqual(["0001_init.sql", "9999_probe.sql"]);
+  });
+});
+
+describe("scope columns", () => {
+  it("are on every table, or the table says why not", async () => {
+    const scratch = await createD1();
+    const migrated = await tablesWithoutScope(scratch.db);
+
+    await applyMigrations(scratch.db, {
+      "9001_tables.sql": `CREATE TABLE one_line (id INTEGER PRIMARY KEY, tenant TEXT);
+        CREATE TABLE several (
+          id INTEGER PRIMARY KEY
+          -- the tenant_id comes later
+        ) STRICT;
+        CREATE TABLE scoped (id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL);
+        CREATE TABLE excused (id INTEGER PRIMARY KEY); -- allow: outside the statement
+        CREATE TABLE countries (code TEXT PRIMARY KEY -- allow: the same for every tenant
+        );`,
+    });
+
+    const found = await tablesWithoutScope(scratch.db);
+
+    await scratch.dispose();
+    expect(migrated).toEqual([]);
+    expect(found).toEqual(["excused", "one_line", "several"]);
   });
 });

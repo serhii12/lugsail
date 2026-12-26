@@ -8,7 +8,16 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
   const sessions = new Map<string, SessionRecord>();
 
   return Layer.succeed(SessionStore)({
-    saveAttempt: (attempt) => Effect.sync(() => void attempts.set(attempt.state, attempt)),
+    saveAttempt: (attempt, now) =>
+      Effect.sync(() => {
+        for (const [state, saved] of attempts) {
+          if (saved.expiresAt < now) {
+            attempts.delete(state);
+          }
+        }
+
+        attempts.set(attempt.state, attempt);
+      }),
 
     takeAttempt: (state) =>
       Effect.sync(() => {
@@ -19,7 +28,11 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
         return attempt;
       }),
 
-    insert: (session) => Effect.sync(() => void sessions.set(session.idHash, session)),
+    insert: (session, replacesIdHash) =>
+      Effect.sync(() => {
+        sessions.delete(replacesIdHash ?? "");
+        sessions.set(session.idHash, session);
+      }),
 
     find: (idHash) => Effect.sync(() => Option.fromNullishOr(sessions.get(idHash))),
 

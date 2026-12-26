@@ -46,36 +46,38 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: stri
 // statement, so only one request gets a free key, and only one takes over a lapsed one.
 const claimKey =
   (db: D1Database): IdempotencyContract["claim"] =>
-  (userId, key, fingerprint, now) => {
-    const claimId = randomToken();
+  (userId, key, fingerprint, now) =>
+    // The ID is made when the effect runs, so running the same effect again is a new claim.
+    Effect.suspend(() => {
+      const claimId = randomToken();
 
-    return Effect.promise(() =>
-      db.batch([
-        db
-          .prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1")
-          .bind(now - IDEMPOTENCY_TTL_MS),
-        db
-          .prepare(
-            `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, claim_id, claimed_at)
+      return Effect.promise(() =>
+        db.batch([
+          db
+            .prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1")
+            .bind(now - IDEMPOTENCY_TTL_MS),
+          db
+            .prepare(
+              `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, claim_id, claimed_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (user_id, request_key) DO UPDATE
              SET claim_id = excluded.claim_id, claimed_at = excluded.claimed_at
              WHERE status IS NULL AND fingerprint = excluded.fingerprint AND claimed_at <= ?6`,
-          )
-          .bind(userId, key, fingerprint, claimId, now, now - CLAIM_LAPSE_MS),
-        db
-          .prepare(
-            `SELECT ${COLUMNS} FROM idempotency_keys WHERE user_id = ?1 AND request_key = ?2`,
-          )
-          .bind(userId, key),
-      ]),
-    ).pipe(
-      Effect.flatMap((results) => decodeSavedKey(results[2]?.results[0])),
-      Effect.map((saved) => toClaim(saved, fingerprint, claimId)),
-      Effect.orDie,
-      Effect.withSpan("d1.idempotency_keys.claim"),
-    );
-  };
+            )
+            .bind(userId, key, fingerprint, claimId, now, now - CLAIM_LAPSE_MS),
+          db
+            .prepare(
+              `SELECT ${COLUMNS} FROM idempotency_keys WHERE user_id = ?1 AND request_key = ?2`,
+            )
+            .bind(userId, key),
+        ]),
+      ).pipe(
+        Effect.flatMap((results) => decodeSavedKey(results[2]?.results[0])),
+        Effect.map((saved) => toClaim(saved, fingerprint, claimId)),
+        Effect.orDie,
+        Effect.withSpan("d1.idempotency_keys.claim"),
+      );
+    });
 
 // Both writes name the claim, so a request that lost its claim changes nothing.
 export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore> =>

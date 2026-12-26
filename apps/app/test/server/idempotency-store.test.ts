@@ -91,6 +91,17 @@ describe.each(stores)("idempotency store: %s", (_name, layer) => {
     expect(claims.filter((claim) => claim.state === "claimed")).toHaveLength(1);
   });
 
+  it("makes a new claim each time the same effect runs", async () => {
+    const states = await run((store) => {
+      // Built once, run twice, as Effect.retry does.
+      const claim = store.claim(ana, KEY, "fp-1", 1_000);
+
+      return Effect.all([claim, claim]);
+    });
+
+    expect(states.map((claim) => claim.state)).toEqual(["claimed", "in-progress"]);
+  });
+
   it("keeps keys apart per user", async () => {
     const claim = await run((store) =>
       Effect.andThen(store.claim(ana, KEY, "fp-1", 1_000), store.claim(raj, KEY, "fp-9", 1_000)),

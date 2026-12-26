@@ -118,18 +118,19 @@ export const authenticate =
       return problems.unauthenticated(c);
     }
 
+    // Before the session lookup: resolving a session also extends it.
+    if (!isSafeMethod(c) && !isSameOriginRequest(c)) {
+      c.var.event.set("auth_error", "cross_site");
+
+      return problems.forbidden(c);
+    }
+
     const principal = await runEffect(c, layers, resolveSession(token));
 
     if (Option.isNone(principal)) {
       c.var.event.set("auth_error", "session");
 
       return problems.unauthenticated(c);
-    }
-
-    if (!isSafeMethod(c) && !isSameOriginRequest(c)) {
-      c.var.event.set("auth_error", "cross_site");
-
-      return problems.forbidden(c);
     }
 
     c.set("principal", principal.value);

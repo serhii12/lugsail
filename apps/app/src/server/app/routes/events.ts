@@ -7,14 +7,23 @@ import { Hono } from "hono";
 import { validJson } from "../decode.ts";
 import type { AppEnv } from "../env.ts";
 import { rateLimit } from "../middleware/rate-limit.ts";
+import { CLIENT_ROUTES } from "./client-routes.ts";
 
 const VitalEvent = Schema.Struct({
   name: Schema.Literals(["CLS", "FCP", "INP", "LCP", "TTFB"]),
   value: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 600_000 })),
   rating: Schema.Literals(["good", "needs-improvement", "poor"]),
-  navigationType: Schema.String.check(Schema.isMaxLength(32)),
-  // The route pattern, never the full URL: no IDs or query strings in telemetry.
-  route: Schema.String.check(Schema.isMaxLength(128)),
+  // Closed lists: this route is public, so free text here would be a way to write to the log.
+  navigationType: Schema.Literals([
+    "navigate",
+    "reload",
+    "back-forward",
+    "back-forward-cache",
+    "prerender",
+    "restore",
+    "soft-navigation",
+  ]),
+  route: Schema.Literals(CLIENT_ROUTES),
 });
 
 export const eventRoutes = new Hono<AppEnv>().post(

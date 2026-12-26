@@ -3,7 +3,7 @@
   "ignore": ["tools/oxlint/anti-slop/**"],
   "workspaces": {
     "apps/app": {
-      "entry": ["src/server/e2e/entry.ts", "test/**/*.test.{ts,tsx}"],
+      "entry": ["src/server/index.ts", "src/server/e2e/entry.ts", "test/**/*.test.{ts,tsx}"],
       "project": ["src/**/*.{ts,tsx}", "test/**/*.{ts,tsx}", "e2e/**/*.ts", "scripts/**/*.ts"],
       "ignoreDependencies": ["@effect/language-service"]
     }

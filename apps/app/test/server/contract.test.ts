@@ -81,12 +81,13 @@ describe("security headers", () => {
   const app = createApp(testDependencies());
 
   it.each([
-    ["a public route", "/api/health/live"],
-    ["a 401", "/api/v1/me"],
-    ["a 404", "/api/v1/nothing-here"],
-  ])("are on %s", async (_name, path) => {
+    ["a public route", "/api/health/live", 200],
+    ["a 401", "/api/v1/me", 401],
+    ["a 404", "/api/nothing-here", 404],
+  ])("are on %s", async (_name, path, status) => {
     const response = await app.request(path, {}, testEnv());
 
+    expect(response.status).toBe(status);
     expect(
       Object.fromEntries(Object.keys(REQUIRED_HEADERS).map((h) => [h, response.headers.get(h)])),
     ).toEqual(REQUIRED_HEADERS);
@@ -96,7 +97,14 @@ describe("security headers", () => {
   });
 });
 
-const crash = () => Effect.die(new Error("db password=hunter2 at /srv/app.ts:12"));
+// What a driver error looks like: a secret in the message, on a line shaped like a stack frame.
+class DatabaseCrash extends Error {
+  override readonly name = "DatabaseCrash";
+  readonly code = "08006";
+}
+
+const crash = () =>
+  Effect.die(new DatabaseCrash("connect failed\n    at password=hunter2 (/srv/app.ts:12:1)"));
 
 const captureLogs = () => {
   const lines: string[] = [];
@@ -133,8 +141,8 @@ describe("nothing secret reaches the logs or the client", () => {
     expect(lines.filter((line) => line.includes(bearer) || line.includes(cookie))).toEqual([]);
   });
 
-  it("answers a crash with a generic 500 that carries no internal detail", async () => {
-    captureLogs();
+  it("answers a crash with a generic 500, and logs where it broke but never the message", async () => {
+    const lines = captureLogs();
 
     const crashing = Layer.succeed(SessionStore)({
       saveAttempt: crash,
@@ -157,6 +165,15 @@ describe("nothing secret reaches the logs or the client", () => {
     expect(body).not.toContain("hunter2");
     expect(body).not.toContain("/srv/");
     expect(JSON.parse(body)).toMatchObject({ status: 500, traceId: expect.any(String) });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("hunter2");
+    expect(lines[0]).not.toContain("/srv/");
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      error_name: "DatabaseCrash",
+      error_code: "08006",
+      error_stack: expect.stringContaining("contract.test.ts:"),
+    });
   });
 
   it("shows <redacted> when a secret is printed or serialized", () => {

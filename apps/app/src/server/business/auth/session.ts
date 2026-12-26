@@ -35,7 +35,7 @@ export const beginLogin = Effect.fn("auth.beginLogin")(function* (returnTo: stri
     expiresAt: now + SESSION_POLICY.attemptTtl,
   };
 
-  yield* store.saveAttempt(attempt);
+  yield* store.saveAttempt(attempt, now);
 
   return attempt;
 });
@@ -53,18 +53,24 @@ export const completeLogin = Effect.fn("auth.completeLogin")(function* (state: s
   return attempt.value;
 });
 
-// Returns the token for the cookie. The store only ever sees its hash.
-export const startSession = Effect.fn("auth.startSession")(function* (principal: Principal) {
+// Returns the token for the cookie. The store only ever sees its hash. Ends the session that
+// this browser had before, if its token is given.
+export const startSession = Effect.fn("auth.startSession")(function* (
+  principal: Principal,
+  previousToken?: string,
+) {
   const store = yield* SessionStore;
   const now = yield* Clock.currentTimeMillis;
   const token = randomToken();
 
-  yield* store.insert({
+  const session = {
     idHash: yield* hashOf(token),
     userId: principal.userId,
     createdAt: now,
     lastSeenAt: now,
-  });
+  };
+
+  yield* store.insert(session, previousToken === undefined ? null : yield* hashOf(previousToken));
 
   return token;
 });

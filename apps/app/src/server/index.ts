@@ -4,8 +4,4 @@ import { remoteKeyResolver } from "./app/middleware/authenticate.ts";
 
 const app = createApp({ resolveKey: remoteKeyResolver });
 
-// Checked against ExportedHandler<Env> in test/server/worker-types.test.ts. A `satisfies`
-// here would make Env circular: Env is inferred from the config that imports this file.
-export default {
-  fetch: app.fetch,
-};
+export default { fetch: app.fetch } satisfies ExportedHandler<Env>;

@@ -28,9 +28,11 @@ const userOf = (c: Context<AppEnv>): UserId => {
   return principal.userId;
 };
 
-// The method, the path and the exact body. A different body under the same key is refused.
-const fingerprintOf = async (c: Context<AppEnv>): Promise<string> =>
-  sha256Hex(`${c.req.method} ${c.req.path}\n${await c.req.text()}`);
+const fingerprintOf = async (c: Context<AppEnv>): Promise<string> => {
+  const { pathname, search } = new URL(c.req.url);
+
+  return sha256Hex(`${c.req.method} ${pathname}${search}\n${await c.req.text()}`);
+};
 
 const saveable = async (response: Response): Promise<SavedResponse> => ({
   status: response.status,
