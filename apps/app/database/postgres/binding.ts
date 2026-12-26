@@ -1,9 +1,9 @@
 import { bindings } from "cf/config";
 
-import type { Mode } from "../adapter.ts";
+import type { DatabaseAdapter, Mode } from "../adapter.ts";
 import { appUrl } from "./local.ts";
 
-export const databaseFor = (mode: Mode) => ({
+export const databaseFor = ((mode: Mode) => ({
   binding: bindings.hyperdrive(
     mode === "production"
       ? // Turn query caching off on this Hyperdrive config. It is on by default, and serves reads
@@ -16,4 +16,4 @@ export const databaseFor = (mode: Mode) => ({
     // Change this to the region of your database. A request makes several round trips to it.
     placement: { region: "aws:us-east-1" },
   },
-});
+})) satisfies DatabaseAdapter<Hyperdrive>["databaseFor"];
