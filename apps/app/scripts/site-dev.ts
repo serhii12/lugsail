@@ -35,17 +35,44 @@ export const siteInDev = async (server: ViteDevServer): Promise<siteModule.Site>
   return buildSite(siteInput(server.config.mode, DEV_ASSETS));
 };
 
-interface Answer {
-  readonly status: number;
+interface Page {
+  readonly status: 200 | 404;
   readonly name: string;
   readonly text: string;
 }
 
-const fileAt = ({ files }: siteModule.Site, address: string): Answer | undefined => {
-  const path = address.slice(1);
-  const name = [path, `${path}index.html`, `${path}.html`].find((file) => files.has(file));
+interface Redirect {
+  readonly status: 307;
+  readonly location: string;
+}
 
-  return name === undefined ? undefined : { status: 200, name, text: files.get(name) ?? "" };
+type Answer = Page | Redirect;
+
+const pageFile = (address: string): string =>
+  `${address.slice(1)}${address.endsWith("/") ? "index" : ""}.html`;
+
+// As "auto-trailing-slash" in cloudflare.config.ts does: a page has one address, and the other ways
+// to write it lead there.
+export const fileAt = (files: siteModule.Site["files"], address: string): Answer | undefined => {
+  const name = address.slice(1);
+
+  if (!name.endsWith(".html") && files.has(name)) {
+    return { status: 200, name, text: files.get(name) ?? "" };
+  }
+
+  const plain = address.replace(/(?:\/index)?(?:\.html)?$/u, "").replace(/\/$/u, "");
+  const ways = address.endsWith("/") ? [`${plain}/`, plain] : [plain, `${plain}/`];
+  const location = ways.find((way) => files.has(pageFile(way)));
+
+  if (location === undefined) {
+    return undefined;
+  }
+
+  const file = pageFile(location);
+
+  return location === address
+    ? { status: 200, name: file, text: files.get(file) ?? "" }
+    : { status: 307, location };
 };
 
 const missingAt = ({ files }: siteModule.Site, address: string): Answer => {
@@ -72,7 +99,7 @@ const answerTo = async (
   const site = await siteInDev(server);
   const isVisit = headers["sec-fetch-mode"] === "navigate";
 
-  return fileAt(site, address) ?? (isVisit ? missingAt(site, address) : undefined);
+  return fileAt(site.files, address) ?? (isVisit ? missingAt(site, address) : undefined);
 };
 
 // Shows the public pages, the app and the 404 as the build does, made new for each request.
@@ -84,11 +111,18 @@ export const serveSiteInDev = (server: ViteDevServer, shell: string): void => {
   ) => {
     try {
       const url = request.url ?? "/";
-      const { pathname } = new URL(url, "http://localhost");
+      const { pathname, search } = new URL(url, "http://localhost");
       const found = await answerTo(server, request, pathname, shell);
 
       if (found === undefined) {
         next();
+
+        return;
+      }
+
+      if (found.status === 307) {
+        response.writeHead(307, { Location: `${found.location}${search}` });
+        response.end();
 
         return;
       }

@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vite-plus/test";
 
 import { patternOf } from "../../scripts/app-addresses.ts";
 import { imageSize } from "../../scripts/image-size.ts";
+import { fileAt } from "../../scripts/site-dev.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "images-"));
 
@@ -39,4 +40,23 @@ it.each([
   ["/(shop)/cart_/pay", "/cart/pay"],
 ])("finds the address of the route %s", (route, address) => {
   expect(patternOf(route)).toBe(address);
+});
+
+// The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built Worker.
+it.each([
+  ["/", 200, "index.html"],
+  ["/index.html", 307, "/"],
+  ["/es", 307, "/es/"],
+  ["/es/", 200, "es/index.html"],
+  ["/es/index", 307, "/es/"],
+  ["/es/index.html", 307, "/es/"],
+  ["/blog/ink", 200, "blog/ink.html"],
+  ["/blog/ink/", 307, "/blog/ink"],
+  ["/blog/ink.html", 307, "/blog/ink"],
+  ["/blog/ink.md", 200, "blog/ink.md"],
+])("the dev server answers %s as the build does", (address, status, place) => {
+  const names = ["index.html", "es/index.html", "blog/ink.html", "blog/ink.md"];
+  const found = fileAt(new Map(names.map((name) => [name, name])), address);
+
+  expect(found).toMatchObject({ status, [status === 200 ? "name" : "location"]: place });
 });
