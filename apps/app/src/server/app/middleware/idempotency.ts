@@ -3,12 +3,12 @@
 // The first request claims the key and runs. Its response is saved. A retry with the same
 // key and the same request gets the saved response and runs nothing. A retry while the
 // first request still runs gets 409. The same key with a different request gets 422.
-// A 5xx frees the key, so the client can retry.
+// Only a success (2xx) is saved. Any other answer frees the key, so a retry runs again.
 import { Effect } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 
 import type { UserId } from "../../business/auth/principal.ts";
-import { IdempotencyStore } from "../../business/idempotency/store.ts";
+import { IdempotencyStore, type SavedResponse } from "../../business/idempotency/store.ts";
 import { sha256Hex } from "../../foundation/crypto.ts";
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
@@ -30,6 +30,33 @@ const userOf = (c: Context<AppEnv>): UserId => {
 // The method, the path and the exact body. A different body under the same key is refused.
 const fingerprintOf = async (c: Context<AppEnv>): Promise<string> =>
   sha256Hex(`${c.req.method} ${c.req.path}\n${await c.req.text()}`);
+
+const saveable = async (response: Response): Promise<SavedResponse> => ({
+  status: response.status,
+  body: await response.clone().text(),
+  contentType: response.headers.get("content-type"),
+  location: response.headers.get("location"),
+  etag: response.headers.get("etag"),
+});
+
+const replay = (saved: SavedResponse): Response => {
+  const headers = new Headers({ "Idempotent-Replayed": "true" });
+
+  const kept = [
+    ["Content-Type", saved.contentType],
+    ["Location", saved.location],
+    ["ETag", saved.etag],
+  ] as const;
+
+  for (const [name, value] of kept) {
+    if (value !== null) {
+      headers.set(name, value);
+    }
+  }
+
+  // A 204 must have no body at all. An empty string counts as one.
+  return new Response(saved.body === "" ? null : saved.body, { status: saved.status, headers });
+};
 
 export const idempotent =
   (layers: LayerFactory): MiddlewareHandler<AppEnv> =>
@@ -57,10 +84,7 @@ export const idempotent =
     c.var.event.set("idempotency", claim.state);
 
     if (claim.state === "replay") {
-      return new Response(claim.body, {
-        status: claim.status,
-        headers: { "Content-Type": "application/json", "Idempotent-Replayed": "true" },
-      });
+      return replay(claim.response);
     }
 
     if (claim.state === "in-progress") {
@@ -83,18 +107,17 @@ export const idempotent =
     await next();
 
     // Hono turns a thrown error into the onError response and sets c.error.
-    const failed = c.error !== undefined || c.res.status >= 500;
+    const succeeded = c.error === undefined && c.res.ok;
 
-    // Save the response for a retry, or free the key after a failure.
     return runEffect(
       c,
       layers,
       IdempotencyStore.use((store) =>
-        failed
-          ? store.release(userId, key)
-          : Effect.promise(() => c.res.clone().text()).pipe(
-              Effect.flatMap((body) => store.complete(userId, key, c.res.status, body)),
-            ),
+        succeeded
+          ? Effect.promise(() => saveable(c.res)).pipe(
+              Effect.flatMap((response) => store.complete(userId, key, response)),
+            )
+          : store.release(userId, key),
       ),
     );
   };

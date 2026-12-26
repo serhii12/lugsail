@@ -10,9 +10,19 @@ import type { UserId } from "../auth/principal.ts";
 // A saved response is kept for 24 hours. A retry after that runs the request again.
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 
+// What a retry gets back. Only a success (2xx) is saved. The headers are the ones a client
+// needs to go on: what the body is, where the new object is, and its version.
+export interface SavedResponse {
+  readonly status: number;
+  readonly body: string;
+  readonly contentType: string | null;
+  readonly location: string | null;
+  readonly etag: string | null;
+}
+
 export type Claim =
   | { readonly state: "claimed" }
-  | { readonly state: "replay"; readonly status: number; readonly body: string }
+  | { readonly state: "replay"; readonly response: SavedResponse }
   | { readonly state: "in-progress" }
   | { readonly state: "mismatch" };
 
@@ -26,13 +36,8 @@ export interface IdempotencyContract {
     now: number,
   ) => Effect.Effect<Claim>;
   // Saves the response that a retry will get.
-  readonly complete: (
-    userId: UserId,
-    key: string,
-    status: number,
-    body: string,
-  ) => Effect.Effect<void>;
-  // Frees the key after a failure, so the client can retry.
+  readonly complete: (userId: UserId, key: string, response: SavedResponse) => Effect.Effect<void>;
+  // Frees the key after any other answer, so a retry runs the request again.
   readonly release: (userId: UserId, key: string) => Effect.Effect<void>;
 }
 

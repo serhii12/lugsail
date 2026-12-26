@@ -24,13 +24,17 @@ CREATE TABLE login_attempts ( -- allow: a sign-in in progress has no user yet. R
 CREATE INDEX login_attempts_expires ON login_attempts (expires_at);
 
 -- Idempotency keys. A retried request with the same key gets the saved response.
--- status is NULL while the first request still runs. Rows expire after 24 hours.
+-- status is NULL while the first request still runs. Only a success (2xx) is saved, with the
+-- headers a retry needs. Rows expire after 24 hours.
 CREATE TABLE idempotency_keys (
   user_id TEXT NOT NULL,
   request_key TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
   status INTEGER,
   body TEXT,
+  content_type TEXT,
+  location TEXT,
+  etag TEXT,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, request_key)
 ) STRICT, WITHOUT ROWID;

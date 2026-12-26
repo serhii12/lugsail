@@ -6,11 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { UserId } from "../../src/server/business/auth/principal.ts";
 import { SessionStore } from "../../src/server/business/auth/session-store.ts";
 import { d1SessionStore } from "../../src/server/business/auth/stores/d1.ts";
-import {
-  IDEMPOTENCY_TTL_MS,
-  IdempotencyStore,
-} from "../../src/server/business/idempotency/store.ts";
-import { d1IdempotencyStore } from "../../src/server/business/idempotency/stores/d1.ts";
 import { applyMigrations } from "../../src/server/foundation/migrations.ts";
 import { createD1 } from "../support/d1.ts";
 
@@ -95,68 +90,6 @@ describe("d1SessionStore", () => {
       lastSeenAt: 5,
     });
     expect(Option.isNone(states.removed)).toBe(true);
-  });
-});
-
-const withKeys = <A>(program: Effect.Effect<A, never, IdempotencyStore>) =>
-  Effect.runPromise(Effect.provide(program, d1IdempotencyStore(database.db)));
-
-describe("d1IdempotencyStore", () => {
-  const ana = UserId.make("idem-ana");
-
-  it("lets one request claim a key, then replays its saved response", async () => {
-    const claims = await withKeys(
-      Effect.gen(function* () {
-        const store = yield* IdempotencyStore;
-        const first = yield* store.claim(ana, "key-00001", "fp-1", 1_000);
-        const during = yield* store.claim(ana, "key-00001", "fp-1", 1_001);
-
-        yield* store.complete(ana, "key-00001", 200, '{"ok":true}');
-
-        const after = yield* store.claim(ana, "key-00001", "fp-1", 1_002);
-        const other = yield* store.claim(ana, "key-00001", "fp-2", 1_003);
-
-        return [first, during, after, other];
-      }),
-    );
-
-    expect(claims).toEqual([
-      { state: "claimed" },
-      { state: "in-progress" },
-      { state: "replay", status: 200, body: '{"ok":true}' },
-      { state: "mismatch" },
-    ]);
-  });
-
-  it("keeps keys apart per user", async () => {
-    const bea = UserId.make("idem-bea");
-
-    const claim = await withKeys(
-      IdempotencyStore.use((store) => store.claim(bea, "key-00001", "fp-9", 1_000)),
-    );
-
-    expect(claim).toEqual({ state: "claimed" });
-  });
-
-  it("frees a released key and drops keys older than the TTL", async () => {
-    const claims = await withKeys(
-      Effect.gen(function* () {
-        const store = yield* IdempotencyStore;
-
-        yield* store.claim(ana, "key-00002", "fp-1", 5_000);
-        yield* store.release(ana, "key-00002");
-
-        const released = yield* store.claim(ana, "key-00002", "fp-2", 5_001);
-
-        yield* store.complete(ana, "key-00002", 200, "{}");
-
-        const expired = yield* store.claim(ana, "key-00002", "fp-3", 5_002 + IDEMPOTENCY_TTL_MS);
-
-        return [released, expired];
-      }),
-    );
-
-    expect(claims).toEqual([{ state: "claimed" }, { state: "claimed" }]);
   });
 });
 

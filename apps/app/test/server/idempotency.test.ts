@@ -65,6 +65,64 @@ describe("Idempotency-Key", () => {
     expect(calls.count).toBe(1);
   });
 
+  it("replays a 201 with its body, Content-Type, Location and ETag", async () => {
+    const { calls, send } = setup(
+      (call) =>
+        new Response(`{"call":${call}}`, {
+          status: 201,
+          headers: {
+            "Content-Type": "application/vnd.thing+json",
+            Location: "/things/1",
+            ETag: '"1"',
+          },
+        }),
+    );
+
+    await send(KEY);
+
+    const retry = await send(KEY);
+
+    expect({
+      status: retry.status,
+      body: await retry.text(),
+      type: retry.headers.get("content-type"),
+      location: retry.headers.get("location"),
+      etag: retry.headers.get("etag"),
+    }).toEqual({
+      status: 201,
+      body: '{"call":1}',
+      type: "application/vnd.thing+json",
+      location: "/things/1",
+      etag: '"1"',
+    });
+    expect(calls.count).toBe(1);
+  });
+
+  it("replays an answer that has no body", async () => {
+    const { calls, send } = setup(() => new Response(null, { status: 204 }));
+
+    await send(KEY);
+
+    const retry = await send(KEY);
+
+    expect(retry.status).toBe(204);
+    expect(retry.headers.get("content-type")).toBeNull();
+    expect(calls.count).toBe(1);
+  });
+
+  it.each([303, 404, 409, 422, 429, 503])(
+    "runs the handler again after a %i, which is never saved",
+    async (status) => {
+      const { calls, send } = setup((call) =>
+        call === 1 ? new Response("no", { status }) : Response.json({ call }),
+      );
+
+      expect((await send(KEY)).status).toBe(status);
+      expect(await (await send(KEY)).json()).toEqual({ call: 2 });
+      expect(calls.count).toBe(2);
+    },
+  );
+
   it("refuses the same key with a different body", async () => {
     const { calls, send } = setup(() => Response.json({}));
 

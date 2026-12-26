@@ -1,12 +1,12 @@
 // business/storage: in-memory IdempotencyStore for tests. Same contract as D1.
 import { Effect, Layer } from "effect";
 
-import { type Claim, IDEMPOTENCY_TTL_MS, IdempotencyStore } from "../store.ts";
+import { type Claim, IDEMPOTENCY_TTL_MS, IdempotencyStore, type SavedResponse } from "../store.ts";
 
 interface SavedKey {
   readonly fingerprint: string;
   readonly createdAt: number;
-  readonly response: { readonly status: number; readonly body: string } | null;
+  readonly response: SavedResponse | null;
 }
 
 const toClaim = (saved: SavedKey, fingerprint: string): Claim => {
@@ -16,7 +16,7 @@ const toClaim = (saved: SavedKey, fingerprint: string): Claim => {
 
   return saved.response === null
     ? { state: "in-progress" }
-    : { state: "replay", status: saved.response.status, body: saved.response.body };
+    : { state: "replay", response: saved.response };
 };
 
 const id = (userId: string, key: string): string => `${userId}\u0000${key}`;
@@ -44,12 +44,12 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
         return { state: "claimed" };
       }),
 
-    complete: (userId, key, status, body) =>
+    complete: (userId, key, response) =>
       Effect.sync(() => {
         const saved = keys.get(id(userId, key));
 
         if (saved !== undefined) {
-          keys.set(id(userId, key), { ...saved, response: { status, body } });
+          keys.set(id(userId, key), { ...saved, response });
         }
       }),
 
