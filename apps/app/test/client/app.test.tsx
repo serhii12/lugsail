@@ -84,15 +84,23 @@ const comeBack = () =>
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
   });
 
+const askForTenants = (router: Awaited<ReturnType<typeof renderApp>>["router"]) =>
+  act(async () => {
+    await router.options.context.api.v1.tenants.$get({ query: {} });
+  });
+
 describe("signed out in another tab", () => {
-  it("drops the user and goes to sign-in", async () => {
+  it.each([
+    ["the person comes back to the tab", comeBack],
+    ["the page asks for something else", askForTenants],
+  ])("drops the user and goes to sign-in when %s", async (_when, learn) => {
     const tab: Outage = { down: false };
     const { container, router } = await open("/home", "ana", tab);
 
     await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
 
     tab.signedOut = true;
-    await comeBack();
+    await learn(router);
 
     await eventually(() => expect(router.state.location.pathname).toBe("/signin"));
     expect(router.state.location.search).toEqual({ returnTo: "/home" });
