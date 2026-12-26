@@ -76,17 +76,40 @@ describe("migrate", () => {
     expect(await migrate(url, before)).toEqual([]);
   });
 
-  it("applies functions with a body in either style", async () => {
-    const functions = {
-      name: "0005_functions.sql",
-      sql: `CREATE FUNCTION quoted() RETURNS int AS $$ BEGIN RETURN 1; END $$ LANGUAGE plpgsql;
-        CREATE FUNCTION standard() RETURNS int BEGIN ATOMIC SELECT 1; SELECT 2; END;`,
-    };
-
+  it("lets Postgres split a file, so it runs what no rule of ours can read", async () => {
     const before = [FIRST, SECOND, { name: "0004_d.sql", sql: "CREATE TABLE d (n int);" }];
 
-    expect(await migrate(url, [...before, functions])).toEqual(["0005_functions.sql"]);
-    expect(await count((sql) => sql`SELECT quoted(), standard()`)).toBe(1);
+    const file = {
+      name: "0005_functions.sql",
+      sql: `CREATE FUNCTION quoted() RETURNS int AS $été$ BEGIN RETURN 1; END $été$ LANGUAGE plpgsql;
+        CREATE FUNCTION standard() RETURNS int BEGIN ATOMIC SELECT 1 AS case; SELECT 2; END;
+        CREATE FUNCTION cased() RETURNS text AS $a$ SELECT '$A$;'::text; $a$ LANGUAGE sql;
+        CREATE TABLE a$b$ (n int); INSERT INTO a$b$ VALUES (standard());`,
+    };
+
+    expect(await migrate(url, [...before, file])).toEqual(["0005_functions.sql"]);
+    expect(await count((sql) => sql`SELECT quoted(), cased() FROM a$b$ WHERE n = 2`)).toBe(1);
+  });
+
+  // No rule of ours finds this one. Postgres refuses it, because the file runs in our transaction.
+  it("keeps nothing of a file that commits inside a DO block", async () => {
+    const fresh = `${name}_commit`;
+
+    await withConnection(ownerUrl("postgres"), (sql) => sql`CREATE DATABASE ${sql(fresh)}`);
+
+    const file = { name: "0001.sql", sql: "CREATE TABLE g (n int); DO $$ BEGIN COMMIT; END $$;" };
+
+    await expect(migrate(ownerUrl(fresh), [file])).rejects.toThrow(
+      "invalid transaction termination",
+    );
+
+    const left = await withConnection(
+      ownerUrl(fresh),
+      (sql) => sql`SELECT 1 FROM pg_class WHERE relname IN ('g', 'schema_migrations')`,
+    );
+
+    await dropDatabase(fresh);
+    expect(left).toEqual([]);
   });
 
   it("refuses to run when an applied file is gone, and applies nothing", async () => {

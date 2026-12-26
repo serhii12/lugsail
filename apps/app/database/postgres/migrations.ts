@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
-import { statementsOf } from "../sql-statements.ts";
 import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
@@ -49,12 +48,32 @@ const readApplied = Effect.fnUntraced(function* (sql: SqlClient) {
   return new Map(applied.map(({ name, checksum }) => [name, checksum]));
 });
 
+const decodeId = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: Schema.String })]));
+
+const transactionId = (sql: SqlClient) =>
+  Effect.flatMap(sql`SELECT pg_current_xact_id()::text AS id`, (rows) =>
+    Effect.orDie(decodeId(rows)),
+  );
+
 const applyFile = Effect.fnUntraced(function* (sql: SqlClient, file: MigrationFile) {
-  for (const { text } of statementsOf(file.sql)) {
-    yield* sql.unsafe(text);
+  const [before] = yield* transactionId(sql);
+
+  // Postgres splits the file, not we. The driver sends one statement at a time, but EXECUTE takes
+  // many, and it refuses COMMIT and the like.
+  yield* sql`SELECT set_config('app.migration', ${file.sql}, true)`;
+  yield* sql`DO $$ BEGIN EXECUTE current_setting('app.migration'); END $$`;
+
+  const [after] = yield* transactionId(sql);
+
+  if (after.id !== before.id) {
+    return yield* Effect.die(
+      new Error(
+        `${file.name} ended the transaction, so a part of this run may be saved. Compare the database with schema_migrations before you run it again.`,
+      ),
+    );
   }
 
-  yield* sql`INSERT INTO schema_migrations (name, checksum)
+  return yield* sql`INSERT INTO schema_migrations (name, checksum)
              VALUES (${file.name}, ${checksumOf(file.sql)})`;
 });
 

@@ -74,6 +74,27 @@ describe("transactionProblems", () => {
     ]);
   });
 
+  it.each([
+    ["a tag in another case", "SELECT $a$ $A$ ' $a$; COMMIT; --'"],
+    ["a tag with letters that are not ASCII", "SELECT $é$ ' $é$; COMMIT; SELECT $é$ ' $é$;"],
+    ["a dollar inside a name", "SELECT 1 AS a$b$; COMMIT; SELECT 1 AS a$b$;"],
+    ["a comment that ends with a carriage return", "-- note\rCOMMIT;"],
+    ["a trigger on a column named begin", "CREATE TRIGGER t BEFORE UPDATE OF begin ON a; COMMIT;"],
+    [
+      "a body with a name that is a keyword",
+      "CREATE FUNCTION f() BEGIN ATOMIC SELECT 1 AS case; END; COMMIT;",
+    ],
+  ])("still finds COMMIT after %s", (_name, sql) => {
+    expect(transactionProblems(sql).join()).toContain("COMMIT");
+  });
+
+  it.each([
+    ["a comment inside a comment", "/* /* */ ' */ COMMIT; --'", "a comment inside a comment"],
+    ["a backslash before a quote", "SELECT E'\\' '; COMMIT; --'", "a backslash before a quote"],
+  ])("refuses %s, because we could read it in another way than the database", (_name, sql, why) => {
+    expect(transactionProblems(sql).join()).toContain(why);
+  });
+
   it("is not excused by an allow marker", () => {
     expect(transactionProblems("-- allow: we need it\nCOMMIT;")).toHaveLength(1);
   });
