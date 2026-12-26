@@ -65,7 +65,7 @@ const WRONG_USER = `It must connect as ${ROLE}`;
 describe("the Hyperdrive target", () => {
   it("passes when it is the database of the owner connection", async () => {
     expect(await check({})).toEqual([]);
-    expect(await check({ host: "DB.Harbor.dev" })).toEqual([]);
+    expect(await check({ host: "DB.Harbor.Example" })).toEqual([]);
   });
 
   it.each([
