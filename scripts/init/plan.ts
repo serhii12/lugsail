@@ -7,7 +7,7 @@ import { Refusal } from "./refusal.ts";
 // The new text of each file that changes. A file with no text goes away.
 export type Plan = ReadonlyMap<string, string | undefined>;
 
-export const PROJECT_README = "scripts/init/project-readme.md";
+const PROJECT_README = "scripts/init/project-readme.md";
 
 const isTemplateOnly = (path: string): boolean =>
   /^scripts\/init(?:\.ts$|\/)|\/test\/lint\/init[.-]/u.test(path);

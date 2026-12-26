@@ -36,7 +36,7 @@ const isWritable = (path: string): boolean => {
 };
 
 // Beside the project. A rename works on one disk only, so a mounted project keeps it inside.
-export const stagingOf = (root: string): string => {
+const stagingOf = (root: string): string => {
   const parent = dirname(root);
   const isBeside = isWritable(parent) && statSync(parent).dev === statSync(root).dev;
 

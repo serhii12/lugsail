@@ -17,7 +17,7 @@ if (!["d1", "postgres"].includes(values.db)) {
 
 // New for each run, so the cleanup reaches nothing else. As long as the script allows, so the
 // limits of Postgres are tested too.
-const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-xx`;
+const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-x`;
 const copy = mkdtempSync(join(tmpdir(), `${name}-`));
 let startedContainers = false;
 
