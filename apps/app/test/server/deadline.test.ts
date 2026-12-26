@@ -96,11 +96,14 @@ describe("the request deadline", () => {
     },
   );
 
-  it("answers at 15 seconds when the provider hangs, and cancels the call", async () => {
+  it.each([
+    ["/.well-known/openid-configuration", "a sign-in starts"],
+    ["/token", "a sign-in comes back"],
+  ])("answers at 15 seconds when %s hangs as %s, and cancels the call", async (hanging, when) => {
     const called = Promise.withResolvers<AbortSignal | undefined>();
 
     const { visit, callbackPath } = browser((path, signal) => {
-      if (path !== "/token") {
+      if (path !== hanging) {
         return Promise.resolve();
       }
 
@@ -109,7 +112,7 @@ describe("the request deadline", () => {
       return new Promise(() => {});
     });
 
-    const path = await callbackPath();
+    const path = when === "a sign-in starts" ? "/auth/login" : await callbackPath();
 
     vi.useFakeTimers();
 
