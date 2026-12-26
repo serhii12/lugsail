@@ -15,7 +15,7 @@ const orderIn = (rows: ReadonlyArray<object>) =>
   );
 
 const orders = (sql: SqlClient) =>
-  sql`SELECT id, action, input, title, page, amount, currency, status, version,
+  sql`SELECT id, action, input, title, page, back_to AS "backTo", amount, currency, status, version,
         checkout_session_id AS "checkoutSessionId", email
       FROM orders`;
 
@@ -32,9 +32,9 @@ const open =
   ({ requestKey, ...order }, now) =>
     step(sql, "open", [
       sql`INSERT INTO orders
-            (id, request_key, action, input, title, page, amount, currency, created_at)
+            (id, request_key, action, input, title, page, back_to, amount, currency, created_at)
           VALUES (${order.id}, ${requestKey}, ${order.action}, ${order.input}, ${order.title},
-                  ${order.page}, ${order.amount}, ${order.currency}, ${timestamp(now)})
+                  ${order.page}, ${order.backTo}, ${order.amount}, ${order.currency}, ${timestamp(now)})
           ON CONFLICT (request_key) DO NOTHING`,
       // Apart, so that it sees the order of another call that the insert waited for.
       sql`${orders(sql)} WHERE request_key = ${requestKey}`,
@@ -81,6 +81,14 @@ const move =
           FROM moved RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
+const confirm =
+  (sql: SqlClient): OrderStoreContract["confirm"] =>
+  ({ id, version }) =>
+    step(sql, "confirm", [
+      sql`UPDATE orders SET version = version + 1
+          WHERE id = ${id} AND version = ${version} RETURNING id`,
+    ]).pipe(Effect.map((rows) => rows.length === 1));
+
 export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Layer.effect(
   OrderStore,
 )(
@@ -95,5 +103,6 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     attach: attach(sql),
     takeTurn: takeTurn(sql),
     move: move(sql),
+    confirm: confirm(sql),
   })),
 );

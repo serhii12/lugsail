@@ -4,6 +4,7 @@ import { sha256Hex } from "../../../foundation/crypto.ts";
 import { newPublicId } from "../../../foundation/ids.ts";
 import { Refused } from "../../action/action.ts";
 import {
+  OrderKeyReused,
   PaymentRequired,
   Payments,
   type PaymentsContract,
@@ -19,8 +20,8 @@ import {
   type SavedOrder,
   type StripeUnreachable,
 } from "../orders.ts";
-import { isForOrder, paymentOf, statusFrom } from "./moves.ts";
-import { createSession, readSession, type StripeSettings } from "./stripe.ts";
+import { isForOrder, paymentOf, type Reading, statusFrom } from "./moves.ts";
+import { createSession, expireSession, readSession, type StripeSettings } from "./stripe.ts";
 
 class PaymentsAreOff extends Error {
   override readonly name = "PaymentsAreOff";
@@ -29,6 +30,11 @@ class PaymentsAreOff extends Error {
 // Somebody has to look at the next two: money may have moved, and the order cannot say so.
 class PaymentMismatch extends Error {
   override readonly name = "PaymentMismatch";
+}
+
+// The order is closed, and somebody has to read the refunds and disputes at Stripe.
+class TooMuchToRead extends Error {
+  override readonly name = "TooMuchToRead";
 }
 
 class ImpossibleMove extends Error {
@@ -54,8 +60,29 @@ const checkSession = (...[order, session]: Parameters<typeof isForOrder>) =>
     ? Effect.void
     : Effect.die(new PaymentMismatch("The session is not the one of this order"));
 
-// More than one round only when another call moved the order in the meantime.
-const MAX_ROUNDS = 3;
+// More than one round only when another call saved an answer in the meantime. Of the calls that run at
+// once, one is done in each round.
+const MAX_ROUNDS = 10;
+
+// Saves what Stripe said about an order. Gives false when another call saved an answer first.
+const save = (store: OrderStoreContract, order: SavedOrder, reading: Reading) =>
+  Effect.gen(function* () {
+    const status = statusFrom(reading);
+
+    if (status === order.status) {
+      // Stripe never makes a session open again, so no older answer can undo this one.
+      return status === "open" || (yield* store.confirm(order));
+    }
+
+    if (status === "open" || !ORDER_MOVES[order.status].includes(status)) {
+      return yield* Effect.die(new ImpossibleMove(order.status, status));
+    }
+
+    const paymentId = paymentOf(reading.session);
+    const email = paymentId === null ? null : (reading.session.customer_details?.email ?? null);
+
+    return yield* store.move(order, { status, paymentId, email }, yield* Clock.currentTimeMillis);
+  });
 
 // Asks Stripe about a session and moves its order. Gives nothing for a session that is not ours.
 const syncSession = (
@@ -72,33 +99,25 @@ const syncSession = (
     }
 
     const order = found.value;
-    // After the order was read. So if the order is still the same at the move, this answer is newer
-    // than the one before. The clock cannot tell: it stands still in a Worker while it works.
+    // After the order was read. So if its version is still the same when this answer is saved, the
+    // answer is newer than the one before. The clock cannot tell: it stands still in a Worker while it
+    // works.
     const reading = yield* readSession(stripe, sessionId);
     const { session } = reading;
 
     yield* checkSession(order, session);
 
-    const status = statusFrom(reading);
+    if (yield* save(store, order, reading)) {
+      if (!reading.isWhole) {
+        return yield* Effect.die(new TooMuchToRead("Stripe has too many refunds or disputes"));
+      }
 
-    if (status === order.status) {
-      return Option.some({ order, url: session.url });
-    }
-
-    if (status === "open" || !ORDER_MOVES[order.status].includes(status)) {
-      return yield* Effect.die(new ImpossibleMove(order.status, status));
-    }
-
-    const paymentId = paymentOf(session);
-    const email = paymentId === null ? null : (session.customer_details?.email ?? null);
-
-    if (yield* store.move(order, { status, paymentId, email }, yield* Clock.currentTimeMillis)) {
-      return Option.some({ order: { ...order, status }, url: null });
+      return Option.some({ order: { ...order, status: statusFrom(reading) }, url: session.url });
     }
 
     return round < MAX_ROUNDS
       ? yield* syncSession(shop, sessionId, round + 1)
-      : yield* Effect.die(new Error("The order moved again and again"));
+      : yield* Effect.die(new Error("Other calls saved an answer again and again"));
   });
 
 // With the names in one order, so that the same input is always the same text.
@@ -121,6 +140,7 @@ const openOrder = ({ store }: Shop, { action, input, price, requestKey }: Sale) 
         input: canonical(input),
         title: price.title,
         page: price.page(id),
+        backTo: price.backTo,
         amount: price.amount,
         currency: price.currency,
       },
@@ -128,15 +148,22 @@ const openOrder = ({ store }: Shop, { action, input, price, requestKey }: Sale) 
     );
   });
 
-// Only the address of the one session that the order holds ever reaches a buyer. So a second session,
-// made when the first answer was lost and Stripe forgot its key, can never take money.
+// Only the address of the one session that the order holds ever reaches a buyer, so no other session can
+// take money. One whose answer was lost has an ID that nobody knows. Stripe forgets a key after 24 hours
+// at the earliest, and by then it has closed that session too.
 const openCheckout = ({ store, stripe }: Shop, order: SavedOrder) =>
   Effect.gen(function* () {
     const session = yield* createSession(stripe, order);
 
     yield* checkSession(order, session);
 
-    return yield* store.attach(order.id, session.id);
+    const held = yield* store.attach(order.id, session.id);
+
+    if (held !== session.id) {
+      yield* expireSession(stripe, session.id);
+    }
+
+    return held;
   });
 
 const settle =
@@ -158,7 +185,7 @@ const settle =
 
       if (synced.status !== "open") {
         // It stays closed. A new key is a new order.
-        return yield* Effect.fail(new Refused("idempotency-key-reused"));
+        return yield* Effect.fail(new OrderKeyReused());
       }
 
       // With no address, the buyer is done at Stripe and the money is on its way. The page says so.

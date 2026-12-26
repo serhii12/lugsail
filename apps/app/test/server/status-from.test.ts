@@ -25,15 +25,19 @@ const reading = (
   },
   refunds: [],
   disputes: [],
+  isWhole: true,
   ...more,
 });
 
 const paidWith = (more: Partial<Omit<Reading, "session">>) => reading("complete", "paid", more);
 
 const refund = (amount: number, status: Reading["refunds"][number]["status"] = "succeeded") => ({
+  id: "re_1",
   amount,
   status,
 });
+
+const disputeThat = (status: Reading["disputes"][number]["status"]) => ({ id: "du_1", status });
 
 describe("the status of an order", () => {
   // Every pair that Stripe can send. The two pairs that contradict themselves open and close nothing.
@@ -81,14 +85,14 @@ describe("the status of an order", () => {
     ["lost", "disputed"],
     ["prevented", "paid"],
   ] as const)("a dispute that is %s makes it %s", (dispute, status) => {
-    expect(statusFrom(paidWith({ disputes: [{ status: "won" }, { status: dispute }] }))).toBe(
+    expect(statusFrom(paidWith({ disputes: [disputeThat("won"), disputeThat(dispute)] }))).toBe(
       status,
     );
   });
 
   it("is disputed also when it was refunded", () => {
     expect(
-      statusFrom(paidWith({ refunds: [refund(1200)], disputes: [{ status: "under_review" }] })),
+      statusFrom(paidWith({ refunds: [refund(1200)], disputes: [disputeThat("under_review")] })),
     ).toBe("disputed");
   });
 });

@@ -7,7 +7,7 @@ const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
 
 const orderBy = (db: D1Database, column: "id" | "request_key" | "checkout_session_id") =>
   db.prepare(
-    `SELECT id, action, input, title, page, amount, currency, status, version,
+    `SELECT id, action, input, title, page, back_to AS backTo, amount, currency, status, version,
        checkout_session_id AS checkoutSessionId, email
      FROM orders WHERE ${column} = ?1`,
   );
@@ -26,8 +26,8 @@ const open =
         db
           .prepare(
             `INSERT INTO orders
-               (id, request_key, action, input, title, page, amount, currency, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT (request_key) DO NOTHING`,
+               (id, request_key, action, input, title, page, back_to, amount, currency, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (request_key) DO NOTHING`,
           )
           .bind(
             order.id,
@@ -36,6 +36,7 @@ const open =
             order.input,
             order.title,
             order.page,
+            order.backTo,
             order.amount,
             order.currency,
             now,
@@ -116,6 +117,19 @@ const move =
       Effect.withSpan("d1.orders.move"),
     );
 
+const confirm =
+  (db: D1Database): OrderStoreContract["confirm"] =>
+  ({ id, version }) =>
+    Effect.promise(() =>
+      db
+        .prepare("UPDATE orders SET version = version + 1 WHERE id = ?1 AND version = ?2")
+        .bind(id, version)
+        .run(),
+    ).pipe(
+      Effect.map(({ meta }) => meta.changes === 1),
+      Effect.withSpan("d1.orders.confirm"),
+    );
+
 export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
   Layer.succeed(OrderStore)({
     open: open(db),
@@ -132,4 +146,5 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     attach: attach(db),
     takeTurn: takeTurn(db),
     move: move(db),
+    confirm: confirm(db),
   });

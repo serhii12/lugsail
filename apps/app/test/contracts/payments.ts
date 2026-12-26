@@ -1,63 +1,54 @@
-import { Layer, Schema } from "effect";
+import { Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readProblem } from "../../src/client/problem.ts";
-import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import type { OrderStore } from "../../src/server/business/orders/orders.ts";
+import { askIn, openPurchases } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
-import { openShop, type ShopParts } from "../support/shop.ts";
+import type { ShopParts } from "../support/shop.ts";
 import { forgetsKeys } from "./once.ts";
+import { afterwardsContract } from "./payments-afterwards.ts";
 
-const decodeStatus = Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }));
-
-// From the click to the paid result, against a fake Stripe. `orders` is read late, because a real
+// From the click to the paid result, against a fake Stripe. The stores are read late, because a real
 // database is opened in beforeAll.
-export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
-  const open = (parts: Omit<ShopParts, "orders"> = {}) => {
-    const shop = openShop({ ...parts, orders: orders() });
-
-    const ask = async (key?: string) => {
-      const payment = readProblem(await (await shop.buy(key)).json())?.payment;
-
-      if (payment === undefined || payment === null) {
-        throw new Error("The answer does not say where to pay");
-      }
-
-      return payment;
-    };
-
-    const statusOf = async (id: string) =>
-      decodeStatus(await (await shop.readOrder(id)).json()).status;
-
-    const bought = async () => {
-      const { id, payAt } = await ask();
-      const session = shop.stripe.pay(payAt);
-
-      await shop.sync(session.id);
-
-      return { id, session };
-    };
-
-    return { ...shop, ask, bought, statusOf };
-  };
+export const paymentsContract = (
+  orders: () => Layer.Layer<OrderStore>,
+  keys: () => Layer.Layer<IdempotencyStore>,
+) => {
+  const open = (parts: Partial<Omit<ShopParts, "orders">> = {}) =>
+    openPurchases({ keys: keys(), ...parts, orders: orders() });
 
   // Each call runs, as if the claim of the one before had lapsed.
-  const keys = Layer.provide(forgetsKeys, memoryIdempotencyStore());
+  const lapsed = () => Layer.provide(forgetsKeys, keys());
 
   describe("a purchase", () => {
-    it("asks Stripe for the price in the code, and comes back to the page of the order", async () => {
-      const { ask, stripe } = open();
-      const { id } = await ask();
+    it.each([
+      ["results", { amount: 1200, currency: "usd" }, "Full result", "/"],
+      ["posters", { amount: 100, currency: "eur" }, "Poster", "/posters?all=1"],
+    ] as const)(
+      "asks Stripe for the price of %s in the code, and says where the buyer goes after",
+      async (thing, price, productName, backTo) => {
+        const { buy, readOrder, stripe } = open();
+        const { id, payAt } = await askIn(await buy(undefined, undefined, { thing }));
+        const session = stripe.pay(payAt);
 
-      expect([...stripe.sessions.values()]).toMatchObject([
-        {
+        expect(session).toMatchObject({
           client_reference_id: id,
-          amount_total: 1200,
-          currency: "usd",
+          amount_total: price.amount,
+          currency: price.currency,
+          productName,
           success_url: `http://localhost:5173/r?id=${id}`,
-        },
-      ]);
-    });
+          cancel_url: `http://localhost:5173${backTo}`,
+          metadata: { order: id },
+          payment: { metadata: { order: id } },
+        });
+        expect(await (await readOrder(id)).json()).toEqual({
+          id,
+          status: "paid",
+          ...price,
+        });
+      },
+    );
 
     it("opens the result only when Stripe says that it is paid", async () => {
       const { ask, stripe, readOrder, readResult, sync } = open();
@@ -101,7 +92,7 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
       expect(stripe.sessions.size).toBe(1);
 
       const other = await buy(key, { text: "bye" });
-      const poster = await buy(key, { text: "hello" }, "posters");
+      const poster = await buy(key, undefined, { thing: "posters" });
 
       expect([await codeOf(other), await codeOf(poster)]).toEqual([
         "idempotency-key-reused",
@@ -113,7 +104,7 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
       let isLost = true;
 
       const { ask, buy, stripe, statusOf } = open({
-        keys,
+        keys: lapsed(),
         between: (fetcher) => async (url, init) => {
           const response = await fetcher(url, init);
 
@@ -147,7 +138,7 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
       let asked = 0;
 
       const { ask, stripe } = open({
-        keys,
+        keys: lapsed(),
         between: (fetcher) => async (url, init) => {
           if (init.method !== "POST") {
             return fetcher(url, init);
@@ -175,6 +166,26 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
 
       expect(stripe.sessions.size).toBe(5);
       expect(places).toEqual(places.map(() => places[0]));
+
+      // Nobody will see the other four, so they are closed.
+      const states = [...stripe.sessions.values()].map(({ status }) => status);
+
+      expect(states.toSorted()).toEqual(["expired", "expired", "expired", "expired", "open"]);
+    });
+
+    it("gets past a failure that Stripe saved under its key, with the same click", async () => {
+      const { ask, buy, stripe, statusOf } = open({ keys: lapsed() });
+      const key = crypto.randomUUID();
+
+      stripe.breakNext(2);
+      expect([(await buy(key)).status, (await buy(key)).status]).toEqual([500, 500]);
+
+      const { id, payAt } = await ask(key);
+
+      expect((await ask(key)).payAt).toBe(payAt);
+      stripe.pay(payAt);
+      expect(await statusOf(id)).toBe("paid");
+      expect(stripe.sessions.size).toBe(1);
     });
 
     it.each([
@@ -188,80 +199,6 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
       Object.assign(stripe.pay(payAt), wrong);
       expect((await readOrder(id)).status).toBe(500);
       expect((await readResult(id)).status).toBe(409);
-    });
-
-    // Both ask Stripe about the same open order. One before the refund, and one after it.
-    it.each([
-      ["older", [0, 1]],
-      ["newer", [1, 0]],
-    ] as const)(
-      "ends refunded when the %s of two answers arrives first",
-      async (_case, arrival) => {
-        const answers: Array<PromiseWithResolvers<void>> = [];
-        const waiting = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
-
-        const { ask, stripe, readResult, statusOf, sync } = open({
-          between: (fetcher) => async (url, init) => {
-            const response = await fetcher(url, init);
-
-            if (url.includes("/disputes") && answers.length < waiting.length) {
-              const answer = Promise.withResolvers<void>();
-
-              waiting[answers.push(answer) - 1]?.resolve();
-              await answer.promise;
-            }
-
-            return response;
-          },
-        });
-
-        const { id, payAt } = await ask();
-        const session = stripe.pay(payAt);
-        const before = sync(session.id);
-
-        await waiting[0].promise;
-        stripe.refund(session, 1200);
-
-        const after = sync(session.id);
-
-        await waiting[1].promise;
-
-        const calls = [before, after];
-        const [first, last] = arrival;
-
-        answers[first]?.resolve();
-        await calls[first];
-        answers[last]?.resolve();
-        await calls[last];
-
-        expect([await statusOf(id), (await readResult(id)).status]).toEqual(["refunded", 409]);
-      },
-    );
-
-    it("closes and opens again as the money goes back and forth", async () => {
-      const { bought, readResult, statusOf, stripe, sync } = open();
-      const { id, session } = await bought();
-
-      const now = async () => {
-        await sync(session.id);
-
-        return [await statusOf(id), (await readResult(id)).status];
-      };
-
-      stripe.refund(session, 500);
-      expect(await now()).toEqual(["paid", 200]);
-
-      const rest = stripe.refund(session, 700);
-
-      expect(await now()).toEqual(["refunded", 409]);
-      rest.status = "failed";
-      expect(await now()).toEqual(["paid", 200]);
-
-      const dispute = stripe.dispute(session, "needs_response");
-
-      expect(await now()).toEqual(["disputed", 409]);
-      dispute.status = "won";
-      expect(await now()).toEqual(["paid", 200]);
     });
 
     it("waits for a payment that takes days, and never asks for the money twice", async () => {
@@ -319,15 +256,14 @@ export const paymentsContract = (orders: () => Layer.Layer<OrderStore>) => {
 
       await expect(sync("cs_of_someone_else")).resolves.toBeUndefined();
 
-      const poster = readProblem(
-        await (await buy(undefined, { text: "hello" }, "posters")).json(),
-      )?.payment;
-
-      const { id } = stripe.pay(poster?.payAt ?? "");
+      const poster = await askIn(await buy(undefined, undefined, { thing: "posters" }));
+      const { id } = stripe.pay(poster.payAt);
 
       await sync(id);
-      expect((await readOrder(poster?.id ?? "")).status).toBe(200);
-      expect((await readResult(poster?.id ?? "")).status).toBe(404);
+      expect((await readOrder(poster.id)).status).toBe(200);
+      expect((await readResult(poster.id)).status).toBe(404);
     });
   });
+
+  afterwardsContract(open);
 };

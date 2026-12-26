@@ -1,4 +1,4 @@
--- version goes up with each move of the status.
+-- version goes up each time that an answer of Stripe is saved, also when it changes nothing.
 CREATE TABLE orders ( -- allow: the buyer has no account. Whoever has the id may read whether it is paid
   id TEXT PRIMARY KEY,
   request_key TEXT NOT NULL UNIQUE,
@@ -6,10 +6,11 @@ CREATE TABLE orders ( -- allow: the buyer has no account. Whoever has the id may
   input TEXT NOT NULL,
   title TEXT NOT NULL,
   page TEXT NOT NULL,
+  back_to TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK (amount > 0),
   currency TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open',
-  version INTEGER NOT NULL DEFAULT 1,
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
   checkout_session_id TEXT UNIQUE,
   payment_id TEXT UNIQUE,
   email TEXT,
@@ -39,6 +40,18 @@ BEGIN
   SELECT RAISE(ABORT, 'An order cannot make this move.');
 END;
 
+-- Or an older answer of Stripe could land after a newer one.
+CREATE TRIGGER orders_version BEFORE UPDATE OF status, version ON orders
+WHEN NEW.version < OLD.version OR (NEW.status <> OLD.status AND NEW.version = OLD.version)
+BEGIN
+  SELECT RAISE(ABORT, 'The version of an order goes up with each move, and never down.');
+END;
+
+CREATE TRIGGER orders_stay BEFORE DELETE ON orders
+BEGIN
+  SELECT RAISE(ABORT, 'An order is never removed.');
+END;
+
 -- A second session or payment for one order could take the money twice.
 CREATE TRIGGER orders_once BEFORE UPDATE OF checkout_session_id, payment_id ON orders
 WHEN (OLD.checkout_session_id IS NOT NULL AND NEW.checkout_session_id IS NOT OLD.checkout_session_id)
@@ -49,7 +62,8 @@ END;
 
 -- The buyer gets what was on sale when they paid.
 CREATE TRIGGER orders_terms
-BEFORE UPDATE OF id, request_key, action, input, title, page, amount, currency, created_at ON orders
+BEFORE UPDATE OF id, request_key, action, input, title, page, back_to, amount, currency, created_at
+ON orders
 BEGIN
   SELECT RAISE(ABORT, 'The terms of an order never change.');
 END;

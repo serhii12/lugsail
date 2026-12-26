@@ -2,7 +2,6 @@
 import { Context, Data, type Effect, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
-import type { Refused } from "../action/action.ts";
 
 export interface Price {
   // In the smallest unit of the currency: 1200 with "usd" is 12.00 USD. No caller ever sends a price.
@@ -14,6 +13,8 @@ export interface Price {
   // Where the buyer lands after paying, such as /r?id=<id>. The ID is in the query string, because
   // the traces keep a path.
   readonly page: (id: PublicId) => string;
+  // Where the buyer lands after going back from Checkout without paying: the page that sells it.
+  readonly backTo: string;
 }
 
 // How a caller wants to pay. checkout: a person pays on Stripe's page.
@@ -31,6 +32,11 @@ export interface Ask {
 // The answer to a call that is not paid yet. Nothing was sold.
 export class PaymentRequired extends Data.TaggedError("PaymentRequired")<{ readonly ask: Ask }> {
   readonly code = "payment-required";
+}
+
+// The key already bought something else, or its order is closed. A new key makes a new order.
+export class OrderKeyReused extends Data.TaggedError("OrderKeyReused") {
+  readonly code = "idempotency-key-reused";
 }
 
 // The output of every action with a price. `receipt` is null when Stripe mails it to the buyer.
@@ -51,7 +57,7 @@ export interface PaymentsContract {
   readonly settle: (
     sale: Sale,
     payment: Payment | null,
-  ) => Effect.Effect<typeof Sold.Type, PaymentRequired | Refused<"idempotency-key-reused">>;
+  ) => Effect.Effect<typeof Sold.Type, PaymentRequired | OrderKeyReused>;
 }
 
 export class Payments extends Context.Service<Payments, PaymentsContract>()("Payments") {}

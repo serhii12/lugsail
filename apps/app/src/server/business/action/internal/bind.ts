@@ -108,7 +108,10 @@ const sell =
             { action: action.name, input, price, requestKey: idempotencyKey },
             payment,
           ),
-        ).pipe(Effect.flatMap((sold) => Effect.exit(toJson(action, sold))));
+        ).pipe(
+          Effect.catchTag("OrderKeyReused", ({ code }) => Effect.fail(new Refused(code))),
+          Effect.flatMap((sold) => Effect.exit(toJson(action, sold))),
+        );
 
 const bindOne = <R>(action: Action, work: Work<R>): Ready<Action, R> => ({
   action,

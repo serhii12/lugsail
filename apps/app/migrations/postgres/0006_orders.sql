@@ -1,5 +1,6 @@
 -- input, action, amount and the other terms of an order have no right to change, so the buyer gets
--- what was on sale when they paid. version goes up with each move of the status.
+-- what was on sale when they paid. version goes up each time that an answer of Stripe is
+-- saved, also when it changes nothing.
 CREATE TABLE orders (
   id text COLLATE "C" PRIMARY KEY,
   request_key text COLLATE "C" NOT NULL UNIQUE,
@@ -7,10 +8,11 @@ CREATE TABLE orders (
   input text NOT NULL,
   title text NOT NULL,
   page text NOT NULL,
+  back_to text NOT NULL,
   amount integer NOT NULL CHECK (amount > 0),
   currency text NOT NULL,
   status text NOT NULL DEFAULT 'open',
-  version integer NOT NULL DEFAULT 1,
+  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
   checkout_session_id text COLLATE "C" UNIQUE,
   payment_id text COLLATE "C" UNIQUE,
   email text,
@@ -43,6 +45,12 @@ BEGIN
     ('disputed', 'paid'), ('disputed', 'refunded')
   ) THEN
     RAISE EXCEPTION 'An order cannot make this move.' USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- Or an older answer of Stripe could land after a newer one.
+  IF NEW.version < OLD.version OR (NEW.status <> OLD.status AND NEW.version = OLD.version) THEN
+    RAISE EXCEPTION 'The version of an order goes up with each move, and never down.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   -- A second session or payment for one order could take the money twice.

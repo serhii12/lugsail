@@ -3,7 +3,7 @@ import { Context, Data, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
 import { type Action, action, type Refused } from "../action/action.ts";
-import type { Price } from "../payments/payments.ts";
+import type { OrderKeyReused, Price } from "../payments/payments.ts";
 
 // open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
 // closed, and may open again.
@@ -81,10 +81,12 @@ export const SavedOrder = Schema.Struct({
   title: Schema.String,
   // The path where the buyer lands after paying.
   page: Schema.String,
+  // The path where the buyer lands without paying.
+  backTo: Schema.String,
   amount: Schema.Int,
   currency: Schema.String,
   status: OrderStatus,
-  // Goes up by one with each move.
+  // Goes up by one each time that an answer of Stripe is saved, also when it changes nothing.
   version: Schema.Int,
   checkoutSessionId: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
@@ -94,7 +96,7 @@ export type SavedOrder = typeof SavedOrder.Type;
 
 export interface NewOrder extends Pick<
   SavedOrder,
-  "id" | "action" | "input" | "title" | "page" | "amount" | "currency"
+  "id" | "action" | "input" | "title" | "page" | "backTo" | "amount" | "currency"
 > {
   readonly requestKey: string;
 }
@@ -110,23 +112,23 @@ export interface Move {
 export interface OrderStoreContract {
   // Makes one order for each request key, for good. Gives the first one when the action and the input are
   // the same.
-  readonly open: (
-    order: NewOrder,
-    now: number,
-  ) => Effect.Effect<SavedOrder, Refused<"idempotency-key-reused">>;
+  readonly open: (order: NewOrder, now: number) => Effect.Effect<SavedOrder, OrderKeyReused>;
   readonly find: (id: PublicId) => Effect.Effect<Option.Option<SavedOrder>>;
   readonly findBySession: (checkoutSessionId: string) => Effect.Effect<Option.Option<SavedOrder>>;
   // Ties the order to its one Checkout session. The first session stays, and the answer is its ID.
   readonly attach: (id: PublicId, checkoutSessionId: string) => Effect.Effect<string>;
   // True when it is time to ask Stripe about an open order again. Of two calls at once, one gets true.
   readonly takeTurn: (id: PublicId, now: number) => Effect.Effect<boolean>;
-  // Moves the order and writes the event. Does nothing and gives false when the order has moved since
-  // it was read, because what Stripe said may be older than that move.
+  // Moves the order and writes the event. Does nothing and gives false when another answer of Stripe
+  // was saved since the order was read, because this one may be older.
   readonly move: (
     read: Pick<SavedOrder, "id" | "version">,
     move: Move,
     now: number,
   ) => Effect.Effect<boolean>;
+  // Saves that Stripe was asked and nothing changed, so that no older answer lands after this one.
+  // Writes no event, and gives false when `move` would.
+  readonly confirm: (read: Pick<SavedOrder, "id" | "version">) => Effect.Effect<boolean>;
 }
 
 export const TURN_MS = 5_000;

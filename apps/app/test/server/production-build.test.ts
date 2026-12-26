@@ -7,10 +7,13 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { bindings } from "cf/config";
+import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { SIGN_IN } from "../../settings.ts";
@@ -152,5 +155,89 @@ describe("a production build", () => {
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
     expect(found(NEWEST ?? "no migration")).toBe(true);
     expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
+  });
+});
+
+// It sells through the route of the orders, as a product would.
+const PRICED = `
+import { Schema } from "effect";
+import { Hono } from "hono";
+import { action, implement } from "../../business/action/action.ts";
+import { Sold } from "../../business/payments/payments.ts";
+import { serveJson } from "../door.ts";
+import type { AppEnv } from "../env.ts";
+
+const { buyIt } = implement({
+  buyIt: action({
+    name: "buy_it",
+    does: "Buy it.",
+    allowed: "anyone",
+    once: true,
+    costs: true,
+    price: { amount: 100, currency: "usd", title: "It", page: (id) => "/r?id=" + id, backTo: "/" },
+    input: Schema.Struct({ size: Schema.Int }),
+    output: Sold,
+    refuses: [],
+  }),
+}, {});
+
+export const orderRoutes = new Hono<AppEnv>()
+  .post("/", serveJson(buyIt, { respond: (c, sold) => c.json(sold, 201) }));
+`;
+
+describe("a production build that sells something", () => {
+  it("starts in the runtime of Cloudflare, which allows less than Node outside a request", async () => {
+    const routes = join(copy, "src/server/app/routes/orders.ts");
+    const original = readFileSync(routes, "utf8");
+
+    writeFileSync(routes, PRICED);
+
+    const { status, output } = build("production");
+
+    writeFileSync(routes, original);
+    expect({ status, output }).toMatchObject({ status: 0 });
+
+    const limiter = bindings.rateLimit({ namespace: "1", simple: { limit: 100, period: 60 } });
+    const main = join(copy, ".cloudflare/output/v1/workers/default/bundle/index.js");
+
+    const miniflare = new Miniflare({
+      workers: [
+        {
+          config: {
+            name: "sells",
+            compatibilityDate: "2026-12-17",
+            compatibilityFlags: ["nodejs_compat"],
+            manifest: {
+              mainModule: "index.js",
+              modulesRoot: "/",
+              modules: { "index.js": { type: "esm", contents: readFileSync(main, "utf8") } },
+            },
+            env: {
+              // Opened by nothing here: the answer comes before the action runs.
+              DB: bindings.json({ connectionString: "postgres://localhost/none" }),
+              API_LIMITER: limiter,
+              VERSION: bindings.versionMetadata(),
+            },
+          },
+        },
+      ],
+    });
+
+    try {
+      const origin = await miniflare.ready;
+
+      const answer = await fetch(new URL("/api/public/orders", origin), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "not JSON",
+      });
+
+      expect([answer.status, await answer.text()]).toEqual([
+        400,
+        expect.stringContaining("malformed-json"),
+      ]);
+    } finally {
+      await miniflare.dispose();
+    }
   });
 });

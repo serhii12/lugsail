@@ -1,16 +1,31 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { OrderStore, type OrderStoreContract, type SavedOrder, TURN_MS } from "../../orders.ts";
+import {
+  type Move,
+  ORDER_MOVES,
+  OrderStore,
+  type OrderStoreContract,
+  type SavedOrder,
+  TURN_MS,
+} from "../../orders.ts";
 import { sameOrder } from "../moves.ts";
 
 interface Row {
   readonly order: SavedOrder;
   readonly requestKey: string;
+  readonly paymentId: string | null;
   readonly askedAt: number | null;
+  // The names, oldest first.
+  readonly events: ReadonlyArray<string>;
 }
 
-type Rows = Map<PublicId, Row>;
+export type Rows = Map<PublicId, Row>;
+
+const refuse = (reason: string) => Effect.die(new Error(reason));
+
+const isTaken = (rows: Rows, id: PublicId, holds: (row: Row) => boolean): boolean =>
+  [...rows.values()].some((row) => row.order.id !== id && holds(row));
 
 const open =
   (rows: Rows): OrderStoreContract["open"] =>
@@ -27,7 +42,13 @@ const open =
       };
 
       if (earlier === undefined) {
-        rows.set(order.id, { order: saved, requestKey, askedAt: null });
+        rows.set(order.id, {
+          order: saved,
+          requestKey,
+          paymentId: null,
+          askedAt: null,
+          events: [],
+        });
       }
 
       return sameOrder(Option.some(saved), order);
@@ -40,14 +61,24 @@ const attach =
       const row = rows.get(id);
 
       if (row === undefined) {
-        return Effect.die(new Error("There is no such order"));
+        return refuse("There is no such order");
       }
 
-      const first = row.order.checkoutSessionId ?? checkoutSessionId;
+      if (row.order.checkoutSessionId !== null) {
+        return Effect.succeed(row.order.checkoutSessionId);
+      }
 
-      rows.set(id, { ...row, order: { ...row.order, checkoutSessionId: first } });
+      if (isTaken(rows, id, ({ order }) => order.checkoutSessionId === checkoutSessionId)) {
+        return refuse("Another order has this session");
+      }
 
-      return Effect.succeed(first);
+      rows.set(id, {
+        ...row,
+        order: { ...row.order, checkoutSessionId },
+        events: [...row.events, "order.opened"],
+      });
+
+      return Effect.succeed(checkoutSessionId);
     });
 
 const mayAsk = ({ order, askedAt }: Row, now: number): boolean =>
@@ -70,9 +101,61 @@ const takeTurn =
       return true;
     });
 
+// What the constraints and triggers of the databases refuse.
+const problemWith = (rows: Rows, { order, paymentId }: Row, move: Move): string | null => {
+  const payment = paymentId ?? move.paymentId;
+
+  if (move.status !== order.status && !ORDER_MOVES[order.status].includes(move.status)) {
+    return "An order cannot make this move";
+  }
+
+  if (order.checkoutSessionId === null) {
+    return "An order with no session stays open";
+  }
+
+  if ((move.status === "expired") !== (payment === null)) {
+    return "Only an expired order has no payment";
+  }
+
+  return payment !== null && isTaken(rows, order.id, (row) => row.paymentId === payment)
+    ? "Another order has this payment"
+    : null;
+};
+
 const move =
   (rows: Rows): OrderStoreContract["move"] =>
-  ({ id, version }, { status, email }) =>
+  ({ id, version }, to) =>
+    Effect.suspend(() => {
+      const row = rows.get(id);
+
+      if (row?.order.version !== version) {
+        return Effect.succeed(false);
+      }
+
+      const problem = problemWith(rows, row, to);
+
+      if (problem !== null) {
+        return refuse(problem);
+      }
+
+      rows.set(id, {
+        ...row,
+        paymentId: row.paymentId ?? to.paymentId,
+        order: {
+          ...row.order,
+          status: to.status,
+          version: version + 1,
+          email: row.order.email ?? to.email,
+        },
+        events: [...row.events, `order.${to.status}`],
+      });
+
+      return Effect.succeed(true);
+    });
+
+const confirm =
+  (rows: Rows): OrderStoreContract["confirm"] =>
+  ({ id, version }) =>
     Effect.sync(() => {
       const row = rows.get(id);
 
@@ -80,22 +163,13 @@ const move =
         return false;
       }
 
-      const order = {
-        ...row.order,
-        status,
-        version: version + 1,
-        email: row.order.email ?? email,
-      };
-
-      rows.set(id, { ...row, order });
+      rows.set(id, { ...row, order: { ...row.order, version: version + 1 } });
 
       return true;
     });
 
-export const memoryOrderStore = (): Layer.Layer<OrderStore> => {
-  const rows: Rows = new Map();
-
-  return Layer.succeed(OrderStore)({
+export const memoryOrderStore = (rows: Rows = new Map()): Layer.Layer<OrderStore> =>
+  Layer.succeed(OrderStore)({
     open: open(rows),
     find: (id) => Effect.sync(() => Option.fromNullishOr(rows.get(id)?.order)),
     findBySession: (sessionId) =>
@@ -107,5 +181,5 @@ export const memoryOrderStore = (): Layer.Layer<OrderStore> => {
     attach: attach(rows),
     takeTurn: takeTurn(rows),
     move: move(rows),
+    confirm: confirm(rows),
   });
-};

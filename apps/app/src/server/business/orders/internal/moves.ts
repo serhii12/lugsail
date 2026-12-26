@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 
-import { Refused } from "../../action/action.ts";
+import { OrderKeyReused } from "../../payments/payments.ts";
 import type { NewOrder, OrderStatus, SavedOrder } from "../orders.ts";
 
 const SessionStatus = Schema.Literals(["open", "complete", "expired"]);
@@ -56,14 +56,21 @@ export const CheckoutSession = Schema.Struct({
 
 export type CheckoutSession = typeof CheckoutSession.Type;
 
-export const Refund = Schema.Struct({ amount: Schema.Int, status: Schema.NullOr(RefundStatus) });
-export const Dispute = Schema.Struct({ status: DisputeStatus });
+export const Refund = Schema.Struct({
+  id: Schema.String,
+  amount: Schema.Int,
+  status: Schema.NullOr(RefundStatus),
+});
+
+export const Dispute = Schema.Struct({ id: Schema.String, status: DisputeStatus });
 
 export interface Reading {
   readonly session: CheckoutSession;
   // Those of the payment. Empty while nothing is paid.
   readonly refunds: ReadonlyArray<typeof Refund.Type>;
   readonly disputes: ReadonlyArray<typeof Dispute.Type>;
+  // False when Stripe had more of them than we read.
+  readonly isWhole: boolean;
 }
 
 // The bank took the money back, or still may. An inquiry (warning_*) has not, and a prevented dispute
@@ -91,8 +98,9 @@ const isOver = ({ status, payment_status, payment_intent }: CheckoutSession): bo
 export const paymentOf = (session: CheckoutSession): string | null =>
   isPaid(session) ? (session.payment_intent?.id ?? null) : null;
 
-// The status that Stripe's answer gives to an order. A partial refund leaves it paid.
-export const statusFrom = ({ session, refunds, disputes }: Reading): OrderStatus => {
+// The status that Stripe's answer gives to an order. A partial refund leaves it paid. An answer that is
+// not whole may hide a refund or a dispute, so it closes the order as a dispute does.
+export const statusFrom = ({ session, refunds, disputes, isWhole }: Reading): OrderStatus => {
   if (paymentOf(session) === null) {
     return isOver(session) ? "expired" : "open";
   }
@@ -105,7 +113,11 @@ export const statusFrom = ({ session, refunds, disputes }: Reading): OrderStatus
     .filter(({ status }) => status === "succeeded")
     .reduce((sum, { amount }) => sum + amount, 0);
 
-  return refunded >= (session.amount_total ?? 0) ? "refunded" : "paid";
+  if (refunded >= (session.amount_total ?? 0)) {
+    return "refunded";
+  }
+
+  return isWhole ? "paid" : "disputed";
 };
 
 // Whether Stripe made the session for this order, and for the money that the order asks.
@@ -129,7 +141,7 @@ export const sessionOf = (
 export const sameOrder = (
   found: Option.Option<SavedOrder>,
   { action, input }: Pick<NewOrder, "action" | "input">,
-): Effect.Effect<SavedOrder, Refused<"idempotency-key-reused">> =>
+): Effect.Effect<SavedOrder, OrderKeyReused> =>
   Option.isSome(found) && found.value.action === action && found.value.input === input
     ? Effect.succeed(found.value)
-    : Effect.fail(new Refused("idempotency-key-reused"));
+    : Effect.fail(new OrderKeyReused());
