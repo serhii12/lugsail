@@ -11,6 +11,9 @@ const ROOT = join(import.meta.dirname, "../..");
 // As long as the script allows, so line breaks and Postgres name limits are tested too.
 const NAME = "the-longest-name-that-this-script-allows";
 
+// The name is spelled out, because the cleanup must never reach another project.
+const COMPOSE = `docker compose --project-name ${NAME}`;
+
 // Its own ports, so the template's containers and servers can stay up.
 const PORTS = {
   postgres: { "15432": "15532", "16432": "16532", "4173": "4273" },
@@ -23,6 +26,8 @@ const database = values.db === "d1" || values.db === "postgres" ? values.db : un
 if (database === undefined) {
   throw new Error("Usage: node scripts/init/check-copy.ts --db postgres|d1 [--keep]");
 }
+
+let startedContainers = false;
 
 const copy = mkdtempSync(join(tmpdir(), `template-${database}-`));
 
@@ -66,7 +71,8 @@ try {
   run("git init --quiet && pnpm install --no-frozen-lockfile && pnpm exec vp run format");
 
   if (database === "postgres") {
-    run("docker compose up -d --wait");
+    startedContainers = true;
+    run(`${COMPOSE} up -d --wait`);
   }
 
   run("pnpm exec vp run check");
@@ -75,8 +81,8 @@ try {
   console.log(`\nA new project with ${database} passes.`);
 } finally {
   if (values.keep !== true) {
-    if (database === "postgres") {
-      run("docker compose down --volumes");
+    if (startedContainers) {
+      run(`${COMPOSE} down --volumes`);
     }
 
     rmSync(copy, { recursive: true, force: true });

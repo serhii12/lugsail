@@ -195,6 +195,23 @@ describe("a run that must not write", () => {
   });
 });
 
+it("never changes a license or a notice", () => {
+  const folder = copyTemplate();
+  const licenses = ["LICENSE", "NOTICE", "tools/LICENSE.md"];
+
+  for (const path of licenses) {
+    writeFileSync(join(folder, path), "Copyright the lugsail authors. Has code for D1.\n\nD1.\n");
+  }
+
+  const before = readFiles(folder);
+
+  expect(init(folder, "acme", "--db", "postgres", "--yes").status).toBe(0);
+
+  const after = readFiles(folder);
+
+  expect(licenses.map((path) => after.get(path))).toEqual(licenses.map((path) => before.get(path)));
+});
+
 describe("a folder with Git", () => {
   it("is refused with unsaved changes, and accepted when they are committed", () => {
     const folder = copyTemplate();
