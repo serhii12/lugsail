@@ -7,7 +7,7 @@
 // /auth/* is browser sign-in (OIDC). /api/* accepts a Bearer token or the session cookie.
 //
 // Global, outermost first: wide event (request ID + one log line), security headers,
-// no-store caching, body size cap. Under /api: health (public), then /api/v1 behind
+// no-store caching, services and the request deadline, body size cap. Under /api: health (public), then /api/v1 behind
 // authenticate and a per-caller rate limit. Unknown routes are 404. Unhandled errors are a
 // generic 500, logged once with the request ID.
 import { Hono } from "hono";
@@ -72,7 +72,6 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent());
-  app.use(requestServices(dependencies.services));
 
   // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
   // policy lives in public/_headers.
@@ -90,6 +89,8 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
       c.header("Cache-Control", "no-store");
     }
   });
+  // Inside the headers above, so the answer at the deadline has them too.
+  app.use(requestServices(dependencies.services));
 
   // The SPA fallback answers a missing hashed file with index.html. A tab still open from the
   // last deploy would then run HTML as a script, so that answer becomes a 404.

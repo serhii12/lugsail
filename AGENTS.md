@@ -24,7 +24,7 @@ These rules apply to every change in this repository. Read them before you write
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
 2. Add a store change to every adapter, and cover it in `test/contracts`.
 3. Run a Postgres step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that.
-4. Do not wait for the network or a user inside a transaction.
+4. Do not wait for the network or a user inside a transaction. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
 5. Never edit or delete a migration that was applied. A new file may only add. All files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
 6. Use no SQL that needs Postgres 16 or newer.
 7. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.

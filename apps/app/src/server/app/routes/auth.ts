@@ -78,6 +78,7 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
       const outcome = await identityProvider(c.env).completeLogin(
         new URL(c.req.url),
         attempt.value,
+        c.var.signal,
       );
 
       if (!outcome.ok) {

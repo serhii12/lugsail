@@ -17,7 +17,11 @@ afterEach(() => {
 });
 
 // Records when a request opens and closes its services.
-const tracked = (log: string[], probe: Effect.Effect<"ready">): ServicesFactory => {
+const tracked = (
+  log: string[],
+  probe: Effect.Effect<"ready">,
+  close: Effect.Effect<void> = Effect.void,
+): ServicesFactory => {
   const memory = memoryServices();
 
   return (env) =>
@@ -30,7 +34,11 @@ const tracked = (log: string[], probe: Effect.Effect<"ready">): ServicesFactory 
 
             return { check: probe };
           }),
-          () => Effect.sync(() => log.push("close")),
+          () =>
+            Effect.andThen(
+              Effect.sync(() => log.push("close")),
+              close,
+            ),
         ),
       ),
     );
@@ -49,6 +57,11 @@ const appWith = (services: ServicesFactory) =>
       await runEffect(c, check);
 
       throw new Error("after the query");
+    })
+    .get("/late", async (c) => {
+      vi.setSystemTime(Date.now() + 15_000);
+
+      return c.text(await runEffect(c, check));
     })
     .get("/no-database", (c) => c.text("ok"))
     .onError((error, c) => c.text(error.name, 500));
@@ -76,6 +89,23 @@ describe("services of a request", () => {
     expect(log).toEqual(["open", "close", "open", "close"]);
   });
 
+  it("start no work after the request deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+    const log: string[] = [];
+
+    const probe = Effect.sync(() => {
+      log.push("query");
+
+      return "ready" as const;
+    });
+
+    const response = await appWith(tracked(log, probe)).request("/late", {}, testEnv());
+
+    expect(await response.text()).toBe("DeadlineExceeded");
+    expect(log).toEqual([]);
+  });
+
   it("stop at the request deadline when the database never answers", async () => {
     vi.useFakeTimers();
 
@@ -93,4 +123,26 @@ describe("services of a request", () => {
     expect(await response.text()).toBe("DeadlineExceeded");
     expect(log).toEqual(["open", "close"]);
   });
+
+  it.each([
+    ["the database hangs too", Effect.never, 500],
+    ["the answer is ready", Effect.succeed("ready" as const), 200],
+  ])(
+    "never hold the answer past the deadline when closing hangs and %s",
+    async (_name, probe, status) => {
+      vi.useFakeTimers();
+
+      const answered = vi.fn<() => void>();
+
+      const pending = Promise.resolve(
+        appWith(tracked([], probe, Effect.never)).request("/twice", {}, testEnv()),
+      );
+
+      void pending.then(answered);
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(answered).toHaveBeenCalledOnce();
+      expect((await pending).status).toBe(status);
+    },
+  );
 });

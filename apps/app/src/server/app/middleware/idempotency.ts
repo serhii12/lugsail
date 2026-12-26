@@ -1,10 +1,11 @@
-// app: Idempotency-Key for requests that must not run twice.
+// app: Idempotency-Key, so that a client can retry a request safely.
 //
 // The first request claims the key and runs. Its response is saved. A retry with the same
 // key and the same request gets the saved response and runs nothing. A retry while the
 // first request still runs gets 409. The same key with a different request gets 422.
 // Only a success (2xx) is saved. Any other answer frees the key, so a retry runs again.
-// A request that never answers holds the key for 30 seconds. Then a retry can take it over.
+// A request that never answers holds the key for 30 seconds. Then a retry can take it over, and
+// the request may run twice.
 import { Effect } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 
@@ -13,7 +14,7 @@ import { IdempotencyStore, type SavedResponse } from "../../business/idempotency
 import { sha256Hex } from "../../foundation/crypto.ts";
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
-import { runEffect, UntrustedFailure } from "../run-effect.ts";
+import { runEffect, runLastStep, UntrustedFailure } from "../run-effect.ts";
 
 // Printable ASCII, 8 to 255 characters. A UUID fits.
 const KEY_FORMAT = /^[!-~]{8,255}$/u;
@@ -104,12 +105,14 @@ export const idempotent: MiddlewareHandler<AppEnv> = async (c, next) => {
     });
   }
 
+  c.set("holdsKey", true);
+
   await next();
 
   // Hono turns a thrown error into the onError response and sets c.error.
   const succeeded = c.error === undefined && c.res.ok;
 
-  return runEffect(
+  return runLastStep(
     c,
     IdempotencyStore.use((store) =>
       succeeded

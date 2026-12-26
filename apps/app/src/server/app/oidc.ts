@@ -24,7 +24,12 @@ type LoginOutcome =
 
 export interface IdentityProvider {
   readonly authorizationUrl: (attempt: LoginAttempt) => Promise<URL>;
-  readonly completeLogin: (callbackUrl: URL, attempt: LoginAttempt) => Promise<LoginOutcome>;
+  // The signal ends the calls to the provider at the request deadline.
+  readonly completeLogin: (
+    callbackUrl: URL,
+    attempt: LoginAttempt,
+    signal: AbortSignal,
+  ) => Promise<LoginOutcome>;
 }
 
 const decodePrincipal = Schema.decodeUnknownOption(Principal);
@@ -53,20 +58,21 @@ const platformFetch: Fetcher = (url, init) =>
   });
 
 // Every IdP request gets its own 5 second timeout. Tests point the fetcher at a fake IdP.
-const httpOptions = (fetcher: Fetcher) => ({
+const httpOptions = (fetcher: Fetcher, limits: ReadonlyArray<AbortSignal> = []) => ({
   [oauth.customFetch]: (url: string, init: FetchInit) => fetcher(url, init),
-  signal: () => AbortSignal.timeout(5_000),
+  signal: () => AbortSignal.any([...limits, AbortSignal.timeout(5_000)]),
 });
 
 interface OidcClient {
   readonly config: OidcConfig;
   readonly client: oauth.Client;
   readonly clientAuth: oauth.ClientAuth;
-  readonly http: ReturnType<typeof httpOptions>;
+  readonly fetcher: Fetcher;
   readonly discover: () => Promise<oauth.AuthorizationServer>;
 }
 
 const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
+  // Without the signal of a request, because other requests wait for the same answer.
   const http = httpOptions(fetcher);
 
   // Discovery once per isolate. A failed discovery is retried on the next login.
@@ -89,7 +95,7 @@ const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
     config,
     client: { client_id: config.clientId, id_token_signed_response_alg: config.idTokenAlgorithm },
     clientAuth: oauth.ClientSecretBasic(Redacted.value(config.clientSecret)),
-    http,
+    fetcher,
     discover,
   };
 };
@@ -117,7 +123,10 @@ const completeLogin = async (
   oidc: OidcClient,
   callbackUrl: URL,
   attempt: LoginAttempt,
+  signal: AbortSignal,
 ): Promise<LoginOutcome> => {
+  const http = httpOptions(oidc.fetcher, [signal]);
+
   try {
     const as = await oidc.discover();
     const parameters = oauth.validateAuthResponse(as, oidc.client, callbackUrl, attempt.state);
@@ -129,7 +138,7 @@ const completeLogin = async (
       parameters,
       oidc.config.redirectUri,
       attempt.codeVerifier,
-      oidc.http,
+      http,
     );
 
     const result = await oauth.processAuthorizationCodeResponse(as, oidc.client, response, {
@@ -139,7 +148,7 @@ const completeLogin = async (
 
     // The ID token came straight from the token endpoint over TLS, so its signature
     // check is optional per the oauth4webapi docs. It is kept for defense in depth.
-    await oauth.validateApplicationLevelSignature(as, response, oidc.http);
+    await oauth.validateApplicationLevelSignature(as, response, http);
 
     const claims = oauth.getValidatedIdTokenClaims(result);
 
@@ -161,7 +170,8 @@ export const oidcProvider = (
 
   return {
     authorizationUrl: (attempt) => authorizationUrl(oidc, attempt),
-    completeLogin: (callbackUrl, attempt) => completeLogin(oidc, callbackUrl, attempt),
+    completeLogin: (callbackUrl, attempt, signal) =>
+      completeLogin(oidc, callbackUrl, attempt, signal),
   };
 };
 

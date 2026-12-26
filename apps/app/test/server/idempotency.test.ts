@@ -1,6 +1,7 @@
 // Idempotency-Key over HTTP, on a small app with one POST route. A retry must never run the
 // handler twice for one saved answer.
-import { Hono } from "hono";
+import { Effect, Layer } from "effect";
+import { type Context, Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -8,26 +9,47 @@ import { idempotent } from "../../src/server/app/middleware/idempotency.ts";
 import { requestServices } from "../../src/server/app/middleware/request-services.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
 import { problems } from "../../src/server/app/problem.ts";
+import { runEffect } from "../../src/server/app/run-effect.ts";
 import { UserId } from "../../src/server/business/auth/auth.ts";
+import {
+  type IdempotencyContract,
+  IdempotencyStore,
+} from "../../src/server/business/idempotency/idempotency.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
 
-type Handler = (call: number) => Response | Promise<Response>;
+type Handler = (call: number, c: Context<AppEnv>) => Response | Promise<Response>;
+
+const realImmediate = setImmediate;
+
+const STORE_DELAY = "15 millis";
+
+// A store that takes real time, as a database does.
+const slowStore = Layer.effect(IdempotencyStore)(
+  IdempotencyStore.use((store) =>
+    Effect.succeed<IdempotencyContract>({
+      claim: (...claim) => Effect.delay(store.claim(...claim), STORE_DELAY),
+      complete: (...answer) => Effect.delay(store.complete(...answer), STORE_DELAY),
+      release: (...claim) => Effect.delay(store.release(...claim), STORE_DELAY),
+    }),
+  ),
+);
 
 // `handler` gets the number of the call: 1 for the first run.
-const setup = (handler: Handler) => {
+const setup = (handler: Handler, store = memoryIdempotencyStore()) => {
   const calls = { count: 0 };
 
   const app = new Hono<AppEnv>()
     .use(wideEvent())
-    .use(requestServices(memoryServices()))
+    .use(requestServices(memoryServices(undefined, store)))
     .use(async (c, next) => {
       c.set("principal", { userId: UserId.make(c.req.header("x-user") ?? "ana") });
       await next();
     })
-    .post("/things", idempotent, () => {
+    .post("/things", idempotent, (c) => {
       calls.count += 1;
 
-      return handler(calls.count);
+      return handler(calls.count, c);
     })
     .onError((_error, c) => problems.internal(c));
 
@@ -194,7 +216,8 @@ describe("Idempotency-Key", () => {
     expect(await (await send(KEY)).json()).toEqual({ call: 2 });
   });
 
-  it("lets a retry take over after 30 seconds, and ignores the late first answer", async () => {
+  // The first request stops at its own deadline long before. This is a Worker that froze.
+  it("lets a retry take over after 30 seconds, and drops the late first answer", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: 0 });
 
     const entered = Promise.withResolvers<void>();
@@ -219,10 +242,113 @@ describe("Idempotency-Key", () => {
     vi.setSystemTime(30_000);
     expect(await (await send(KEY)).json()).toEqual({ call: 2 });
 
-    // The first request finishes at last. Its caller gets its answer. Retries do not.
     gate.resolve(Response.json({ call: 1 }));
-    expect(await (await first).json()).toEqual({ call: 1 });
+    expect((await first).status).toBe(500);
     expect(await (await send(KEY)).json()).toEqual({ call: 2 });
+    expect(calls.count).toBe(2);
+  });
+});
+
+const sleep = (milliseconds: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+
+// Hashing a request is real work outside the fake clock, so time moves in small steps.
+const settle = async <A>(pending: Promise<A>): Promise<A> => {
+  let done = false;
+
+  const watched = pending.finally(() => {
+    done = true;
+  });
+
+  const step = async (): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(5);
+    await new Promise((resolve) => {
+      realImmediate(resolve);
+    });
+
+    return done ? undefined : step();
+  };
+
+  await step();
+
+  return watched;
+};
+
+// Sends the first request and waits until its handler runs.
+const start = async (first: (c: Context<AppEnv>) => Promise<Response>) => {
+  vi.useFakeTimers({ now: 0 });
+
+  const entered = Promise.withResolvers<void>();
+
+  const { calls, send } = setup(
+    (call, c) => {
+      if (call > 1) {
+        return Response.json({ call }, { status: 201 });
+      }
+
+      entered.resolve();
+
+      return first(c);
+    },
+    slowStore.pipe(Layer.provide(memoryIdempotencyStore())),
+  );
+
+  const pending = Promise.resolve(send(KEY));
+
+  await settle(entered.promise);
+
+  return { calls, pending, retry: () => settle(Promise.resolve(send(KEY))) };
+};
+
+describe("a key at the request deadline, with a store that takes time", () => {
+  it("is free again after a handler that stops at 15 seconds", async () => {
+    const { calls, pending, retry } = await start(async (c) => {
+      await runEffect(c, Effect.never);
+
+      return Response.json({});
+    });
+
+    await vi.advanceTimersByTimeAsync(15_100 - Date.now());
+    expect((await pending).status).toBe(500);
+    expect(await (await retry()).json()).toEqual({ call: 2 });
+    expect(calls.count).toBe(2);
+  });
+
+  it.each([14_995, 15_500])("keeps an answer that is ready at %i ms", async (at) => {
+    const { calls, pending, retry } = await start(async () => {
+      await sleep(at - Date.now());
+
+      return Response.json({ call: 1 }, { status: 201 });
+    });
+
+    await vi.advanceTimersByTimeAsync(at + 100 - Date.now());
+    expect((await pending).status).toBe(201);
+
+    vi.setSystemTime(31_000);
+
+    const again = await retry();
+
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    expect(await again.json()).toEqual({ call: 1 });
+    expect(calls.count).toBe(1);
+  });
+
+  it("stays claimed when the handler hangs, and the request ends at 18 seconds", async () => {
+    const { calls, pending, retry } = await start(() => new Promise(() => {}));
+    const answered = vi.fn<() => void>();
+
+    void pending.then(answered);
+    await vi.advanceTimersByTimeAsync(17_900 - Date.now());
+    expect(answered).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await pending).status).toBe(500);
+    expect((await retry()).status).toBe(409);
+
+    vi.setSystemTime(30_100);
+    expect(await (await retry()).json()).toEqual({ call: 2 });
     expect(calls.count).toBe(2);
   });
 });

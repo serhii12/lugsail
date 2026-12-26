@@ -11,8 +11,11 @@ export interface AppEnv {
     requestId: string;
     event: WideEvent;
     principal?: Principal;
-    // The services of this request, and the time after which its database work stops.
     runtime: ManagedRuntime.ManagedRuntime<Services, never>;
+    // No new work starts after this time. The signal then cancels the calls to other services.
     deadline: number;
+    signal: AbortSignal;
+    // Set once the request has claimed an idempotency key.
+    holdsKey?: boolean;
   };
 }

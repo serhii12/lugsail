@@ -4,11 +4,12 @@ import { Effect, Layer, Redacted } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { AppDependencies } from "../../src/server/app/app.ts";
-import { oidcProvider } from "../../src/server/app/oidc.ts";
+import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/oidc.ts";
 import type { ServicesFactory } from "../../src/server/app/services.ts";
 import type { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { CLIENT_ID, CLIENT_SECRET, createFakeIdp, IDP_ISSUER } from "./idp.ts";
@@ -53,18 +54,22 @@ export const signToken = (
 // Fresh in-memory stores per call, so tests never share state.
 export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
+  idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
 ): ServicesFactory => {
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
-    memoryIdempotencyStore(),
+    idempotency,
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 
   return () => services;
 };
 
-// Fresh stores and a fresh IdP per call.
-export const testApp = (sessions?: Layer.Layer<SessionStore>) => {
+// Fresh stores and a fresh IdP per call. `slow` can delay the calls to the IdP.
+export const testApp = (
+  sessions?: Layer.Layer<SessionStore>,
+  slow: (fetcher: IdpFetcher) => IdpFetcher = (fetcher) => fetcher,
+) => {
   const idp = createFakeIdp();
 
   const identityProvider = oidcProvider(
@@ -75,7 +80,7 @@ export const testApp = (sessions?: Layer.Layer<SessionStore>) => {
       redirectUri: `${APP_ORIGIN}/auth/callback`,
       idTokenAlgorithm: "ES256",
     },
-    idp.fetcher,
+    slow(idp.fetcher),
   );
 
   const dependencies: AppDependencies = {
