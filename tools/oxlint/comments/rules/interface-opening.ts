@@ -25,7 +25,7 @@ export const interfaceOpeningRule = defineRule({
 
         if (header === undefined) {
           context.report({ loc: { line: 1, column: 0 }, messageId: "missing" });
-        } else if (!SENTENCE.test(header.text.join(" "))) {
+        } else if (!SENTENCE.test(header.lines.join(" ").trim())) {
           context.report({ loc: header.loc, messageId: "sentence" });
         }
       },

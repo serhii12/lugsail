@@ -1,145 +1,108 @@
 import type { Comment, SourceCode } from "vite-plus/lint/plugins";
 
-const DIRECTIVE =
-  /^\s*(?:(?:oxlint|eslint|biome|prettier|react-doctor)-|@ts-|@vite|@jsx|(?:istanbul|c8|v8) ignore\b|\/\s*<(?:reference|amd))/iu;
+const TOOL =
+  /^\s*(?:@ts-|@vite|@jsx|@preserve\b|!|[@#]__\w+__|[@#]\s*source(?:mapping)?url|(?:oxlint|oxfmt|prettier|react-doctor|biome)-|eslint|istanbul\b|(?:v8|c8|node:coverage) (?:ignore|disable|enable)|webpack\w+:|\/\s*<(?:reference|amd))/iu;
 
-const SAFETY = /^[\s*]*SAFETY\s*:/u;
+const TAG = /(?:^|[\s{])@[a-z]/iu;
 
-const LICENSE = /^\W*(?:@license\b|@preserve\b|copyright\b|spdx-|licensed under\b)/imu;
+const SAFETY = /^\s*SAFETY\s*:/u;
 
-const SEPARATOR = /^[-=_*#~+/.─━═—]{3,}$/u;
+const LICENSE =
+  /^\W*(?:@license\b|spdx-|licensed under\b|copyright\b.*(?:\b(?:19|20)\d\d\b|\(c\)|©)|©|(?:the )?(?:mit|isc|(?:apache|bsd|mpl|[al]?gpl)[-\w.]*)(?: license)?\W*$)/iu;
 
-// One comment, with the braces around it when it is a JSX child.
-export interface CommentPart {
-  readonly comment: Comment;
-  readonly start: number;
-  readonly end: number;
-  readonly inJsx: boolean;
-  readonly ownLine: boolean;
-  readonly lines: readonly string[];
-}
-
-// Comments on lines that follow each other. A reader sees them as one comment.
+// A comment, or `//` lines that follow each other. A reader sees them as one comment.
 export interface CommentUnit {
-  readonly parts: readonly [CommentPart, ...CommentPart[]];
+  readonly comments: readonly Comment[];
+  readonly lines: readonly string[];
+  readonly loc: Comment["loc"];
   readonly start: number;
   readonly end: number;
-  readonly loc: Comment["loc"];
-  readonly kept: boolean;
-  readonly text: readonly string[];
+  // Other comments right above or below are not part of it, but can carry on its sentence.
+  readonly alone: boolean;
 }
 
-// An ellipsis stands for left-out text, so it is not decoration.
-export function isSeparator(line: string): boolean {
-  const marks = line.replaceAll(/\s/gu, "");
+export const isJsdoc = ({ type, value }: Comment): boolean =>
+  type === "Block" && /^\*(?!\*)/u.test(value);
 
-  return marks !== "..." && SEPARATOR.test(marks);
-}
+export const linesOf = ({ type, value }: Comment): readonly string[] =>
+  type === "Line"
+    ? [value.replace(/^ /u, "")]
+    : value.split("\n").map((line) => line.replace(/^\s*(?:\*(?!\*) ?)?/u, ""));
 
-export function textLines(part: CommentPart): readonly string[] {
-  return part.lines.filter((line) => line.trim() !== "" && !isSeparator(line));
-}
+export const isSeparator = (line: string): boolean =>
+  /^[-=*_#~/─━═]{4,}$/u.test(line.replaceAll(/\s/gu, ""));
 
-export function lineStartOf(text: string, offset: number): number {
-  return offset === 0 ? 0 : text.lastIndexOf("\n", offset - 1) + 1;
-}
+// The separators that a fix may delete. The other marks can be part of a drawing.
+export const isPlainSeparator = (line: string): boolean =>
+  isSeparator(line) && /^[-=*_#~\s]*$/u.test(line);
 
-export function restOfLine(text: string, offset: number): string {
-  return text.slice(offset).split("\n", 1)[0] ?? "";
-}
+export const hasText = (line: string): boolean => line.trim() !== "" && !isSeparator(line);
 
-// True when nothing but one line break stands between the two offsets.
-export function isNextLine(text: string, end: number, start: number): boolean {
-  return /^[^\S\n]*\n[^\S\n]*$/u.test(text.slice(end, start));
-}
+export const ownLines = (text: string, { start, end }: { start: number; end: number }): boolean =>
+  /^[ \t]*$/u.test(text.slice(text.lastIndexOf("\n", start - 1) + 1, start)) &&
+  /^[ \t\r]*(?:\n|$)/u.test(text.slice(end));
 
-function linesOf(comment: Comment): readonly string[] {
-  if (comment.type === "Line") return [comment.value.replace(/^\s/u, "").trimEnd()];
+const isDirective = (comment: Comment): boolean =>
+  linesOf(comment).some((line) => TOOL.test(line) || (isJsdoc(comment) && TAG.test(line)));
 
-  return comment.value
-    .replace(/([^\s*])[^\S\n]*\*+$/u, "$1")
-    .split("\n")
-    .map((line) => line.replace(/^\s*\*?\s?/u, "").trimEnd());
-}
-
-function jsxChildRange(sourceCode: SourceCode, comment: Comment): readonly [number, number] | null {
-  const container = sourceCode.getNodeByRangeIndex(comment.start)?.parent;
-
-  if (container?.type !== "JSXExpressionContainer") return null;
-
-  if (container.expression.type !== "JSXEmptyExpression") return null;
-
-  const beside =
-    sourceCode.text.slice(container.start + 1, comment.start) +
-    sourceCode.text.slice(comment.end, container.end - 1);
-
-  return beside.trim() === "" ? [container.start, container.end] : null;
-}
-
-function toPart(sourceCode: SourceCode, comment: Comment): CommentPart {
-  const { text } = sourceCode;
-  const range = jsxChildRange(sourceCode, comment);
-  const [start, end] = range ?? [comment.start, comment.end];
-  const beside = text.slice(lineStartOf(text, start), start) + restOfLine(text, end);
-
-  return {
-    comment,
-    start,
-    end,
-    inJsx: range !== null,
-    ownLine: beside.trim() === "",
-    lines: linesOf(comment),
-  };
-}
-
-const isKept = (parts: readonly CommentPart[]): boolean =>
-  parts.some(
-    ({ comment }, index) =>
-      LICENSE.test(comment.value) ||
-      (index === 0 && (DIRECTIVE.test(comment.value) || SAFETY.test(comment.value))),
+const isKept = (comments: readonly Comment[]): boolean =>
+  comments.some(
+    (comment) =>
+      isDirective(comment) ||
+      linesOf(comment).some((line) => SAFETY.test(line) || LICENSE.test(line)),
   );
 
-const joins = (text: string, parts: readonly CommentPart[], next: CommentPart): boolean => {
-  const last = parts.at(-1);
+const touches = (text: string, above: Comment | undefined, below: Comment | undefined): boolean =>
+  above !== undefined &&
+  below !== undefined &&
+  /^[ \t\r]*\n[ \t]*$/u.test(text.slice(above.end, below.start));
 
-  if (last === undefined || !last.ownLine || !next.ownLine) return false;
+const joins = (text: string, above: Comment, below: Comment): boolean =>
+  [above, below].every((comment) => comment.type === "Line" && !isDirective(comment)) &&
+  !SAFETY.test(below.value) &&
+  ownLines(text, above) &&
+  touches(text, above, below);
 
-  if (!isNextLine(text, last.end, next.start)) return false;
+const groupsOf = (text: string, comments: readonly Comment[]): readonly Comment[][] => {
+  const groups: Comment[][] = [];
 
-  if (DIRECTIVE.test(last.comment.value) || DIRECTIVE.test(next.comment.value)) return false;
-
-  if (SAFETY.test(next.comment.value)) return false;
-
-  // Only `//` lines continue a kept comment. A block beside it is a comment of its own.
-  return !isKept(parts) || (last.comment.type === "Line" && next.comment.type === "Line");
-};
-
-const toUnit = (parts: readonly [CommentPart, ...CommentPart[]]): CommentUnit => {
-  const [first] = parts;
-  const last = parts.at(-1) ?? first;
-
-  return {
-    parts,
-    start: first.start,
-    end: last.end,
-    loc: { start: first.comment.loc.start, end: last.comment.loc.end },
-    kept: isKept(parts),
-    text: parts.flatMap(textLines),
-  };
-};
-
-export function commentUnits(sourceCode: SourceCode): readonly CommentUnit[] {
-  const groups: [CommentPart, ...CommentPart[]][] = [];
-
-  for (const comment of sourceCode.getAllComments()) {
-    if (comment.type === "Shebang") continue;
-
-    const part = toPart(sourceCode, comment);
+  for (const comment of comments) {
     const group = groups.at(-1);
+    const last = group?.at(-1);
 
-    if (group !== undefined && joins(sourceCode.text, group, part)) group.push(part);
-    else groups.push([part]);
+    if (last !== undefined && joins(text, last, comment)) group?.push(comment);
+    else groups.push([comment]);
   }
 
-  return groups.map(toUnit);
+  return groups;
+};
+
+// The comments that a rule may report. The ones that a tool or a lawyer reads are left out.
+export function commentUnits(sourceCode: SourceCode): readonly CommentUnit[] {
+  const { text } = sourceCode;
+
+  const groups = groupsOf(
+    text,
+    sourceCode.getAllComments().filter(({ type }) => type !== "Shebang"),
+  );
+
+  return groups.flatMap((comments, index) => {
+    const [first] = comments;
+    const last = comments.at(-1);
+
+    if (first === undefined || last === undefined || isKept(comments)) return [];
+
+    return [
+      {
+        comments,
+        lines: comments.flatMap(linesOf),
+        loc: { start: first.loc.start, end: last.loc.end },
+        start: first.start,
+        end: last.end,
+        alone:
+          !touches(text, groups[index - 1]?.at(-1), first) &&
+          !touches(text, last, groups[index + 1]?.[0]),
+      },
+    ];
+  });
 }

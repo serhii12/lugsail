@@ -4,15 +4,24 @@ import { noNarrationCommentsRule } from "../../../../tools/oxlint/anti-slop/rule
 import { noRestatingCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/no-restating-comments.ts";
 import { noSectionCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/no-section-comments.ts";
 import comments from "../../../../tools/oxlint/comments/index.ts";
-import { ruleTester } from "./rule-tester.ts";
+import { INTERFACE_FILES, ruleTester } from "./rule-tester.ts";
 
-const INTERFACE = "/repo/apps/app/src/server/business/tenants/tenants.ts";
-const INTERNAL = "/repo/apps/app/src/server/business/tenants/internal/rename.ts";
+const RULES = {
+  header: noFileHeaderCommentRule,
+  preamble: noJsdocWithoutTagsRule,
+  narration: noNarrationCommentsRule,
+  restating: noRestatingCommentsRule,
+  section: noSectionCommentsRule,
+  opening: comments.rules["interface-opening"]!,
+  long: comments.rules["max-comment-lines"]!,
+  process: comments.rules["no-process-comments"]!,
+} as const;
 
-const settings = {
-  comments: { interfaceFiles: String.raw`/business/([^/]+)/\1\.ts$` },
-};
+const SERVER = "/repo/apps/app/src/server";
+const INTERFACE = `${SERVER}/business/tenants/tenants.ts`;
+const INTERNAL = `${SERVER}/business/tenants/internal/rename.ts`;
 
+const settings = { comments: { interfaceFiles: INTERFACE_FILES } };
 const languageOptions = { parserOptions: { lang: "tsx" as const } };
 
 const good = (code: string, filename = INTERNAL) => ({ code, filename, settings, languageOptions });
@@ -23,142 +32,192 @@ const bad = (messageId: string, code: string, filename = INTERNAL) => ({
   errors: [{ messageId }],
 });
 
-const above = (comment: string) => `${comment}\nconst a = b;`;
+const above = (comment: string, code = "const a = b;") => `${comment}\n${code}`;
 
 const tester = ruleTester();
 
-tester.run("no-section-comments", noSectionCommentsRule, {
+// No rule may report or change any of these.
+const NEVER_REPORTED = [
+  above("/** @internal */", "export const internal = 5;"),
+  above("/** @deprecated */", "export const deprecated = 5;"),
+  above("/** @ts-expect-error */", "const x = tsExpectError();"),
+  above("/* @ts-ignore */"),
+  above("/* @__PURE__ */", "const pure = makePure();"),
+  above("/* #__PURE__ */", "const pure = makePure();"),
+  above("// oxfmt-ignore", "const oxfmtIgnore = 1;"),
+  above("// prettier-ignore", "const prettierIgnore = 1;"),
+  above("// oxlint-disable-next-line no-console"),
+  above('/* eslint no-console: "error" */'),
+  above("// react-doctor-disable-next-line x"),
+  above("/* v8 ignore next */"),
+  above("/* istanbul ignore next */"),
+  'const a = import(/* webpackChunkName: "a" */ /* @vite-ignore */ b);',
+  '/// <reference types="vite/client" />\n\nconst a = b;',
+  "/** @license Example */\n\nconst a = b;",
+  "// SPDX-License-Identifier: Apache-2.0\n\nconst a = b;",
+  "// Apache-2.0\n\nconst a = b;",
+  "/* Copyright 2026 Example\n * ------\n * Step 1: read it.\n */\n\nconst a = b;",
+  "// lugsail\n// Copyright 2026 Example\n// Licensed under Apache-2.0.\n\nconst a = b;",
+  above(
+    "/** Reads a row.\n * ------\n * It fails when {@link b} is gone.\n * @throws When it fails.\n */",
+  ),
+  above("// SAFETY: the row\n// was checked\n// above."),
+  above("// 0 <= x < 100", "const y = clamp(x, 0, 100);"),
+  above("// Not in production!", 'const a = env !== "production" ? notFound() : ok();'),
+  above("// tenant -> user -> session", "const { session, user, tenant } = c;"),
+  above("// https://example.com/docs/auth", 'const docs = fetch("https://example.com/auth");'),
+  above("// ../..", 'resolve("..", "..");'),
+  above("// Parse body", "const body = parseBody();"),
+  above("// The brand color is #09c."),
+  above("// P1 and P2 are the control points of the curve."),
+  above("// The link ends in ?key=S1 on purpose."),
+  above("// === is required, because 0 is a valid ID."),
+  above("// --- is the YAML mark for a new document."),
+  above("// Section 4.2 of RFC 9457 allows more fields."),
+  above("// The agent created a draft approval, so a person must confirm."),
+  above("// The page size is as requested by the client."),
+  above("// Keys rotate in phase 2 of the handshake."),
+  above("// Must load before routes so StyleX registers tokens first.", 'import "./global.css";'),
+];
+
+for (const [name, rule] of Object.entries(RULES)) {
+  tester.run(`${name} leaves alone`, rule, {
+    valid: NEVER_REPORTED.map((code) => good(code)),
+    invalid: [],
+  });
+}
+
+tester.run("no-section-comments", RULES.section, {
   valid: [
-    above("// Retry once: the pool closes idle sockets."),
     above("// The hook waits for\n// part 2 of the body."),
     above("// --changed reruns every test."),
     above("// __Host- cookies need a secure origin."),
-    above("// # of rows that one page holds."),
+    above("// The table is\n// ---\n// three dashes"),
   ].map((code) => good(code)),
   invalid: [
-    bad("section", above("// ==== Helpers ====")),
-    bad("section", above("// ── Helpers ──")),
-    bad("section", above("// -- Helpers --")),
-    bad("section", above("// ## Helpers")),
-    bad("section", above("// #region Helpers")),
-    bad("section", above("// Phase 2: the lock must come first.")),
-  ],
+    "// ==== Helpers ====",
+    "// ── Helpers ──",
+    "// ** Helpers **",
+    "// -- Helpers",
+    "// ## Helpers",
+    "// #region Helpers",
+    "// Phase 1: the lock",
+    "// Phase 1",
+    "// Section 3. Helpers",
+  ].map((comment) => bad("section", above(comment, "const phase = 1;"))),
 });
 
-tester.run("no-restating-comments", noRestatingCommentsRule, {
-  valid: [good("// The pool closes idle sockets after 30 s.\nconst pool = open();")],
-  invalid: [
-    {
-      ...bad("restating", '// Import React\nimport React from "react";'),
-      output: 'import React from "react";',
-    },
-  ],
-});
-
-tester.run("no-jsdoc-without-tags", noJsdocWithoutTagsRule, {
-  valid: [good(above("/** @deprecated Use b. */")), good(above("/** See {@link b}. */"))],
-  invalid: [
-    {
-      ...bad("preamble", above("/** Mail goes to ops@example.com. */")),
-      output: above("// Mail goes to ops@example.com."),
-    },
-  ],
-});
-
-tester.run("no-narration-comments", noNarrationCommentsRule, {
+tester.run("no-narration-comments", RULES.narration, {
   valid: [
-    above("// Order matters: the lock comes first."),
-    above("// SAFETY: step 2 proved it."),
-    above("// The ID is generated by the database."),
-    above("// The agent may read this tenant only."),
-    above("// The cursor moved past the last row."),
-  ].map((code) => good(code)),
+    "// Order matters: the lock comes first.",
+    "// The ID is generated by the database.",
+    "// The cursor moved past the last row.",
+    "// The next row, validate it later.",
+    "// Phase 1: the lock",
+    "// Step 1: read the file",
+  ].map((comment) => good(above(comment))),
   invalid: [
-    above("// Step 1: read the file"),
-    above("// Added as requested"),
-    above("// The agent wrote this"),
-    above("// Generated by Claude."),
-    above("// This function\n// handles the body."),
-  ].map((code) => bad("narration", code)),
+    "// Added as requested",
+    "// The agent wrote this",
+    "// Generated by Claude.",
+    "// Written by Gemini.",
+    "// Next, validate the token.",
+    "// This function\n// handles the body.",
+  ].map((comment) => bad("narration", above(comment))),
 });
 
-const HEADER = "// Tenants keep the data of customers apart.\n\nconst a = 1;";
+const TEXT = "// Tenants keep the data of customers apart.";
+const IMPORT = 'import { a } from "a";';
 
-tester.run("no-file-header-comment", noFileHeaderCommentRule, {
+tester.run("no-file-header-comment", RULES.header, {
   valid: [
-    good("/* Copyright 2026 Example */\n\nconst a = 1;"),
-    good("// lugsail\n// Copyright 2026 Example\n\nconst a = 1;"),
-    good("// oxlint-disable no-console\n\nconst a = 1;"),
-    good("// This must run before the import below.\nconst a = 1;"),
-    good(HEADER, INTERFACE),
+    good(above("// Parse body", "const body = parseBody();")),
+    good(above(TEXT, IMPORT)),
+    good(above("// app: the clock of the request.")),
+    good(`${TEXT}\n\nconst a = b;`, INTERFACE),
+    good(`${TEXT}\n\nconst a = b;`, `${SERVER}/foundation/crypto.ts`),
+    good(`${TEXT}\n\nconst a = b;`, "/repo/apps/app/database/adapter.ts"),
   ],
   invalid: [
-    bad("header", HEADER),
-    bad("header", HEADER, "/repo/apps/app/src/server/business/tenants/roles.ts"),
-    bad("header", '// Reads the config.\nimport { a } from "a";'),
-    bad("header", "/** @module config */\n\nconst a = 1;"),
-    bad("header", `/* Copyright 2026 Example */\n${HEADER}`),
-    bad("header", "// Checks the license key.\n\nconst a = 1;"),
+    bad("header", `${TEXT}\n\nconst a = b;`),
+    bad("header", `${TEXT}\n\n${IMPORT}`),
+    bad("header", "// Parse body\n\nconst body = parseBody();"),
+    bad("header", `/* Copyright 2026 Example */\n${TEXT}\n\nconst a = b;`),
+    bad("header", "// Checks the license key.\n\nconst a = b;"),
+    bad("header", `${TEXT}\n\nconst a = b;`, `${SERVER}/business/tenants/roles.ts`),
+    bad("header", `${TEXT}\n\nconst a = b;`, `${SERVER}/foundation/deep/crypto.ts`),
+    bad("header", above("// app: the HTTP application.", IMPORT)),
+    bad("header", above("// client: the router.", IMPORT)),
+    bad("header", above("// business/storage: sessions in D1.", IMPORT)),
+    bad("header", above("// rename.ts changes the name of a tenant.", IMPORT)),
   ],
 });
 
-tester.run("interface-opening", comments.rules["interface-opening"]!, {
+tester.run("interface-opening", RULES.opening, {
   valid: [
-    good(HEADER, INTERFACE),
-    good(`/* Copyright 2026 Example */\n\n${HEADER}`, INTERFACE),
-    good('// Tenants keep customers\n// apart.\nimport { a } from "a";', INTERFACE),
-    good("const a = 1;"),
+    good(`${TEXT}\n\nconst a = b;`, INTERFACE),
+    good(`/* Copyright 2026 Example */\n\n${TEXT}\n\n${IMPORT}`, INTERFACE),
+    good("const a = b;"),
   ],
   invalid: [
-    bad("missing", "const a = 1;", INTERFACE),
-    bad("missing", "// Tenants keep customers apart.\nconst a = 1;", INTERFACE),
-    bad("missing", "/* Copyright 2026 Example */\n\nconst a = 1;", INTERFACE),
-    bad("sentence", "// tenants\n\nconst a = 1;", INTERFACE),
-    bad("sentence", "// Tenants.\n\nconst a = 1;", INTERFACE),
+    bad("missing", "const a = b;", INTERFACE),
+    bad("missing", above(TEXT, IMPORT), INTERFACE),
+    bad("missing", above(TEXT), INTERFACE),
+    bad("missing", "/* Copyright 2026 Example */\n\nconst a = b;", INTERFACE),
+    bad("missing", above(TEXT), `${SERVER}/foundation/crypto.ts`),
+    bad("sentence", "// tenants\n\nconst a = b;", INTERFACE),
+    bad("sentence", "// Tenants.\n\nconst a = b;", INTERFACE),
   ],
 });
 
 const THREE_LINES = "// The pool closes\n// idle sockets\n// after 30 s.";
 
-tester.run("max-comment-lines", comments.rules["max-comment-lines"]!, {
+tester.run("max-comment-lines", RULES.long, {
   valid: [
     good(above("// The pool closes idle\n// sockets after 30 s.")),
-    good(above("/**\n * @deprecated Use b.\n */")),
     good(above(THREE_LINES), INTERFACE),
-    good(above("// Copyright 2026 Example\n// Licensed under Apache-2.0.\n// See LICENSE.")),
-    good(above("// SAFETY: the row\n// was checked\n// above.")),
     good(above("// -----\n// The pool closes idle\n// sockets after 30 s.\n// -----")),
     good("const a = 1; // one\nconst b = 2; // two\nconst c = 3; // three"),
   ],
   invalid: [
-    bad("long", above(THREE_LINES)),
-    bad("long", above("/*\n * The pool closes\n * idle sockets\n * after 30 s.\n */")),
-    bad("long", above("/* The pool closes */\n/* idle sockets */\n/* after 30 s. */")),
-    bad("long", above("// The pool closes\n//\n// idle sockets\n//\n// after 30 s.")),
-  ],
+    THREE_LINES,
+    "/*\n * The pool closes\n * idle sockets\n * after 30 s.\n */",
+    "// The pool closes\n//\n// idle sockets\n//\n// after 30 s.",
+    "// Copyright checks run before a file is saved.\n// Step 1: read the file.\n// Line 3.",
+    `// oxlint-disable-next-line no-console\n${THREE_LINES}`,
+  ].map((comment) => bad("long", above(comment))),
 });
 
-tester.run("no-process-comments", comments.rules["no-process-comments"]!, {
+tester.run("no-process-comments", RULES.process, {
   valid: [
     "// S3 answers 503 under load.",
     "// P256 keys are 64 bytes.",
-    "// ES256 signs with P-256.",
     "// R2 and D1 have no regions.",
-    "// The P95 of a query is 20 ms.",
     "// The date 2026-01-02 is a Friday.",
     "// The user must review the change first.",
-    "// See https://example.com/S1/P1 for the format.",
+    "// See https://example.com/(S1) for the format.",
     "// workerd issue #1234: the stream never closes.",
   ].map((comment) => good(above(comment))),
   invalid: [
+    "// Closes S3",
     "// Closes S1: no secret in a log.",
-    "// Fixed for P7.",
+    "// Fixes P7.",
+    "// The claim ID is new each time (S3).",
     "// Finding S3: the claim ID.",
+    "// S3",
     "// Ticket 01b adds Postgres.",
-    "// Lands with 01c.",
     "// Holds acceptance check 3.",
     "// The reviewer asked for this.",
     "// Found in the review\n// findings of the base.",
-    "// SAFETY: see P2.",
   ].map((comment) => bad("process", above(comment))),
 });
+
+// One title gives one report, whatever rule it is.
+for (const [name, rule] of Object.entries(RULES)) {
+  if (name === "section") continue;
+
+  tester.run(`${name} leaves a numbered title to its own rule`, rule, {
+    valid: [good(above("// Phase 1: the lock"))],
+    invalid: [],
+  });
+}

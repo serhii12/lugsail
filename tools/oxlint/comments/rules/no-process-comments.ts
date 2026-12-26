@@ -4,11 +4,10 @@ import { commentUnits } from "../../anti-slop/shared/comments.ts";
 
 const PROCESS = [
   /\b(?:acceptance (?:checks?|criteria)|review findings?|fix rounds?|the reviewers?|the review (?:said|found|asked))\b/iu,
-  /\b(?:findings?|tickets?)\s+[A-Z]?\d+[a-z]?\b/iu,
-  // IDs from a code review. The third S is left out, because it is a storage service.
-  /(?<![\w/.-])(?:S[124-9]|P[1-9])(?![\w-]|\.\w)/u,
-  // The numbers of tickets: two digits and a letter.
-  /(?<![\w/.:-])0\d[a-d](?![\w-]|\.\w)/u,
+  /\btickets?\s+[A-Z]?\d+[a-z]?\b/iu,
+  // A bare ID can also be a storage service or a point on a curve, so it needs a word before it.
+  /\b(?:findings?|fix(?:es|ed)|clos(?:es|ed))\s+[SP]\d{1,2}\b/iu,
+  /\([SP]\d{1,2}\)|^[SP]\d{1,2}\.?$/u,
 ];
 
 export const noProcessCommentsRule = defineRule({
@@ -24,7 +23,10 @@ export const noProcessCommentsRule = defineRule({
     return {
       Program() {
         for (const unit of commentUnits(context.sourceCode)) {
-          const text = unit.text.join(" ");
+          const text = unit.lines
+            .join(" ")
+            .replaceAll(/\w+:\/\/\S+/gu, "")
+            .trim();
 
           if (PROCESS.some((pattern) => pattern.test(text))) {
             context.report({ loc: unit.loc, messageId: "process" });

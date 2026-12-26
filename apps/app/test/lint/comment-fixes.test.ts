@@ -4,28 +4,22 @@ import { noSectionCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/
 import { ruleTester } from "./rule-tester.ts";
 
 const FIXING_RULES = {
-  restating: ["no-restating-comments", noRestatingCommentsRule],
-  separator: ["no-section-comments", noSectionCommentsRule],
-  preamble: ["no-jsdoc-without-tags", noJsdocWithoutTagsRule],
+  restating: noRestatingCommentsRule,
+  separator: noSectionCommentsRule,
+  preamble: noJsdocWithoutTagsRule,
 } as const;
 
 type MessageId = keyof typeof FIXING_RULES;
 
-interface Fix {
-  readonly name: string;
-  readonly code: string;
-  readonly output: string;
-  readonly reports?: number;
-}
-
-const tester = ruleTester();
 const languageOptions = { parserOptions: { lang: "tsx" as const } };
 
-// The output must also be clean for every fixing rule, so a second run changes nothing.
-const fixes = (messageId: MessageId, cases: readonly Fix[]) => {
-  const [name, rule] = FIXING_RULES[messageId];
+const tester = ruleTester();
 
-  tester.run(`${name} fix`, rule, {
+const fixes = (
+  messageId: MessageId,
+  cases: readonly { name: string; code: string; output: string; reports?: number }[],
+) => {
+  tester.run(`${messageId} fix`, FIXING_RULES[messageId], {
     valid: [],
     invalid: cases.map(({ reports = 1, ...fix }) => ({
       ...fix,
@@ -34,78 +28,68 @@ const fixes = (messageId: MessageId, cases: readonly Fix[]) => {
     })),
   });
 
-  for (const [other, otherRule] of Object.values(FIXING_RULES)) {
-    tester.run(`${other} after a ${name} fix`, otherRule, {
-      valid: cases.map((fix) => ({ name: fix.name, code: fix.output, languageOptions })),
+  // A second run changes nothing.
+  for (const [other, rule] of Object.entries(FIXING_RULES)) {
+    tester.run(`${other} after a ${messageId} fix`, rule, {
+      valid: cases.map(({ name, output }) => ({ name, code: output, languageOptions })),
       invalid: [],
     });
   }
 };
 
-fixes("restating", [
-  {
-    name: "deletes the whole line",
-    code: "const c = 1;\n// Parse the body\nconst body = parseBody(c);\n",
-    output: "const c = 1;\nconst body = parseBody(c);\n",
-  },
-  {
-    name: "deletes a one-line block",
-    code: "/* Parse the body */\nconst body = parseBody(c);\n",
-    output: "const body = parseBody(c);\n",
-  },
-  {
-    name: "deletes a JSDoc block with one line of text",
-    code: "/**\n * Parse the query.\n */\nconst query = parseQuery(c);\n",
-    output: "const query = parseQuery(c);\n",
-  },
-  {
-    name: "deletes the separators around it",
-    code: "// -----\n// Parse head\n// -----\nconst head = parseHead(c);\n",
-    output: "const head = parseHead(c);\n",
-  },
-  {
-    name: "deletes a comment at the end of its own line",
-    code: "const body = parseBody(c); // parse body\nconst b = 2;\n",
-    output: "const body = parseBody(c);\nconst b = 2;\n",
-  },
-  {
-    name: "deletes a JSX comment with its braces",
-    code: "const a = (\n  <p>\n    {/* Header */}\n    <Header />\n  </p>\n);\n",
-    output: "const a = (\n  <p>\n    <Header />\n  </p>\n);\n",
-  },
-]);
+const reportsOnly = (messageId: MessageId, cases: readonly string[]) => {
+  tester.run(`${messageId} report with no fix`, FIXING_RULES[messageId], {
+    valid: [],
+    invalid: cases.map((code) => ({
+      code,
+      output: null,
+      languageOptions,
+      errors: [{ messageId }],
+    })),
+  });
+};
 
 fixes("separator", [
   {
-    name: "keeps the text in a run of lines",
-    reports: 2,
-    code: "// =====\n// Never reorder: the lock comes first.\n// =====\nconst a = 1;\n",
+    name: "deletes the line and keeps the sentence beside it",
+    code: "// ====\n// Never reorder: the lock comes first.\n// = = = =\nconst a = 1;\n",
     output: "// Never reorder: the lock comes first.\nconst a = 1;\n",
+    reports: 2,
   },
   {
-    name: "keeps the text in a block",
+    name: "deletes the line inside a block and keeps the text",
     code: "/*\n * Never reorder these.\n * -----\n * The lock comes first.\n */\nconst a = 1;\n",
     output: "/*\n * Never reorder these.\n * The lock comes first.\n */\nconst a = 1;\n",
   },
   {
-    name: "keeps the text in a banner",
-    code: "/***********\n * The lock comes first.\n ***********/\nconst a = 1;\n",
-    output: "/*\n * The lock comes first.\n */\nconst a = 1;\n",
-  },
-  {
-    name: "keeps JSDoc that has a tag",
-    code: "/** -----\n * @deprecated Use b.\n */\nconst a = 1;\n",
-    output: "/**\n * @deprecated Use b.\n */\nconst a = 1;\n",
-  },
-  {
-    name: "deletes lines of box characters",
-    code: "const a = 1;\n// ─────\nconst b = 1;\n",
+    name: "deletes lines that follow each other together",
+    code: "const a = 1;\n// ----\n// ****\n// ~~~~\nconst b = 1;\n",
     output: "const a = 1;\nconst b = 1;\n",
   },
   {
-    name: "leaves one blank line between statements",
+    name: "deletes a block with nothing else",
+    code: "const a = 2;\n/*\n * ____\n */\nconst b = 1;\n",
+    output: "const a = 2;\nconst b = 1;\n",
+  },
+  {
+    name: "leaves one blank line",
     code: "const a = 1;\n\n// -----\n\nconst b = 1;\n",
     output: "const a = 1;\n\nconst b = 1;\n",
+  },
+  {
+    name: "keeps the blank line under a comment about the file",
+    code: "// Tenants keep data apart.\n// -----\n\nconst a = 1;\n",
+    output: "// Tenants keep data apart.\n\nconst a = 1;\n",
+  },
+  {
+    name: "keeps the blank line under a license",
+    code: "/* Copyright 2026 Example */\n\n// -----\n\nconst a = 1;\n",
+    output: "/* Copyright 2026 Example */\n\nconst a = 1;\n",
+  },
+  {
+    name: "leaves no blank line at the start of the file",
+    code: "// -----\n\nconst a = 5;\n",
+    output: "const a = 5;\n",
   },
   {
     name: "leaves no blank line at the start of a block",
@@ -113,25 +97,28 @@ fixes("separator", [
     output: "const f = () => {\n  g();\n};\n",
   },
   {
-    name: "leaves no blank line at the end of a block",
-    code: "const f = () => {\n  h();\n\n  // -----\n};\n",
-    output: "const f = () => {\n  h();\n};\n",
+    name: "touches no other line of an ignored function",
+    code: "// oxfmt-ignore\nexport function f() {\n  // Keep this hazard! \n  // -----\n  g( );\n}\n",
+    output: "// oxfmt-ignore\nexport function f() {\n  // Keep this hazard! \n  g( );\n}\n",
   },
-  {
-    name: "leaves no blank line at the end of the file",
-    code: "const a = 1;\n\n// -----\n",
-    output: "const a = 1;\n",
-  },
-  {
-    name: "leaves no blank line after an opening tag",
-    code: "const a = (\n  <p>\n    {/* ----- */}\n\n    <b>x</b>\n  </p>\n);\n",
-    output: "const a = (\n  <p>\n    <b>x</b>\n  </p>\n);\n",
-  },
-  {
-    name: "deletes neighbors in one fix",
-    code: "// -----\n// =====\n\n/* ----- */\n\n// Parse body\nconst body = parseBody(c);\n",
-    output: "const body = parseBody(c);\n",
-  },
+]);
+
+reportsOnly("separator", [
+  "const a = <p><b>left</b> {/* ----- */}\n<i>right</i></p>;",
+  "const a = (\n  <p>\n    hello {/* ----- */}\n    <b>world</b>\n  </p>\n);",
+  "const a = (\n  <p>\n    {/* ----- */}\n    <b>world</b>\n  </p>\n);",
+  "const a = 1; // -----",
+  "const a = [\n  // -----\n  1,\n];",
+  "const a = {\n  // -----\n  b: 1,\n};",
+  "f(\n  // -----\n  1,\n);",
+  "f(/* ----- */ 1);",
+  "type A =\n  // -----\n  'a' | 'b';",
+  "const f = () => {\n  // -----\n};",
+  "// oxfmt-ignore\nexport function f() {\n  // Keep this hazard! \n\n  // -----\n}\n",
+  "// ─────\nconst a = 1;",
+  "/*****\n * The lock comes first.\n *****/\nconst a = 1;",
+  "/**\n * -----\n * The lock comes first.\n */\nconst a = 1;",
+  "// ----\u2028g();\nconst a = 1;",
 ]);
 
 fixes("preamble", [
@@ -141,61 +128,76 @@ fixes("preamble", [
     output: "// Closes idle sockets after 30 s.\nconst a = 1;\n",
   },
   {
-    name: "keeps every line and the indent",
-    code: "class A {\n\t/**\n\t * Closes idle sockets.\n\t *\n\t * The pool holds five.\n\t */\n\ta = 1;\n}\n",
-    output: "class A {\n\t// Closes idle sockets.\n\t//\n\t// The pool holds five.\n\ta = 1;\n}\n",
+    name: "keeps every character of the text",
+    code: "/** Matches foo**/\nconst a = 1;\n",
+    output: "// Matches foo*\nconst a = 1;\n",
   },
   {
-    name: "drops the separators inside",
-    code: "/**\n * -----\n * Closes idle sockets.\n */\nconst a = 1;\n",
-    output: "// Closes idle sockets.\nconst a = 1;\n",
-  },
-  {
-    name: "does not comment out the code after it",
-    code: "f(/** seconds */ 30);\n",
-    output: "f(/* seconds */ 30);\n",
-  },
-  {
-    name: "stays a block inside JSX",
-    code: "const a = (\n  <p>\n    {/** The label is for screen readers. */}\n    <b>x</b>\n  </p>\n);\n",
-    output:
-      "const a = (\n  <p>\n    {/* The label is for screen readers. */}\n    <b>x</b>\n  </p>\n);\n",
+    name: "keeps the indent, the blank lines and the layout of the text",
+    code: "class A {\n\t/**\n\t * Closes *idle* sockets:\n\t *\n\t *   - `a/b` first\n\t */\n\ta = 1;\n}\n",
+    output: "class A {\n\t// Closes *idle* sockets:\n\t//\n\t//   - `a/b` first\n\ta = 1;\n}\n",
   },
 ]);
 
-const KEPT = [
-  "// SAFETY: parse body\nconst body = parseBody(c);",
-  "// SAFETY: the row was checked above.\n// -----\nconst a = b;",
-  "/** SAFETY: the row was checked above. */\nconst a = b;",
-  "// Never reorder: the lock comes first.\nconst lock = first();",
-  "// Open the sockets\n// only after the pool is ready.\nconst sockets = open();",
-  "// The pool closes idle\n// sockets\nconst sockets = open();",
-  "// The pool closes every idle socket, so open\n// sockets\nconst sockets = open();",
-  "const a = 1; // the pool closes idle\n// sockets\nconst sockets = open();",
-  "// parse 本体 body\nconst body = parseBody(c);",
-  "// Order: read,\n// ...\n// write.\nconst a = 1;",
-  "/* Copyright 2026 Example\n * -----\n */\nconst a = 1;",
+reportsOnly("preamble", [
+  "/** Legacy SDK requires this.\u2028export const leak = 2; */\nconst a = 1;",
+  "/** Legacy SDK requires this.\u2029export const leak = 2; */\nconst a = 1;",
+  "/** Legacy SDK requires this.\rexport const leak = 2; */\nconst a = 1;",
+  "f(/** seconds */ 30);",
+  "const a = 1; /** seconds */",
+  "const a = {\n  /** Seconds. */\n  b: 1,\n};",
+  "const a = (\n  <p>\n    {/** For screen readers. */}\n    <b>x</b>\n  </p>\n);",
+  "/**\n  No star here.\n */\nconst a = 1;",
+  "/** */\nconst a = 1;",
+  "// The pool\n/** closes. */\nconst a = 1;",
+  "/** User name */\nconst userName = 1;",
+]);
+
+fixes("restating", [
+  {
+    name: "deletes the words of a constant",
+    code: "const a = 1;\n// user name\nconst userName = 1;\n",
+    output: "const a = 1;\nconst userName = 1;\n",
+  },
+  {
+    name: "reads every way to write a name",
+    code: "// Max HTTP lines\nexport const MAX_HTTP_LINES = 1;\n",
+    output: "export const MAX_HTTP_LINES = 1;\n",
+  },
+  {
+    name: "splits a short form from the word after it",
+    code: "// http server\nexport default abstract class HTTPServer {}\n",
+    output: "export default abstract class HTTPServer {}\n",
+  },
+  {
+    name: "deletes the separators around it",
+    code: "// -----\n// Read row\n// -----\nexport async function readRow() {}\n",
+    output: "export async function readRow() {}\n",
+  },
+]);
+
+const NOT_A_REPEAT = [
+  above("// name user"),
+  above("// The user name"),
+  above("// user name!"),
+  above("// user name 2"),
+  above("// user name\n// comes from the session."),
+  above("// It is not the\n// user name"),
+  above("const a = 1; // It is not the\n// user name"),
+  above("/* user name */"),
+  above("// SAFETY: user name"),
+  "// user name\n\nconst userName = 1;",
+  "// user name\nsave(userName);",
+  "const a = [\n  // user name\n  userName,\n];",
+  '// Import React\nimport React from "react";',
+  "// Return the value\nreturn value;",
 ];
 
-for (const [name, rule] of Object.values(FIXING_RULES)) {
-  tester.run(`${name} keeps a reason`, rule, {
-    valid: KEPT.map((code) => ({ code, languageOptions })),
-    invalid: [],
-  });
-}
-
-// The formatter runs before the fix, so a fix must not leave code that it would reflow.
-tester.run("no fix where the code would reflow", noSectionCommentsRule, {
-  valid: [],
-  invalid: [
-    "const a = [\n  // -----\n  1,\n];",
-    "type A =\n  // -----\n  'a' | 'b';",
-    "const f = () => {\n  // -----\n};",
-    "const a = (\n  <p>\n    {/* ----- */}\n    text\n  </p>\n);",
-  ].map((code) => ({
-    code,
-    output: null,
-    languageOptions,
-    errors: [{ messageId: "separator" }],
-  })),
+tester.run("restating reports only the exact name", noRestatingCommentsRule, {
+  valid: NOT_A_REPEAT.map((code) => ({ code, languageOptions })),
+  invalid: [],
 });
+
+function above(comment: string) {
+  return `${comment}\nconst userName = 1;`;
+}

@@ -1,7 +1,12 @@
+import { posix } from "node:path";
+
 import { defineRule } from "vite-plus/lint/plugins";
 
+import { commentUnits } from "../shared/comments.ts";
 import { fileHeader } from "../shared/file-header.ts";
 import { isInterfaceFile } from "../shared/interface-files.ts";
+
+const LAYER = /^(?:app|foundation|client|business)(?:\/\w+)?:/u;
 
 export const noFileHeaderCommentRule = defineRule({
   meta: {
@@ -15,11 +20,22 @@ export const noFileHeaderCommentRule = defineRule({
   createOnce(context) {
     return {
       Program(program) {
-        const header = fileHeader(context.sourceCode, program);
+        if (isInterfaceFile(context)) return;
 
-        if (header === undefined || isInterfaceFile(context)) return;
+        const { filename, sourceCode } = context;
+        const [first] = program.body;
 
-        context.report({ loc: header.loc, messageId: "header" });
+        // A comment right above the first import is about that import, unless it names the file.
+        const aboutFile = commentUnits(sourceCode).find(
+          ({ end, lines: [line = ""] }) =>
+            first?.type === "ImportDeclaration" &&
+            end <= first.start &&
+            (LAYER.test(line) || line.includes(posix.basename(filename.replaceAll("\\", "/")))),
+        );
+
+        const header = fileHeader(sourceCode, program) ?? aboutFile;
+
+        if (header !== undefined) context.report({ loc: header.loc, messageId: "header" });
       },
     };
   },
