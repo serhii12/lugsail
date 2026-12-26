@@ -36,6 +36,13 @@ export const UNSAFE_KINDS = [
   "database",
   "schema_create",
   "database_create",
+  "file_reader",
+  "program_runner",
+  "data_reader",
+  "truncate",
+  "trigger",
+  "references",
+  "column_references",
 ];
 
 // One role of each kind, and one more that can only become it. `name` is a prefix that no other
@@ -68,6 +75,13 @@ export const createUnsafeRoles = async (superuser: string, name: string) => {
     `GRANT CREATE ON SCHEMA public TO ${name}_schema_create`,
     `GRANT CREATE ON DATABASE ${database} TO ${name}_database_create`,
     `ALTER DATABASE ${database} OWNER TO ${name}_database`,
+    `GRANT pg_read_server_files TO ${name}_file_reader`,
+    `GRANT pg_execute_server_program TO ${name}_program_runner`,
+    `GRANT pg_read_all_data TO ${name}_data_reader`,
+    `GRANT TRUNCATE ON sessions TO ${name}_truncate`,
+    `GRANT TRIGGER ON sessions TO ${name}_trigger`,
+    `GRANT REFERENCES ON sessions TO ${name}_references`,
+    `GRANT REFERENCES (id_hash) ON sessions TO ${name}_column_references`,
   ]);
 
   return {

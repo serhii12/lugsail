@@ -39,6 +39,13 @@ describe("the app role", () => {
     database: "owns something",
     schema_create: "can create objects",
     database_create: "can create objects",
+    file_reader: "is a member of a pg_ role",
+    program_runner: "is a member of a pg_ role",
+    data_reader: "is a member of a pg_ role",
+    truncate: "has more rights on a table",
+    trigger: "has more rights on a table",
+    references: "has more rights on a table",
+    column_references: "has more rights on a table",
   };
 
   it.each(

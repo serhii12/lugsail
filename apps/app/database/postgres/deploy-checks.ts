@@ -11,9 +11,23 @@ const FIXES: Readonly<Record<keyof RoleRisks, string>> = {
   owns: "owns something in this database, so it could turn row-level security off. Let the owner role own the database and everything in it.",
   creates:
     "can create objects in this database. Run REVOKE CREATE on the database and on each schema, for this role, for PUBLIC and for the roles it is a member of.",
+  hasServerRole:
+    "is a member of a pg_ role that Postgres ships, and some of those lead to superuser. Revoke that membership, also from the roles it is a member of.",
+  hasExtraRights:
+    "has more rights on a table than SELECT, INSERT, UPDATE and DELETE. Revoke the others, also from PUBLIC and from the roles it is a member of.",
+  switches:
+    "switches to another role when it connects, and could switch back. Run ALTER ROLE ... RESET role on it.",
 };
 
-const RISKS = ["bypasses", "managesRoles", "owns", "creates"] as const;
+const RISKS = [
+  "bypasses",
+  "managesRoles",
+  "owns",
+  "creates",
+  "hasServerRole",
+  "hasExtraRights",
+  "switches",
+] as const;
 
 export const roleProblems = async (
   ownerUrl: string,

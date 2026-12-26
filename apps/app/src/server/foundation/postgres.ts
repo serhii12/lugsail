@@ -80,6 +80,12 @@ const RoleRisks = Schema.Struct({
   owns: Schema.Boolean,
   // Can make new objects, which it would then own.
   creates: Schema.Boolean,
+  // Is a member of a role that Postgres ships, such as pg_execute_server_program.
+  hasServerRole: Schema.Boolean,
+  // Has more than SELECT, INSERT, UPDATE and DELETE on a table.
+  hasExtraRights: Schema.Boolean,
+  // Signs in as one role and acts as another. RESET ROLE would undo that.
+  switches: Schema.Boolean,
 });
 
 export type RoleRisks = typeof RoleRisks.Type;
@@ -87,7 +93,7 @@ export type RoleRisks = typeof RoleRisks.Type;
 const decodeRisks = Schema.decodeUnknownEffect(Schema.Array(RoleRisks));
 
 // What makes a role unsafe for the app, counting every role that it can become. Null means the
-// role of this connection. Finds nothing when the role does not exist.
+// role that this connection signed in as. Finds nothing when the role does not exist.
 export const findRoleRisks = (
   sql: SqlClient,
   role: string | null,
@@ -106,11 +112,34 @@ export const findRoleRisks = (
             SELECT 1 FROM pg_namespace n
             WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
               AND has_schema_privilege(r.oid, n.oid, 'CREATE')
-          )) AS creates
+          )) AS creates,
+          bool_or(r.rolname ~ '^pg_') AS "hasServerRole",
+          bool_or(EXISTS (
+            SELECT 1 FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            CROSS JOIN LATERAL (
+              SELECT c.relacl AS acl
+              UNION ALL SELECT a.attacl FROM pg_attribute a WHERE a.attrelid = c.oid
+            ) granted
+            CROSS JOIN LATERAL aclexplode(granted.acl) one
+            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+              AND one.grantee IN (0, r.oid)
+              AND one.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+              -- Not the tables of an extension: pg_net gives everyone all rights on its own.
+              AND NOT EXISTS (
+                SELECT 1 FROM pg_depend e
+                WHERE e.classid = 'pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e')
+          )) AS "hasExtraRights",
+          bool_or((${role}::text IS NULL AND session_user <> current_user) OR EXISTS (
+            SELECT 1 FROM pg_db_role_setting s, unnest(s.setconfig) setting
+            WHERE s.setrole IN (0, app.oid) AND s.setdatabase IN (0, db.oid)
+              AND setting LIKE 'role=%'
+          )) AS switches
         FROM pg_roles app
         JOIN pg_roles r ON pg_has_role(app.oid, r.oid, 'MEMBER')
         JOIN pg_database db ON db.datname = current_database()
-        WHERE app.rolname = coalesce(${role}, current_user)
+        WHERE app.rolname = coalesce(${role}, session_user)
         GROUP BY app.oid`,
   ]).pipe(
     Effect.flatMap(([rows]) => Effect.orDie(decodeRisks(rows))),

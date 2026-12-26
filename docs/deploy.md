@@ -33,6 +33,8 @@ GRANT CREATE ON SCHEMA public TO lugsail_owner;
 \password lugsail_app
 ```
 
+Create both roles with this SQL, not in the console of the host. A role from the console can get more rights: on Neon it joins `neon_superuser`, which skips row-level security. `deploy:check` refuses such a role.
+
 The owner role runs migrations. The Worker connects as `lugsail_app`, which owns nothing. Never give the Worker the admin role: on some hosts it skips row-level security.
 
 The pipeline connects as the owner role, with this string in `DATABASE_OWNER_URL`:
