@@ -5,7 +5,7 @@
     "price": "Total: {price}",
     "date": "Paid on {date}",
     "people": "With {people}",
-    "email": "Email",
+    "amount": "Amount",
     "send": "Send"
   }
 }

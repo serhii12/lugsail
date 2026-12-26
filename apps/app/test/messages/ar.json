@@ -5,25 +5,36 @@
     "price": "المجموع: {price}",
     "date": "تاريخ الدفع: {date}",
     "people": "مع {people}",
-    "email": "البريد الإلكتروني",
+    "amount": "المبلغ",
     "send": "إرسال"
   },
-  "app": { "signOut": "تسجيل الخروج" },
+  "app": {
+    "signOut": "تسجيل الخروج"
+  },
   "signIn": {
     "title": "تسجيل الدخول",
     "hint": "استخدم حساب شركتك للمتابعة.",
     "continue": "متابعة تسجيل الدخول",
     "expired": "انتهت المهلة. حاول مرة أخرى."
   },
-  "home": { "title": "الرئيسية", "signedInAs": "سجّلت الدخول باسم <user>{name}</user>" },
-  "notFound": { "title": "الصفحة غير موجودة", "goHome": "الذهاب إلى الصفحة الرئيسية" },
+  "home": {
+    "title": "الرئيسية",
+    "signedInAs": "سجّلت الدخول باسم <user>{name}</user>"
+  },
+  "notFound": {
+    "title": "الصفحة غير موجودة",
+    "goHome": "الذهاب إلى الصفحة الرئيسية"
+  },
   "error": {
     "title": "حدث خطأ",
     "tryAgain": "حاول مرة أخرى",
     "reference": "المرجع: <code>{id}</code>"
   },
-  "problem": { "rate-limited": "طلبات كثيرة جدًا. انتظر دقيقة ثم حاول مرة أخرى." },
+  "problem": {
+    "rate-limited": "طلبات كثيرة جدًا. انتظر دقيقة ثم حاول مرة أخرى."
+  },
   "field": {
-    "too-long": "استخدم {max, plural, zero {# حرف} one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} كحد أقصى."
+    "too-long": "استخدم {max, plural, zero {# حرف} one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} كحد أقصى.",
+    "out-of-range": "استخدم رقمًا بين {min} و{max}."
   }
 }

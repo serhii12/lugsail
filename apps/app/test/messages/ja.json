@@ -5,18 +5,26 @@
     "price": "合計：{price}",
     "date": "支払日：{date}",
     "people": "メンバー：{people}",
-    "email": "メールアドレス",
+    "amount": "金額",
     "send": "送信"
   },
-  "app": { "signOut": "ログアウト" },
+  "app": {
+    "signOut": "ログアウト"
+  },
   "signIn": {
     "title": "ログイン",
     "hint": "会社のアカウントで続行してください。",
     "continue": "ログインに進む",
     "expired": "時間切れです。もう一度お試しください。"
   },
-  "home": { "title": "ホーム", "signedInAs": "<user>{name}</user>としてログイン中" },
-  "notFound": { "title": "ページが見つかりません", "goHome": "ホームに戻る" },
+  "home": {
+    "title": "ホーム",
+    "signedInAs": "<user>{name}</user>としてログイン中"
+  },
+  "notFound": {
+    "title": "ページが見つかりません",
+    "goHome": "ホームに戻る"
+  },
   "error": {
     "title": "エラーが発生しました",
     "tryAgain": "再試行",
@@ -25,5 +33,8 @@
   "problem": {
     "rate-limited": "リクエストが多すぎます。1分ほど待ってから、もう一度お試しください。"
   },
-  "field": { "too-long": "{max, plural, other {#文字}}以内で入力してください。" }
+  "field": {
+    "too-long": "{max, plural, other {#文字}}以内で入力してください。",
+    "out-of-range": "{min}から{max}までの数字を入力してください。"
+  }
 }

@@ -2,8 +2,8 @@ import { Redacted } from "effect";
 import type { ExecutionContext } from "hono";
 
 // The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
-// One difference, and nothing else: sign-in goes to the fake IdP
-// (fake-idp.ts), mounted at /__e2e/idp. It approves at once.
+// Two differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
+// /__e2e/idp, which approves at once, and /__e2e/text answers with text in any test language.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
 
@@ -14,6 +14,7 @@ import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
 import { createFakeIdp } from "./fake-idp.ts";
+import { workerText } from "./text.ts";
 
 const IDP_PATH = "/__e2e/idp";
 
@@ -68,6 +69,10 @@ export default {
       const inner = new URL(url.pathname.slice(IDP_PATH.length) + url.search, url.origin);
 
       return fakeIdpFor(signInEnv(env)).app.fetch(new Request(inner, request), env, ctx);
+    }
+
+    if (url.pathname === "/__e2e/text") {
+      return workerText(url);
     }
 
     return app.fetch(request, env, ctx);
