@@ -51,10 +51,10 @@ const nextSteps = ({ database, host }: Answers, target: string): string => {
 
   return `
 Done. It is a new Git repo with no commit yet. Next:
-  cd ${relative(process.cwd(), target)}
+  cd ${target}
   mise install && vp install (with no mise, https://mise.jdx.dev: pnpm install)
   ${postgres ? "docker compose up -d --wait (needs Docker)\n  " : ""}vp run check (with no mise: pnpm exec vp run check)
-To deploy, ${postgres ? `get a Postgres database (host: ${host}) and ` : ""}follow docs/deploy.md`;
+To deploy, ${postgres ? `get a Postgres database${host === "later" ? "" : ` at ${host}`} and ` : ""}follow docs/deploy.md`;
 };
 
 const run = async (flags: ReturnType<typeof readFlags>, ask?: Ask): Promise<void> => {
