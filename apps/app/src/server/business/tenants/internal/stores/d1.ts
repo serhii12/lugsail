@@ -8,8 +8,8 @@ const Row = Schema.Struct({ ...Tenant.fields, personal: Schema.Literals([0, 1]) 
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
 
-const toTenants = ({ results }: Pick<D1Result, "results"> = { results: [] }) =>
-  decodeRows(results).pipe(
+const toTenants = (result: Pick<D1Result, "results"> | undefined) =>
+  decodeRows(result?.results ?? []).pipe(
     Effect.map((found) => found.map((row) => ({ ...row, personal: row.personal === 1 }))),
     Effect.orDie,
   );

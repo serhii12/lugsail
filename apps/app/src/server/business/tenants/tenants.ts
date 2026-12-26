@@ -6,7 +6,7 @@ import { PageLimit, type PageOf } from "../../foundation/pages.ts";
 import { action, noInput, type Refused } from "../action/action.ts";
 import { Role } from "../members/members.ts";
 
-export const TenantName = Schema.String.check(
+const TenantName = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(80),
   Schema.isPattern(/\S/u),

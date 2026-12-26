@@ -1,6 +1,6 @@
 import type { Role } from "../members.ts";
 
-export interface Standing {
+interface Standing {
   // The role of the one who acts, and of the one who goes. Null when they are not in the tenant.
   readonly actor: Role | null;
   readonly role: Role | null;
