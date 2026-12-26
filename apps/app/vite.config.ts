@@ -71,6 +71,8 @@ export default defineConfig(({ command, mode }) => {
         // end
         "**/adapter.json",
         "**/migrations/**",
+        // Tests reach these through a child process, which the import graph does not show.
+        "**/database/**",
         "**/messages/**",
         "**/docs/**",
         "**/README.md",
