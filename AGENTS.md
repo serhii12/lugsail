@@ -50,7 +50,7 @@ These rules apply to every change in this repository. Read them before you write
 
 ## Errors
 
-1. Define each error that a client can see as a `Schema.TaggedError` in the domain.
+1. Define each error that a client can see as a `Schema.TaggedError` in the domain. The exception is an action's `Refused`: its code differs per action, and the door turns it into a problem body, which has a schema.
 2. Map each of these errors to a Problem Details response with `Effect.catchTags`.
 3. Let all other failures become defects. The client gets a generic 500. The log gets the detail.
 

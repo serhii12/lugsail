@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -13,34 +13,40 @@ const APP = join(import.meta.dirname, "../..");
 const ACTION = pathToFileURL(join(APP, "src/server/business/action/action.ts")).href;
 const EFFECT = pathToFileURL(createRequire(import.meta.url).resolve("effect")).href;
 
-const boardsFile = (allowed: string) => `
+const IMPORTS = `
 import { Schema } from "${EFFECT}";
 import { action, noInput } from "${ACTION}";
+`;
 
-export const Board = Schema.Struct({ name: Schema.String });
-export const NO_BOARD = null;
-
-export const boards = {
-  rename: action({
-    name: "rename_board",
-    does: "Rename the board.",
-    allowed: ${allowed},
-    input: Schema.Struct({ name: Schema.String.check(Schema.isMaxLength(80)) }),
-    output: Board,
-    refuses: ["version-conflict", "name-taken"],
-    records: "board.renamed",
-  }),
-  delete: action({
+const DELETE = `action({
     name: "delete_board",
     does: "Delete the board for good.",
     allowed: ["owner"],
     confirm: true,
     input: noInput,
-    output: Board,
+    output: Schema.Struct({}),
     refuses: [],
+  })`;
+
+const boardsFile = (allowed = '["owner", "admin"]') => `${IMPORTS}
+// Each action( here has a run function in internal/.
+export const NO_BOARD = null;
+
+export const actions = {
+  rename: action({
+    name: "rename_board",
+    does: "Rename the board.",
+    allowed: ${allowed},
+    input: Schema.Struct({ name: Schema.String.check(Schema.isMaxLength(80)) }),
+    output: Schema.Struct({}),
+    refuses: ["version-conflict", "name-taken"],
+    records: "board.renamed",
   }),
+  delete: ${DELETE},
 };
 `;
+
+const PLAIN = '{ name: "x_y", does: "X.", allowed: ["owner"], refuses: [] }';
 
 const TABLE = `## Shared boards
 
@@ -68,11 +74,15 @@ describe("the system map", () => {
   const page = () => join(folder, "system.md");
   const inFolder = () => ["--business", join(folder, "business"), "--page", page()];
 
-  const writeBoards = (allowed: string) => {
-    const feature = join(folder, "business/shared-boards");
+  const write = (path: string, source: string) => {
+    const file = join(folder, "business", path);
 
-    mkdirSync(feature, { recursive: true });
-    writeFileSync(join(feature, "shared-boards.ts"), boardsFile(allowed));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, source);
+  };
+
+  const writeBoards = (source = boardsFile()) => {
+    write("shared-boards/shared-boards.ts", source);
   };
 
   beforeEach(() => {
@@ -84,18 +94,18 @@ describe("the system map", () => {
   });
 
   it("writes one table for each feature", () => {
-    writeBoards('["owner", "admin"]');
+    writeBoards();
 
     expect(runMap(...inFolder())).toEqual(PASSED);
     expect(readFileSync(page(), "utf8")).toContain(TABLE);
   });
 
   it("fails the check when an action changed and the page did not", () => {
-    writeBoards('["owner", "admin"]');
+    writeBoards();
     runMap(...inFolder());
     expect(runMap("--check", ...inFolder())).toEqual(PASSED);
 
-    writeBoards('["owner"]');
+    writeBoards(boardsFile('["owner"]'));
 
     const stale = readFileSync(page(), "utf8");
 
@@ -110,9 +120,63 @@ describe("the system map", () => {
   });
 
   it("fails the check when there is no page", () => {
-    writeBoards('["owner"]');
+    writeBoards(boardsFile('["owner"]'));
 
     expect(runMap("--check", ...inFolder()).status).toBe(1);
+  });
+
+  it("reads past files that declare no action", () => {
+    writeBoards();
+    write(
+      "shared-boards/internal/run.ts",
+      `import { implement, Refused } from "${ACTION}";\nimport { actions } from "../shared-boards.ts";`,
+    );
+    write("auth/auth.ts", "export const LIMIT = 3;");
+
+    expect(runMap(...inFolder())).toEqual(PASSED);
+    expect(readFileSync(page(), "utf8")).toContain(TABLE);
+  });
+
+  it.each([
+    ["in another export", `${boardsFile()}\nexport const deleteBoard = ${DELETE};`],
+    ["in a value that is not exported", `${boardsFile()}\nconst deleteBoard = ${DELETE};`],
+    ["under another export name", boardsFile().replace("const actions", "const boards")],
+    [
+      "under a second name in the same list",
+      `${IMPORTS}\nconst remove = ${DELETE};\nexport const actions = { delete: remove, remove };`,
+    ],
+    [
+      "under a second name in another list",
+      `${boardsFile()}\nexport const more = { remove: actions.delete };`,
+    ],
+    ["under a second name of its own", `${boardsFile()}\nexport const remove = actions.delete;`],
+    ["as a plain object", `export const actions = { x: ${PLAIN} };`],
+    ["with a key that has no value", boardsFile().replace('"board.renamed"', "undefined")],
+  ])("refuses to guess about an action %s", (_case, source) => {
+    writeBoards(source);
+
+    for (const flags of [[], ["--check"]]) {
+      expect(runMap(...flags, ...inFolder())).toEqual({
+        status: 1,
+        stderr: expect.stringContaining("shared-boards/shared-boards.ts: "),
+      });
+    }
+
+    expect(existsSync(page())).toBe(false);
+  });
+
+  it.each([
+    ["shared-boards/members.ts", `${IMPORTS}\nexport const remove = ${DELETE};`],
+    ["shared-boards/internal/run.ts", `${IMPORTS}\nconst remove = ${DELETE};`],
+    ["shared-boards/internal/alias.ts", `import { action as make } from "${ACTION}";`],
+  ])("refuses an action in %s", (path, source) => {
+    writeBoards();
+    write(path, source);
+
+    expect(runMap("--check", ...inFolder())).toEqual({
+      status: 1,
+      stderr: expect.stringContaining(`${path}: `),
+    });
   });
 
   it("says so when there is no feature yet", () => {

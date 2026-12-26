@@ -3,9 +3,9 @@ import { type Effect, Schema } from "effect";
 
 import type { UserId } from "../auth/auth.ts";
 import { bind, type Implemented, type Ready, type Runs, start } from "./internal/bind.ts";
+import { declare, type OnlyKnown } from "./internal/declare.ts";
 import type { Approval } from "./internal/gate.ts";
 import type { Refused } from "./internal/refused.ts";
-import { declare, type OnlyKnown } from "./internal/rules.ts";
 
 export type Role = "owner" | "admin" | "member";
 

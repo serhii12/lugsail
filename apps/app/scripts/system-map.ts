@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
+import { join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -16,19 +16,14 @@ const Listed = Schema.Struct({
 
 type Listed = typeof Listed.Type;
 
+const Interface = Schema.Struct({
+  actions: Schema.optionalKey(Schema.Record(Schema.String, Listed)),
+});
+
 interface Feature {
   readonly title: string;
   readonly actions: ReadonlyArray<Listed>;
 }
-
-const HEADER = [
-  "Action",
-  "What it does",
-  "Who may",
-  "Needs a person",
-  "Can refuse with",
-  "Records",
-] as const;
 
 const INTRO = `# What the system can do
 
@@ -41,33 +36,31 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 
 const code = (value: string): string => `\`${value}\``;
 
-const cellsOf = (action: Listed): ReadonlyArray<string> => [
-  code(action.name),
-  action.does.replaceAll("|", String.raw`\|`),
-  action.allowed.join(", "),
-  action.confirm === true ? "yes" : "no",
-  action.refuses.length === 0 ? "nothing more" : action.refuses.map(code).join(", "),
-  action.records === undefined ? "nothing" : code(action.records),
+const COLUMNS: ReadonlyArray<readonly [title: string, cell: (action: Listed) => string]> = [
+  ["Action", ({ name }) => code(name)],
+  ["What it does", ({ does }) => does.replaceAll("|", String.raw`\|`)],
+  ["Who may", ({ allowed }) => allowed.join(", ")],
+  ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
+  ["Can refuse with", ({ refuses }) => refuses.map(code).join(", ") || "nothing more"],
+  ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
 
 // Pads like the formatter, so `vp check --fix` never changes the page and makes it stale.
-const table = (rows: ReadonlyArray<ReadonlyArray<string>>): string => {
-  const widths = HEADER.map((title, column) =>
-    Math.max(title.length, ...rows.map((row) => row[column]?.length ?? 0)),
-  );
+const table = (actions: ReadonlyArray<Listed>): string => {
+  const columns = COLUMNS.map(([title, cell]) => {
+    const cells = [title, ...actions.map(cell)];
+    const width = Math.max(...cells.map(({ length }) => length));
 
-  const line = (cells: ReadonlyArray<string>): string =>
-    `| ${widths.map((width, column) => (cells[column] ?? "").padEnd(width)).join(" | ")} |`;
+    return [title, "-".repeat(width), ...cells.slice(1)].map((text) => text.padEnd(width));
+  });
 
-  return [line(HEADER), line(widths.map((width) => "-".repeat(width))), ...rows.map(line)].join(
-    "\n",
-  );
+  const line = (row: number): string => `| ${columns.map((column) => column[row]).join(" | ")} |`;
+
+  return [line(0), line(1), ...actions.map((_action, index) => line(index + 2))].join("\n");
 };
 
 export const systemMap = (features: ReadonlyArray<Feature>): string => {
-  const sections = features.map(
-    ({ title, actions }) => `## ${title}\n\n${table(actions.map(cellsOf))}\n`,
-  );
+  const sections = features.map(({ title, actions }) => `## ${title}\n\n${table(actions)}\n`);
 
   return [INTRO, ...(sections.length === 0 ? ["There are no features yet.\n"] : sections)].join(
     "\n",
@@ -77,26 +70,45 @@ export const systemMap = (features: ReadonlyArray<Feature>): string => {
 const titleOf = (folder: string): string =>
   `${folder.charAt(0).toUpperCase()}${folder.slice(1).replaceAll("-", " ")}`;
 
-const isAction = Schema.is(Listed);
+// Counts the calls of action(), and the imports that rename it, outside comments.
+const countDeclared = (file: string): number =>
+  readFileSync(file, "utf8")
+    .replaceAll(/\/\/.*$/gmu, "")
+    .match(/\baction(?: as\b|[(<])/gu)?.length ?? 0;
 
-const actionsIn = async (file: string): Promise<ReadonlyArray<Listed>> => {
-  const exported = Object.values<unknown>(await import(pathToFileURL(file).href));
+const readActions = async (file: string, isInterface: boolean): Promise<ReadonlyArray<Listed>> => {
+  const exported = isInterface ? { ...(await import(pathToFileURL(file).href)) } : {};
+  const listed = Object.values(Schema.decodeUnknownSync(Interface)(exported).actions ?? {});
 
-  return exported.flatMap((value) =>
-    Predicate.isObject(value) ? Object.values(value).filter(isAction) : [],
-  );
+  const values = Object.values<unknown>(exported);
+
+  const reachable = [
+    ...values,
+    ...values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value)),
+  ].filter(Schema.is(Listed));
+
+  if (countDeclared(file) !== listed.length || reachable.length !== listed.length) {
+    throw new Error("Declare each action once, with action(), in `actions` of <feature>.ts.");
+  }
+
+  return listed;
 };
 
 const readFeatures = async (business: string): Promise<ReadonlyArray<Feature>> => {
   const features = await Promise.all(
-    readdirSync(business)
+    globSync("*/**/*.ts", { cwd: business, exclude: ["action/**"] })
       .toSorted()
-      .map((folder) => ({ folder, file: join(business, folder, `${folder}.ts`) }))
-      .filter(({ file }) => existsSync(file))
-      .map(async ({ folder, file }) => ({
-        title: titleOf(folder),
-        actions: await actionsIn(file),
-      })),
+      .map(async (path) => {
+        const { dir, name } = parse(path);
+
+        const actions = await readActions(join(business, path), dir === name).catch(
+          (cause: unknown) => {
+            throw new Error(`${path}: ${String(cause)}`, { cause });
+          },
+        );
+
+        return { title: titleOf(name), actions };
+      }),
   );
 
   return features.filter(({ actions }) => actions.length > 0);

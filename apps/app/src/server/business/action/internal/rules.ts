@@ -1,6 +1,7 @@
 import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
+import { isDeclared } from "./declare.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
 const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
@@ -120,19 +121,8 @@ const outputProblems = (output: Action["output"]): ReadonlyArray<string> =>
     { onSuccess: () => [], onFailure: (error) => [`output has no JSON Schema. ${String(error)}`] },
   );
 
-const declared = new WeakSet<Action>();
-
-// A type parameter turns off the compiler's check for unknown properties. This puts it back.
-export type OnlyKnown<A> = { readonly [K in Exclude<keyof A, keyof Action>]: never };
-
-export const declare = <A extends Action>(action: A): A => {
-  declared.add(action);
-
-  return action;
-};
-
 const problemsOf = (action: Action): ReadonlyArray<string> => [
-  ...(declared.has(action) ? [] : ["declare it with action()."]),
+  ...(isDeclared(action) ? [] : ["declare it with action()."]),
   ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
   ...(SENTENCE.test(action.does)
     ? []
