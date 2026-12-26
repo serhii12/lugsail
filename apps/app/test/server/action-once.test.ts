@@ -10,8 +10,11 @@ import {
   Refused,
   type Role,
 } from "../../src/server/business/action/action.ts";
-import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
-import { CLAIM_LAPSE_MS } from "../../src/server/business/idempotency/idempotency.ts";
+import {
+  CLAIM_LAPSE_MS,
+  type IdempotencyContract,
+  IdempotencyStore,
+} from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { newPublicId, PublicId, TenantId } from "../../src/server/foundation/ids.ts";
 import { publicCall, TENANT, userCalled } from "../support/calls.ts";
@@ -86,7 +89,22 @@ const setup = (
   during: (run: number) => Effect.Effect<void, Refused<"full">> = () => Effect.void,
 ) => {
   const runs = { count: 0, during };
-  const services = Layer.merge(Layer.succeed(Runs)(runs), memoryIdempotencyStore());
+  const claims = { count: 0 };
+
+  const countingStore = Layer.effect(IdempotencyStore)(
+    IdempotencyStore.use((store) =>
+      Effect.succeed<IdempotencyContract>({
+        ...store,
+        claim: (...claim) => {
+          claims.count += 1;
+
+          return store.claim(...claim);
+        },
+      }),
+    ),
+  ).pipe(Layer.provide(memoryIdempotencyStore()));
+
+  const services = Layer.merge(Layer.succeed(Runs)(runs), countingStore);
 
   const send = <A, Code extends string>(
     program: Effect.Effect<A, Refused<Code>, Runs | IdempotencyStore>,
@@ -98,7 +116,7 @@ const setup = (
       ),
     );
 
-  return { runs, send };
+  return { claims, runs, send };
 };
 
 const KEY = "bm90LWEtdXVpZC1idXQtMTI4LWJpdHM";
@@ -221,10 +239,11 @@ describe("a key of a signed-in user", () => {
   });
 
   it("is not taken by a refused call", async () => {
-    const { send } = setup();
+    const { claims, send } = setup();
 
     expect(await send(add(owner("ana", TENANT, "member")))).toEqual({ code: "forbidden" });
     expect(await send(add(owner(), { text: 1 }))).toEqual({ code: "invalid-input" });
+    expect(claims.count).toBe(0);
     expect(await send(add(owner(), { text: "b" }))).toEqual({ text: "b", run: 1 });
   });
 

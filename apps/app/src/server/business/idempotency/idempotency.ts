@@ -9,8 +9,8 @@ export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 // A claim with no answer lapses after 30 seconds, and a retry may then run the request again.
 export const CLAIM_LAPSE_MS = 30 * 1_000;
 
-// What a retry gets back. Only a success (2xx) is saved. The headers are the ones a client
-// needs to go on: what the body is, where the new object is, and its version.
+// What a retry gets back. Only a success is saved. The gate of the actions fills in `body` alone,
+// with the JSON of the answer, and each door makes its own response from it.
 export interface SavedResponse {
   readonly status: number;
   readonly body: string;

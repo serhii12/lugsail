@@ -2,6 +2,7 @@
 // so the strict CSP (no inline script or style, Trusted Types) is proven on every page.
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
+import { SIGN_IN } from "../settings.ts";
 import { SESSION } from "../test/support/cookies.ts";
 
 const problems = new Map<Page, string[]>();
@@ -34,6 +35,7 @@ test.afterEach(({ page }) => {
 });
 
 const signIn = async (page: Page, path = "/home") => {
+  test.skip(SIGN_IN === null, "Sign-in is off");
   await page.goto(path);
   await expect(page).toHaveURL(/\/signin\?returnTo=/u);
   await page.getByRole("link", { name: "Continue to sign in" }).click();
@@ -52,6 +54,17 @@ for (const path of ["/", "/signin", "/a/deep/link"]) {
     expect(headers["content-security-policy"]).not.toMatch(/unsafe-|\*/u);
   });
 }
+
+test("has no sign-in page and no /auth route when sign-in is off", async ({ page, request }) => {
+  test.skip(SIGN_IN !== null, "Sign-in is on");
+
+  await page.goto("/signin");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+  expect((await request.get("/auth/login", { maxRedirects: 0 })).status()).toBe(404);
+  await page.goto("/");
+  await expect(page).toHaveURL("/");
+});
 
 test("signs in through the IdP and returns to the page it started on", async ({ page }) => {
   await signIn(page);

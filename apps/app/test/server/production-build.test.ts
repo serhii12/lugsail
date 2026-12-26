@@ -5,13 +5,17 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { SIGN_IN } from "../../settings.ts";
+
 // Real builds: about 3 seconds here, and many times that on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
 // Text of the fake identity provider that a minifier keeps.
-const MARKERS = ["/__e2e", "idp.e2e", "e2e-client-secret", "fake-idp-key", "opaque-access-token"];
+const CODE = ["/__e2e", "fake-idp-key", "opaque-access-token"];
+const SETTINGS = ["idp.e2e", "e2e-client-secret"];
+const MARKERS = [...CODE, ...SETTINGS];
 
 const FILES = [
   "src",
@@ -90,7 +94,8 @@ describe("the e2e mode", () => {
     const { status, output, found } = build("e2e");
 
     expect({ status, output }).toMatchObject({ status: 0 });
-    expect(MARKERS.filter((marker) => !found(marker))).toEqual([]);
+    expect(CODE.filter((marker) => !found(marker))).toEqual([]);
+    expect(SETTINGS.filter(found)).toEqual(SIGN_IN === null ? [] : SETTINGS);
 
     const uploads = [
       run("cf", "deploy", "--dry-run", "--prebuilt"),

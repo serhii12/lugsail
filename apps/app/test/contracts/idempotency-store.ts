@@ -7,6 +7,7 @@ import {
   IDEMPOTENCY_TTL_MS,
   type IdempotencyContract,
   IdempotencyStore,
+  NO_OWNER,
   type SavedResponse,
 } from "../../src/server/business/idempotency/idempotency.ts";
 
@@ -96,6 +97,27 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
       );
 
       expect(claim.state).toBe("claimed");
+    });
+
+    it("keeps a key with no owner apart from every user, and finds it again", async () => {
+      const key = crypto.randomUUID();
+
+      const claims = await run((store) =>
+        Effect.gen(function* () {
+          yield* store.claim(ana, key, "fp-1", 1_000);
+
+          const first = yield* claimed(store.claim(NO_OWNER, key, "fp-2", 1_001));
+
+          yield* store.complete(NO_OWNER, key, first, CREATED);
+
+          return [
+            yield* store.claim(NO_OWNER, key, "fp-2", 1_002),
+            yield* store.claim(ana, key, "fp-1", 1_003),
+          ];
+        }),
+      );
+
+      expect(claims).toEqual([{ state: "replay", response: CREATED }, { state: "in-progress" }]);
     });
 
     it("frees a released key and drops keys older than the TTL", async () => {

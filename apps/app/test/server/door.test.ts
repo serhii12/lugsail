@@ -179,6 +179,17 @@ describe("a public result", () => {
     expect(read.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
+  it("is read fresh each time, also when the reader sends a key", async () => {
+    const { send, results } = setup();
+    const made = await send("/api/public/results", make(KEY));
+    const { id } = await made.json<{ id: string }>();
+    const read = () => send(`/api/public/results/${id}`, { headers: { "idempotency-key": KEY } });
+
+    expect((await read()).status).toBe(200);
+    results.delete(id);
+    expect((await read()).status).toBe(404);
+  });
+
   it("gives a malformed ID and one that nobody made the same 404", async () => {
     const { send } = setup();
 
