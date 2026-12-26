@@ -1,5 +1,3 @@
-// The deploy check and the running app both read these rules, so that they cannot disagree.
-
 export const SIGN_IN_NAMES = [
   "AUTH_ISSUER",
   "AUTH_AUDIENCE",
@@ -11,6 +9,8 @@ export const SIGN_IN_NAMES = [
 
 type SignInName = (typeof SIGN_IN_NAMES)[number];
 
+type SettingName = SignInName | "APP_ORIGIN";
+
 type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefined>>>;
 
 // A setting, and what is wrong with it. Never its value.
@@ -21,9 +21,27 @@ export const isBlank = (value: string | undefined): boolean => (value ?? "").tri
 const isHttps = (value = ""): boolean =>
   URL.canParse(value) && new URL(value).protocol === "https:";
 
-const wrongValue = (name: SignInName, values: Values<SignInName>): string | undefined => {
+// The local modes serve plain http on the machine of the developer, and only there.
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// An origin as a browser sends it, so that it can be compared as it is.
+const isAppOrigin = (value = ""): boolean => {
+  if (!URL.canParse(value) || new URL(value).origin !== value) {
+    return false;
+  }
+
+  const { protocol, hostname } = new URL(value);
+
+  return protocol === "https:" || (protocol === "http:" && LOCAL_HOSTS.has(hostname));
+};
+
+const wrongValue = (name: SettingName, values: Values<SettingName>): string | undefined => {
   if (isBlank(values[name])) {
     return "is empty";
+  }
+
+  if (name === "APP_ORIGIN" && !isAppOrigin(values[name])) {
+    return "must be an https origin with no path, such as https://app.example.com";
   }
 
   if ((name === "AUTH_ISSUER" || name === "AUTH_JWKS_URL") && !isHttps(values[name])) {
@@ -35,26 +53,28 @@ const wrongValue = (name: SignInName, values: Values<SignInName>): string | unde
     : undefined;
 };
 
-export const signInProblems = (values: Values<SignInName>): Problems =>
+const problemsOf = (names: ReadonlyArray<SettingName>, values: Values<SettingName>): Problems =>
   new Map(
-    SIGN_IN_NAMES.flatMap((name) => {
+    names.flatMap((name) => {
       const wrong = wrongValue(name, values);
 
       return wrong === undefined ? [] : [[name, wrong] as const];
     }),
   );
 
+// Sign-in sends people back to the app, so it needs the origin too.
+export const signInProblems = (values: Values<SettingName>): Problems =>
+  problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values);
+
 // What would make a request fail, for the parts that are on.
 export const settingsProblems = (
-  env: Values<SignInName | "APP_ORIGIN" | "TURNSTILE_SECRET_KEY">,
+  env: Values<SettingName | "TURNSTILE_SECRET_KEY">,
   on: { readonly signIn: boolean; readonly botCheck: boolean },
-): Problems => {
-  const needed = on.botCheck
-    ? (["APP_ORIGIN", "TURNSTILE_SECRET_KEY"] as const)
-    : (["APP_ORIGIN"] as const);
-
-  return new Map([
-    ...needed.flatMap((name) => (isBlank(env[name]) ? [[name, "is empty"] as const] : [])),
+): Problems =>
+  new Map([
+    ...problemsOf(["APP_ORIGIN"], env),
+    ...(on.botCheck && isBlank(env.TURNSTILE_SECRET_KEY)
+      ? [["TURNSTILE_SECRET_KEY", "is empty"] as const]
+      : []),
     ...(on.signIn ? signInProblems(env) : []),
   ]);
-};

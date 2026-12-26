@@ -91,6 +91,10 @@ describe("an app where sign-in is on but half set", () => {
     ["AUTH_CLIENT_SECRET", ""],
     ["AUTH_CLIENT_SECRET", " \n"],
     ["AUTH_ID_TOKEN_ALG", undefined],
+    ["APP_ORIGIN", "not-a-url"],
+    ["APP_ORIGIN", "http://app.test"],
+    ["APP_ORIGIN", "https://app.test/"],
+    ["APP_ORIGIN", "https://app.test/app"],
   ] as const)("is not ready and refuses everyone when %s is %j", async (name, value) => {
     const env = { ...testEnv(), [name]: value };
     const headers = { authorization: `Bearer ${await signToken("ana")}` };
@@ -111,6 +115,17 @@ describe("an app where sign-in is on but half set", () => {
     expect((await app.request("/auth/login", {}, env)).status).toBe(500);
   });
 });
+
+it.each(["https://app.test", "http://127.0.0.1:4173", "http://[::1]:5173"])(
+  "is ready when the app is at %s",
+  async (APP_ORIGIN) => {
+    const app = createApp(testDependencies());
+
+    expect((await app.request("/api/health/ready", {}, { ...testEnv(), APP_ORIGIN })).status).toBe(
+      200,
+    );
+  },
+);
 
 it("is not ready when the check against bots is on and has no secret", async () => {
   const { spans, tracing } = recordSpans();

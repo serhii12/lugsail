@@ -1,4 +1,9 @@
-import { isBlank, SIGN_IN_NAMES, signInProblems } from "../src/server/app/settings-rules.ts";
+import {
+  isBlank,
+  SIGN_IN_NAMES,
+  settingsProblems,
+  signInProblems,
+} from "../src/server/app/settings-rules.ts";
 
 interface Binding {
   readonly type: string;
@@ -39,7 +44,7 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
   const { AUTH_CLIENT_SECRET: secret } = env;
 
   const values = Object.fromEntries(
-    SIGN_IN_NAMES.map((name) => [
+    ["APP_ORIGIN", ...SIGN_IN_NAMES].map((name) => [
       name,
       env[name]?.type === "secret" ? "set later" : env[name]?.value,
     ]),
@@ -61,16 +66,23 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
   ];
 };
 
-const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  const isOurs = domains.some((domain) => env["APP_ORIGIN"]?.value === `https://${domain}`);
+// The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
+const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
+  const origin = env["APP_ORIGIN"]?.value;
+  const wrong = settingsProblems({ APP_ORIGIN: origin }, { signIn: false, botCheck: false });
+  const isOurs = domains.some((domain) => origin === `https://${domain}`);
 
+  return (
+    wrong.get("APP_ORIGIN") ??
+    (isOurs ? "" : "must be https:// and the domain, with nothing after it")
+  );
+};
+
+const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
   // All of the provider or none of it: a part that is left out would fail at the first sign-in.
   const signIn = SIGN_IN_NAMES.some((name) => name in env) ? signInBindingProblems(env) : [];
 
-  return new Map([
-    ["APP_ORIGIN", isOurs ? "" : "must be https:// and the domain, with nothing after it"],
-    ...signIn,
-  ]);
+  return new Map([...signIn, ["APP_ORIGIN", originProblem(env, domains)]]);
 };
 
 const exportProblem = ({ destinations, persist }: Export = {}): string => {
