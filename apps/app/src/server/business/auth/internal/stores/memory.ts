@@ -16,6 +16,10 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
           }
         }
 
+        if (attempts.has(attempt.state)) {
+          throw new Error("This state is already saved");
+        }
+
         attempts.set(attempt.state, attempt);
       }),
 

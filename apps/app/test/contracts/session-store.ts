@@ -1,4 +1,4 @@
-import { Effect, type Layer, Option } from "effect";
+import { Effect, Exit, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SessionStore, UserId } from "../../src/server/business/auth/auth.ts";
@@ -49,6 +49,59 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       );
 
       expect(Option.isNone(left)).toBe(true);
+    });
+
+    // The times are long past for the real clock, so a store that asks it would remove "valid".
+    it("keeps attempts that are valid at the time it is given", async () => {
+      const kept = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+
+          yield* store.saveAttempt(attempt("valid", 2_000), 0);
+          yield* store.saveAttempt(attempt("other", 60_000), 1_000);
+
+          return yield* store.takeAttempt("valid");
+        }),
+      );
+
+      expect(Option.getOrNull(kept)).toEqual(attempt("valid", 2_000));
+    });
+
+    it("fails on a state that is already saved, and keeps the first attempt", async () => {
+      const { second, kept } = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+
+          yield* store.saveAttempt(attempt("twice", 60_000), 0);
+
+          return {
+            second: yield* Effect.exit(
+              store.saveAttempt({ ...attempt("twice", 60_000), returnTo: "/other" }, 0),
+            ),
+            kept: yield* store.takeAttempt("twice"),
+          };
+        }),
+      );
+
+      expect(Exit.isFailure(second)).toBe(true);
+      expect(Option.getOrNull(kept)).toEqual(attempt("twice", 60_000));
+    });
+
+    it("removes only the session that a new one replaces", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
+
+          yield* store.insert({ idHash: "old", ...times }, null);
+          yield* store.insert({ idHash: "phone", ...times }, null);
+          yield* store.insert({ idHash: "new", ...times }, "old");
+
+          return yield* Effect.all(["old", "phone", "new"].map(store.find));
+        }),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
 
     it("stores, touches and removes a session", async () => {
