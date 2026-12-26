@@ -41,6 +41,7 @@ export const cloudflareTracingContract = (traced: () => Traced) =>
       const crash = await actionAfter(traced(), "crash");
       const refusal = await actionAfter(traced(), "refuse");
 
+      expect([crash?.error, refusal?.error]).toEqual(["TypeError", null]);
       expect(crash?.attributes).toMatchObject({ "error.type": "TypeError" });
       expect(refusal?.attributes).toMatchObject({ "action.outcome": "not-today" });
       expect(refusal?.attributes).not.toHaveProperty(["error.type"]);
