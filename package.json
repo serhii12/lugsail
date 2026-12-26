@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "vp exec vp run --log grouped check:all",
+    "dev": "vp run @lugsail/app#dev",
     "format": "vp fmt .",
     "lint:fix": "vp check --fix",
     "test": "vp run -r test",
