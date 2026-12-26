@@ -24,9 +24,9 @@ These rules apply to every change in this repository. Read them before you write
 ## Actions
 
 1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/`. Start-up fails on a declaration that breaks a rule.
-2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name each part of the address in `path`, such as `{ id: "result" }` for `/results/:result`, so that no body can replace it. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name what the address gives, so that no body can replace it: `query: { id: "result" }` for `/result?result=<id>`, or `path: { id: "board" }` for `/boards/:board`. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
 3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
-4. A public action names what it makes with a `PublicId`. Start-up holds this.
+4. A public action names what it makes with a `PublicId`. Take that ID from `query` or the body, never from `path`: whoever has it can read the thing, and Cloudflare's traces keep each path. Start-up holds this. A signed-in route may have IDs in its path.
 5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
 6. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
 

@@ -116,7 +116,7 @@ describe("the check against bots", () => {
   it("is not asked for an action that costs nothing", async () => {
     const { app, asked } = setup(says(PASSED));
 
-    await app.request(`/api/public/results/${"a".repeat(43)}`, {}, testEnv());
+    await app.request(`/api/public/result?result=${"a".repeat(43)}`, {}, testEnv());
 
     expect(asked).toEqual([]);
   });

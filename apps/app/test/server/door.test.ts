@@ -111,7 +111,7 @@ describe("who may do what over HTTP", () => {
       access_denied: "not-found",
     });
 
-    await send(`/api/public/results/${"a".repeat(43)}`);
+    await send(`/api/public/result?result=${"a".repeat(43)}`);
     expect(events.last()).toMatchObject({ status: 404, action: "read_result" });
     expect(events.last()).not.toHaveProperty("access_denied");
   });
@@ -163,7 +163,7 @@ describe("a public result", () => {
     const { send, results } = setup();
     const made = await send("/api/public/results", make(KEY));
     const { id } = await made.clone().json<{ id: string }>();
-    const read = await send(`/api/public/results/${id}`);
+    const read = await send(`/api/public/result?result=${id}`);
 
     expect(results.get(id)?.ip).toBe("secret-column");
     expect(await made.text()).not.toContain("secret-column");
@@ -173,7 +173,7 @@ describe("a public result", () => {
   it("is read with no account, is never stored and sends no referrer", async () => {
     const { send } = setup();
     const { id } = await (await send("/api/public/results", make(KEY))).json<{ id: string }>();
-    const read = await send(`/api/public/results/${id}`);
+    const read = await send(`/api/public/result?result=${id}`);
 
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
@@ -184,7 +184,9 @@ describe("a public result", () => {
     const { send, results } = setup();
     const made = await send("/api/public/results", make(KEY));
     const { id } = await made.json<{ id: string }>();
-    const read = () => send(`/api/public/results/${id}`, { headers: { "idempotency-key": KEY } });
+
+    const read = () =>
+      send(`/api/public/result?result=${id}`, { headers: { "idempotency-key": KEY } });
 
     expect((await read()).status).toBe(200);
     results.delete(id);
@@ -196,7 +198,7 @@ describe("a public result", () => {
 
     const answers = await Promise.all(
       ["short", "a".repeat(43), "a".repeat(200), "a%00b"].map(async (id) => {
-        const response = await send(`/api/public/results/${id}`);
+        const response = await send(`/api/public/result?result=${id}`);
         const { traceId: _traceId, ...body } = await response.json<{ traceId: string }>();
 
         return { status: response.status, cache: response.headers.get("cache-control"), body };
@@ -207,7 +209,7 @@ describe("a public result", () => {
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
   });
 
-  it("takes the ID from the address, whatever the body says", async () => {
+  it("takes the ID from the query string, whatever the body says", async () => {
     const { send } = setup();
 
     const post = async (sent: Sent) =>
@@ -215,14 +217,15 @@ describe("a public result", () => {
 
     const [mine, other] = [await post(make(KEY)), await post(make(crypto.randomUUID()))];
 
-    const label = (address: string) =>
-      send(`/api/public/results/${address}/label`, {
+    const label = (query: string) =>
+      send(`/api/public/result/label${query}`, {
         method: "POST",
         json: { id: other.id, text: "new" },
       });
 
-    expect(await (await label(mine.id)).json()).toEqual({ id: mine.id, text: "new" });
-    expect((await label("short")).status).toBe(404);
+    expect(await (await label(`?result=${mine.id}`)).json()).toEqual({ id: mine.id, text: "new" });
+    expect((await label("?result=short")).status).toBe(404);
+    expect((await label("")).status).toBe(404);
   });
 
   it("works with an expired session, a bad token and a request from another site", async () => {
@@ -345,19 +348,26 @@ describe("the typed client", () => {
     expectTypeOf(made.text).toEqualTypeOf<string>();
     expect(made.text).toBe("hello");
 
-    // The ID is in the address, so the body has only the text.
-    const label = client.public.results[":result"].label.$post;
+    // The ID is in the query string, so the body has only the text.
+    const label = client.public.result.label.$post;
 
     expectTypeOf<InferRequestType<typeof label>["json"]>().toEqualTypeOf<{
       readonly text: string;
     }>();
 
     const labelled = await label(
-      { param: { result: made.id }, json: { text: "new" } },
+      { query: { result: made.id }, json: { text: "new" } },
       { headers: { "idempotency-key": crypto.randomUUID() } },
     );
 
     expect(labelled.status).toBe(200);
+
+    const read = await client.public.result.$get({ query: { result: made.id } });
+
+    expect(await read.json()).toEqual({ id: made.id, text: "new" });
+
+    // @ts-expect-error The ID has a name in the query string.
+    expect((await client.public.result.$get({ query: { id: made.id } })).status).toBe(404);
 
     // @ts-expect-error The text of the action is a string.
     const refused = await client.public.results.$post({ json: { text: 1 } });

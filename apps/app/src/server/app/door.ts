@@ -7,6 +7,7 @@ import {
   type Action,
   type Call,
   execute,
+  holdsPublicId,
   type Issue,
   type Ready,
 } from "../business/action/action.ts";
@@ -57,17 +58,19 @@ type Encoded<A extends Action> = A["input"]["Encoded"];
 // For each input field that comes from the address, its name there.
 type Path<A extends Action> = { readonly [Field in keyof Encoded<A>]?: string };
 
-// How a route uses an action. The input is the JSON body, and over it the fields that `path` takes
-// from the address, so a body never replaces them.
-interface Use<A extends Action, P extends Path<A>, B extends Answer> {
+// How a route uses an action. The input is the JSON body, and over it the fields that `path` and
+// `query` take from the address, so a body never replaces them. Other names in the query string are
+// ignored. Take a PublicId from `query`: Cloudflare's traces keep the path of a request.
+interface Use<A extends Action, P extends Path<A>, Q extends Path<A>, B extends Answer> {
   readonly path?: P;
+  readonly query?: Q;
   readonly respond: (c: Context<AppEnv>, output: A["output"]["Encoded"]) => B;
 }
 
-// For each input field that comes from the query string, its name there. Other names are ignored.
-interface FromQuery<A extends Action> {
-  readonly query?: Path<A>;
-}
+// What the typed client has to send in the query string.
+type Query<Q> = [keyof Q] extends [never]
+  ? {}
+  : { query: { [Field in keyof Q as Q[Field] & string]: string } };
 
 const namesIn = (path: Readonly<Record<string, string | undefined>> = {}) =>
   new Map(Object.entries(path).map(([field, name = field]) => [field, name] as const));
@@ -79,10 +82,38 @@ const onlyValueOf = (c: Context<AppEnv>, name: string): string | null => {
   return more.length === 0 ? value : null;
 };
 
-const answer = <A extends Action, R extends Services, P extends Path<A>, B extends Answer>(
+// Whoever has the PublicId may read what it names, and Cloudflare keeps the path of every request.
+const refusePublicIdInPath = (action: Action, fields: Iterable<string>): void => {
+  for (const field of fields) {
+    if (action.allowed === "anyone" && holdsPublicId(action, field)) {
+      throw new Error(
+        `${action.name}: anyone may call it, and the PublicId "${field}" is all that it takes. The traces keep a path, so take it from the query string: query: { ${field}: "${field}" }.`,
+      );
+    }
+  }
+};
+
+type Handler = Parameters<typeof served.set>[0];
+
+const register = (
+  handler: Handler,
+  action: Action,
+  fromPath: ReadonlyMap<string, string>,
+): void => {
+  refusePublicIdInPath(action, fromPath.keys());
+  served.set(handler, { action, addressNames: new Set(fromPath.values()) });
+};
+
+const answer = <
+  A extends Action,
+  R extends Services,
+  P extends Path<A>,
+  Q extends Path<A>,
+  B extends Answer,
+>(
   c: Context<AppEnv>,
   ready: Ready<A, R>,
-  { path, query, respond }: Use<A, P, B> & FromQuery<A>,
+  { path, query, respond }: Use<A, P, Q, B>,
   json: JsonObject,
 ) => {
   const call = callOf(c, ready.action);
@@ -122,23 +153,25 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
 
 const NO_BODY: JsonObject = {};
 
-// A route that runs an action and reads no body. Take a secret, such as a PublicId, from `query`:
-// Cloudflare's traces keep the path of a request and drop its query string.
+// A route that runs an action and reads no body.
 export const serve = <
   A extends Action,
   R extends Services,
   B extends Answer,
   const P extends Path<A> = {},
+  const Q extends Path<A> = {},
 >(
   ready: Ready<A, R>,
-  use: Use<A, P, B> & FromQuery<A>,
+  use: Use<A, P, Q, B>,
 ) => {
-  const handler = async (c: Context<AppEnv>) => answer(c, ready, use, NO_BODY);
+  const handler = async (sent: Context<AppEnv, string, { in: Query<Q> }>) => {
+    // SAFETY: `in` exists only as a type, and tells the client what to send.
+    const c = sent as Context<AppEnv, string>;
 
-  served.set(handler, {
-    action: ready.action,
-    addressNames: new Set(namesIn(use.path).values()),
-  });
+    return answer(c, ready, use, NO_BODY);
+  };
+
+  register(handler, ready.action, namesIn(use.path));
 
   return handler;
 };
@@ -149,15 +182,16 @@ export const serveJson = <
   R extends Services,
   B extends Answer,
   const P extends Path<A> = {},
+  const Q extends Path<A> = {},
 >(
   ready: Ready<A, R>,
-  use: Use<A, P, B>,
+  use: Use<A, P, Q, B>,
 ) => {
   const handler = async (
     sent: Context<
       AppEnv,
       string,
-      { in: { json: Omit<Encoded<A>, keyof P> }; out: { json: JsonObject } }
+      { in: Query<Q> & { json: Omit<Encoded<A>, keyof P | keyof Q> }; out: { json: JsonObject } }
     >,
   ) => {
     // SAFETY: `in` exists only as a type, and tells the client what to send.
@@ -167,10 +201,7 @@ export const serveJson = <
     return refused === undefined ? answer(c, ready, use, c.req.valid("json")) : refused;
   };
 
-  served.set(handler, {
-    action: ready.action,
-    addressNames: new Set(namesIn(use.path).values()),
-  });
+  register(handler, ready.action, namesIn(use.path));
 
   return handler;
 };

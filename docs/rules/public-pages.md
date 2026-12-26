@@ -76,7 +76,7 @@ For each page: HTML, a Markdown copy at the same address with `.md`, a canonical
 | A picture with no size or no text, or a first picture that loads late   | The build                                  |
 | A public page at an address of the app                                  | The build                                  |
 | More than 1 kB of script on a public page                               | `scripts/bundle-budget.ts`                 |
-| The ID of a shared page in its path                                     | The start-up of the Worker                 |
+| The `PublicId` of a public page or API route in its path                | The start-up of the Worker                 |
 | Traces and logs that keep the query string                              | `vp run deploy:check`                      |
 | A name of an event that is not on the list                              | Types, and the server                      |
 | A field that is not public, or an ID, in a page made from data          | `test/server/pages.test.ts` and the action |
