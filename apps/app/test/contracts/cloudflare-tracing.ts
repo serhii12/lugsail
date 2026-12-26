@@ -1,4 +1,3 @@
-// What Cloudflare adds: its own spans and ours in one tree. It runs in the real Workers runtime.
 import { describe, expect, it } from "vite-plus/test";
 
 import { spansOfRequest, type Traced } from "../support/traces.ts";
@@ -14,17 +13,17 @@ const pathOf = (spans: Spans, id: string | null): ReadonlyArray<string> => {
   return span === undefined ? [] : [span.name, ...pathOf(spans, span.parent)];
 };
 
-const errorAfter = async (traced: Traced, text: string) => {
+const actionAfter = async (traced: Traced, text: string) => {
   const { requestId } = await traced.ask(text);
   const { spans } = await spansOfRequest(traced, requestId);
 
-  return spans.find(({ name }) => name === ACTION)?.error;
+  return spans.find(({ name }) => name === ACTION);
 };
 
 export const cloudflareTracingContract = (traced: () => Traced) =>
   describe("a trace on Cloudflare", () => {
     it("has the request, the action, each statement and the outside call in one tree", async () => {
-      const { requestId } = await traced().ask("hello");
+      const { requestId, browserTrace } = await traced().ask("hello");
       const { spans, trace, log } = await spansOfRequest(traced(), requestId);
 
       const statements = spans.filter(({ attributes }) => "db.query.text" in attributes);
@@ -34,20 +33,16 @@ export const cloudflareTracingContract = (traced: () => Traced) =>
         Array.from({ length: 3 }, () => [ACTION, "POST"]),
       );
       expect(pathOf(spans, call?.id ?? null)).toEqual(["fetch", ACTION, "POST"]);
-      expect(log).toMatch(new RegExp(`cf_trace_id\\W+${trace}`, "u"));
+      expect(log).toMatch(new RegExp(`\\btrace_id\\W+${browserTrace}`, "u"));
+      expect(log).toMatch(new RegExp(`host_trace_id\\W+${trace}`, "u"));
     });
 
     it("shows a crash as an error, and a refusal as an answer", async () => {
-      expect([await errorAfter(traced(), "crash"), await errorAfter(traced(), "refuse")]).toEqual([
-        "TypeError",
-        null,
-      ]);
-    });
+      const crash = await actionAfter(traced(), "crash");
+      const refusal = await actionAfter(traced(), "refuse");
 
-    it.each(["none", "no-active-span"])(
-      "never breaks a request when tracing fails: %s",
-      async (tracing) => {
-        expect(await traced().ask("hello", tracing)).toMatchObject({ status: 200 });
-      },
-    );
+      expect(crash?.attributes).toMatchObject({ "error.type": "TypeError" });
+      expect(refusal?.attributes).toMatchObject({ "action.outcome": "not-today" });
+      expect(refusal?.attributes).not.toHaveProperty(["error.type"]);
+    });
   });

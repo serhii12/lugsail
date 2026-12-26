@@ -3,6 +3,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 
+import { attempt } from "../../foundation/guard.ts";
 import { createWideEvent, emit } from "../../foundation/telemetry.ts";
 import type { HostTracing } from "../../foundation/tracing.ts";
 import type { AppEnv } from "../env.ts";
@@ -32,7 +33,10 @@ export const wideEvent = (tracing: HostTracing | null = null): MiddlewareHandler
       trace_id: traceIdOf(c.req.header("traceparent")),
     });
 
-    tracing?.addTraceId(event);
+    if (tracing !== null) {
+      event.set("host_trace_id", attempt(() => tracing.traceId()) ?? null);
+    }
+
     c.set("requestId", requestId);
     c.set("event", event);
 

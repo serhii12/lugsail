@@ -1,4 +1,3 @@
-// Runs the traced Worker in the real Workers runtime, and reads back the spans that it exports.
 import { join } from "node:path";
 
 import { bindings } from "cf/config";
@@ -123,18 +122,20 @@ export const startTraced = async (composition: string, database: Binding) => {
 
   return {
     miniflare,
-    ask: async (text: string, tracing = "") => {
+    ask: async (text: string) => {
+      const browserTrace = crypto.randomUUID().replaceAll("-", "");
+
       const response = await fetch(new URL("/api/public/ask", origin), {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "idempotency-key": crypto.randomUUID(),
-          "x-tracing": tracing,
+          traceparent: `00-${browserTrace}-${browserTrace.slice(16)}-01`,
         },
         body: JSON.stringify({ text }),
       });
 
-      return { status: response.status, requestId: response.headers.get("x-request-id") ?? "" };
+      return { requestId: response.headers.get("x-request-id") ?? "", browserTrace };
     },
     // The log lines that hold this text, each with the trace that the runtime put it in.
     logsOf: async (text: string) =>

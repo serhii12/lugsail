@@ -54,12 +54,16 @@ const framesOf = (error: Error): string | null => {
   return frames.length === 0 ? null : frames.join("\n");
 };
 
-export const summarizeFailure = (error: Error): FailureSummary => {
-  const causes = causesOf(error);
+// Leaves the stack alone, because reading it can run code of the error, which can throw.
+export const classifyFailure = (error: Error): Omit<FailureSummary, "stack"> => ({
+  name: SAFE_NAME.test(error.name) ? error.name : "Error",
+  code:
+    causesOf(error)
+      .map(codeOf)
+      .find((code) => code !== null) ?? null,
+});
 
-  return {
-    name: SAFE_NAME.test(error.name) ? error.name : "Error",
-    code: causes.map(codeOf).find((code) => code !== null) ?? null,
-    stack: framesOf(error),
-  };
-};
+export const summarizeFailure = (error: Error): FailureSummary => ({
+  ...classifyFailure(error),
+  stack: framesOf(error),
+});

@@ -1,3 +1,4 @@
+import { tracing } from "cloudflare:workers";
 import { Redacted } from "effect";
 import type { ExecutionContext } from "hono";
 
@@ -51,7 +52,7 @@ const app = createApp({
   signIn:
     SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
   botCheck: null,
-  tracing: cloudflareTracing(),
+  tracing: cloudflareTracing(tracing),
 });
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.

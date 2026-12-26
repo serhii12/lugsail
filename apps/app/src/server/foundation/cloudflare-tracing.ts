@@ -1,17 +1,10 @@
 // Tracing on Cloudflare: puts Effect's spans in one tree with the spans that Cloudflare makes.
-import { tracing as platform } from "cloudflare:workers";
 import { Exit, Option, Predicate, Tracer } from "effect";
 
+import { attempt, doInside } from "./guard.ts";
 import type { HostTracing } from "./tracing.ts";
 
-// When the platform refuses a call, the request goes on without that span.
-const attempt = <A>(call: () => A): A | undefined => {
-  try {
-    return call();
-  } catch {
-    return undefined;
-  }
-};
+type Platform = Pick<Tracing, "startSpan" | "withActiveSpan" | "getActiveSpan">;
 
 class CloudflareSpan extends Tracer.NativeSpan {
   readonly platform: Span;
@@ -22,6 +15,10 @@ class CloudflareSpan extends Tracer.NativeSpan {
   }
 
   override attribute(...[key, value]: Parameters<Tracer.Span["attribute"]>): void {
+    if (Predicate.isTagged(this.status, "Ended")) {
+      return;
+    }
+
     super.attribute(key, value);
 
     if (Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) {
@@ -30,6 +27,10 @@ class CloudflareSpan extends Tracer.NativeSpan {
   }
 
   override end(...[endTime, exit]: Parameters<Tracer.Span["end"]>): void {
+    if (Predicate.isTagged(this.status, "Ended")) {
+      return;
+    }
+
     super.end(endTime, exit);
 
     if (Exit.isFailure(exit)) {
@@ -45,31 +46,15 @@ class CloudflareSpan extends Tracer.NativeSpan {
 const platformOf = (span: Tracer.AnySpan | undefined): Span | undefined =>
   span instanceof CloudflareSpan ? span.platform : undefined;
 
-// Runs the work even when the platform refuses to make the span active.
-const under = <A>(tracing: Tracing, span: Span, work: () => A): A => {
-  let started = false;
+const under = <A>(platform: Platform, span: Span, work: () => A): A =>
+  doInside((run) => platform.withActiveSpan(span, run), work);
 
-  try {
-    return tracing.withActiveSpan(span, () => {
-      started = true;
-
-      return work();
-    });
-  } catch (error) {
-    if (started) {
-      throw error;
-    }
-
-    return work();
-  }
-};
-
-export const cloudflareTracing = (tracing: Tracing = platform): HostTracing => ({
+export const cloudflareTracing = (platform: Platform): HostTracing => ({
   tracer: Tracer.make({
     span: (options) => {
       const parent = platformOf(Option.getOrUndefined(options.parent));
-      const start = () => tracing.startSpan(options.name);
-      const span = attempt(() => (parent === undefined ? start() : under(tracing, parent, start)));
+      const start = () => platform.startSpan(options.name);
+      const span = attempt(() => (parent === undefined ? start() : under(platform, parent, start)));
 
       return span === undefined
         ? new Tracer.NativeSpan(options)
@@ -80,10 +65,8 @@ export const cloudflareTracing = (tracing: Tracing = platform): HostTracing => (
       const span = platformOf(fiber.cache.span);
       const run = () => step["~effect/Effect/evaluate"](fiber);
 
-      return span === undefined ? run() : under(tracing, span, run);
+      return span === undefined ? run() : under(platform, span, run);
     },
   }),
-  addTraceId: (event) => {
-    event.set("cf_trace_id", attempt(() => tracing.getActiveSpan()?.spanContext().traceId) ?? null);
-  },
+  traceId: () => platform.getActiveSpan()?.spanContext().traceId,
 });
