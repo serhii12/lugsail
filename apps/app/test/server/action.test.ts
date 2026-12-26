@@ -10,6 +10,7 @@ import {
   noInput,
   Refused,
   type Role,
+  type Runs,
   type SignIn,
 } from "../../src/server/business/action/action.ts";
 import { UserId } from "../../src/server/business/auth/principal.ts";
@@ -197,26 +198,23 @@ describe("what does not compile", () => {
     expect(() => implement(only, {})).toThrow("rename_board has no run function");
   });
 
-  it("a wrong output, or a refusal that the action does not declare", () => {
-    const wrongOutput = implement(only, {
-      // @ts-expect-error The output has no version.
-      rename: () => Effect.succeed({ name: "New" }),
-    });
+  it("a run function with the wrong output", () => {
+    const wrong = { rename: () => Effect.succeed({ name: "New" }) };
 
-    const undeclared = implement(only, {
-      // @ts-expect-error The action declares only "version-conflict".
-      rename: () => Effect.fail(new Refused("not-found")),
-    });
+    // @ts-expect-error The output has no version.
+    expect(implement(only, wrong)).toHaveProperty("rename");
+  });
 
-    const noneDeclared = implement(
-      { delete: boards.delete },
-      {
-        // @ts-expect-error The action declares no refusal.
-        delete: () => Effect.fail(new Refused("not-found")),
-      },
-    );
+  // Checked on the parameter type of implement(): the Effect diagnostics report such a call even
+  // under @ts-expect-error.
+  it("a refusal that the action does not declare", () => {
+    const declares = { rename: () => Effect.fail(new Refused("version-conflict")) };
+    const undeclared = { rename: () => Effect.fail(new Refused("not-found")) };
+    const noneDeclared = { delete: () => Effect.fail(new Refused("not-found")) };
 
-    expect([wrongOutput, undeclared, noneDeclared]).toHaveLength(3);
+    expectTypeOf(declares).toExtend<Runs<typeof only>>();
+    expectTypeOf(undeclared).not.toExtend<Runs<typeof only>>();
+    expectTypeOf(noneDeclared).not.toExtend<Runs<Pick<typeof boards, "delete">>>();
   });
 
   it("a yes that a door makes up from client input", () => {
