@@ -2,60 +2,37 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { Effect, Schema } from "effect";
+import { Option, Schema } from "effect";
 
+import { findRoleRisks, type RoleRisks } from "../../src/server/foundation/postgres.ts";
 import { withConnection } from "./connect.ts";
 
 const CF = join(import.meta.dirname, "../../node_modules/.bin/cf");
 
-const decodeRole = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ bypasses: Schema.Boolean, owns: Schema.Boolean })),
-);
+const FIXES: Readonly<Record<keyof RoleRisks, string>> = {
+  bypasses:
+    "can skip row-level security, so it could read every tenant. Remove SUPERUSER and BYPASSRLS from it and from the roles it is a member of.",
+  managesRoles:
+    "can manage roles, so it could make itself the owner. Remove CREATEROLE from it and from the roles it is a member of.",
+  owns: "owns something in this database, so it could turn row-level security off. Let the owner role own the database and everything in it.",
+  creates:
+    "can create objects in this database. Run REVOKE CREATE on the database and on each schema, for this role, for PUBLIC and for the roles it is a member of.",
+};
 
-// The same rule as postgresProbe in src/server/foundation/postgres.ts, for a role that this
-// connection does not use.
-const readRole = (ownerUrl: string, role: string) =>
-  withConnection(ownerUrl, (sql) =>
-    Effect.flatMap(
-      sql`SELECT
-            EXISTS (
-              SELECT 1 FROM pg_roles r
-              WHERE (r.rolsuper OR r.rolbypassrls) AND pg_has_role(app.oid, r.oid, 'MEMBER')
-            ) AS bypasses,
-            EXISTS (
-              SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE c.relkind IN ('r', 'p')
-                AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-                AND pg_has_role(app.oid, c.relowner, 'MEMBER')
-            ) AS owns
-          FROM pg_roles app WHERE app.rolname = ${role}`,
-      (rows) => Effect.orDie(decodeRole(rows)),
-    ),
-  );
+const RISKS = ["bypasses", "managesRoles", "owns", "creates"] as const;
 
 export const roleProblems = async (
   ownerUrl: string,
   role: string,
 ): Promise<ReadonlyArray<string>> => {
   try {
-    const [found] = await readRole(ownerUrl, role);
+    const risks = await withConnection(ownerUrl, (sql) => findRoleRisks(sql, role));
 
-    if (found === undefined) {
-      return [`The database has no role ${role}. Create it before the first migration.`];
-    }
-
-    return [
-      ...(found.bypasses
-        ? [
-            `The database role ${role} can skip row-level security, so it could read every tenant. Remove SUPERUSER and BYPASSRLS from it and from the roles it is a member of.`,
-          ]
-        : []),
-      ...(found.owns
-        ? [
-            `The database role ${role} owns a table, so it could turn row-level security off. Let the owner role own every table.`,
-          ]
-        : []),
-    ];
+    return Option.match(risks, {
+      onNone: () => [`The database has no role ${role}. Create it before the first migration.`],
+      onSome: (found) =>
+        RISKS.flatMap((risk) => (found[risk] ? [`The database role ${role} ${FIXES[risk]}`] : [])),
+    });
   } catch (error) {
     // The message only. The error itself can hold the address, and the password is in it.
     const reason = error instanceof Error ? error.message : "unknown error";

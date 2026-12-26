@@ -70,29 +70,62 @@ export const inTenant = <A, E, R>(
     ),
   );
 
-const decodeRole = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ unsafe: Schema.Boolean })]),
-);
+const RoleRisks = Schema.Struct({
+  // Skips row-level security.
+  bypasses: Schema.Boolean,
+  // Can give roles, itself included, to anyone.
+  managesRoles: Schema.Boolean,
+  // Owns something in this database, or the database. An owner can turn the policies off.
+  owns: Schema.Boolean,
+  // Can make new objects, which it would then own.
+  creates: Schema.Boolean,
+});
+
+export type RoleRisks = typeof RoleRisks.Type;
+
+const decodeRisks = Schema.decodeUnknownEffect(Schema.Array(RoleRisks));
+
+// What makes a role unsafe for the app, counting every role that it can become. Null means the
+// role of this connection. Finds nothing when the role does not exist.
+export const findRoleRisks = (
+  sql: SqlClient,
+  role: string | null,
+): Effect.Effect<Option.Option<RoleRisks>, SqlError> =>
+  oneStep(sql, [
+    sql`SELECT
+          bool_or(r.rolsuper OR r.rolbypassrls) AS bypasses,
+          bool_or(r.rolcreaterole) AS "managesRoles",
+          bool_or(EXISTS (
+            SELECT 1 FROM pg_shdepend d
+            WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
+              AND (d.dbid = db.oid
+                OR (d.classid = 'pg_database'::regclass AND d.objid = db.oid))
+          )) AS owns,
+          bool_or(has_database_privilege(r.oid, db.oid, 'CREATE') OR EXISTS (
+            SELECT 1 FROM pg_namespace n
+            WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+              AND has_schema_privilege(r.oid, n.oid, 'CREATE')
+          )) AS creates
+        FROM pg_roles app
+        JOIN pg_roles r ON pg_has_role(app.oid, r.oid, 'MEMBER')
+        JOIN pg_database db ON db.datname = current_database()
+        WHERE app.rolname = coalesce(${role}, current_user)
+        GROUP BY app.oid`,
+  ]).pipe(
+    Effect.flatMap(([rows]) => Effect.orDie(decodeRisks(rows))),
+    Effect.map(([risks]) => Option.fromNullishOr(risks)),
+  );
 
 export const postgresProbe: Layer.Layer<DatabaseProbe, never, SqlClient> = Layer.effect(
   DatabaseProbe,
 )(
   Effect.map(SqlClient, (sql) => ({
-    // Unsafe: the role is, or can become, one that skips row-level security or owns a table. An
-    // owner can turn the policies off.
-    check: oneStep(sql, [
-      sql`SELECT EXISTS (
-            SELECT 1 FROM pg_roles r
-            WHERE (r.rolsuper OR r.rolbypassrls) AND pg_has_role(current_user, r.oid, 'MEMBER')
-          ) OR EXISTS (
-            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE c.relkind IN ('r', 'p')
-              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-              AND pg_has_role(current_user, c.relowner, 'MEMBER')
-          ) AS unsafe`,
-    ]).pipe(
-      Effect.flatMap(([rows]) => decodeRole(rows)),
-      Effect.map(([role]) => (role.unsafe ? ("unsafe-role" as const) : ("ready" as const))),
+    check: findRoleRisks(sql, null).pipe(
+      Effect.map((risks) =>
+        Option.isSome(risks) && !Object.values(risks.value).includes(true)
+          ? ("ready" as const)
+          : ("unsafe-role" as const),
+      ),
       Effect.orDie,
     ),
   })),

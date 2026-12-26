@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { liveServices } from "../../database/postgres/composition.ts";
-import { withConnection } from "../../database/postgres/connect.ts";
+import { dropDatabase } from "../../database/postgres/local-databases.ts";
+import { ownerUrl } from "../../database/postgres/local.ts";
 import { createApp } from "../../src/server/app/app.ts";
-import { createPostgres } from "../support/postgres.ts";
+import {
+  asSuperuser,
+  createPostgres,
+  createUnsafeRoles,
+  UNSAFE_KINDS,
+} from "../support/postgres.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
-const role = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
+const role = `test_${randomUUID().slice(0, 8)}`;
 
 const urlAs = (user: string, password: string): string => {
   const url = new URL(database.superuser);
@@ -21,24 +26,26 @@ const urlAs = (user: string, password: string): string => {
   return url.href;
 };
 
+let roles: Awaited<ReturnType<typeof createUnsafeRoles>>;
+
+// Has no right of its own, and owns nothing.
+const plain = `${role}_plain`;
+
+const empty = `${role}_empty`;
+
 beforeAll(async () => {
   database = await createPostgres();
-  await withConnection(database.superuser, (sql) =>
-    Effect.andThen(
-      sql`CREATE ROLE ${sql(`${role}_bypass`)} LOGIN BYPASSRLS PASSWORD 'test'`,
-      Effect.andThen(
-        sql`CREATE ROLE ${sql(`${role}_member`)} LOGIN PASSWORD 'test'`,
-        sql`GRANT ${sql(`${role}_bypass`)} TO ${sql(`${role}_member`)}`,
-      ),
-    ),
-  );
+  roles = await createUnsafeRoles(database.superuser, role);
+  await asSuperuser(database.superuser, [
+    `CREATE ROLE ${plain} LOGIN PASSWORD 'test'`,
+    `CREATE DATABASE ${empty} OWNER lugsail_owner`,
+  ]);
 });
 
 afterAll(async () => {
-  await withConnection(
-    database.superuser,
-    (sql) => sql`DROP ROLE ${sql(`${role}_member`)}, ${sql(`${role}_bypass`)}`,
-  );
+  await roles.drop();
+  await asSuperuser(database.superuser, [`DROP ROLE ${plain}`]);
+  await dropDatabase(empty);
   await database.dispose();
 });
 
@@ -61,17 +68,26 @@ const get = async (connectionString: string, path: string, headers: HeadersInit 
   return { status: response.status, body: await response.text(), log: lines.join("\n") };
 };
 
+const UNSAFE: ReadonlyArray<readonly [string, () => string]> = [
+  ["the owner", () => database.owner],
+  ["the owner of an empty database", () => ownerUrl(empty)],
+  ["a superuser", () => database.superuser],
+  ...UNSAFE_KINDS.flatMap((kind) => [
+    [kind, () => urlAs(`${role}_${kind}`, "test")] as const,
+    [`a member of ${kind}`, () => urlAs(`${role}_${kind}_member`, "test")] as const,
+  ]),
+];
+
 describe("readiness", () => {
   it("is ready as the app role", async () => {
     expect((await get(database.app, "/api/health/ready")).status).toBe(200);
   });
 
-  it.each([
-    ["the owner", () => database.owner],
-    ["a superuser", () => database.superuser],
-    ["a role that bypasses row security", () => urlAs(`${role}_bypass`, "test")],
-    ["a member of such a role", () => urlAs(`${role}_member`, "test")],
-  ])("is not ready as %s", async (_name, url) => {
+  it("is ready as another role that has no such right", async () => {
+    expect((await get(urlAs(plain, "test"), "/api/health/ready")).status).toBe(200);
+  });
+
+  it.each(UNSAFE)("is not ready as %s", async (_name, url) => {
     const answer = await get(url(), "/api/health/ready");
 
     expect(answer.status).toBe(503);
@@ -89,7 +105,7 @@ describe("readiness", () => {
 
 describe("a database failure", () => {
   it("is a plain 500, and the log has the SQLSTATE but no SQL and no password", async () => {
-    const url = urlAs(`${role}_member`, "test");
+    const url = urlAs(plain, "test");
     const answer = await get(url, "/api/v1/me", { cookie: "__Host-app_session=any" });
 
     expect(answer.status).toBe(500);

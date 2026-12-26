@@ -2,7 +2,7 @@
 import { Context, type Effect } from "effect";
 
 export interface DatabaseProbeContract {
-  // "unsafe-role" means the connected role could read or change data across tenants.
+  // "unsafe-role" means the connected role could read across tenants, or remove what keeps them apart.
   readonly check: Effect.Effect<"ready" | "unsafe-role">;
 }
 

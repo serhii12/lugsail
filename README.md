@@ -36,7 +36,7 @@ To remove Postgres, switch to D1 first. Then delete `compose.yaml`, `database/po
 
 Remove the package from `apps/app/package.json` and from the catalog in `pnpm-workspace.yaml`, then run `vp install`. The check names both lines if you forget one.
 
-In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can skip row-level security.
+In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can skip row-level security, manage roles, or own or create anything in the database.
 
 ## Commands
 

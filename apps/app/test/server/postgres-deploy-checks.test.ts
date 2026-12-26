@@ -1,41 +1,26 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { withConnection } from "../../database/postgres/connect.ts";
 import { hyperdriveProblems, roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/postgres-hyperdrive-api.ts";
-import { createPostgres } from "../support/postgres.ts";
+import { createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 
 const APP_ROLE = "lugsail_app";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
-const prefix = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
-const bypass = `${prefix}_bypass`;
-const member = `${prefix}_member`;
-const owner = `${prefix}_owner`;
+let roles: Awaited<ReturnType<typeof createUnsafeRoles>>;
 
-const asSuperuser = (statements: ReadonlyArray<string>) =>
-  withConnection(database.superuser, (sql) =>
-    Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true }),
-  );
+const prefix = `test_${randomUUID().slice(0, 8)}`;
 
 beforeAll(async () => {
   database = await createPostgres();
-  await asSuperuser([
-    `CREATE ROLE ${bypass} LOGIN BYPASSRLS`,
-    `CREATE ROLE ${member} LOGIN`,
-    `GRANT ${bypass} TO ${member}`,
-    `CREATE ROLE ${owner} LOGIN`,
-    `CREATE TABLE owned (user_id text)`,
-    `ALTER TABLE owned OWNER TO ${owner}`,
-  ]);
+  roles = await createUnsafeRoles(database.superuser, prefix);
 });
 
 afterAll(async () => {
-  await asSuperuser([`DROP TABLE owned`, `DROP ROLE ${owner}, ${member}, ${bypass}`]);
+  await roles.drop();
   await database.dispose();
 });
 
@@ -44,20 +29,33 @@ describe("the app role", () => {
     expect(await roleProblems(database.owner, APP_ROLE)).toEqual([]);
   });
 
-  it.each([
-    ["bypasses row-level security", bypass],
-    ["is a member of a role that does", member],
-    ["is a superuser", "postgres"],
-  ])("fails when it %s", async (_name, role) => {
-    expect(await roleProblems(database.owner, role)).toContain(
-      `The database role ${role} can skip row-level security, so it could read every tenant. Remove SUPERUSER and BYPASSRLS from it and from the roles it is a member of.`,
-    );
+  const REASONS = {
+    bypass: "can skip row-level security",
+    createrole: "can manage roles",
+    table: "owns something",
+    view: "owns something",
+    sequence: "owns something",
+    function: "owns something",
+    schema: "owns something",
+    database: "owns something",
+    schema_create: "can create objects",
+    database_create: "can create objects",
+  };
+
+  it.each(
+    Object.entries(REASONS).flatMap(([kind, reason]) => [
+      [`${prefix}_${kind}`, reason],
+      [`${prefix}_${kind}_member`, reason],
+    ]),
+  )("fails as %s, which %s", async (role, reason) => {
+    const problems = await roleProblems(database.superuser, role);
+
+    expect(problems).toContainEqual(expect.stringContaining(`The database role ${role} ${reason}`));
   });
 
-  it("fails when it owns a table", async () => {
-    expect(await roleProblems(database.owner, owner)).toEqual([
-      `The database role ${owner} owns a table, so it could turn row-level security off. Let the owner role own every table.`,
-    ]);
+  it("fails as a superuser, and as the role that runs the migrations", async () => {
+    expect((await roleProblems(database.owner, "postgres")).join()).toContain("can skip");
+    expect((await roleProblems(database.owner, "lugsail_owner")).join()).toContain("owns");
   });
 
   it("fails when it does not exist", async () => {
