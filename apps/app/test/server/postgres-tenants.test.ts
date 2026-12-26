@@ -120,6 +120,29 @@ describe("what the database itself refuses, as the app role", () => {
     expect(JSON.stringify(await sqlIn(tenantId, statement))).toContain(`"code":"${code}"`);
   });
 
+  it("keeps an owner when two transactions each remove another one", async () => {
+    const id = TenantId.make(crypto.randomUUID());
+
+    await sqlIn(
+      id,
+      `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${id}', 'Two') RETURNING id)
+       INSERT INTO members SELECT id, unnest(ARRAY['ana', 'bob']), 'owner' FROM made`,
+    );
+
+    // Each stays open for a moment, so the other one starts before it commits.
+    const removals = await Promise.all(
+      ["ana", "bob"].map((user) =>
+        sqlIn(
+          id,
+          `WITH gone AS (DELETE FROM members WHERE user_id = '${user}' RETURNING user_id)
+           SELECT user_id, pg_sleep(0.2) FROM gone`,
+        ),
+      ),
+    );
+
+    expect(removals.filter(Exit.isSuccess)).toHaveLength(1);
+  });
+
   it("does not allow a tenant with no owner", async () => {
     const id = TenantId.make(crypto.randomUUID());
     const made = await sqlIn(id, `INSERT INTO tenants (id, name) VALUES ('${id}', 'Empty')`);
