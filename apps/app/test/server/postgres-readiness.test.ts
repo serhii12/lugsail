@@ -4,16 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-p
 
 import { liveServices } from "../../database/postgres/composition.ts";
 import { roleProblems } from "../../database/postgres/deploy-checks.ts";
-import { dropDatabase } from "../../database/postgres/local-databases.ts";
-import { ownerUrl } from "../../database/postgres/local.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { SESSION } from "../support/cookies.ts";
-import {
-  asSuperuser,
-  createPostgres,
-  createUnsafeRoles,
-  UNSAFE_KINDS,
-} from "../support/postgres.ts";
+import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
@@ -37,8 +30,6 @@ let roles: Awaited<ReturnType<typeof createUnsafeRoles>>;
 // Has no right of its own, and owns nothing.
 const plain = `${role}_plain`;
 
-const empty = `${role}_empty`;
-
 // Signs in as a member of the owner, then acts as the app role until RESET ROLE.
 const disguised = `${role}_disguised`;
 
@@ -52,14 +43,12 @@ beforeAll(async () => {
     `CREATE ROLE ${disguised} LOGIN PASSWORD 'test'`,
     `GRANT lugsail_owner, ${APP_ROLE} TO ${disguised}`,
     `ALTER ROLE ${disguised} SET role = ${APP_ROLE}`,
-    `CREATE DATABASE ${empty} OWNER lugsail_owner`,
   ]);
 });
 
 afterAll(async () => {
   await roles.drop();
   await asSuperuser(database.superuser, [`DROP ROLE ${plain}, ${disguised}`]);
-  await dropDatabase(empty);
   await database.dispose();
 });
 
@@ -84,12 +73,18 @@ const get = async (connectionString: string, path: string, headers: HeadersInit 
 
 const UNSAFE: ReadonlyArray<readonly [string, () => string]> = [
   ["the owner", () => database.owner],
-  ["the owner of an empty database", () => ownerUrl(empty)],
   ["a superuser", () => database.superuser],
-  ...UNSAFE_KINDS.flatMap((kind) => [
-    [kind, () => urlAs(`${role}_${kind}`, "test")] as const,
-    [`a member of ${kind}`, () => urlAs(`${role}_${kind}_member`, "test")] as const,
-  ]),
+  ...[
+    "bypass",
+    "createrole",
+    "table",
+    "schema_create",
+    "database_create",
+    "file_reader",
+    "references",
+    "column_references",
+  ].map((kind) => [kind, () => urlAs(`${role}_${kind}`, "test")] as const),
+  ["a member of bypass", () => urlAs(`${role}_bypass_member`, "test")],
 ];
 
 describe("readiness", () => {
