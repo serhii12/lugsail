@@ -18,6 +18,8 @@ import { testDependencies, testEnv } from "../support/server.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
+const APP_ROLE = "lugsail_app";
+
 const role = `test_${randomUUID().slice(0, 8)}`;
 
 const urlAs = (user: string, password: string): string => {
@@ -48,8 +50,8 @@ beforeAll(async () => {
   await asSuperuser(database.superuser, [
     `CREATE ROLE ${plain} LOGIN PASSWORD 'test'`,
     `CREATE ROLE ${disguised} LOGIN PASSWORD 'test'`,
-    `GRANT lugsail_owner, lugsail_app TO ${disguised}`,
-    `ALTER ROLE ${disguised} SET role = lugsail_app`,
+    `GRANT lugsail_owner, ${APP_ROLE} TO ${disguised}`,
+    `ALTER ROLE ${disguised} SET role = ${APP_ROLE}`,
     `CREATE DATABASE ${empty} OWNER lugsail_owner`,
   ]);
 });
@@ -115,17 +117,17 @@ describe("readiness", () => {
 
   it("is not ready when the login role acts as another role that is harmless", async () => {
     await asSuperuser(database.superuser, [
-      `GRANT ${plain} TO lugsail_app`,
-      `ALTER ROLE lugsail_app IN DATABASE ${databaseName()} SET role = ${plain}`,
+      `GRANT ${plain} TO ${APP_ROLE}`,
+      `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} SET role = ${plain}`,
     ]);
 
     // A direct connection, because the pooler keeps connections from before the change.
-    const answer = await get(urlAs("lugsail_app", "dev-only-app"), READY);
-    const problems = await roleProblems(database.owner, "lugsail_app");
+    const answer = await get(urlAs(APP_ROLE, "dev-only-app"), READY);
+    const problems = await roleProblems(database.owner, APP_ROLE);
 
     await asSuperuser(database.superuser, [
-      `ALTER ROLE lugsail_app IN DATABASE ${databaseName()} RESET role`,
-      `REVOKE ${plain} FROM lugsail_app`,
+      `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} RESET role`,
+      `REVOKE ${plain} FROM ${APP_ROLE}`,
     ]);
 
     expect(answer.status).toBe(503);
@@ -134,15 +136,15 @@ describe("readiness", () => {
 
   // Neither role is unsafe, and no setting of a role shows it.
   it("is not ready when the connection itself asks to act as another role", async () => {
-    await asSuperuser(database.superuser, [`GRANT lugsail_app TO ${plain}`]);
+    await asSuperuser(database.superuser, [`GRANT ${APP_ROLE} TO ${plain}`]);
 
     const url = new URL(urlAs(plain, "test"));
 
-    url.searchParams.set("options", "-c role=lugsail_app");
+    url.searchParams.set("options", `-c role=${APP_ROLE}`);
 
     const answer = await get(url.href, READY);
 
-    await asSuperuser(database.superuser, [`REVOKE lugsail_app FROM ${plain}`]);
+    await asSuperuser(database.superuser, [`REVOKE ${APP_ROLE} FROM ${plain}`]);
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unsafe-role", status: 503 });
   });
 
@@ -157,7 +159,7 @@ describe("readiness", () => {
 
   it("is not ready with the MAINTAIN right, on a Postgres that has it", async () => {
     const hasRight = await asSuperuser(database.superuser, [
-      "GRANT MAINTAIN ON sessions TO lugsail_app",
+      `GRANT MAINTAIN ON sessions TO ${APP_ROLE}`,
     ]).then(
       () => true,
       () => false,
@@ -166,7 +168,7 @@ describe("readiness", () => {
     const answer = await get(database.app, READY);
 
     if (hasRight) {
-      await asSuperuser(database.superuser, ["REVOKE MAINTAIN ON sessions FROM lugsail_app"]);
+      await asSuperuser(database.superuser, [`REVOKE MAINTAIN ON sessions FROM ${APP_ROLE}`]);
     }
 
     expect(answer.status).toBe(hasRight ? 503 : 200);

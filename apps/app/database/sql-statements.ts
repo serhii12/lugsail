@@ -1,4 +1,4 @@
-// Splits a SQL file into its statements, to check them and to run them on D1.
+// Splits a SQL file into its statements, to check them, and to run them one at a time where that is needed.
 
 export interface SqlStatement {
   // As written, comments included.
