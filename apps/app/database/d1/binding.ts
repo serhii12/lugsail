@@ -2,10 +2,12 @@ import { bindings } from "cf/config";
 
 import type { DatabaseAdapter, Mode } from "../adapter.ts";
 
-// Local databases have an ID, because local files are found by it.
+// The migrations use this ID too. Local files are found by the ID of their database.
 export const databaseFor = ((mode: Mode) => ({
   binding: bindings.d1(
-    mode === "production" ? { name: "lugsail-db" } : { id: `lugsail-${mode}-db` },
+    mode === "production"
+      ? { id: "00000000-0000-0000-0000-000000000000" }
+      : { id: `lugsail-${mode}-db` },
   ),
   worker: {},
 })) satisfies DatabaseAdapter<D1Database>["databaseFor"];

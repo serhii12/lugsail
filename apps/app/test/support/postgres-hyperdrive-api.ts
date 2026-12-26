@@ -7,7 +7,12 @@ const Port = Schema.Struct({ port: Schema.Number });
 interface HyperdriveConfig {
   readonly id: string;
   readonly name: string;
-  readonly origin: { readonly user: string };
+  readonly origin: {
+    readonly host?: string;
+    readonly port?: number;
+    readonly database: string;
+    readonly user: string;
+  };
   readonly caching: { readonly disabled?: boolean };
 }
 

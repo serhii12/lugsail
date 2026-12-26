@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { hyperdriveProblems, roleProblems } from "../../database/postgres/deploy-checks.ts";
-import { type CloudflareApi, startCloudflareApi } from "../support/postgres-hyperdrive-api.ts";
+import { roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 
 const APP_ROLE = "lugsail_app";
@@ -73,53 +72,5 @@ describe("the app role", () => {
     expect(problems).toHaveLength(1);
     expect(problems.join()).toContain("DATABASE_OWNER_URL");
     expect(problems.join()).not.toContain("hunter2");
-  });
-});
-
-describe("the Hyperdrive config", () => {
-  const ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
-
-  let api: CloudflareApi;
-
-  beforeAll(async () => {
-    api = await startCloudflareApi();
-  });
-
-  afterAll(() => api.stop());
-
-  const problemsWith = async (user: string, caching: { disabled?: boolean }) => {
-    api.answer(`/hyperdrive/configs/${ID}`, { id: ID, name: "db", origin: { user }, caching });
-
-    return hyperdriveProblems(ID, APP_ROLE, api.env);
-  };
-
-  it.each([APP_ROLE, `${APP_ROLE}.branch1`])("passes as %s with caching off", async (user) => {
-    expect(await problemsWith(user, { disabled: true })).toEqual([]);
-  });
-
-  it.each([{ disabled: false }, {}])("fails with caching %j", async (caching) => {
-    expect(await problemsWith(APP_ROLE, caching)).toEqual([
-      `Query caching is on for Hyperdrive ${ID}, so a read can be a minute old. Run: cf hyperdrive edit ${ID} --caching-disabled`,
-    ]);
-  });
-
-  it("fails when it connects as another role", async () => {
-    expect(await problemsWith("postgres", { disabled: true })).toEqual([
-      `Hyperdrive ${ID} connects as postgres. It must connect as ${APP_ROLE}.`,
-    ]);
-  });
-
-  it("fails when Cloudflare has no such config", async () => {
-    expect(await hyperdriveProblems("ffffffffffffffffffffffffffffffff", APP_ROLE, api.env)).toEqual(
-      [
-        "cf could not read Hyperdrive ffffffffffffffffffffffffffffffff. Check the ID, and give the API token Hyperdrive Read.",
-      ],
-    );
-  });
-
-  it.each(["", "00000000000000000000000000000000"])("fails on the empty ID %j", async (id) => {
-    expect(await hyperdriveProblems(id, APP_ROLE, api.env)).toEqual([
-      "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/binding.ts.",
-    ]);
   });
 });

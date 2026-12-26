@@ -3,10 +3,14 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { type DatabaseTooling, localStatePath } from "../adapter.ts";
+import { databaseFor } from "./binding.ts";
+import { idProblems } from "./deploy-checks.ts";
 import { openLocalD1 } from "./local.ts";
 import { applyMigrations, MIGRATIONS_DIR, migrationFiles } from "./migrations.ts";
 
 const APP_DIR = join(import.meta.dirname, "../..");
+
+const productionId = databaseFor("production").binding.id ?? "";
 
 export const tooling: DatabaseTooling = {
   prepare: async (mode) => {
@@ -26,23 +30,18 @@ export const tooling: DatabaseTooling = {
     }
   },
 
-  deployProblems: (env) =>
-    Promise.resolve(
-      (env["D1_DATABASE_ID"] ?? "") === ""
-        ? ["D1_DATABASE_ID has no value. Set it to the ID of the production database."]
-        : [],
-    ),
+  deployProblems: () => Promise.resolve(idProblems(productionId)),
 
   migrate: async () => {
-    const id = process.env["D1_DATABASE_ID"];
+    const [problem] = idProblems(productionId);
 
-    if (id === undefined || id === "") {
-      throw new Error("Set D1_DATABASE_ID to the ID of the production database.");
+    if (problem !== undefined) {
+      throw new Error(problem);
     }
 
     const { status } = spawnSync(
       "cf",
-      ["d1", "migrations", "apply", id, "--mode", "production", "--dir", MIGRATIONS_DIR],
+      ["d1", "migrations", "apply", productionId, "--mode", "production", "--dir", MIGRATIONS_DIR],
       { cwd: APP_DIR, stdio: "inherit" },
     );
 

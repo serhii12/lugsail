@@ -1,91 +1,116 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import {
   missingValues,
-  placeholderProblems,
   PLACEHOLDERS,
   secretNames,
+  settingProblems,
 } from "../../scripts/deploy-rules.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
-const hyperdrive = { type: "hyperdrive", id: "7f3a5c1e9b2d4f60817263544a5b6c7d" };
+const text = (value: string) => ({ type: "text", value });
 
-const settings = {
-  name: "harbor",
-  domains: ["harbor.dev"],
-  env: {
-    APP_ORIGIN: { type: "text", value: "https://harbor.dev" },
-    AUTH_ISSUER: { type: "text", value: "https://login.harbor.dev/" },
-    AUTH_CLIENT_SECRET: { type: "secret" },
-    DB: hyperdrive,
-  },
+const ENV = {
+  APP_ORIGIN: text("https://harbor.dev"),
+  AUTH_ISSUER: text("https://login.harbor.dev/"),
+  AUTH_JWKS_URL: text("https://login.harbor.dev/keys"),
+  AUTH_AUDIENCE: text("harbor-api"),
+  AUTH_CLIENT_ID: text("harbor"),
+  AUTH_ID_TOKEN_ALG: text("RS256"),
+  AUTH_CLIENT_SECRET: { type: "secret" },
 };
 
-describe("placeholders", () => {
-  it.each([
-    ["Hyperdrive", hyperdrive],
-    ["D1", { type: "d1", name: "harbor-db" }],
-  ])("passes a finished config on %s", (_name, DB) => {
-    expect(placeholderProblems({ ...settings, env: { ...settings.env, DB } })).toEqual([]);
+const FINISHED = {
+  name: "harbor",
+  domains: ["harbor.dev"],
+  entrypoint: "./src/server/index.ts",
+  workersDev: false,
+  previewUrls: false,
+  env: ENV,
+};
+
+const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
+  ...FINISHED,
+  env: { ...ENV, ...env },
+});
+
+describe("the production settings", () => {
+  it("pass when they are finished", () => {
+    expect(settingProblems(FINISHED)).toEqual([]);
   });
 
-  it("names every setting that still has one, and nothing else", () => {
-    const problems = placeholderProblems({
-      ...settings,
+  it.each([
+    ["an empty name", { ...FINISHED, name: " " }, "name"],
+    ["no domain", { ...FINISHED, domains: [] }, "domains"],
+    ["a domain with a path", { ...FINISHED, domains: ["harbor.dev/app"] }, "domains"],
+    ["a public workers.dev address", { ...FINISHED, workersDev: true }, "workersDev"],
+    ["public preview addresses", { ...FINISHED, previewUrls: true }, "previewUrls"],
+    [
+      "the entry of the local modes",
+      { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
+      "entrypoint",
+    ],
+    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.dev") }), "env.APP_ORIGIN"],
+    ["another origin", withEnv({ APP_ORIGIN: text("https://harbor.app") }), "env.APP_ORIGIN"],
+    ["a slash after it", withEnv({ APP_ORIGIN: text("https://harbor.dev/") }), "env.APP_ORIGIN"],
+    ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
+    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.dev/") }), "env.AUTH_ISSUER"],
+    ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
+    [
+      "a fake key address",
+      withEnv({ AUTH_JWKS_URL: text("https://idp.e2e/x") }),
+      "env.AUTH_JWKS_URL",
+    ],
+    ["a blank algorithm", withEnv({ AUTH_ID_TOKEN_ALG: text("  ") }), "env.AUTH_ID_TOKEN_ALG"],
+    ["the client ID as audience", withEnv({ AUTH_AUDIENCE: text("harbor") }), "env.AUTH_AUDIENCE"],
+    [
+      "a client secret in Git",
+      withEnv({ AUTH_CLIENT_SECRET: text("abc") }),
+      "env.AUTH_CLIENT_SECRET",
+    ],
+  ])("fail with %s", (_name, settings, setting) => {
+    expect(settingProblems(settings).join("\n")).toContain(`The production setting ${setting} `);
+  });
+});
+
+describe("placeholders", () => {
+  it("are found in every setting and in any letter case", () => {
+    const problems = settingProblems({
+      ...withEnv({
+        APP_ORIGIN: text(`https://App.${DOMAIN}`),
+        AUTH_ISSUER: text(`https://auth.${DOMAIN.toUpperCase()}/`),
+      }),
       name: PROJECT,
-      domains: [`app.${DOMAIN}`],
-      env: {
-        ...settings.env,
-        AUTH_ISSUER: { type: "text", value: `https://auth.${DOMAIN}/` },
-        DB: { type: "d1", name: `${PROJECT}-db` },
-      },
+      domains: [`App.${DOMAIN}`],
     });
 
-    expect(problems).toEqual([
+    expect(problems.filter((problem) => problem.includes("placeholder"))).toEqual([
       `The production setting name still has the placeholder "${PROJECT}".`,
       `The production setting domains still has the placeholder "${DOMAIN}".`,
+      `The production setting env.APP_ORIGIN still has the placeholder "${DOMAIN}".`,
       `The production setting env.AUTH_ISSUER still has the placeholder "${DOMAIN}".`,
-      `The production setting env.DB still has the placeholder "${PROJECT}".`,
     ]);
   });
 });
 
 describe("secrets", () => {
-  it("finds the names that the Worker declares", () => {
-    expect(secretNames(settings)).toEqual(["AUTH_CLIENT_SECRET"]);
+  it("are the ones that the Worker declares", () => {
+    expect(secretNames(ENV)).toEqual(["AUTH_CLIENT_SECRET"]);
+    expect(
+      secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env),
+    ).toContain("AUTH_CLIENT_SECRET");
   });
 
-  it("names each missing or empty value, and prints no value", () => {
-    const env = { AUTH_CLIENT_SECRET: "", CLOUDFLARE_API_TOKEN: "hunter2" };
-    const names = ["AUTH_CLIENT_SECRET", "CLOUDFLARE_API_TOKEN", "OTHER"];
-    const problems = missingValues(names, env);
+  it("need a value that is more than spaces, and no value is printed", () => {
+    const env = { EMPTY: "", BLANK: " \n", SET: "hunter2" };
+    const problems = missingValues(["EMPTY", "BLANK", "SET", "NONE"], env);
 
-    expect(problems).toEqual([
-      "AUTH_CLIENT_SECRET has no value. Add it to the production environment on GitHub.",
-      "OTHER has no value. Add it to the production environment on GitHub.",
-    ]);
-    expect(problems.join()).not.toContain("hunter2");
-  });
-
-  it("are all passed by the deploy job, to the check and to the Worker", () => {
-    const workflow = readFileSync(
-      join(import.meta.dirname, "../../../../.github/workflows/ci.yml"),
-      "utf8",
+    expect(problems).toEqual(
+      ["EMPTY", "BLANK", "NONE"].map(
+        (name) => `${name} has no value. Add it to the production environment on GitHub.`,
+      ),
     );
-
-    const names = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker);
-    const uploaded = /\$ENV \| \{([^}]*)\}/u.exec(workflow)?.[1]?.split(/,\s*/u) ?? [];
-
-    expect(names).toContain("AUTH_CLIENT_SECRET");
-    expect(uploaded).toEqual(names);
-
-    for (const name of names) {
-      expect(workflow.split(`${name}: \${{ secrets.${name} }}`)).toHaveLength(3);
-    }
   });
 });

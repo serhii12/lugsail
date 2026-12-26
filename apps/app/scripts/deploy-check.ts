@@ -1,24 +1,39 @@
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
-import { missingValues, placeholderProblems, secretNames } from "./deploy-rules.ts";
+import { checkHostname } from "./deploy-hostname.ts";
+import { missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
 const problems = [
-  ...placeholderProblems(worker),
+  ...settingProblems(worker),
   ...missingValues(
-    ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker)],
+    ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,
   ),
   ...(await tooling.deployProblems(process.env)),
 ];
 
-if (problems.length > 0) {
+// Only for finished settings and a token: before that, there is no hostname to ask about.
+const hostnames =
+  problems.length === 0
+    ? await Promise.all(
+        worker.domains.map((domain) => checkHostname(domain, worker.name, process.env)),
+      )
+    : [];
+
+const all = [...problems, ...hostnames.flatMap((hostname) => hostname.problems)];
+
+for (const note of hostnames.flatMap((hostname) => hostname.notes)) {
+  console.log(note);
+}
+
+if (all.length > 0) {
   console.error(
     [
-      `Not ready to deploy. Problems: ${problems.length}`,
-      ...problems.map((problem) => `- ${problem}`),
+      `Not ready to deploy. Problems: ${all.length}`,
+      ...all.map((problem) => `- ${problem}`),
       "The steps are in docs/deploy.md.",
     ].join("\n"),
   );
