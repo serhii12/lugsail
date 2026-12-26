@@ -51,7 +51,7 @@ const writes: ReadonlyArray<readonly [string, Write]> = [
     "add",
     (id) =>
       MemberStore.use((store) =>
-        store.add(by(id), { userId: UserId.make("eve"), role: "member" }, null),
+        store.add(by(id), { userId: UserId.make("eve"), role: "member" }, crypto.randomUUID()),
       ),
   ],
 ];

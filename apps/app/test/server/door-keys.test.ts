@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { codeOf, setup } from "../support/boards-client.ts";
 import type { Plans } from "../support/boards.ts";
@@ -19,8 +19,12 @@ const owner = async (plans?: Plans) => {
   };
 };
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("a retry over HTTP", () => {
-  it("says when to come back while the first request still runs", async () => {
+  it("is refused while the first request still runs", async () => {
     const entered = Promise.withResolvers<void>();
     const gate = Promise.withResolvers<void>();
 
@@ -41,7 +45,6 @@ describe("a retry over HTTP", () => {
     gate.resolve();
 
     expect(second.status).toBe(409);
-    expect(second.headers.get("retry-after")).toBe("1");
     expect(await codeOf(second)).toBe("idempotency-key-in-use");
     expect((await first).status).toBe(200);
   });
@@ -57,15 +60,22 @@ describe("a retry over HTTP", () => {
     expect(runs.delete).toBe(1);
   });
 
-  it("runs again after a crash, whose reason stays hidden", async () => {
-    const { rename } = await owner({
-      renaming: (run) => (run === 1 ? Effect.die(new Error("hunter2")) : Effect.void),
-    });
+  it("does not run again right after a crash, and hears when it may", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    const { rename, runs } = await owner({ renaming: () => Effect.die(new Error("hunter2")) });
 
     const first = await rename();
 
     expect(first.status).toBe(500);
     expect(await first.text()).not.toContain("hunter2");
-    expect(await (await rename()).json()).toEqual({ name: "New", run: 2 });
+
+    vi.setSystemTime(Date.now() + 12_500);
+
+    const second = await rename();
+
+    expect(second.status).toBe(409);
+    expect(second.headers.get("retry-after")).toBe("18");
+    expect(runs.rename).toBe(1);
   });
 });

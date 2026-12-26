@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 
-import type { GateCode, Issue } from "../business/action/action.ts";
+import type { GateCode, Refused } from "../business/action/action.ts";
 import type { AppEnv } from "./env.ts";
 import { anyProblem, type ProblemCode, problems } from "./problem.ts";
 
@@ -23,7 +23,14 @@ const statuses: ReadonlyMap<string, (typeof STATUS)[keyof typeof STATUS]> = new 
 
 // The one place that turns a code into a response. A code that an action declares itself is a 409,
 // because the input was good and the state of the thing said no.
-export const refuse = (c: Context<AppEnv>, code: string, issues: ReadonlyArray<Issue> = []) => {
+export const refuse = (
+  c: Context<AppEnv>,
+  code: string,
+  {
+    issues = [],
+    retryAfterSeconds = null,
+  }: Partial<Pick<Refused, "issues" | "retryAfterSeconds">> = {},
+) => {
   if (code === "unauthenticated") {
     return problems.unauthenticated(c);
   }
@@ -35,6 +42,6 @@ export const refuse = (c: Context<AppEnv>, code: string, issues: ReadonlyArray<I
   return anyProblem(c, {
     status: statuses.get(code) ?? 409,
     code,
-    ...(code === "idempotency-key-in-use" && { headers: { "Retry-After": "1" } }),
+    ...(retryAfterSeconds !== null && { headers: { "Retry-After": String(retryAfterSeconds) } }),
   });
 };

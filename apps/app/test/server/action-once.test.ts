@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -265,14 +265,23 @@ describe("a key of a signed-in user", () => {
     expect(await send(add(owner(), { text: "b" }))).toEqual({ text: "b", run: 1 });
   });
 
-  it("is free again after the action refuses or breaks", async () => {
-    const { send } = setup(
-      (run) => [Effect.fail(new Refused("full")), Effect.die("broken")][run - 1] ?? Effect.void,
+  it("is free again after the action refuses, and taken after it breaks", async () => {
+    const { runs, send } = setup((run) =>
+      run === 1 ? Effect.fail(new Refused("full")) : Effect.die("broken"),
     );
 
     expect(await send(add(owner()))).toEqual({ code: "full" });
     await expect(send(add(owner()))).rejects.toThrow("broken");
-    expect(await send(add(owner()))).toEqual({ text: "a", run: 3 });
+    expect(await send(add(owner()))).toEqual({ code: "idempotency-key-in-use" });
+    expect(runs.count).toBe(2);
+  });
+
+  it("stays taken after a failure that gives no reason", async () => {
+    const { runs, send } = setup(() => Effect.failCause(Cause.empty));
+
+    await expect(send(add(owner()))).rejects.toThrow("Empty cause");
+    expect(await send(add(owner()))).toEqual({ code: "idempotency-key-in-use" });
+    expect(runs.count).toBe(1);
   });
 
   it("is in use while the first call runs", async () => {

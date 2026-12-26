@@ -93,7 +93,7 @@ export interface MemberStoreContract {
   readonly add: (
     by: TenantScope,
     member: Member,
-    key: string | null,
+    key: string,
   ) => Effect.Effect<
     void,
     Refused<"not-found" | "forbidden" | "already-member" | "idempotency-key-reused">

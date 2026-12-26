@@ -25,7 +25,9 @@ const toClaim = (saved: SavedKey, fingerprint: string, now: number): Claim | nul
     return { state: "replay", answer: saved.answer };
   }
 
-  return now - saved.claimedAt >= CLAIM_LAPSE_MS ? null : { state: "in-progress" };
+  const lapsesAt = saved.claimedAt + CLAIM_LAPSE_MS;
+
+  return now >= lapsesAt ? null : { state: "in-progress", lapsesAt };
 };
 
 const id = (userId: string, key: string): string => `${userId}\u0000${key}`;

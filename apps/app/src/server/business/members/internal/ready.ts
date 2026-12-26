@@ -14,7 +14,7 @@ const scopeOf = ({ caller }: Admitted): TenantScope => ({
   userId: caller.user.userId,
 });
 
-const add = (call: Admitted & { readonly idempotencyKey: string | null }, member: Member) =>
+const add = (call: Admitted & { readonly idempotencyKey: string }, member: Member) =>
   MemberStore.use((store) => store.add(scopeOf(call), member, call.idempotencyKey)).pipe(
     Effect.as(member),
   );

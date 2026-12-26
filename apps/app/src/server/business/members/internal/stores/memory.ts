@@ -83,9 +83,7 @@ export const memoryMemberStore = (rows: Rows): Layer.Layer<MemberStore> => {
         const rule = ruleToAdd(member.role);
         const event = { tenantId, userId, name: rule.records, details: JSON.stringify(member) };
 
-        const earlier = events.find(
-          (found) => key !== null && found.userId === userId && found.key === key,
-        );
+        const earlier = events.find((found) => found.userId === userId && found.key === key);
 
         const actor = roleIn(rows, userId, tenantId);
 

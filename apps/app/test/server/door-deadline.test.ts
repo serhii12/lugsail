@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  CLAIM_LAPSE_MS,
   type IdempotencyContract,
   IdempotencyStore,
 } from "../../src/server/business/idempotency/idempotency.ts";
@@ -119,7 +120,7 @@ describe("an idempotency key at the request deadline, with a store that takes ti
       (zero: number) => Effect.uninterruptible(sleepUntil(zero + 16_000)),
     ],
   ])(
-    "is free again after an action that %s, and its caller waits no longer",
+    "stays taken until it lapses after an action that %s, and its caller waits no longer",
     async (_name, first) => {
       const { runs, pending, retry, goTo } = await start(first);
       const answered = vi.fn<() => void>();
@@ -128,12 +129,15 @@ describe("an idempotency key at the request deadline, with a store that takes ti
       await goTo(14_999);
       expect(answered).not.toHaveBeenCalled();
 
-      // The deadline, and the 15 ms that the store takes to free the key.
       await goTo(15_020);
       expect(answered).toHaveBeenCalledOnce();
       expect((await pending).status).toBe(500);
 
       await goTo(17_000);
+      expect((await retry()).status).toBe(409);
+      expect(runs.rename).toBe(1);
+
+      await goTo(CLAIM_LAPSE_MS + 1_000);
       expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
       expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
       expect(runs.rename).toBe(2);
@@ -207,8 +211,8 @@ describe("the clock at the deadline, when the timer is late", () => {
     const { runs, send } = await setup((run) => (run === 1 ? jump(15_001) : Effect.void));
 
     expect((await send()).status).toBe(500);
-    expect(await (await send()).json()).toEqual({ name: "New", run: 2 });
-    expect(runs.rename).toBe(2);
+    expect((await send()).status).toBe(409);
+    expect(runs.rename).toBe(1);
   });
 
   it("starts no action when the claim took until the deadline, and frees the key", async () => {

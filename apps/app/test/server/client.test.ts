@@ -5,6 +5,7 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 // If a route changes its input or output, these tests stop compiling.
 import type { Metric } from "web-vitals";
 
+import { call, createApi } from "../../src/client/api.ts";
 import type { FileRouteTypes } from "../../src/client/routeTree.gen.ts";
 import { type AppType, createApp } from "../../src/server/app/app.ts";
 import type { ProblemBody } from "../../src/server/app/problem.ts";
@@ -67,6 +68,21 @@ describe("typed client", () => {
     expect(body.errors).toEqual([
       { field: "value", code: "out-of-range", params: { min: 0, max: 600_000 } },
     ]);
+  });
+
+  it.each([
+    ["seconds", { "retry-after": "18" }, 18],
+    ["a date, as a proxy may", { "retry-after": "Sat, 26 Dec 2026 10:00:00 GMT" }, undefined],
+    ["nothing", {}, undefined],
+  ])("says how long to wait when the answer gives %s", async (_case, headers, seconds) => {
+    const api = createApi("http://localhost/api", () =>
+      Promise.resolve(new Response(null, { status: 409, headers })),
+    );
+
+    await expect(call(api.v1.me.$get())).rejects.toMatchObject({
+      status: 409,
+      retryAfterSeconds: seconds,
+    });
   });
 
   it("may report every client route and navigation type, and nothing else", () => {
