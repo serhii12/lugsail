@@ -1,6 +1,6 @@
 import type { JSONValue } from "hono/utils/types";
 
-import type { ProblemBody } from "../server/app/problem.ts";
+import type { PaymentProblem, ProblemBody } from "../server/app/problem.ts";
 import type { FieldIssue } from "../server/foundation/field-issues.ts";
 
 // The numbers that the text of each code shows.
@@ -31,9 +31,12 @@ const isIssue = (issue: unknown): issue is Issue =>
 
 interface AnyProblem extends Omit<ProblemBody, "errors"> {
   readonly errors: ReadonlyArray<Issue> | null;
+  readonly payment?: PaymentProblem["payment"];
 }
 
-const isPayment = (payment: ProblemBody["payment"]): boolean => {
+const isPayment = (
+  payment: PaymentProblem["payment"] | undefined,
+): payment is PaymentProblem["payment"] => {
   const { pay, id, payAt } = Object(payment);
 
   return pay === "checkout" && isText(id) && isText(payAt) && /^https?:/u.test(payAt);
@@ -57,8 +60,8 @@ const isKnownIssue = (issue: Issue | FieldIssue): issue is FieldIssue => {
 };
 
 // A proxy may answer with anything. Null means that the answer is not ours. A newer server may send
-// an issue that this page does not know, and that one is only invalid.
-export const readProblem = (data: JSONValue | undefined): ProblemBody | null => {
+// an issue that this page does not know, and that one is only invalid. Only a 402 says where to pay.
+export const readProblem = (data: JSONValue | undefined): ProblemBody | PaymentProblem | null => {
   if (!isProblem(data)) {
     return null;
   }
@@ -69,12 +72,9 @@ export const readProblem = (data: JSONValue | undefined): ProblemBody | null => 
     isKnownIssue(issue) ? issue : { field: issue.field, code: "invalid" },
   );
 
-  return {
-    type,
-    status,
-    code,
-    errors: known ?? null,
-    payment: isPayment(payment) ? payment : null,
-    traceId,
-  };
+  const problem = { type, errors: known ?? null, traceId };
+
+  return status === 402 && code === "payment-required" && isPayment(payment)
+    ? { ...problem, status, code, payment }
+    : { ...problem, status, code };
 };

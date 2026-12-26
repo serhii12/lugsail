@@ -5,7 +5,7 @@
 // (see cloudflare.config.ts).
 //
 // /auth/* is browser sign-in (OIDC). /api/v1/* accepts a Bearer token or the session cookie.
-// /api/public/* needs no account and ignores both.
+// /api/public/* needs no account. It ignores the cookie and a bad token.
 //
 // Every request goes through shell.ts, outermost first: wide event (request ID + one log line),
 // security headers, no-store caching, services and the request deadline, body size cap. Unknown
@@ -15,7 +15,7 @@ import type { ApplyGlobalResponse } from "hono/client";
 
 import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
-import type { ProblemBody } from "./problem.ts";
+import type { PaymentProblem, ProblemBody } from "./problem.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -32,7 +32,7 @@ const createApi = (dependencies: AppDependencies) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes(dependencies))
     .route("/events", eventRoutes)
-    .route("/public", publicArea().route("/orders", orderRoutes))
+    .route("/public", publicArea(dependencies.signIn).route("/orders", orderRoutes))
     .route(
       "/v1",
       signedInArea(dependencies.signIn)
@@ -45,7 +45,7 @@ const createApi = (dependencies: AppDependencies) =>
 type GlobalProblems = {
   400: { json: ProblemBody };
   401: { json: ProblemBody };
-  402: { json: ProblemBody };
+  402: { json: PaymentProblem };
   403: { json: ProblemBody };
   404: { json: ProblemBody };
   409: { json: ProblemBody };

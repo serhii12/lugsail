@@ -17,7 +17,8 @@ import type { PaymentRequired } from "../business/payments/payments.ts";
 import { isSafeMethod } from "./browser.ts";
 import { queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
-import { askToPay, refuse } from "./refusals.ts";
+import { paymentProblem } from "./problem.ts";
+import { refuse } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
@@ -195,7 +196,7 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
     run.pipe(
       Effect.map((output) => respond(c, output)),
       Effect.catchTags({
-        PaymentRequired: ({ ask }) => Effect.sync(() => askToPay(c, ask)),
+        PaymentRequired: ({ ask }) => Effect.sync(() => paymentProblem(c, ask)),
         Refused: (refused) =>
           Effect.sync(() => {
             if (refused.denied) {
