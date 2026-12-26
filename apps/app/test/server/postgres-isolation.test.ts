@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Exit, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { withConnection } from "../../database/postgres/connect.ts";
+import { inTenant, oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
+import { createPostgres } from "../support/postgres.ts";
+
+let database: Awaited<ReturnType<typeof createPostgres>>;
+
+const A = randomUUID();
+const B = randomUUID();
+
+const POLICY = "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid";
+
+// What a tenant table looks like. No real one exists yet.
+const NOTES = [
+  "CREATE TABLE notes (tenant_id uuid NOT NULL, body text NOT NULL)",
+  "ALTER TABLE notes ENABLE ROW LEVEL SECURITY",
+  "ALTER TABLE notes FORCE ROW LEVEL SECURITY",
+  `CREATE POLICY tenant ON notes USING (${POLICY}) WITH CHECK (${POLICY})`,
+  "GRANT SELECT, INSERT, UPDATE, DELETE ON notes TO lugsail_app",
+];
+
+beforeAll(async () => {
+  database = await createPostgres();
+  await withConnection(database.owner, (sql) =>
+    Effect.forEach(NOTES, (statement) => sql.unsafe(statement), { discard: true }),
+  );
+  // The superuser skips the policy, so it can add rows for both tenants.
+  await withConnection(
+    database.superuser,
+    (sql) => sql`INSERT INTO notes VALUES (${A}, 'a1'), (${A}, 'a2'), (${B}, 'b1')`,
+  );
+});
+
+afterAll(async () => {
+  await database.dispose();
+});
+
+// One request: its own client, through the pooler, as the app role.
+const request = <T, E>(
+  program: Effect.Effect<T, E, SqlClient>,
+): Promise<Exit.Exit<T, E | SqlError>> =>
+  Effect.runPromiseExit(Effect.provide(program, postgresClient(database.app)));
+
+const decodeBodies = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ body: Schema.String })));
+
+// No WHERE on purpose: only the database keeps the tenants apart.
+const allBodies = SqlClient.use((sql) =>
+  Effect.map(sql`SELECT body FROM notes ORDER BY body`, (rows) =>
+    decodeBodies(rows).map(({ body }) => body),
+  ),
+);
+
+const as = <T, E>(tenantId: string, program: Effect.Effect<T, E, SqlClient>) =>
+  inTenant({ tenantId, userId: "ana" }, program);
+
+describe("tenant isolation, as the app role", () => {
+  it("shows no rows when no tenant is set", async () => {
+    expect(await request(allBodies)).toEqual(Exit.succeed([]));
+  });
+
+  it("shows only the rows of the tenant, with no WHERE in the query", async () => {
+    expect(await request(as(A, allBodies))).toEqual(Exit.succeed(["a1", "a2"]));
+    expect(await request(as(B, allBodies))).toEqual(Exit.succeed(["b1"]));
+  });
+
+  it("refuses to write a row of another tenant", async () => {
+    const forged = await request(
+      as(
+        A,
+        SqlClient.use((sql) => sql`INSERT INTO notes VALUES (${B}, 'forged')`),
+      ),
+    );
+
+    expect(JSON.stringify(forged)).toContain("AuthorizationError");
+    expect(await request(as(B, allBodies))).toEqual(Exit.succeed(["b1"]));
+  });
+
+  it("keeps nothing of a transaction that fails", async () => {
+    const program = as(
+      A,
+      SqlClient.use((sql) =>
+        Effect.andThen(sql`INSERT INTO notes VALUES (${A}, 'half')`, Effect.fail("stop")),
+      ),
+    );
+
+    expect(await request(program)).toEqual(Exit.fail("stop"));
+    expect(await request(as(A, allBodies))).toEqual(Exit.succeed(["a1", "a2"]));
+  });
+
+  it("cannot change the schema", async () => {
+    const created = await request(SqlClient.use((sql) => sql`CREATE TABLE mine (n int)`));
+
+    expect(JSON.stringify(created)).toContain("AuthorizationError");
+  });
+});
+
+describe("200 requests at once through a transaction-mode pooler", () => {
+  it("never show another tenant's rows, or any rows without a tenant", async () => {
+    const kinds = [
+      { program: as(A, allBodies), expected: Exit.succeed(["a1", "a2"]) },
+      { program: as(B, allBodies), expected: Exit.succeed(["b1"]) },
+      { program: allBodies, expected: Exit.succeed([]) },
+      {
+        program: as(A, Effect.andThen(allBodies, Effect.fail("rolled back"))),
+        expected: Exit.fail("rolled back"),
+      },
+    ];
+
+    const wrong = await Promise.all(
+      Array.from({ length: 50 }, () => kinds)
+        .flat()
+        .map(async ({ program, expected }) => {
+          const actual = await request<ReadonlyArray<string>, SqlError | string>(program);
+
+          return JSON.stringify(actual) === JSON.stringify(expected) ? null : actual;
+        }),
+    );
+
+    expect(wrong).toHaveLength(200);
+    expect(wrong.filter((exit) => exit !== null)).toEqual([]);
+  });
+});
+
+const limit = (sql: SqlClient) => sql`SELECT current_setting('statement_timeout') AS body`;
+
+describe("time limits", () => {
+  it("cover each transaction, and do not stay on the shared connection", async () => {
+    const inside = await request(SqlClient.use((sql) => oneStep(sql, [limit(sql)])));
+    const inTransaction = await request(as(A, SqlClient.use(limit)));
+    const after = await request(SqlClient.use(limit));
+
+    expect([inside, inTransaction, after]).toEqual([
+      Exit.succeed([[{ body: "5s" }]]),
+      Exit.succeed([{ body: "5s" }]),
+      Exit.succeed([{ body: "0" }]),
+    ]);
+  });
+});

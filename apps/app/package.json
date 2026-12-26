@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#database/*": "./database/d1/*.ts"
+    "#database/*": "./database/postgres/*.ts"
   },
   "scripts": {
     "dev": "node scripts/database.ts prepare dev && cf dev",
@@ -20,6 +20,7 @@
     "budget": "node scripts/bundle-budget.ts"
   },
   "dependencies": {
+    "@effect/sql-pg": "catalog:",
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",

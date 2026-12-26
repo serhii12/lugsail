@@ -1,0 +1,81 @@
+import { Effect, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+
+import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
+import {
+  LoginAttempt,
+  SessionRecord,
+  SessionStore,
+  type SessionStoreContract,
+} from "../../auth.ts";
+
+const firstSession = Schema.decodeUnknownEffect(Schema.Array(SessionRecord));
+const firstAttempt = Schema.decodeUnknownEffect(Schema.Array(LoginAttempt));
+
+const loginAttempts = (
+  sql: SqlClient,
+): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
+  saveAttempt: (attempt, now) =>
+    oneStep(sql, [
+      // Two sign-ins at once would otherwise wait for each other's cleanup.
+      sql`DELETE FROM login_attempts WHERE state IN (
+            SELECT state FROM login_attempts WHERE expires_at < ${timestamp(now)}
+            FOR UPDATE SKIP LOCKED)`,
+      sql`INSERT INTO login_attempts (state, nonce, code_verifier, return_to, expires_at)
+          VALUES (${attempt.state}, ${attempt.nonce}, ${attempt.codeVerifier},
+                  ${attempt.returnTo}, ${timestamp(attempt.expiresAt)})`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.login_attempts.save")),
+
+  takeAttempt: (state) =>
+    oneStep(sql, [
+      sql`DELETE FROM login_attempts WHERE state = ${state}
+          RETURNING state, nonce, code_verifier AS "codeVerifier", return_to AS "returnTo",
+                    (extract(epoch FROM expires_at) * 1000)::float8 AS "expiresAt"`,
+    ]).pipe(
+      Effect.flatMap(([rows]) => firstAttempt(rows)),
+      Effect.map(([attempt]) => Option.fromNullishOr(attempt)),
+      Effect.orDie,
+      Effect.withSpan("postgres.login_attempts.take"),
+    ),
+});
+
+const sessions = (
+  sql: SqlClient,
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+  insert: (session, replacesIdHash) =>
+    oneStep(sql, [
+      sql`DELETE FROM sessions WHERE id_hash = ${replacesIdHash}`,
+      sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+          VALUES (${session.idHash}, ${session.userId}, ${timestamp(session.createdAt)},
+                  ${timestamp(session.lastSeenAt)})`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.insert")),
+
+  find: (idHash) =>
+    oneStep(sql, [
+      sql`SELECT id_hash AS "idHash", user_id AS "userId",
+                 (extract(epoch FROM created_at) * 1000)::float8 AS "createdAt",
+                 (extract(epoch FROM last_seen_at) * 1000)::float8 AS "lastSeenAt"
+          FROM sessions WHERE id_hash = ${idHash}`,
+    ]).pipe(
+      Effect.flatMap(([rows]) => firstSession(rows)),
+      Effect.map(([session]) => Option.fromNullishOr(session)),
+      Effect.orDie,
+      Effect.withSpan("postgres.sessions.find"),
+    ),
+
+  touch: (idHash, lastSeenAt) =>
+    oneStep(sql, [
+      sql`UPDATE sessions SET last_seen_at = ${timestamp(lastSeenAt)} WHERE id_hash = ${idHash}`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.touch")),
+
+  remove: (idHash) =>
+    oneStep(sql, [sql`DELETE FROM sessions WHERE id_hash = ${idHash}`]).pipe(
+      Effect.asVoid,
+      Effect.orDie,
+      Effect.withSpan("postgres.sessions.remove"),
+    ),
+});
+
+export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(
+  SessionStore,
+)(Effect.map(SqlClient, (sql) => ({ ...loginAttempts(sql), ...sessions(sql) })));

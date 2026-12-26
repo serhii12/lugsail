@@ -14,10 +14,20 @@ These rules apply to every change in this repository. Read them before you write
 
 1. Put business rules in `apps/*/src/server/business`. This code must not import Hono or files from `app/`.
 2. Put HTTP code in `apps/*/src/server/app`. Handlers decode input, call business code, and map results to responses.
-3. Put the storage contract in the business domain. Put each store in `stores/` under that domain.
-4. Import a store only in `app/run-effect.ts`, in the e2e entry and in tests. Lint holds this.
+3. Give each feature one interface file, `business/<feature>/<feature>.ts`: its data types, what it offers and its store contract. Put logic and stores in `internal/`.
+4. Import `internal/` only from the same feature, `database/<adapter>/composition.ts` and tests. Lint holds this.
 5. `foundation/` imports nothing from the project. Lint holds this.
 6. Do not import from `src/server/e2e/` in production code. The e2e mode loads it by path.
+
+## Database
+
+1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
+2. Add a store change to every adapter, and cover it in `test/contracts`.
+3. Run a Postgres step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests.
+4. Do not wait for the network or a user inside a transaction.
+5. Never edit a migration that was applied. A new file may only add.
+6. Use no SQL that needs Postgres 16 or newer.
+7. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
 
 ## Client
 

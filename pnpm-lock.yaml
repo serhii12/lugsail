@@ -189,6 +189,9 @@ catalogs:
     '@cloudflare/vite-plugin':
       specifier: 2.2.3
       version: 2.2.3
+    '@effect/sql-pg':
+      specifier: 4.2.2
+      version: 4.2.2
     '@effect/tsgo':
       specifier: 0.80.0
       version: 0.80.0
@@ -296,6 +299,9 @@ importers:
 
   apps/app:
     dependencies:
+      '@effect/sql-pg':
+        specifier: 'catalog:'
+        version: 4.2.2(effect@4.2.2)
       '@stylexjs/stylex':
         specifier: 'catalog:'
         version: 0.19.2
@@ -614,6 +620,11 @@ packages:
 
   '@dual-bundle/import-meta-resolve@4.2.1':
     resolution: {integrity: sha512-id+7YRUgoUX6CgV0DtuhirQWodeeA7Lf4i2x71JS/vtA5pRb/hIGWlw+G6MeXvsM+MXrz0VAydTGElX1rAfgPg==}
+
+  '@effect/sql-pg@4.2.2':
+    resolution: {integrity: sha512-TV/WWBHvUZEfY9sPCDDi/+I08vxo9AVnK3eREOc5XC2AnWJT2SZ27X5A+AZnox2ZNvDqSqxDlGWskGIkv8zp4Q==}
+    peerDependencies:
+      effect: ^4.2.2
 
   '@effect/tsgo-darwin-arm64@0.80.0':
     resolution: {integrity: sha512-lMd3ZhtsMOOQ01pn9Nn1Sjzf0muKYaMK49oS3AivjMuuGII3KcMjH6TGDTKw7989ebbTXhZQXhKHBoRmpucajQ==}
@@ -3960,6 +3971,10 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.9
 
   '@dual-bundle/import-meta-resolve@4.2.1': {}
+
+  '@effect/sql-pg@4.2.2(effect@4.2.2)':
+    dependencies:
+      effect: 4.2.2
 
   '@effect/tsgo-darwin-arm64@0.80.0':
     optional: true

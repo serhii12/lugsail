@@ -141,7 +141,7 @@ export default defineConfig({
       },
       {
         // Command-line scripts print their result. Playwright code logs inside the page.
-        files: ["**/scripts/**", "**/e2e/*.spec.ts"],
+        files: ["**/scripts/**", "**/database/*/tooling.ts", "**/e2e/*.spec.ts"],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },
     ],

@@ -11,7 +11,7 @@ export interface FailureSummary {
 const MAX_CAUSES = 5;
 const MAX_FRAMES = 8;
 
-const SAFE_NAME = /^[\w$.]{1,64}$/u;
+const SAFE_NAME = /^[\w$./-]{1,64}$/u;
 
 // A SQLSTATE such as 08006, or a constant such as ECONNREFUSED.
 const SAFE_CODE = /^[A-Z0-9_]{2,40}$/u;
