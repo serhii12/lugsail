@@ -14,8 +14,9 @@ const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
 // an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
-// A domain cannot hold a path, so `cf deploy` refuses a build of a local mode, prebuilt or not.
-const NEVER_DEPLOY = ["this-mode-signs-anyone-in/never-deploy-it"];
+// Not a valid name, so `cf` refuses to upload this build with any command. Domains would stop
+// only `cf deploy`, not a version or a preview.
+const NEVER_DEPLOY = "this mode signs anyone in";
 
 const MODES = {
   production: {
@@ -24,13 +25,13 @@ const MODES = {
     origin: "https://app.example.com",
   },
   dev: {
-    name: "lugsail-dev",
-    domains: NEVER_DEPLOY,
+    name: NEVER_DEPLOY,
+    domains: [],
     origin: "http://localhost:5173",
   },
   e2e: {
-    name: "lugsail-e2e",
-    domains: NEVER_DEPLOY,
+    name: NEVER_DEPLOY,
+    domains: [],
     origin: "http://localhost:4173",
   },
 };

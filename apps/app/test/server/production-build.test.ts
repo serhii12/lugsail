@@ -3,7 +3,10 @@ import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+
+// Real builds: about 3 seconds here, and many times that on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
@@ -49,6 +52,7 @@ const run = (command: string, ...args: ReadonlyArray<string>) => {
       env: {
         ...process.env,
         AUTH_CLIENT_SECRET: "planted-secret",
+        CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4",
         CLOUDFLARE_API_TOKEN: "test-token",
         CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
       },
@@ -70,17 +74,34 @@ const build = (mode: string) => {
   return { ...result, found: (text: string) => files.includes(text) };
 };
 
-describe("a local mode", () => {
-  it.each(["dev", "e2e"])("%s has the fake identity provider and cannot be deployed", (mode) => {
-    const { status, output, found } = build(mode);
+describe("the dev mode", () => {
+  it("is never built", () => {
+    const { status, output, found } = build("dev");
+
+    expect(status).not.toBe(0);
+    expect(output).toContain("The dev mode signs anyone in, so it is never built.");
+    expect(found("fake-idp-key")).toBe(false);
+  });
+});
+
+describe("the e2e mode", () => {
+  it("has the fake identity provider, and no command uploads it", () => {
+    const { status, output, found } = build("e2e");
 
     expect({ status, output }).toMatchObject({ status: 0 });
     expect(MARKERS.filter((marker) => !found(marker))).toEqual([]);
 
-    const deploy = run("cf", "deploy", "--dry-run", "--prebuilt");
+    const uploads = [
+      run("cf", "deploy", "--dry-run", "--prebuilt"),
+      run("cf", "workers", "versions", "create", "--dry-run", "--prebuilt"),
+      // Its dry run reads no build, so this is a real run against an address where nothing listens.
+      run("cf", "previews", "deploy", "--mode", "e2e", "--preview-name", "test"),
+    ];
 
-    expect(deploy.status).not.toBe(0);
-    expect(deploy.output).toContain("this-mode-signs-anyone-in/never-deploy-it");
+    for (const upload of uploads) {
+      expect(upload.status).not.toBe(0);
+      expect(upload.output).toContain("this mode signs anyone in");
+    }
   });
 });
 
