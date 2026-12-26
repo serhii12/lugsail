@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 // client: the signed-in area. beforeLoad asks the server who we are. A 401 sends the user
 // to sign-in and brings them back here after.
 import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { isApiError } from "../api.ts";
 import { meQuery } from "../queries.ts";
@@ -22,19 +23,20 @@ const styles = stylex.create({
 });
 
 const AppLayout = () => {
+  const t = useTranslations("app");
   const { me } = Route.useRouteContext();
 
   return (
     <>
       <header {...stylex.props(styles.bar)}>
         <div {...stylex.props(layout.row, layout.between)}>
-          <span {...stylex.props(styles.brand)}>Lugsail</span>
+          <span {...stylex.props(styles.brand)}>{t("name")}</span>
           <div {...stylex.props(layout.row)}>
-            <span {...stylex.props(styles.user)}>{me.userId}</span>
+            <bdi {...stylex.props(styles.user)}>{me.userId}</bdi>
             {/* A real form POST: the browser adds Origin and Sec-Fetch-Site for the CSRF check. */}
             <form method="post" action="/auth/logout">
               <Button type="submit" variant="quiet">
-                Sign out
+                {t("signOut")}
               </Button>
             </form>
           </div>

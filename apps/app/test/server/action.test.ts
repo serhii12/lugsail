@@ -148,8 +148,8 @@ describe("what the gate does with the input", () => {
       answer: {
         code: "invalid-input",
         issues: [
-          { field: "role", message: "Expected no excess property" },
-          { field: "name", message: "Expected a value with a length of at most 20" },
+          { field: "role", code: "unexpected" },
+          { field: "name", code: "too-long", params: { max: 20 } },
         ],
       },
       changes: [],
@@ -158,7 +158,7 @@ describe("what the gate does with the input", () => {
 
   it("refuses an unknown field when the action takes no input", async () => {
     expect(await remove(owner, { force: true })).toEqual({
-      answer: { code: "invalid-input", issues: [{ field: "force", message: "Expected never" }] },
+      answer: { code: "invalid-input", issues: [{ field: "force", code: "unexpected" }] },
       changes: [],
     });
   });
@@ -199,11 +199,9 @@ const issuesOf = async (input: Schema.Json) => {
 
 describe("the depth of an input", () => {
   it("is at most 32 levels, whatever the schema says", async () => {
-    const tooDeep = [{ field: "", message: "Nested deeper than 32 levels" }];
+    const tooDeep = [{ field: "", code: "invalid" }];
 
-    expect(await issuesOf({ more: nest(31) })).toEqual([
-      { field: "more", message: "Expected never" },
-    ]);
+    expect(await issuesOf({ more: nest(31) })).toEqual([{ field: "more", code: "unexpected" }]);
     expect(await issuesOf({ more: nest(32) })).toEqual(tooDeep);
     expect(await issuesOf({ more: nest(100_000) })).toEqual(tooDeep);
   });

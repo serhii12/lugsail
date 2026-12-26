@@ -9,8 +9,11 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { useTranslations } from "use-intl";
 
 import { type Api, ApiError } from "../api.ts";
+import { useProblemText } from "../error-text.ts";
+import { isolate } from "../ui/isolate.ts";
 import { layout } from "../ui/layout.ts";
 import { Alert, Button, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 
@@ -22,20 +25,27 @@ export interface RouterContext {
   readonly hasSignIn: boolean;
 }
 
-const NotFound = () => (
-  <Page>
-    <Title>Page not found</Title>
-    <Link to="/" {...stylex.props(layout.link)}>
-      Go to the home page
-    </Link>
-  </Page>
-);
+const NotFound = () => {
+  const t = useTranslations("notFound");
+
+  return (
+    <Page>
+      <Title>{t("title")}</Title>
+      <Link to="/" {...stylex.props(layout.link)}>
+        {t("goHome")}
+      </Link>
+    </Page>
+  );
+};
 
 // The trace ID lets support find the server log line for this exact failure.
 //
 // Try again: the query error is reset when this screen shows, so invalidate() runs the
 // loaders again and they fetch fresh data (TanStack Router docs, external data loading).
 const ErrorScreen = ({ error }: ErrorComponentProps) => {
+  const t = useTranslations("error");
+  const problemText = useProblemText();
+  const problem = error instanceof ApiError ? error.problem : null;
   const router = useRouter();
   const queryErrorResetBoundary = useQueryErrorResetBoundary();
 
@@ -46,12 +56,12 @@ const ErrorScreen = ({ error }: ErrorComponentProps) => {
   return (
     <Page>
       <Card>
-        <Title>Something went wrong</Title>
-        <Alert>We could not load this page.</Alert>
-        <Button onClick={() => void router.invalidate()}>Try again</Button>
-        {error instanceof ApiError && error.problem !== null ? (
-          <Muted>Reference: {error.problem.traceId}</Muted>
-        ) : null}
+        <Title>{t("title")}</Title>
+        <Alert>{problemText(problem)}</Alert>
+        <Button onClick={() => void router.invalidate()}>{t("tryAgain")}</Button>
+        {problem === null ? null : (
+          <Muted>{t.rich("reference", { id: problem.traceId, code: isolate })}</Muted>
+        )}
       </Card>
     </Page>
   );

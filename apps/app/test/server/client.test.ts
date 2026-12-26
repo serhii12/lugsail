@@ -43,7 +43,9 @@ describe("typed client", () => {
     const body = await response.json();
 
     expectTypeOf(body).toEqualTypeOf<ProblemBody>();
-    expect(body.errors?.[0]?.field).toBe("value");
+    expect(body.errors).toEqual([
+      { field: "value", code: "out-of-range", params: { min: 0, max: 600_000 } },
+    ]);
   });
 
   it("may report every client route and navigation type, and nothing else", () => {

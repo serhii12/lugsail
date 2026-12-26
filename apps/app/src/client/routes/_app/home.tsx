@@ -1,16 +1,19 @@
 // client: the signed-in home page. It shows who the server says you are.
 import { createFileRoute } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
+import { isolate } from "../../ui/isolate.ts";
 import { Card, Muted, Page, Title } from "../../ui/primitives.tsx";
 
 const HomePage = () => {
+  const t = useTranslations("home");
   const { me } = Route.useRouteContext();
 
   return (
     <Page>
-      <Title>Home</Title>
+      <Title>{t("title")}</Title>
       <Card>
-        <Muted>Signed in as {me.userId}</Muted>
+        <Muted>{t.rich("signedInAs", { name: me.userId, user: isolate })}</Muted>
       </Card>
     </Page>
   );

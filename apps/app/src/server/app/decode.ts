@@ -4,18 +4,17 @@
 // These are route middleware. The typed client sends each schema's encoded form (plain
 // strings and numbers). Handlers read the decoded form with c.req.valid(). The 400, 415
 // and 422 responses are part of each route's type, so the client sees them too.
-import { Predicate, Schema } from "effect";
+import { Result, Schema } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 import type { JSONValue } from "hono/utils/types";
 
+import { fieldIssues } from "../foundation/field-issues.ts";
 import type { AppEnv } from "./env.ts";
-import { type FieldIssue, problem, problems } from "./problem.ts";
+import { problem, problems } from "./problem.ts";
 
 // What arrives on the wire: a query string record or a parsed JSON document. A query
 // key sent twice arrives as a list.
 type WireInput = Readonly<Record<string, string | ReadonlyArray<string>>> | JSONValue;
-
-type IssuePath = ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined;
 
 // Inputs are records (a query string, a JSON object), never bare values.
 type Decoder = Schema.ConstraintDecoder<object>;
@@ -35,40 +34,21 @@ const JSON_MEDIA_TYPE = /^application\/([\w.-]+\+)?json$/iu;
 
 const MALFORMED = Symbol("malformed");
 
-const toField = (path: IssuePath): string =>
-  (path ?? [])
-    .map((segment) => String(Predicate.hasProperty(segment, "key") ? segment.key : segment))
-    .join(".");
-
-const decode = async <S extends Decoder>(
+const decode = <S extends Decoder>(
   c: Context<AppEnv>,
   schema: S,
   input: WireInput,
-): Promise<Decoded<S["Type"]>> => {
-  const standard = Schema.toStandardSchemaV1(schema, {
-    parseOptions: { onExcessProperty: "error" },
-  });
-
-  const result = await standard["~standard"].validate(input);
-
-  if (result.issues === undefined) {
-    return { ok: true, value: result.value };
-  }
-
-  const errors: ReadonlyArray<FieldIssue> = result.issues.map((issue) => ({
-    field: toField(issue.path),
-    message: issue.message,
-  }));
-
-  return { ok: false, response: problems.invalid(c, errors) };
-};
+): Decoded<S["Type"]> =>
+  Result.match(
+    Schema.decodeUnknownResult(schema, { errors: "all", onExcessProperty: "error" })(input),
+    {
+      onSuccess: (value) => ({ ok: true, value }),
+      onFailure: ({ issue }) => ({ ok: false, response: problems.invalid(c, fieldIssues(issue)) }),
+    },
+  );
 
 const unsupportedMediaType = (c: Context<AppEnv>) =>
-  problem(c, {
-    status: 415,
-    type: "unsupported-media-type",
-    title: "Send the body as application/json",
-  });
+  problem(c, { status: 415, code: "unsupported-media-type" });
 
 type JsonRejected =
   | Invalid
@@ -92,7 +72,7 @@ export const validQuery =
     schema: S,
   ): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
   async (c, next) => {
-    const decoded = await decode(c, schema, queryValues(c));
+    const decoded = decode(c, schema, queryValues(c));
 
     if (!decoded.ok) {
       return decoded.response;
@@ -121,7 +101,7 @@ export const validJson =
       return problems.malformedJson(c);
     }
 
-    const decoded = await decode(c, schema, body);
+    const decoded = decode(c, schema, body);
 
     if (!decoded.ok) {
       return decoded.response;

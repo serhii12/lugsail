@@ -1,5 +1,6 @@
-import { Effect, Predicate, Schema, SchemaIssue } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
+import { fieldIssues } from "../../../foundation/field-issues.ts";
 import type {
   Action,
   Allowed,
@@ -7,7 +8,6 @@ import type {
   Call,
   Caller,
   GateCode,
-  Issue,
   Member,
   SignedIn,
 } from "../action.ts";
@@ -54,16 +54,6 @@ const hasRole = (allowed: Allowed, { membership }: Caller): boolean =>
 const isPerson = ({ door, user }: Caller): boolean =>
   door === "http" && user?.signedInWith === "session";
 
-const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
-
-const issuesOf = (error: Schema.SchemaError): ReadonlyArray<Issue> =>
-  formatIssues(error.issue).issues.map(({ path = [], message }) => ({
-    field: path
-      .map((part) => String(Predicate.hasProperty(part, "key") ? part.key : part))
-      .join("."),
-    message,
-  }));
-
 // Decoding recurses, so this holds even if a schema that nests without end gets past the rules.
 const MAX_DEPTH = 32;
 
@@ -84,13 +74,9 @@ const decode = (
   input: Schema.Json,
 ): Effect.Effect<object, Refused<GateCode>> =>
   isTooDeep(input)
-    ? Effect.fail(
-        new Refused("invalid-input", [
-          { field: "", message: `Nested deeper than ${MAX_DEPTH} levels` },
-        ]),
-      )
+    ? Effect.fail(new Refused("invalid-input", [{ field: "", code: "invalid" }]))
     : Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
-        Effect.mapError((error) => new Refused("invalid-input", issuesOf(error))),
+        Effect.mapError((error) => new Refused("invalid-input", fieldIssues(error.issue))),
       );
 
 export interface Admitted {

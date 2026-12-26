@@ -25,17 +25,15 @@ export class ApiError extends Error {
     readonly status: number,
     readonly problem: ProblemBody | null,
   ) {
-    super(problem?.title ?? `Request failed with HTTP ${status}`);
+    super(`Request failed with HTTP ${status}, ${problem?.code ?? "no code"}`);
   }
 }
 
-const PROBLEM_TYPE = /^https:\/\/errors\.example\.com\//u;
-
-// The server writes every error body. A body without its type URL is not a problem body.
+// The server writes every error body. A body without a code comes from something in between.
 const problemOf = (error: DetailedError): ProblemBody | null => {
   const data: ProblemBody | undefined = error.detail?.data;
 
-  return PROBLEM_TYPE.test(data?.type ?? "") ? (data ?? null) : null;
+  return data?.code === undefined ? null : data;
 };
 
 // Resolves to the success body, typed per route. Any error status throws ApiError.

@@ -6,12 +6,15 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { SIGN_IN } from "../../settings.ts";
+import { loadCatalog, pickLanguage } from "../language/language.ts";
 import { createApi } from "./api.ts";
+import { savedLanguages, showLanguage } from "./language.ts";
 import { sendPageUser } from "./page-user.ts";
 import { meQuery } from "./queries.ts";
 import { createQueryClient } from "./query-client.ts";
 import { createAppRouter } from "./router.tsx";
 import { reportWebVitals } from "./telemetry.ts";
+import { LanguageProvider } from "./ui/language-provider.tsx";
 
 // Development only: StyleX serves its CSS from a virtual module with hot reload.
 if (import.meta.env.DEV) {
@@ -38,11 +41,18 @@ if (container === null) {
   throw new Error("index.html must contain #root");
 }
 
+// Before the first paint, so the page never shows another language or direction first.
+const catalog = await loadCatalog(pickLanguage(savedLanguages()));
+
+showLanguage(catalog);
+
 createRoot(container).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <LanguageProvider catalog={catalog}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </LanguageProvider>
   </StrictMode>,
 );
 

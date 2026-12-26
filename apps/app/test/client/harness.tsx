@@ -11,6 +11,8 @@ import { createRoot } from "react-dom/client";
 import { createApi } from "../../src/client/api.ts";
 import { createQueryClient } from "../../src/client/query-client.ts";
 import { createAppRouter } from "../../src/client/router.tsx";
+import { LanguageProvider } from "../../src/client/ui/language-provider.tsx";
+import { loadCatalog, pickLanguage } from "../../src/language/language.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -27,7 +29,9 @@ export const renderApp = async (
   user: string | null,
   outage?: Outage,
   hasSignIn = true,
+  language = "en",
 ) => {
+  const catalog = await loadCatalog(pickLanguage([language]));
   const server = createApp(testDependencies());
   const authorization = user === null ? null : `Bearer ${await signToken(user)}`;
 
@@ -64,9 +68,11 @@ export const renderApp = async (
 
   await act(async () => {
     root.render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
+      <LanguageProvider catalog={catalog}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </LanguageProvider>,
     );
   });
 

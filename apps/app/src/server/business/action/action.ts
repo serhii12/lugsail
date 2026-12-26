@@ -101,11 +101,8 @@ export type GateCode =
   // The key was used for another action, tenant or input.
   | "idempotency-key-reused";
 
-// One bad field of an invalid input.
-export interface Issue {
-  readonly field: string;
-  readonly message: string;
-}
+// One bad field of an invalid input, with a code for what is wrong.
+export type { FieldIssue as Issue } from "../../foundation/field-issues.ts";
 
 // A no that the caller may see: a code, and the bad fields when the code is invalid-input.
 export { Refused } from "./internal/refused.ts";

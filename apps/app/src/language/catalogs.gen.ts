@@ -46,6 +46,9 @@ export type Messages = {
     "idempotency-key-required": "This could not be sent safely. Reload the page and try again.",
     "idempotency-key-in-use": "This is still being saved. Wait a moment.",
     "idempotency-key-reused": "This was already sent with other details. Reload the page and try again.",
+    "needs-confirmation": "A person has to do this in the app.",
+    "bot-check-failed": "We could not check that you are a person. Reload the page and try again.",
+    "session-changed": "Someone else signed in with this browser. Reload the page.",
     "internal": "Something broke on our side. Please try again."
   },
   "field": {

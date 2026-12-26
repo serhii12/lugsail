@@ -36,6 +36,13 @@ describe("authentication", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("content-type")).toContain("application/problem+json");
     expect(response.headers.get("www-authenticate")).toContain("Bearer");
+    expect(await response.json()).toEqual({
+      type: "https://errors.example.com/unauthenticated",
+      status: 401,
+      code: "unauthenticated",
+      errors: null,
+      traceId: response.headers.get("x-request-id"),
+    });
   });
 
   it.each([
@@ -73,7 +80,10 @@ describe("JSON bodies", () => {
     const response = await sendEvent(JSON.stringify({ ...VITAL, userId: "raj" }));
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({ errors: [{ field: "userId" }] });
+    expect(await response.json()).toMatchObject({
+      code: "invalid-input",
+      errors: [{ field: "userId", code: "unexpected" }],
+    });
   });
 
   it.each([
@@ -83,12 +93,17 @@ describe("JSON bodies", () => {
     const response = await sendEvent(JSON.stringify({ ...VITAL, [field]: value }));
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({ errors: [{ field }] });
+    expect(await response.json()).toMatchObject({ errors: [{ field, code: "invalid" }] });
   });
 
   it("answers 400 for a body that is not JSON and 415 for another media type", async () => {
-    expect((await sendEvent("{")).status).toBe(400);
-    expect((await sendEvent("{}", "text/plain")).status).toBe(415);
+    const malformed = await sendEvent("{");
+    const wrongType = await sendEvent("{}", "text/plain");
+
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ code: "malformed-json" });
+    expect(wrongType.status).toBe(415);
+    expect(await wrongType.json()).toMatchObject({ code: "unsupported-media-type" });
   });
 });
 

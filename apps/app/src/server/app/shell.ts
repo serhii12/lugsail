@@ -98,8 +98,7 @@ export const createShell = <S extends Schema>(
   app.use(
     bodyLimit({
       maxSize: MAX_BODY_BYTES,
-      onError: (c) =>
-        problem(c, { status: 413, type: "body-too-large", title: "The body is too large" }),
+      onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
     }),
   );
 

@@ -18,8 +18,7 @@ export const rateLimit =
 
       return problem(c, {
         status: 429,
-        type: "rate-limited",
-        title: "Too many requests",
+        code: "rate-limited",
         headers: { "Retry-After": "60" },
       });
     }

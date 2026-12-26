@@ -2,10 +2,7 @@ import type { Context } from "hono";
 
 import type { GateCode, Issue } from "../business/action/action.ts";
 import type { AppEnv } from "./env.ts";
-import { problem, problems } from "./problem.ts";
-
-// Codes that only this door can answer with. A page of one user wrote with the cookie of another.
-type DoorCode = "session-changed";
+import { anyProblem, type ProblemCode, problems } from "./problem.ts";
 
 const STATUS = {
   "bot-check-failed": 403,
@@ -18,7 +15,7 @@ const STATUS = {
   "not-found": 404,
   "session-changed": 409,
   unauthenticated: 401,
-} as const satisfies Record<GateCode | DoorCode, number>;
+} as const satisfies Partial<Record<ProblemCode, number>> & Record<GateCode, number>;
 
 const statuses: ReadonlyMap<string, (typeof STATUS)[keyof typeof STATUS]> = new Map(
   Object.entries(STATUS),
@@ -35,10 +32,9 @@ export const refuse = (c: Context<AppEnv>, code: string, issues: ReadonlyArray<I
     return problems.invalid(c, issues);
   }
 
-  return problem(c, {
+  return anyProblem(c, {
     status: statuses.get(code) ?? 409,
-    type: code,
-    title: code,
+    code,
     ...(code === "idempotency-key-in-use" && { headers: { "Retry-After": "1" } }),
   });
 };
