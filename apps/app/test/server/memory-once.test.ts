@@ -9,9 +9,9 @@ import { memoryServices } from "../support/server.ts";
 const live = memoryServices();
 
 onceActions.forEach((action) => {
-  onceContract(action, live);
+  onceContract(action, live, null);
 });
 
 const orders = memoryOrderStore();
 
-ordersContract(() => Layer.merge(live(), orders));
+ordersContract(() => Layer.merge(live(), orders), null);

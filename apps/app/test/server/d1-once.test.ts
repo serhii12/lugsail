@@ -4,10 +4,10 @@ import { afterAll, beforeAll } from "vite-plus/test";
 import { liveServices } from "../../database/d1/composition.ts";
 import { applyMigrations } from "../../database/d1/migrations.ts";
 import { onceActions } from "../contracts/once-actions.ts";
-import { onceContract } from "../contracts/once.ts";
+import { type FindKey, onceContract } from "../contracts/once.ts";
 import { ordersContract } from "../contracts/orders.ts";
 import { d1OrderStore, ORDERS_TABLE } from "../support/d1-orders.ts";
-import { createD1 } from "../support/d1.ts";
+import { createD1, findKeyIn } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 
@@ -21,9 +21,10 @@ afterAll(async () => {
 });
 
 const live = () => liveServices({ DB: database.db });
+const findKey: FindKey = (key) => findKeyIn(database.db)(key);
 
 onceActions.forEach((action) => {
-  onceContract(action, live);
+  onceContract(action, live, findKey);
 });
 
-ordersContract(() => Layer.merge(live(), d1OrderStore(database.db)));
+ordersContract(() => Layer.merge(live(), d1OrderStore(database.db)), findKey);

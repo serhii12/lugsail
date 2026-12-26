@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { cloneMigratedTemplate, dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl, superuserUrl } from "../../database/postgres/local.ts";
+import type { FindKey } from "../contracts/once.ts";
 
 export const createPostgres = async () => {
   const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
@@ -23,6 +24,39 @@ export const asSuperuser = (url: string, statements: ReadonlyArray<string>): Pro
   withConnection(url, (sql) =>
     Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true }),
   );
+
+const decodeKeyTables = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ table: Schema.String, isUnique: Schema.Boolean })),
+);
+
+const decodeRows = Schema.decodeUnknownSync(Schema.Tuple([Schema.Struct({ n: Schema.Int })]));
+
+// As the superuser, because the policies hide rows from every other role.
+export const findKeyIn =
+  (superuser: string): FindKey =>
+  (key) =>
+    withConnection(superuser, (sql) =>
+      Effect.gen(function* () {
+        const tables = yield* sql`SELECT c.relname AS "table", EXISTS (
+              SELECT 1 FROM pg_index i
+              WHERE i.indrelid = c.oid AND i.indisunique AND i.indisvalid AND i.indexprs IS NULL
+                AND k.attnum = ANY (i.indkey)
+                AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = c.oid AND a.attnum = ANY (i.indkey)
+                    AND a.attname NOT IN ('user_id', 'request_key'))) AS "isUnique"
+            FROM pg_class c JOIN pg_attribute k ON k.attrelid = c.oid AND k.attname = 'request_key'
+            WHERE c.relkind IN ('r', 'p') ORDER BY c.relname`;
+
+        const found = yield* Effect.forEach(decodeKeyTables(tables), (table) =>
+          Effect.map(
+            sql`SELECT count(*)::int AS n FROM ${sql(table.table)} WHERE request_key::text = ${key}`,
+            (rows) => ({ ...table, rows: decodeRows(rows)[0].n }),
+          ),
+        );
+
+        return found.filter(({ rows }) => rows > 0);
+      }),
+    );
 
 // Ways in which the app role can be unsafe.
 const UNSAFE_KINDS = [

@@ -8,6 +8,7 @@ export const ORDERS_TABLE = `CREATE TABLE orders ( -- allow: nobody signs in to 
   item TEXT NOT NULL,
   quantity INTEGER NOT NULL,
   charge_key TEXT NOT NULL,
+  charge_started INTEGER NOT NULL DEFAULT 0 CHECK (charge_started IN (0, 1)),
   charge_id TEXT
 ) STRICT;`;
 
@@ -40,6 +41,14 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
         Effect.orDie,
         Effect.flatMap(([order]) => firstOrder(order)),
       ),
+
+    startCharge: (id) =>
+      Effect.promise(() =>
+        db
+          .prepare("UPDATE orders SET charge_started = 1 WHERE id = ?1 AND charge_started = 0")
+          .bind(id)
+          .run(),
+      ).pipe(Effect.map(({ meta }) => meta.changes === 1)),
 
     saveCharge: (id, chargeId) =>
       Effect.promise(() =>

@@ -11,6 +11,7 @@ export const ORDERS_TABLE = [
      item text NOT NULL,
      quantity integer NOT NULL,
      charge_key uuid NOT NULL,
+     charge_started boolean NOT NULL DEFAULT false,
      charge_id text
    )`,
   "GRANT SELECT, INSERT, UPDATE ON orders TO lugsail_app",
@@ -39,6 +40,15 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
         Effect.flatMap(([, rows]) => decodeOrders(rows)),
         Effect.orDie,
         Effect.flatMap(([order]) => firstOrder(order)),
+      ),
+
+    startCharge: (id) =>
+      oneStep(sql, [
+        sql`UPDATE orders SET charge_started = true WHERE id = ${id} AND NOT charge_started
+            RETURNING id`,
+      ]).pipe(
+        Effect.map(([rows]) => rows?.length === 1),
+        Effect.orDie,
       ),
 
     saveCharge: (id, chargeId) =>

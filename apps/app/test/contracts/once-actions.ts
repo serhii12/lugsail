@@ -1,35 +1,64 @@
 import { Effect } from "effect";
 
 import type { Services } from "../../src/server/app/services.ts";
-import { MemberStore } from "../../src/server/business/members/members.ts";
+import type { Call, Membership, User } from "../../src/server/business/action/action.ts";
+import { MemberStore, type Role } from "../../src/server/business/members/members.ts";
 import { members } from "../../src/server/business/members/ready.ts";
 import { tenants } from "../../src/server/business/tenants/ready.ts";
 import { TenantStore } from "../../src/server/business/tenants/tenants.ts";
 import { publicCall, userCalled } from "../support/calls.ts";
-import type { OnceCase } from "./once.ts";
+import type { Asked, OnceCase } from "./once.ts";
 
 const PAGE = { after: null, limit: 10 };
 
-const someone = Effect.sync(() => userCalled(crypto.randomUUID()));
-
-const signedIn = Effect.map(someone, (user) => ({
+const callBy = (user: User, membership: Membership | null): Call => ({
   ...publicCall(),
-  caller: { door: "http" as const, user, membership: null },
-}));
+  caller: { door: "http", user, membership },
+});
 
-const owner = Effect.gen(function* () {
-  const user = yield* someone;
-  const store = yield* TenantStore;
-  const { id } = yield* Effect.orDie(store.create(user.userId, "Acme", crypto.randomUUID()));
+const join = ({ tenantId }: Membership, by: User, { userId }: User, role: Role) =>
+  MemberStore.use((store) =>
+    store.add({ tenantId, userId: by.userId }, { userId, role }, crypto.randomUUID()),
+  ).pipe(Effect.orDie);
 
-  return {
-    ...publicCall(),
-    caller: {
-      door: "http" as const,
-      user,
-      membership: { tenantId: id, role: "owner" as const },
-    },
-  };
+const newTenant = ({ userId }: User) =>
+  TenantStore.use((store) => store.create(userId, "Acme", crypto.randomUUID())).pipe(
+    Effect.map(({ id }): Membership => ({ tenantId: id, role: "owner" })),
+    Effect.orDie,
+  );
+
+const owner: OnceCase<Services>["call"] = (user, beside) => {
+  const { user: by = null, membership = null } = beside?.caller ?? {};
+
+  return by === null || membership === null
+    ? Effect.map(newTenant(user), (made) => callBy(user, made))
+    : Effect.as(join(membership, by, user, "owner"), callBy(user, membership));
+};
+
+// Someone who was an owner when the gate looked, and has this role by now.
+const formerOwner = (role: Role | null, input: Asked["input"]) =>
+  Effect.gen(function* () {
+    const [by, user] = [userCalled(crypto.randomUUID()), userCalled(crypto.randomUUID())];
+    const membership = yield* newTenant(by);
+
+    if (role !== null) {
+      yield* join(membership, by, user, role);
+    }
+
+    return { call: callBy(user, membership), input };
+  });
+
+const refusedToAdd = (input: Asked["input"]): OnceCase<Services>["refused"] => ({
+  "not-found": formerOwner(null, input),
+  forbidden: formerOwner("member", input),
+  "already-member": Effect.suspend(() => {
+    const user = userCalled(crypto.randomUUID());
+
+    return Effect.map(owner(user, null), (call) => ({
+      call,
+      input: { ...input, userId: user.userId },
+    }));
+  }),
 });
 
 const countTenants: OnceCase<Services>["effects"] = ({ caller: { user } }) =>
@@ -46,27 +75,33 @@ const countMembers: OnceCase<Services>["effects"] = ({ caller: { user, membershi
         store.list({ tenantId: membership.tenantId, userId: user.userId }, PAGE),
       ).pipe(Effect.map((found) => found.length));
 
+const MEMBER = { userId: "bob", role: "member" };
+const OWNER = { userId: "bob" };
+
 // Every `once` action of the product. Each database runs all of them through the contract.
 export const onceActions: ReadonlyArray<OnceCase<Services>> = [
   {
     ready: tenants.createTenant,
-    call: signedIn,
+    call: (user) => Effect.succeed(callBy(user, null)),
     input: { name: "One" },
     other: { name: "Two" },
     effects: countTenants,
+    refused: {},
   },
   {
     ready: members.addMember,
     call: owner,
-    input: { userId: "bob", role: "member" },
+    input: MEMBER,
     other: { userId: "cleo", role: "admin" },
     effects: countMembers,
+    refused: refusedToAdd(MEMBER),
   },
   {
     ready: members.addOwner,
     call: owner,
-    input: { userId: "bob" },
+    input: OWNER,
     other: { userId: "cleo" },
     effects: countMembers,
+    refused: refusedToAdd(OWNER),
   },
 ];

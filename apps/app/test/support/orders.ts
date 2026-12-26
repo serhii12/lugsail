@@ -14,7 +14,7 @@ type Item = typeof Item.Type;
 export const Order = Schema.Struct({
   id: PublicId,
   ...Item.fields,
-  // Made with the order and never changed, so each try to charge it is the same request.
+  // Made with the order and never changed, so two tries at once are one charge.
   chargeKey: Schema.String,
   // Null until the payment service answered.
   chargeId: Schema.NullOr(Schema.String),
@@ -29,7 +29,7 @@ const actions = {
     allowed: "anyone",
     once: true,
     input: Item,
-    output: Schema.Struct({ id: PublicId, ...Item.fields }),
+    output: Schema.Struct({ id: PublicId, ...Item.fields, receipt: Schema.String }),
     refuses: ["idempotency-key-reused"],
   }),
 };
@@ -40,31 +40,52 @@ export interface OrderStoreContract {
     key: string,
     item: Item,
   ) => Effect.Effect<Order, Refused<"idempotency-key-reused">>;
+  // Notes that a charge is about to start. True for the first one only.
+  readonly startCharge: (id: PublicId) => Effect.Effect<boolean>;
   readonly saveCharge: (id: PublicId, chargeId: string) => Effect.Effect<void>;
   readonly count: Effect.Effect<number>;
 }
 
 export class OrderStore extends Context.Service<OrderStore, OrderStoreContract>()("OrderStore") {}
 
-export class Payments extends Context.Service<
-  Payments,
-  { readonly charge: (key: string, item: Item) => Effect.Effect<string> }
->()("Payments") {}
+export interface Paid extends Item {
+  readonly orderId: PublicId;
+}
+
+export interface PaymentsContract {
+  // Charges once for each key, for as long as the service keeps the key.
+  readonly charge: (key: string, paid: Paid) => Effect.Effect<string>;
+  // The charge of this order, or null. It must see a charge that was made just now. At Stripe, send the
+  // order ID as `transfer_group` and list the charges by it, because its search runs behind.
+  readonly find: (orderId: PublicId) => Effect.Effect<string | null>;
+}
+
+export class Payments extends Context.Service<Payments, PaymentsContract>()("Payments") {}
+
+const pay = Effect.fnUntraced(function* ({ id, item, quantity, chargeKey, chargeId }: Order) {
+  if (chargeId !== null) {
+    return chargeId;
+  }
+
+  const store = yield* OrderStore;
+  const payments = yield* Payments;
+
+  // An earlier try may have been paid, and the service may have forgotten its key by now.
+  const earlier = (yield* store.startCharge(id)) ? null : yield* payments.find(id);
+  const paid = earlier ?? (yield* payments.charge(chargeKey, { orderId: id, item, quantity }));
+
+  yield* store.saveCharge(id, paid);
+
+  return paid;
+});
 
 export const { placeOrder } = implement(actions, {
   placeOrder: ({ idempotencyKey }, input) =>
     Effect.gen(function* () {
       const store = yield* OrderStore;
-      const payments = yield* Payments;
       const order = yield* store.place(idempotencyKey, input);
 
-      if (order.chargeId === null) {
-        const { chargeKey, item, quantity } = order;
-
-        yield* store.saveCharge(order.id, yield* payments.charge(chargeKey, { item, quantity }));
-      }
-
-      return order;
+      return { ...order, receipt: yield* pay(order) };
     }),
 });
 
@@ -84,6 +105,7 @@ export const firstOrder = (
 
 export const memoryOrderStore = (): Layer.Layer<OrderStore> => {
   const orders = new Map<string, Order>();
+  const started = new Set<PublicId>();
 
   return Layer.succeed(OrderStore)({
     place: (key, item) =>
@@ -95,6 +117,14 @@ export const memoryOrderStore = (): Layer.Layer<OrderStore> => {
         return firstOrder(
           order.item === item.item && order.quantity === item.quantity ? order : undefined,
         );
+      }),
+    startCharge: (id) =>
+      Effect.sync(() => {
+        const isFirst = !started.has(id);
+
+        started.add(id);
+
+        return isFirst;
       }),
     saveCharge: (id, chargeId) =>
       Effect.sync(() => {
