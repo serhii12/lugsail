@@ -85,6 +85,12 @@ export default defineConfig(({ mode }) => {
   const settings = MODES[target];
   const database = databaseFor(target);
 
+  // The browser tests all come from one IP, and the counts stay when they run again.
+  const perMinute = (limit: number) => ({
+    limit: target === "e2e" ? limit * 10 : limit,
+    period: 60 as const,
+  });
+
   return {
     worker: {
       ...database.worker,
@@ -121,11 +127,11 @@ export default defineConfig(({ mode }) => {
         // One database per mode. An e2e or dev Worker never shares sessions with production.
         DB: database.binding,
         // Edge rate limits, counted by Cloudflare across every instance.
-        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: { limit: 120, period: 60 } }),
+        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: perMinute(120) }),
         // Per IP, before any auth check: invalid tokens and random cookies count too.
-        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: { limit: 600, period: 60 } }),
+        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: perMinute(600) }),
         // Per IP on /auth/*: each login start writes a row.
-        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: { limit: 20, period: 60 } }),
+        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: perMinute(20) }),
       },
     },
   };

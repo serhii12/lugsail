@@ -29,8 +29,10 @@ export const cloudflareTracingContract = (traced: () => Traced) =>
       const statements = spans.filter(({ attributes }) => "db.query.text" in attributes);
       const call = spans.find(({ attributes }) => attributes["server.address"] === "other.test");
 
+      // The claim and the answer of the key, and what the probe asks.
+      expect(statements.length).toBeGreaterThanOrEqual(3);
       expect(statements.map(({ id }) => pathOf(spans, id).slice(-2))).toEqual(
-        Array.from({ length: 3 }, () => [ACTION, "POST"]),
+        statements.map(() => [ACTION, "POST"]),
       );
       expect(pathOf(spans, call?.id ?? null)).toEqual(["fetch", ACTION, "POST"]);
       expect(log).toMatch(new RegExp(`\\btrace_id\\W+${browserTrace}`, "u"));

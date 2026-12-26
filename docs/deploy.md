@@ -97,9 +97,9 @@ Register a web app with a client secret at any OpenID Connect provider:
 
 In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
 
-### A check against bots (optional)
+### A check against bots
 
-It stands in front of public actions that cost money (`costs: true`). It stops scripts, so it also stops an agent with no account.
+You need it only when a public action costs money (`costs: true`), and then `deploy:check` refuses a release without it. It stops scripts, so it also stops an agent with no account.
 
 1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`, and add the secret key as `TURNSTILE_SECRET_KEY` in step 5.
@@ -210,7 +210,14 @@ The next push to `main` checks, migrates and deploys. To stop deploys, set it to
 
 ## 8. Watch the deploy
 
-The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`. To ask by hand:
+The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
+
+`HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. The log line of the request does:
+
+- `database`: `schema-behind` when the newest migration of this release did not run on the database that the app uses, `unsafe-role` when its role can do too much, `unreachable` when there is no answer within 3 seconds.
+- `settings`: the name of each setting that is empty or wrong. `APP_ORIGIN` must be an `https` origin with nothing after it.
+
+To ask by hand:
 
 ```sh
 vp run @lugsail/app#deploy:verify <commit>

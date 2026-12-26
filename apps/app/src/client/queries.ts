@@ -13,4 +13,6 @@ export const meQuery = (api: Api) =>
     queryKey: queryKeys.me,
     queryFn: () => call(api.v1.me.$get()),
     staleTime: 60_000,
+    // The signed-in layout does this itself.
+    refetchOnWindowFocus: false,
   });

@@ -19,5 +19,5 @@ export const liveServices: DatabaseAdapter<Pick<Hyperdrive, "connectionString">>
     postgresMemberStore,
     postgresTenantStore,
     ordersLayer(null).pipe(Layer.provide(postgresOrderStore)),
-    postgresProbe,
+    postgresProbe(NEWEST_MIGRATION),
   ).pipe(Layer.provide(postgresClient(env.DB.connectionString)), Layer.orDie);

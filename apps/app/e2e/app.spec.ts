@@ -113,6 +113,7 @@ test("signs out, and a copy of the old cookie stops working", async ({
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL("/signin");
 
+  expect((await context.cookies()).map(({ name }) => name)).not.toContain(SESSION);
   expect((await replay.get("/api/v1/me")).status()).toBe(401);
   await replay.dispose();
 });

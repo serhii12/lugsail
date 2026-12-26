@@ -33,6 +33,11 @@
     "tryAgain": "Réessayer",
     "reference": "Référence : {id}"
   },
+  "userChanged": {
+    "title": "Une autre personne s’est connectée",
+    "explain": "Cette page a été ouverte pour la personne connectée auparavant. Rechargez-la pour continuer avec le compte de la personne actuellement connectée.",
+    "reload": "Recharger la page"
+  },
   "problem": {
     "unknown": "Cela n’a pas fonctionné. Veuillez réessayer.",
     "unauthenticated": "Connectez-vous pour continuer.",

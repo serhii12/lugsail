@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { liveServices } from "../../database/postgres/composition.ts";
+import { withConnection } from "../../database/postgres/connect.ts";
 import { roleProblems } from "../../database/postgres/deploy-checks.ts";
+import { dropDatabase } from "../../database/postgres/local-databases.ts";
+import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
+import { newestMigration } from "../../database/postgres/migrations.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { SESSION } from "../support/cookies.ts";
+import { startFrozenPostgres } from "../support/postgres-frozen.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
@@ -92,8 +97,51 @@ describe("readiness", () => {
     expect((await get(database.app, "/api/health/ready")).status).toBe(200);
   });
 
-  it("is ready as another role that has no such right", async () => {
-    expect((await get(urlAs(plain, "test"), "/api/health/ready")).status).toBe(200);
+  it("is ready as another role that has no such right, once it may read the migrations", async () => {
+    const before = await get(urlAs(plain, "test"), READY);
+
+    await asSuperuser(database.superuser, [`GRANT SELECT ON schema_migrations TO ${plain}`]);
+
+    const after = await get(urlAs(plain, "test"), READY);
+
+    await asSuperuser(database.superuser, [`REVOKE SELECT ON schema_migrations FROM ${plain}`]);
+    expect(JSON.parse(before.log)).toMatchObject({ database: "schema-behind", status: 503 });
+    expect(after.status).toBe(200);
+  });
+
+  it("is ready when the database is ahead, so that an older release can come back", async () => {
+    await asSuperuser(database.superuser, [
+      "INSERT INTO schema_migrations (name, checksum) VALUES ('9999_next.sql', '')",
+    ]);
+
+    expect((await get(database.app, READY)).status).toBe(200);
+  });
+
+  it("is not ready on a database that is behind", async () => {
+    const rename = (from: string, to: string) =>
+      asSuperuser(database.superuser, [
+        `UPDATE schema_migrations SET name = '${to}' WHERE name = '${from}'`,
+      ]);
+
+    await rename(newestMigration(), "0000_other.sql");
+
+    const answer = await get(database.app, READY);
+
+    await rename("0000_other.sql", newestMigration());
+
+    expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind" });
+  });
+
+  it("is not ready on an empty database", async () => {
+    const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
+
+    await withConnection(ownerUrl("postgres"), (sql) => sql`CREATE DATABASE ${sql(name)}`);
+
+    const answer = await get(appUrl(name), READY);
+
+    await dropDatabase(name);
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind", status: 503 });
   });
 
   it.each(UNSAFE)("is not ready as %s", async (_name, url) => {
@@ -193,6 +241,26 @@ describe("readiness", () => {
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
   });
 });
+
+// The start message of a connection names its user, and the first query of the check reads pg_roles.
+it.each([
+  ["to a new connection", APP_ROLE],
+  ["to a query", "pg_roles"],
+])(
+  "is not ready, and says so in time, when the database does not answer %s",
+  async (_name, at) => {
+    const frozen = await startFrozenPostgres(database.app, at);
+    const started = Date.now();
+    const answer = await get(frozen.url, READY);
+    const took = Date.now() - started;
+
+    frozen.stop();
+    expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
+    expect(took).toBeLessThan(4_500);
+  },
+  20_000,
+);
 
 describe("a database failure", () => {
   it("is a plain 500, and the log has the SQLSTATE but no SQL and no password", async () => {

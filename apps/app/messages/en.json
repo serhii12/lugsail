@@ -33,6 +33,11 @@
     "tryAgain": "Try again",
     "reference": "Reference: {id}"
   },
+  "userChanged": {
+    "title": "Someone else signed in",
+    "explain": "This page was open for the person who was signed in before. Reload it to continue as the person who is signed in now.",
+    "reload": "Reload the page"
+  },
   "problem": {
     "unknown": "That did not work. Please try again.",
     "unauthenticated": "Sign in to continue.",

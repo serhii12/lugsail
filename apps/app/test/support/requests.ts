@@ -8,18 +8,22 @@ import { APP_ORIGIN, signToken, type testApp, testEnv } from "./server.ts";
 export interface Sent {
   readonly method?: string;
   readonly json?: object;
+  readonly form?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly env?: Partial<Env>;
 }
 
 export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["idp"]) => {
-  const send = async (path: string, { method = "GET", json, headers = {}, env = {} }: Sent = {}) =>
+  const send = async (
+    path: string,
+    { method = "GET", json, form, headers = {}, env = {} }: Sent = {},
+  ) =>
     app.request(
       new URL(path, APP_ORIGIN).href,
       {
         method,
         headers: { ...(json && { "content-type": "application/json" }), ...headers },
-        body: json === undefined ? null : JSON.stringify(json),
+        body: json === undefined ? (form ?? null) : JSON.stringify(json),
       },
       { ...testEnv(), ...env },
     );

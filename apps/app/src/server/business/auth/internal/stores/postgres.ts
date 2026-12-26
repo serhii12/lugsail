@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
 import {
+  type BrowserHashes,
   LoginAttempt,
   SessionRecord,
   SessionStore,
@@ -39,15 +40,23 @@ const loginAttempts = (
     ),
 });
 
+const removeAll = (sql: SqlClient, { sessionHash, idHashes }: BrowserHashes) =>
+  sql`DELETE FROM sessions
+      WHERE id_hash = ${sessionHash} OR ${sql.in("browser_hash", idHashes)}`;
+
 const sessions = (
   sql: SqlClient,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
-  insert: (session, replacesIdHash) =>
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "removeAll" | "removeUnused"> => ({
+  insert: (session, browser) =>
     oneStep(sql, [
-      sql`DELETE FROM sessions WHERE id_hash = ${replacesIdHash}`,
-      sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+      removeAll(sql, browser),
+      // The DELETE does not see a sign-in that is not committed yet. The unique index does.
+      sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, browser_hash)
           VALUES (${session.idHash}, ${session.userId}, ${timestamp(session.createdAt)},
-                  ${timestamp(session.lastSeenAt)})`,
+                  ${timestamp(session.lastSeenAt)}, ${browser.idHashes[0] ?? null})
+          ON CONFLICT (browser_hash) DO UPDATE
+          SET id_hash = excluded.id_hash, user_id = excluded.user_id,
+              created_at = excluded.created_at, last_seen_at = excluded.last_seen_at`,
     ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.insert")),
 
   find: (idHash) =>
@@ -65,15 +74,22 @@ const sessions = (
 
   touch: (idHash, lastSeenAt) =>
     oneStep(sql, [
-      sql`UPDATE sessions SET last_seen_at = ${timestamp(lastSeenAt)} WHERE id_hash = ${idHash}`,
+      sql`UPDATE sessions SET last_seen_at = ${timestamp(lastSeenAt)}
+          WHERE id_hash = ${idHash} AND last_seen_at < ${timestamp(lastSeenAt)}`,
     ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.touch")),
 
-  remove: (idHash) =>
-    oneStep(sql, [sql`DELETE FROM sessions WHERE id_hash = ${idHash}`]).pipe(
+  removeAll: (browser) =>
+    oneStep(sql, [removeAll(sql, browser)]).pipe(
       Effect.asVoid,
       Effect.orDie,
-      Effect.withSpan("postgres.sessions.remove"),
+      Effect.withSpan("postgres.sessions.remove_all"),
     ),
+
+  removeUnused: (idHash, lastSeenAt) =>
+    oneStep(sql, [
+      sql`DELETE FROM sessions
+          WHERE id_hash = ${idHash} AND last_seen_at <= ${timestamp(lastSeenAt)}`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.remove_unused")),
 });
 
 export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(

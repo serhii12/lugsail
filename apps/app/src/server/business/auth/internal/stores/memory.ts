@@ -1,10 +1,25 @@
 import { Effect, Layer, Option } from "effect";
 
-import { type LoginAttempt, type SessionRecord, SessionStore } from "../../auth.ts";
+import {
+  type BrowserHashes,
+  type LoginAttempt,
+  type SessionRecord,
+  SessionStore,
+} from "../../auth.ts";
 
 export const memorySessionStore = (): Layer.Layer<SessionStore> => {
   const attempts = new Map<string, LoginAttempt>();
   const sessions = new Map<string, SessionRecord>();
+  const sessionOf = new Map<string, string>();
+
+  const removeAll = ({ sessionHash, idHashes }: BrowserHashes): void => {
+    sessions.delete(sessionHash ?? "");
+
+    for (const hash of idHashes) {
+      sessions.delete(sessionOf.get(hash) ?? "");
+      sessionOf.delete(hash);
+    }
+  };
 
   return Layer.succeed(SessionStore)({
     saveAttempt: (attempt, now) =>
@@ -31,10 +46,14 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
         return attempt;
       }),
 
-    insert: (session, replacesIdHash) =>
+    insert: (session, browser) =>
       Effect.sync(() => {
-        sessions.delete(replacesIdHash ?? "");
+        removeAll(browser);
         sessions.set(session.idHash, session);
+
+        for (const hash of browser.idHashes.slice(0, 1)) {
+          sessionOf.set(hash, session.idHash);
+        }
       }),
 
     find: (idHash) => Effect.sync(() => Option.fromNullishOr(sessions.get(idHash))),
@@ -43,11 +62,20 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
       Effect.sync(() => {
         const session = sessions.get(idHash);
 
-        if (session !== undefined) {
+        if (session !== undefined && session.lastSeenAt < lastSeenAt) {
           sessions.set(idHash, { ...session, lastSeenAt });
         }
       }),
 
-    remove: (idHash) => Effect.sync(() => void sessions.delete(idHash)),
+    removeAll: (browser) => Effect.sync(() => removeAll(browser)),
+
+    removeUnused: (idHash, lastSeenAt) =>
+      Effect.sync(() => {
+        const session = sessions.get(idHash);
+
+        if (session !== undefined && session.lastSeenAt <= lastSeenAt) {
+          sessions.delete(idHash);
+        }
+      }),
   });
 };
