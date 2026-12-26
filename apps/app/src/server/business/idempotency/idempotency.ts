@@ -26,7 +26,7 @@ export type Claim =
   | { readonly state: "mismatch" };
 
 // A saved answer is given again for as long as it is kept, and nothing runs. Of two requests at
-// once, one runs. A run may repeat in two cases: it failed, or it outlived its claim. So a change
+// once, one runs. A run may repeat in two cases: it failed or took too long, or it outlived its claim. So a change
 // that must never happen twice also needs a guard of its own, such as a unique key.
 export interface IdempotencyContract {
   // Claims the key for this user. Removes keys older than the TTL in the same step.

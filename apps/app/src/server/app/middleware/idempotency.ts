@@ -4,14 +4,15 @@
 // key and the same request gets the saved response and runs nothing. A retry while the
 // first request still runs gets 409. The same key with a different request gets 422.
 // Only a success (2xx) is saved. Any other answer frees the key, so a retry runs again.
-// A request that never answers holds the key for 30 seconds. Then a retry can take it over, and
-// the request may run twice.
+// An answer after the request deadline is not saved either. A Worker that dies holds the key for
+// 30 seconds. In both cases a retry may run the request twice.
 import { Effect } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 
 import type { UserId } from "../../business/auth/auth.ts";
 import { IdempotencyStore, type SavedResponse } from "../../business/idempotency/idempotency.ts";
 import { sha256Hex } from "../../foundation/crypto.ts";
+import { DeadlineExceeded, endsInTime } from "../deadline.ts";
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
 import { runEffect, runLastStep, UntrustedFailure } from "../run-effect.ts";
@@ -107,12 +108,12 @@ export const idempotent: MiddlewareHandler<AppEnv> = async (c, next) => {
 
   c.set("holdsKey", true);
 
-  await next();
+  const inTime = await endsInTime(c, next);
 
   // Hono turns a thrown error into the onError response and sets c.error.
-  const succeeded = c.error === undefined && c.res.ok;
+  const succeeded = inTime && c.error === undefined && c.res.ok;
 
-  return runLastStep(
+  await runLastStep(
     c,
     IdempotencyStore.use((store) =>
       succeeded
@@ -122,4 +123,10 @@ export const idempotent: MiddlewareHandler<AppEnv> = async (c, next) => {
         : store.release(userId, key, claim.claimId),
     ),
   );
+
+  if (!inTime) {
+    throw new DeadlineExceeded();
+  }
+
+  return undefined;
 };

@@ -316,14 +316,14 @@ describe("a key at the request deadline, with a store that takes time", () => {
     expect(calls.count).toBe(2);
   });
 
-  it.each([14_995, 15_500])("keeps an answer that is ready at %i ms", async (at) => {
+  it("keeps an answer that is ready just before the deadline", async () => {
     const { calls, pending, retry } = await start(async () => {
-      await sleep(at - Date.now());
+      await sleep(14_995 - Date.now());
 
       return Response.json({ call: 1 }, { status: 201 });
     });
 
-    await vi.advanceTimersByTimeAsync(at + 100 - Date.now());
+    await vi.advanceTimersByTimeAsync(15_100 - Date.now());
     expect((await pending).status).toBe(201);
 
     vi.setSystemTime(31_000);
@@ -335,20 +335,51 @@ describe("a key at the request deadline, with a store that takes time", () => {
     expect(calls.count).toBe(1);
   });
 
-  it("stays claimed when the handler hangs, and the request ends at 18 seconds", async () => {
-    const { calls, pending, retry } = await start(() => new Promise(() => {}));
-    const answered = vi.fn<() => void>();
+  it("starts no handler when the claim took until the deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
 
-    void pending.then(answered);
-    await vi.advanceTimersByTimeAsync(17_900 - Date.now());
-    expect(answered).not.toHaveBeenCalled();
+    const store = Layer.effect(IdempotencyStore)(
+      IdempotencyStore.use((inner) =>
+        Effect.succeed<IdempotencyContract>({
+          ...inner,
+          claim: (...claim) =>
+            Effect.tap(inner.claim(...claim), () => Effect.sync(() => vi.setSystemTime(15_000))),
+        }),
+      ),
+    ).pipe(Layer.provide(memoryIdempotencyStore()));
 
-    await vi.advanceTimersByTimeAsync(100);
-    expect((await pending).status).toBe(500);
-    expect((await retry()).status).toBe(409);
+    const { calls, send } = setup(() => Response.json({}), store);
 
-    vi.setSystemTime(30_100);
-    expect(await (await retry()).json()).toEqual({ call: 2 });
-    expect(calls.count).toBe(2);
+    expect((await send(KEY)).status).toBe(500);
+    expect(calls.count).toBe(0);
   });
+
+  it.each([
+    ["answers at 16 seconds", () => sleep(16_000 - Date.now())],
+    ["never answers", () => new Promise<void>(() => {})],
+  ])(
+    "is free again after a handler that %s, and its caller waits no longer",
+    async (_name, wait) => {
+      const { calls, pending, retry } = await start(async () => {
+        await wait();
+
+        return Response.json({ call: 1 }, { status: 201 });
+      });
+
+      const answered = vi.fn<() => void>();
+
+      void pending.then(answered);
+      await vi.advanceTimersByTimeAsync(14_999 - Date.now());
+      expect(answered).not.toHaveBeenCalled();
+
+      // The deadline, and the 15 ms that the store takes to free the key.
+      await vi.advanceTimersByTimeAsync(20);
+      expect(answered).toHaveBeenCalledOnce();
+      expect((await pending).status).toBe(500);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await (await retry()).json()).toEqual({ call: 2 });
+      expect(calls.count).toBe(2);
+    },
+  );
 });
