@@ -58,17 +58,44 @@ jobs:
         run: docker compose up -d --wait
       # end
 
-      # Types, format, lint, tsc, Effect diagnostics, React Doctor, tests, migration rules
-      # and knip.
-      - name: Check
-        run: pnpm exec vp run check
+      # Types, format, lint, tsc, Effect diagnostics, React Doctor, migration rules and knip.
+      - name: Static checks
+        run: |
+          pnpm exec vp run -r types
+          pnpm exec vp check
+          pnpm exec vp run -r typecheck
+          pnpm exec vp run -r effect
+          pnpm exec vp run -r doctor
+          pnpm exec knip
+          node apps/app/scripts/messages.ts --check
+          node apps/app/scripts/check-migrations.ts
+
+      # Pull requests targeting a non-main branch run only the tests affected by the diff.
+      # Pull requests targeting main and pushes to main always run the full test suite.
+      - name: Tests (affected)
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        working-directory: apps/app
+        run: pnpm exec vp test run --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
+
+      - name: Tests (full)
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        run: pnpm exec vp run test
 
       # only: postgres
       # Some hosts still run 15, so no SQL here may need a newer version.
-      - name: Tests on Postgres 15
-        run: docker compose up -d --wait && pnpm exec vp run test
+      - name: Start Postgres 15
+        run: docker compose up -d --wait
         env:
           POSTGRES_VERSION: "15"
+
+      - name: Tests on Postgres 15 (affected)
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        working-directory: apps/app
+        run: pnpm exec vp test run --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
+
+      - name: Tests on Postgres 15 (full)
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        run: pnpm exec vp run test
       # end
 
       - name: Scan for committed secrets
