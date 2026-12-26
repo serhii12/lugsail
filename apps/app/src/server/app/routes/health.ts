@@ -25,30 +25,42 @@ const askDatabase = DatabaseProbe.use((probe) => probe.check).pipe(
   Effect.catchDefect(() => Effect.succeed("unreachable" as const)),
 );
 
-const askSometimes = () => {
-  let last: { readonly state: Effect.Success<typeof askDatabase>; readonly until: number } | null =
-    null;
+type State = Effect.Success<typeof askDatabase>;
 
-  return Effect.gen(function* () {
+// How often a call looks whether the probe of another one has answered.
+const LOOK_MS = 50;
+
+const askSometimes = () => {
+  let last: { readonly state: State; readonly until: number } | null = null;
+  let probeEnds = 0;
+
+  const ask: typeof askDatabase = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
 
     if (last !== null && now < last.until) {
       return last.state;
     }
 
-    // Until this probe ends, the others get the last answer. They never wait for it, because Workers
-    // can drop it together with its request.
-    if (last !== null) {
-      last = { ...last, until: now + PROBE_MS };
+    // Each call waits on a timer of its own and never on the probe of another one. Workers can drop
+    // that probe together with its request, and then the next call takes over at `probeEnds`.
+    if (now < probeEnds) {
+      yield* Effect.sleep(LOOK_MS);
+
+      return yield* ask;
     }
+
+    probeEnds = now + PROBE_MS;
 
     const state = yield* askDatabase;
     const answered = yield* Clock.currentTimeMillis;
 
     last = { state, until: answered + (state === "ready" ? READY_MS : NOT_READY_MS) };
+    probeEnds = 0;
 
     return state;
   });
+
+  return ask;
 };
 
 // Public, so an answer never says what is wrong. The log and the trace do.

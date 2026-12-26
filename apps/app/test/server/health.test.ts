@@ -70,20 +70,61 @@ it("sees a second after a failed check that the release is ready again", async (
   expect(await ask()).toBe(200);
 });
 
-it("gives the last answer while one slow probe runs, and probes again if that one is lost", async () => {
-  const { ask, probes } = setup((probe) =>
-    probe === 2 ? new Promise(() => {}) : Promise.resolve("ready"),
+it("asks the database once for ten checks at the same moment on a new instance", async () => {
+  const answer = Promise.withResolvers<State>();
+  const { ask, probes } = setup(() => answer.promise);
+  const asked = Promise.all(Array.from({ length: 10 }, ask));
+
+  await vi.advanceTimersByTimeAsync(200);
+  answer.resolve("ready");
+  await vi.advanceTimersByTimeAsync(200);
+
+  expect(new Set(await asked)).toEqual(new Set([200]));
+  expect(probes()).toBe(1);
+});
+
+// What Workers may do when a caller goes away: nothing of its request ever runs again.
+const askAndGoAway = async (ask: () => Promise<number>) => {
+  void ask();
+  await vi.advanceTimersByTimeAsync(10);
+
+  const now = Date.now();
+
+  // It also sets the clock back.
+  vi.clearAllTimers();
+  vi.setSystemTime(now);
+};
+
+it("is not ready past five seconds on a database that hangs, whoever goes away", async () => {
+  const { ask } = setup((probe) =>
+    probe === 1 ? Promise.resolve("ready") : new Promise(() => {}),
   );
 
-  await ask();
+  expect(await ask()).toBe(200);
+
   vi.setSystemTime(5_000);
+  await askAndGoAway(ask);
+  vi.setSystemTime(7_900);
+  await askAndGoAway(ask);
+  vi.setSystemTime(10_800);
+  await askAndGoAway(ask);
 
-  void ask();
-  await vi.waitFor(() => expect(probes()).toBe(2));
-  expect([await ask(), await ask()]).toEqual([200, 200]);
+  const last = ask();
+
+  await vi.advanceTimersByTimeAsync(7_000);
+  expect(await last).toBe(503);
+});
+
+it("probes again when the first one is lost with its request", async () => {
+  const { ask, probes } = setup((probe) =>
+    probe === 1 ? new Promise(() => {}) : Promise.resolve("ready"),
+  );
+
+  await askAndGoAway(ask);
+
+  const next = ask();
+
+  await vi.advanceTimersByTimeAsync(3_100);
+  expect(await next).toBe(200);
   expect(probes()).toBe(2);
-
-  vi.setSystemTime(8_000);
-  await ask();
-  expect(probes()).toBe(3);
 });
