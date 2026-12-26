@@ -1,32 +1,20 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 
-import { byMigrationOrder, orderProblems } from "../migration-order.ts";
+import { type MigrationFile, migrationsOf } from "../migration-files.ts";
+import { runProblems } from "../migration-order.ts";
 import { transactionProblems } from "../transaction-rules.ts";
 import { withConnection } from "./connect.ts";
 
 // Every migration grants to this role.
 export const APP_ROLE = "lugsail_app";
 
-const MIGRATIONS_DIR = join(import.meta.dirname, "../../migrations/postgres");
-
 // Any fixed number. Every migration run takes the same lock.
 const MIGRATION_LOCK = 7_301_514;
 
-export interface MigrationFile {
-  readonly name: string;
-  readonly sql: string;
-}
-
-export const migrationFiles = (): ReadonlyArray<MigrationFile> =>
-  readdirSync(MIGRATIONS_DIR)
-    .filter((name) => name.endsWith(".sql"))
-    .toSorted(byMigrationOrder)
-    .map((name) => ({ name, sql: readFileSync(join(MIGRATIONS_DIR, name), "utf8") }));
+export const migrationFiles = (): ReadonlyArray<MigrationFile> => migrationsOf("postgres");
 
 export const newestMigration = (): string => migrationFiles().at(-1)?.name ?? "";
 
@@ -90,22 +78,15 @@ const problemsOf = (
 ): ReadonlyArray<string> => {
   const checksums = new Map(files.map(({ name, sql }) => [name, checksumOf(sql)]));
 
-  const history = [...applied].flatMap(([name, checksum]) => {
-    if (!checksums.has(name)) {
-      return [`${name} was applied, but the file is gone. Put it back.`];
-    }
-
-    return checksums.get(name) === checksum
-      ? []
-      : [`${name} changed after it was applied. Undo the edit, and put the change in a new file.`];
-  });
+  const changed = [...applied].flatMap(([name, checksum]) =>
+    checksums.has(name) && checksums.get(name) !== checksum
+      ? [`${name} changed after it was applied. Undo the edit, and put the change in a new file.`]
+      : [],
+  );
 
   return [
-    ...history,
-    ...orderProblems(
-      [...applied.keys()],
-      pending.map(({ name }) => name),
-    ),
+    ...changed,
+    ...runProblems([...applied.keys()], [...checksums.keys()]),
     ...pending.flatMap(({ name, sql }) =>
       transactionProblems(sql).map((problem) => `${name}: ${problem}`),
     ),

@@ -5,7 +5,8 @@ export interface SqlStatement {
   readonly text: string;
   // Comments, string contents and quoted names blanked, for checks that search for keywords.
   readonly code: string;
-  readonly comments: ReadonlyArray<string>;
+  // The line comment on the line directly above, when that line holds nothing else.
+  readonly above: string;
 }
 
 // Line comment, block comment, dollar-quoted body, string, quoted name. A dollar inside a name
@@ -36,17 +37,21 @@ const isInsideBody = (code: string): boolean => {
   return body !== undefined && body.split(/\bend\b/iu).length <= body.split(/\bcase\b/iu).length;
 };
 
+const isDirectlyAbove = (sql: string, start: number, end: number): boolean =>
+  sql.startsWith("--", start) &&
+  /(?:^|\n)[ \t]*$/u.test(sql.slice(0, start)) &&
+  /^\r?\n[ \t]*\S/u.test(sql.slice(end));
+
 export const statementsOf = (sql: string): ReadonlyArray<SqlStatement> => {
   const statements: SqlStatement[] = [];
-  let [start, position, code] = [0, 0, ""];
-  let comments: string[] = [];
+  let [start, position, code, above] = [0, 0, "", ""];
 
   const finish = (end: number) => {
     if (code.trim() !== "") {
-      statements.push({ text: sql.slice(start, end).trim(), code: code.trim(), comments });
+      statements.push({ text: sql.slice(start, end).trim(), code: code.trim(), above });
     }
 
-    [start, code, comments] = [end + 1, "", []];
+    [start, code, above] = [end + 1, "", ""];
   };
 
   for (const { 0: token, index } of sql.matchAll(TOKEN)) {
@@ -56,11 +61,12 @@ export const statementsOf = (sql: string): ReadonlyArray<SqlStatement> => {
     if (token === ";" && !isInsideBody(code)) {
       finish(index);
     } else {
-      code += codeFor(token);
-
-      if (/^(?:--|\/\*)/u.test(token)) {
-        comments.push(token);
+      // Each comment before the first word replaces the one before it, so only the last can stay.
+      if (code.trim() === "") {
+        above = isDirectlyAbove(sql, index, position) ? token : "";
       }
+
+      code += codeFor(token);
     }
   }
 

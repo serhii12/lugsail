@@ -1,39 +1,35 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { listMigrations, MIGRATIONS } from "../database/migration-files.ts";
 import { transactionProblems } from "../database/transaction-rules.ts";
-import { migrationPaths } from "./migration-files.ts";
 import { compareWithBase } from "./migration-history.ts";
-import { destructiveStatements, nameProblems, strictStatements } from "./migration-rules.ts";
-
-const FOLDER = join(import.meta.dirname, "../migrations");
-const REASON = "put `-- allow: <reason>` above the statement";
-
-const files = migrationPaths(FOLDER);
+import { migrationProblems } from "./migration-rules.ts";
 
 const problemsIn = (path: string): ReadonlyArray<string> => {
-  const sql = readFileSync(join(FOLDER, path), "utf8");
+  const sql = readFileSync(join(MIGRATIONS, path), "utf8");
 
-  return [
-    ...nameProblems(path.slice(path.indexOf("/") + 1)),
-    ...transactionProblems(sql),
-    ...destructiveStatements(sql).map(
-      (statement) =>
-        `${statement}: migrations only add. Change or remove in a later release, after no code uses the old form, and ${REASON}.`,
-    ),
-    ...strictStatements(sql).map((problem) => `${problem} If it is safe, ${REASON}.`),
-  ].map((problem) => `${path}: ${problem}`);
+  return [...transactionProblems(sql), ...migrationProblems(sql)].map(
+    (problem) => `${path}: ${problem}`,
+  );
 };
 
-const { base, problems: history } = compareWithBase(FOLDER, process.env);
-const problems = [...files.flatMap(problemsIn), ...history];
+const { paths, problems: misplaced } = listMigrations(MIGRATIONS);
 
-if (files.length === 0 || problems.length > 0) {
-  console.error(files.length === 0 ? "No migrations found." : problems.join("\n"));
+// A misplaced entry can be a folder or a broken link, so nothing reads the files before that is right.
+const { base, problems } =
+  misplaced.length > 0
+    ? { base: null, problems: misplaced }
+    : compareWithBase(MIGRATIONS, paths, process.env);
+
+const all = misplaced.length > 0 ? misplaced : [...paths.flatMap(problemsIn), ...problems];
+
+if (paths.length === 0 || all.length > 0) {
+  console.error(all.length === 0 ? "No migrations found." : all.join("\n"));
   process.exitCode = 1;
 } else {
   console.log(
-    `${files.length} migration files only add, in one transaction. ${
+    `${paths.length} migration files are safe for the running release, in one transaction. ${
       base === null
         ? "Git has no base branch to compare them with."
         : `The ones of ${base.slice(0, 12)} are unchanged, and new ones come last.`

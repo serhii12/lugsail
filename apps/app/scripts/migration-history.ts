@@ -1,10 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { Option, Schema } from "effect";
 
 import { orderProblems } from "../database/migration-order.ts";
-import { migrationPaths } from "./migration-files.ts";
 
 type Hashes = ReadonlyMap<string, string>;
 
@@ -14,18 +13,44 @@ interface Comparison {
   readonly problems: ReadonlyArray<string>;
 }
 
-const git = (folder: string, ...args: ReadonlyArray<string>): Option.Option<string> => {
-  try {
-    return Option.some(execFileSync("git", args, { cwd: folder, encoding: "utf8", stdio: "pipe" }));
-  } catch {
-    return Option.none();
+class GitFailed extends Error {
+  override readonly name = "GitFailed";
+}
+
+const run = (folder: string, args: ReadonlyArray<string>) => {
+  const { status, stdout, stderr, error } = spawnSync("git", args, {
+    cwd: folder,
+    encoding: "utf8",
+  });
+
+  const failure = `"git ${args.join(" ")}" failed, so the older files were not compared. ${error?.message ?? stderr.trim()}`;
+
+  return { status, stdout, failure };
+};
+
+const git = (folder: string, ...args: ReadonlyArray<string>): string => {
+  const { status, stdout, failure } = run(folder, args);
+
+  if (status !== 0) {
+    throw new GitFailed(failure);
   }
+
+  return stdout;
+};
+
+// For a command that says "there is none" with status 1.
+const findCommit = (folder: string, ...args: ReadonlyArray<string>): Option.Option<string> => {
+  const { status, stdout, failure } = run(folder, args);
+
+  if (status !== 0 && status !== 1) {
+    throw new GitFailed(failure);
+  }
+
+  return status === 0 ? Option.some(stdout.trim()) : Option.none();
 };
 
 const commitOf = (folder: string, name: string): Option.Option<string> =>
-  Option.map(git(folder, "rev-parse", "--verify", "--quiet", `${name}^{commit}`), (id) =>
-    id.trim(),
-  );
+  findCommit(folder, "rev-parse", "--verify", "--quiet", `${name}^{commit}`);
 
 const decodePush = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ before: Schema.String })),
@@ -46,11 +71,9 @@ const namesOfBase = (env: NodeJS.ProcessEnv): ReadonlyArray<string> => {
 
 const NO_COMMIT = /^0+$/u;
 
-const hashesAt = (folder: string, commit: string): Hashes => {
-  const listing = Option.getOrElse(git(folder, "ls-tree", "-r", "-z", commit, "--", "."), () => "");
-
-  return new Map(
-    listing
+const hashesAt = (folder: string, commit: string): Hashes =>
+  new Map(
+    git(folder, "ls-tree", "-r", "-z", commit, "--", ".")
       .split("\0")
       .filter(Boolean)
       .map((line) => {
@@ -59,16 +82,10 @@ const hashesAt = (folder: string, commit: string): Hashes => {
         return [path, entry.split(" ")[2] ?? ""] as const;
       }),
   );
-};
 
 // Git's own hash, so that a checkout with other line ends counts as the same file.
-const hashesNow = (folder: string): Hashes =>
-  new Map(
-    migrationPaths(folder).map((path) => [
-      path,
-      Option.getOrElse(git(folder, "hash-object", "--", path), () => "").trim(),
-    ]),
-  );
+const hashesNow = (folder: string, paths: ReadonlyArray<string>): Hashes =>
+  new Map(paths.map((path) => [path, git(folder, "hash-object", "--", path).trim()]));
 
 const folderOf = (path: string): string => path.slice(0, path.indexOf("/") + 1);
 
@@ -99,10 +116,12 @@ const historyProblems = (base: Hashes, start: Hashes, now: Hashes): ReadonlyArra
   return [...kept, ...late];
 };
 
-// A file on the base branch may have run in production. So it stays as it is, and a new one comes last.
-export const compareWithBase = (folder: string, env: NodeJS.ProcessEnv): Comparison => {
-  const remotes = Option.getOrElse(git(folder, "remote"), () => "").split("\n");
-  const names = remotes.includes("origin") ? namesOfBase(env) : [];
+const compare = (
+  folder: string,
+  paths: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+): Comparison => {
+  const names = git(folder, "remote").split("\n").includes("origin") ? namesOfBase(env) : [];
   const [base] = names.flatMap((name) => Option.toArray(commitOf(folder, name)));
 
   if (base === undefined) {
@@ -118,10 +137,31 @@ export const compareWithBase = (folder: string, env: NodeJS.ProcessEnv): Compari
     };
   }
 
-  const start = Option.getOrElse(git(folder, "merge-base", base, "HEAD"), () => base).trim();
+  const start = Option.getOrElse(findCommit(folder, "merge-base", base, "HEAD"), () => base);
 
   return {
     base,
-    problems: historyProblems(hashesAt(folder, base), hashesAt(folder, start), hashesNow(folder)),
+    problems: historyProblems(
+      hashesAt(folder, base),
+      hashesAt(folder, start),
+      hashesNow(folder, paths),
+    ),
   };
+};
+
+// A file on the base branch may have run in production. So it stays as it is, and a new one comes last.
+export const compareWithBase = (
+  folder: string,
+  paths: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+): Comparison => {
+  try {
+    return compare(folder, paths, env);
+  } catch (error) {
+    if (error instanceof GitFailed) {
+      return { base: null, problems: [error.message] };
+    }
+
+    throw error;
+  }
 };

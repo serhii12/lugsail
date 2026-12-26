@@ -34,7 +34,7 @@ These rules apply to every change in this repository. Read them before you write
 
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
 2. Add a store change to every adapter, and cover it in `test/contracts`.
-3. Never edit or delete a migration that is on the base branch. A new file may only add, takes the next free number, and must not break the release that still runs during the deploy: no `NOT NULL` column without a default. `check:migrations` holds this. A constraint with `NOT VALID` still holds for new rows, so the running release must already fit it (review only).
+3. Never edit or delete a migration that is on the base branch. A new file takes the next free number, and must not break the release that still runs during the deploy. `check:migrations` accepts only what is on its list of safe statements, such as a new table, or a new column that may be null or has a constant default. For anything else that is safe, put `-- allow: <reason>` on the line directly above it: it covers that one statement, and only one that does one thing. A constraint with `NOT VALID` still holds for new rows, so the running release must already fit it (review only).
 4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
 5. Write the `audit_events` row in the same step as the change, and only when the change took effect. For an action with `once`, save its key in that row, so that a second run finds it. `test/contracts/tenants-api.ts` holds this for tenants and members.
 6. Let the database refuse a state that must not exist, with a constraint, a trigger or a missing right (review only).

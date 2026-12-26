@@ -53,10 +53,23 @@ describe("migrate", () => {
   });
 
   it("refuses a file that comes before one that ran already, and applies nothing", async () => {
-    const late = { name: "0001_z.sql", sql: "CREATE TABLE z (n int);" };
+    const late = { name: "0000_z.sql", sql: "CREATE TABLE z (n int);" };
 
-    await expect(migrate(url, [FIRST, late, SECOND])).rejects.toThrow(
-      "0001_z.sql comes before 0002_b.sql",
+    await expect(migrate(url, [late, FIRST, SECOND])).rejects.toThrow(
+      "0000_z.sql comes before 0002_b.sql",
+    );
+    expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname = 'z'`)).toBe(0);
+  });
+
+  it("refuses a number that is taken, by a file that ran already or by another new one", async () => {
+    const again = { name: "0002_z.sql", sql: "CREATE TABLE z (n int);" };
+    const twins = ["0003_c.sql", "0003_d.sql"].map((file) => ({ name: file, sql: again.sql }));
+
+    await expect(migrate(url, [FIRST, SECOND, again])).rejects.toThrow(
+      "0002_z.sql has the same number as 0002_b.sql",
+    );
+    await expect(migrate(url, [FIRST, SECOND, ...twins])).rejects.toThrow(
+      "0003_d.sql has the same number as 0003_c.sql",
     );
     expect(await count((sql) => sql`SELECT 1 FROM pg_class WHERE relname = 'z'`)).toBe(0);
   });

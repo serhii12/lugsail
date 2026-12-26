@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,8 +28,10 @@ const commit = (): string => {
   return git("rev-parse", "HEAD");
 };
 
-const problems = (env: NodeJS.ProcessEnv = {}): string =>
-  compareWithBase(folder(), env).problems.join("\n");
+const compare = (env: NodeJS.ProcessEnv = {}) =>
+  compareWithBase(folder(), globSync("*/*", { cwd: folder() }), env);
+
+const problems = (env?: NodeJS.ProcessEnv): string => compare(env).problems.join("\n");
 
 // `origin/main` has 0001 and 0003 for each database, and the branch starts there.
 beforeEach(() => {
@@ -64,6 +66,15 @@ it("refuses a new file that comes before one on the base branch", () => {
   commit();
 
   expect(problems()).toContain("one/0002_late.sql comes before 0003_more.sql");
+});
+
+it("refuses a number that is taken, on the base branch or by another new file", () => {
+  write("one/0003_again.sql");
+  write("two/0004_a.sql");
+  write("two/0004_b.sql");
+
+  expect(problems()).toContain("one/0003_again.sql has the same number as 0003_more.sql");
+  expect(problems()).toContain("two/0004_b.sql has the same number as 0004_a.sql");
 });
 
 it("refuses an edit and a removal of a file on the base branch", () => {
@@ -108,5 +119,17 @@ it("passes and says so with nothing to compare, but fails in CI when the base wa
   );
 
   git("remote", "remove", "origin");
-  expect(compareWithBase(folder(), {})).toEqual({ base: null, problems: [] });
+  expect(compare()).toEqual({ base: null, problems: [] });
+});
+
+it("fails when a Git command fails, because it then knows nothing about the files", () => {
+  const tree = git("rev-parse", "origin/main^{tree}");
+
+  write("one/0001_init.sql", "-- edited");
+  rmSync(join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2)));
+
+  expect(problems()).toContain("git ls-tree");
+
+  rmSync(join(repo, ".git"), { recursive: true });
+  expect(problems()).toContain("git remote");
 });
