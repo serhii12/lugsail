@@ -38,6 +38,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: check
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -52,9 +53,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -168,6 +172,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: browser
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -182,9 +187,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -264,6 +272,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template (${{ matrix.db }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -278,9 +287,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
