@@ -167,4 +167,30 @@ describe("rate limits", () => {
   it("limits sign-in starts per IP", async () => {
     expect((await request("/auth/login", {}, { AUTH_LIMITER: deny })).status).toBe(429);
   });
+
+  it.each([
+    ["one IPv6 network", "2001:db8:1:2::1", "2001:DB8:1:2:ffff::9", 429],
+    ["one IPv6 network with zeros left out", "2001:db8::1", "2001:db8:0:0:5:6:7:8", 429],
+    ["two IPv6 networks", "2001:db8:1:2::1", "2001:db8:1:3::1", 401],
+    ["two IPv4 addresses", "192.0.2.1", "192.0.2.2", 401],
+    ["two IPv4 addresses written as IPv6", "::ffff:192.0.2.1", "::ffff:192.0.2.2", 401],
+    ["one IPv4 address in both forms", "::ffff:192.0.2.1", "192.0.2.1", 429],
+  ])("counts %s together or apart: %s and %s", async (_name, first, second, status) => {
+    const seen = new Set<string>();
+
+    const oncePerKey: RateLimit = {
+      limit: ({ key }) => Promise.resolve({ success: seen.size < seen.add(key).size }),
+    };
+
+    const from = async (address: string) =>
+      (
+        await request(
+          "/api/v1/me",
+          { headers: { "cf-connecting-ip": address } },
+          { IP_LIMITER: oncePerKey },
+        )
+      ).status;
+
+    expect([await from(first), await from(second)]).toEqual([401, status]);
+  });
 });
