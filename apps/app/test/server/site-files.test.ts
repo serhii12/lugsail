@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { patternOf } from "../../scripts/app-addresses.ts";
+import { matcherOf, patternOf } from "../../scripts/app-addresses.ts";
 import { imageSize } from "../../scripts/image-size.ts";
 import { fileAt } from "../../scripts/site-dev.ts";
 
@@ -40,6 +40,19 @@ it.each([
   ["/(shop)/cart_/pay", "/cart/pay"],
 ])("finds the address of the route %s", (route, address) => {
   expect(patternOf(route)).toBe(address);
+});
+
+it.each([
+  ["/boards/:id", "/boards/7", true],
+  ["/boards/:id", "/boards/7/pins", false],
+  ["/docs/*", "/docs/a/b", true],
+  ["/v1.2/:id", "/v1.2/7", true],
+  ["/v1.2/:id", "/v1x2/7", false],
+  ["/a/*/b/*", "/a/1/b/2", true],
+  ["/a/*/b/*", "/a/1/b", false],
+  ["/a+b", "/aab", false],
+])("the pattern %s and the address %s: %s", (pattern, address, matches) => {
+  expect(matcherOf(pattern).test(address)).toBe(matches);
 });
 
 // The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built Worker.
