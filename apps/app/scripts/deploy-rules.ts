@@ -120,6 +120,13 @@ export const settingProblems = (settings: ProductionSettings): ReadonlyArray<str
 export const secretNames = (env: Bindings): ReadonlyArray<string> =>
   Object.entries(env).flatMap(([name, { type }]) => (type === "secret" ? [name] : []));
 
+// Only what the config declares, so an old secret of a setting that is off stays behind.
+export const secretValues = (
+  env: Bindings,
+  values: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(secretNames(env).map((name) => [name, values[name] ?? ""]));
+
 export const missingValues = (
   names: ReadonlyArray<string>,
   env: Readonly<Record<string, string | undefined>>,

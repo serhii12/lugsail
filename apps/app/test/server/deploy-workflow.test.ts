@@ -70,7 +70,12 @@ exit ${exitCode}
 
   const read = (file: string) => readFileSync(join(folder, file), "utf8").trim();
 
-  return { status, read, left: existsSync(join(folder, "secrets.json")) };
+  return {
+    status,
+    read,
+    uploaded: existsSync(join(folder, "uploaded")),
+    left: existsSync(join(folder, "secrets.json")),
+  };
 };
 
 describe("the deploy step", () => {
@@ -94,15 +99,23 @@ describe("the deploy step", () => {
       join(folder, "secrets.json"),
     ]);
     expect(JSON.parse(read("uploaded"))).toEqual(
-      Object.fromEntries(names.map((name) => [name, `value "of" $${name}`])),
+      Object.fromEntries(declared.map((name) => [name, `value "of" $${name}`])),
     );
   });
 
-  it.each([[[]], [["AUTH_CLIENT_SECRET"]]])("sends only the secrets that are set: %j", (given) => {
-    const { status, read } = runDeployStep(0, given);
+  it("leaves out an old secret of a setting that is off", () => {
+    const { read } = runDeployStep(0);
 
-    expect(status).toBe(0);
-    expect(Object.keys(JSON.parse(read("uploaded")))).toEqual(given);
+    expect(Object.keys(JSON.parse(read("uploaded")))).toEqual([...declared]);
+  });
+
+  it("deploys nothing when a secret has no value", () => {
+    const { status, uploaded } = runDeployStep(0, []);
+
+    expect({ failed: status !== 0, uploaded }).toEqual({
+      failed: declared.length > 0,
+      uploaded: declared.length === 0,
+    });
   });
 
   it.each([0, 3])("keeps the secrets file private and removes it, with exit code %i", (code) => {
