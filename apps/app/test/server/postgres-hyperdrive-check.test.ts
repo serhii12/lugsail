@@ -8,7 +8,7 @@ import { type CloudflareApi, startCloudflareApi } from "../support/postgres-hype
 const ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
 const ROLE = "lugsail_app";
 
-const PLAIN = "db.harbor.dev";
+const PLAIN = "db.harbor.example";
 const PLANETSCALE = "xxxxxxxxxx-useast1-1.horizon.psdb.cloud";
 const SUPABASE_POOLER = "aws-0-eu-central-1.pooler.supabase.com";
 

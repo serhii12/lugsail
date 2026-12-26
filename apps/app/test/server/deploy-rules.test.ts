@@ -14,9 +14,9 @@ const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 const text = (value: string) => ({ type: "text", value });
 
 const ENV = {
-  APP_ORIGIN: text("https://harbor.dev"),
-  AUTH_ISSUER: text("https://login.harbor.dev/"),
-  AUTH_JWKS_URL: text("https://login.harbor.dev/keys"),
+  APP_ORIGIN: text("https://harbor.example"),
+  AUTH_ISSUER: text("https://login.harbor.example/"),
+  AUTH_JWKS_URL: text("https://login.harbor.example/keys"),
   AUTH_AUDIENCE: text("harbor-api"),
   AUTH_CLIENT_ID: text("harbor"),
   AUTH_ID_TOKEN_ALG: text("RS256"),
@@ -25,7 +25,7 @@ const ENV = {
 
 const FINISHED = {
   name: "harbor",
-  domains: ["harbor.dev"],
+  domains: ["harbor.example"],
   entrypoint: "./src/server/index.ts",
   workersDev: false,
   previewUrls: false,
@@ -52,7 +52,7 @@ describe("the production settings", () => {
   it.each([
     ["an empty name", { ...FINISHED, name: " " }, "name"],
     ["no domain", { ...FINISHED, domains: [] }, "domains"],
-    ["a domain with a path", { ...FINISHED, domains: ["harbor.dev/app"] }, "domains"],
+    ["a domain with a path", { ...FINISHED, domains: ["harbor.example/app"] }, "domains"],
     ["a public workers.dev address", { ...FINISHED, workersDev: true }, "workersDev"],
     ["public preview addresses", { ...FINISHED, previewUrls: true }, "previewUrls"],
     [
@@ -65,11 +65,15 @@ describe("the production settings", () => {
       { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
       "entrypoint",
     ],
-    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.dev") }), "env.APP_ORIGIN"],
-    ["another origin", withEnv({ APP_ORIGIN: text("https://harbor.app") }), "env.APP_ORIGIN"],
-    ["a slash after it", withEnv({ APP_ORIGIN: text("https://harbor.dev/") }), "env.APP_ORIGIN"],
+    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.example") }), "env.APP_ORIGIN"],
+    ["another origin", withEnv({ APP_ORIGIN: text("https://other.example") }), "env.APP_ORIGIN"],
+    [
+      "a slash after it",
+      withEnv({ APP_ORIGIN: text("https://harbor.example/") }),
+      "env.APP_ORIGIN",
+    ],
     ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
-    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.dev/") }), "env.AUTH_ISSUER"],
+    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.example/") }), "env.AUTH_ISSUER"],
     ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
     [
       "a fake key address",
