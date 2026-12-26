@@ -118,4 +118,4 @@ The rules for changes are in `AGENTS.md`.
 
 ## License
 
-Apache-2.0. See `LICENSE`. `NOTICE` names the code that comes from other projects.
+Apache-2.0. See `LICENSE`. The lint rules in `tools/oxlint/anti-slop` come from other projects and keep their own MIT license files.

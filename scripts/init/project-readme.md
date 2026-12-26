@@ -63,4 +63,4 @@ The rules for changes are in `AGENTS.md`.
 
 ## License
 
-`LICENSE` and `NOTICE` came with the template. They cover the code that came from it.
+`LICENSE` came with the template. It covers the code that came from it.
