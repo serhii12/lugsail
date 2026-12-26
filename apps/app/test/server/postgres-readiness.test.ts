@@ -131,6 +131,20 @@ describe("readiness", () => {
     expect(problems.join()).toContain("switches to another role");
   });
 
+  // Neither role is unsafe, and no setting of a role shows it.
+  it("is not ready when the connection itself asks to act as another role", async () => {
+    await asSuperuser(database.superuser, [`GRANT lugsail_app TO ${plain}`]);
+
+    const url = new URL(urlAs(plain, "test"));
+
+    url.searchParams.set("options", "-c role=lugsail_app");
+
+    const answer = await get(url.href, READY);
+
+    await asSuperuser(database.superuser, [`REVOKE lugsail_app FROM ${plain}`]);
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unsafe-role", status: 503 });
+  });
+
   it("is not ready when everyone has a right on a table that the app does not need", async () => {
     await asSuperuser(database.superuser, ["GRANT TRIGGER ON sessions TO PUBLIC"]);
 
