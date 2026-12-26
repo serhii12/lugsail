@@ -161,7 +161,7 @@ export default defineConfig({
         files: [
           "**/scripts/**",
           "**/database/*/cloudflare/deploy.ts",
-          "**/hosting/*/{deploy-*,main,migrate}.ts",
+          "**/hosting/*/{check-image,deploy-*,main,migrate}.ts",
           "**/e2e/*.spec.ts",
         ],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },

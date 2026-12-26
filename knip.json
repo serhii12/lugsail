@@ -5,7 +5,7 @@
     "apps/app": {
       "entry": [
         "src/client/main.tsx",
-        "hosting/*/{build,entry,e2e-entry,dev}.ts",
+        "hosting/*/{build,check-image,dev,e2e-entry,entry}.ts",
         "src/site/internal/{entry,view}.ts",
         "database/*/tooling.ts",
         "database/*/cloudflare/{binding,composition,deploy}.ts",
