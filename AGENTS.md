@@ -1,0 +1,69 @@
+# Rules for coding agents
+
+These rules apply to every change in this repository. Read them before you write code.
+
+## Gate
+
+1. Run `pnpm check` before you finish a task. The task is not complete until it passes.
+2. If you change the client or the Worker entry, also run `pnpm --filter @lugsail/app e2e`.
+3. Do not disable a lint rule to make the gate pass. Fix the code.
+4. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
+5. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
+
+## Layers
+
+1. Put business rules in `apps/*/src/server/business`. This code must not import Hono or files from `app/`.
+2. Put HTTP code in `apps/*/src/server/app`. Handlers decode input, call business code, and map results to responses.
+3. Put the storage contract in the business domain. Put each store in `stores/` under that domain.
+4. Import a store only in `app/run-effect.ts`, in the e2e entry and in tests. Lint holds this.
+5. `foundation/` imports nothing from the project. Lint holds this.
+6. Do not import from `src/server/e2e/` in production code. The e2e mode loads it by path.
+
+## Client
+
+1. The client may import server code with `import type` only. Do not import `effect`, `jose` or Cloudflare modules in `src/client`.
+2. Call the API with the typed client in `src/client/api.ts`. Put each resource's `queryOptions` in `src/client/queries.ts`.
+3. Pass an explicit status to every `c.json` call on the server. Without it, the client cannot narrow the response type.
+4. Use React 19 form actions. Do not read the submit event.
+5. Write styles with StyleX and the tokens in `styles/tokens.stylex.ts`. Do not add inline styles or new CSS files.
+6. Export only components from `.tsx` files.
+7. Do not write `useMemo` or `useCallback` for speed. The React Compiler does this.
+
+## Input and output
+
+1. Decode every request body and query with `validJson` or `validQuery` from `app/decode.ts`.
+2. Reject unknown fields. Do not bind a body directly to a domain object.
+3. Return a response DTO with plain fields. Branded types do not survive JSON.
+4. Use parameterized SQL. Do not build SQL, shell commands or HTML from strings.
+
+## Errors
+
+1. Define each error that a client can see as a `Schema.TaggedError` in the domain.
+2. Map each of these errors to a Problem Details response with `Effect.catchTags`.
+3. Let all other failures become defects. The client gets a generic 500. The log gets the detail.
+
+## Authorization and sessions
+
+1. Load the object first. Then check access. Then act.
+2. Return 404 when the caller may not see an object.
+3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
+4. Do not store a session token. Store its hash.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`.
+6. Every redirect target from a request must pass `safeReturnTo`.
+
+## Telemetry
+
+1. Add fields to the wide event with `c.var.event.set`. Do not add a second log line for a request.
+2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs.
+
+## Tests
+
+1. Do not mock modules. Replace services with Effect layers.
+2. For a security control, add a test that fails when the control is removed.
+3. Write UI tests with `test/client/harness.tsx`.
+
+## Dependencies
+
+1. Add a version only in the `catalog` in `pnpm-workspace.yaml`.
+2. Do not lower `minimumReleaseAge`. If a package is too new, use the previous release.
+3. Do not approve packages that want to install agent skills.

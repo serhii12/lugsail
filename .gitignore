@@ -1,0 +1,20 @@
+node_modules/
+.cloudflare/
+dist/
+coverage/
+sbom*.json
+
+# Secrets never go in Git. Use `cf secret put` or your secrets manager.
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+
+# Test output
+playwright-report/
+test-results/
+
+# Local specs, tickets and review files
+.scratch/

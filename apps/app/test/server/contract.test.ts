@@ -1,0 +1,169 @@
+// Contract tests. Each test fails when its control is removed.
+//
+// - every route is public by choice, or refuses a caller with no credentials
+// - security headers on every Worker response, errors included
+// - no token, cookie or secret reaches the logs
+import { inspect } from "node:util";
+
+import { Effect, Layer, Redacted } from "effect";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { createApp } from "../../src/server/app/app.ts";
+import { SessionStore } from "../../src/server/business/auth/session-store.ts";
+import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
+
+// The only routes a caller may reach with no credentials. A new public route must be added
+// here on purpose, in review.
+const PUBLIC_ROUTES = new Set([
+  "GET /api/health/live",
+  "GET /api/health/ready",
+  // Web Vitals. The sign-in page reports too. It returns nothing.
+  "POST /api/events",
+  // The client build. Public files only.
+  "GET /assets/*",
+  // Browser sign-in. These set or clear cookies. They never return user data.
+  "GET /auth/login",
+  "GET /auth/callback",
+  "POST /auth/logout",
+]);
+
+// Every method and path the app registered, from the router itself.
+const routesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
+  ...new Set(
+    app.routes.filter((route) => route.method !== "ALL").map((r) => `${r.method} ${r.path}`),
+  ),
+];
+
+describe("route inventory", () => {
+  const app = createApp(testDependencies());
+
+  it("refuses every non-public route without credentials", async () => {
+    const results = await Promise.all(
+      routesOf(app)
+        .filter((route) => !PUBLIC_ROUTES.has(route))
+        .map(async (route) => {
+          const [method = "GET", path = "/"] = route.split(" ");
+
+          const response = await app.request(
+            path,
+            {
+              method,
+              headers: { "content-type": "application/json" },
+              body: method === "GET" ? null : "{}",
+            },
+            testEnv(),
+          );
+
+          return `${route} -> ${response.status}`;
+        }),
+    );
+
+    expect(results.filter((line) => !line.endsWith("-> 401"))).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("lists only routes that exist, so the public list cannot go stale", () => {
+    const routes = new Set(routesOf(app));
+
+    expect([...PUBLIC_ROUTES].filter((route) => !routes.has(route))).toEqual([]);
+  });
+});
+
+const REQUIRED_HEADERS = {
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "SAMEORIGIN",
+};
+
+describe("security headers", () => {
+  const app = createApp(testDependencies());
+
+  it.each([
+    ["a public route", "/api/health/live"],
+    ["a 401", "/api/v1/me"],
+    ["a 404", "/api/v1/nothing-here"],
+  ])("are on %s", async (_name, path) => {
+    const response = await app.request(path, {}, testEnv());
+
+    expect(
+      Object.fromEntries(Object.keys(REQUIRED_HEADERS).map((h) => [h, response.headers.get(h)])),
+    ).toEqual(REQUIRED_HEADERS);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("x-request-id")).toMatch(/.+/u);
+    expect(response.headers.get("x-powered-by")).toBeNull();
+  });
+});
+
+const crash = () => Effect.die(new Error("db password=hunter2 at /srv/app.ts:12"));
+
+const captureLogs = () => {
+  const lines: string[] = [];
+
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+
+  return lines;
+};
+
+describe("nothing secret reaches the logs or the client", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("never logs the bearer token or the session cookie", async () => {
+    const lines = captureLogs();
+    const app = createApp(testDependencies());
+    const bearer = await token("ana");
+    const cookie = "cookie-value-that-must-not-be-logged";
+
+    await app.request("/api/v1/me", { headers: { authorization: `Bearer ${bearer}` } }, testEnv());
+    await app.request(
+      "/api/v1/me",
+      { headers: { cookie: `__Host-app_session=${cookie}` } },
+      testEnv(),
+    );
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.includes(bearer) || line.includes(cookie))).toEqual([]);
+  });
+
+  it("answers a crash with a generic 500 that carries no internal detail", async () => {
+    captureLogs();
+
+    const crashing = Layer.succeed(SessionStore)({
+      saveAttempt: crash,
+      takeAttempt: crash,
+      insert: crash,
+      find: crash,
+      touch: crash,
+      remove: crash,
+    });
+
+    const response = await createApp(testDependencies(crashing)).request(
+      "/api/v1/me",
+      { headers: { cookie: "__Host-app_session=any" } },
+      testEnv(),
+    );
+
+    const body = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(body).not.toContain("hunter2");
+    expect(body).not.toContain("/srv/");
+    expect(JSON.parse(body)).toMatchObject({ status: 500, traceId: expect.any(String) });
+  });
+
+  it("shows <redacted> when a secret is printed or serialized", () => {
+    const secret = Redacted.make("client-secret-value");
+
+    // console.log formats objects with util.inspect.
+    expect(inspect(secret)).not.toContain("client-secret-value");
+    expect(JSON.stringify({ secret })).not.toContain("client-secret-value");
+  });
+});

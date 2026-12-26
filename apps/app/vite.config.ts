@@ -1,0 +1,63 @@
+// Build, dev server and tests for the app: one Worker (API) and one client (SPA), one origin.
+// The Cloudflare plugin reads cloudflare.config.ts, so the Worker settings live in one place.
+import { cloudflare } from "@cloudflare/vite-plugin";
+import babel from "@rolldown/plugin-babel";
+import stylex from "@stylexjs/unplugin/vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import { defineConfig, type PluginOption } from "vite-plus";
+
+const clientPlugins = (mode: string): PluginOption[] => [
+  // Generates src/client/routeTree.gen.ts and splits each route into its own chunk.
+  // Paths and code style come from tsr.config.json, which the plugin reads first.
+  tanstackRouter({ target: "react", autoCodeSplitting: true }),
+  // runtimeInjection off: every style compiles to one static CSS file (no inline styles,
+  // so the CSP needs no 'unsafe-inline').
+  stylex({
+    useCSSLayers: true,
+    dev: mode === "development",
+    runtimeInjection: false,
+  }),
+  react(),
+  // React Compiler 1.0: memoization at build time. No hand-written useMemo or useCallback.
+  babel({ presets: [reactCompilerPreset()] }),
+];
+
+const SERVER_TESTS = "test/server/**/*.test.ts";
+const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
+
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    ...clientPlugins(mode),
+    // Tests run in Node and happy-dom. Effect layers swap D1.
+    // e2e keeps no local state: each run starts with an empty D1 and fresh rate limits,
+    // so a test never depends on data from an earlier run.
+    ...(mode === "test" ? [] : [cloudflare({ persistState: mode !== "e2e" })]),
+  ],
+  build: {
+    // The bundle budget script reads this manifest.
+    manifest: true,
+  },
+  test: {
+    // A change to any of these can affect every test. With --changed, they rerun everything.
+    // File globs, in the form the Vitest docs use. A trailing /** would match only paths
+    // inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
+    forceRerunTriggers: [
+      "**/package.json",
+      "**/pnpm-lock.yaml",
+      "**/vitest.config.*",
+      "**/vite.config.*",
+      "**/cloudflare.config.ts",
+      "**/tsconfig*.json",
+      "**/tsr.config.json",
+      "**/migrations/**",
+    ],
+    projects: [
+      { extends: true, test: { name: "server", include: [SERVER_TESTS], environment: "node" } },
+      {
+        extends: true,
+        test: { name: "react-dom", include: [CLIENT_TESTS], environment: "happy-dom" },
+      },
+    ],
+  },
+}));

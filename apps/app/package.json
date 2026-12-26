@@ -1,0 +1,52 @@
+{
+  "name": "@lugsail/app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "deploy": "cf deploy",
+    "types": "cf workers types",
+    "typecheck": "tsc --noEmit",
+    "effect": "effect-tsgo diagnostics --project tsconfig.json --severity error --format text",
+    "test": "vp test run",
+    "build": "vp build",
+    "build:e2e": "vp build --mode e2e",
+    "e2e": "playwright test",
+    "routes": "tsr generate",
+    "budget": "node scripts/bundle-budget.ts"
+  },
+  "dependencies": {
+    "@stylexjs/stylex": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "@tanstack/react-router": "catalog:",
+    "effect": "catalog:",
+    "hono": "catalog:",
+    "jose": "catalog:",
+    "oauth4webapi": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "web-vitals": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@cloudflare/vite-plugin": "catalog:",
+    "@effect/tsgo": "catalog:",
+    "@playwright/test": "catalog:",
+    "@rolldown/plugin-babel": "catalog:",
+    "@stylexjs/unplugin": "catalog:",
+    "@tanstack/router-cli": "catalog:",
+    "@tanstack/router-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "babel-plugin-react-compiler": "catalog:",
+    "cf": "catalog:",
+    "happy-dom": "catalog:",
+    "miniflare": "catalog:",
+    "react-doctor": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

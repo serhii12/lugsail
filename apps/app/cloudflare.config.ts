@@ -1,0 +1,100 @@
+// Infrastructure as code for the app: one Worker serves the API and the client, one origin.
+// One file holds every binding, trigger and limit, with types.
+// Secrets are declared here and set with `cf workers secrets update`. Values never live in Git.
+import { bindings, defineConfig } from "cf/config";
+
+import * as entrypoint from "./src/server/index.ts" with { type: "cf-worker" };
+
+// Paths that reach the Worker. Everything else is a static asset.
+// /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
+// the SPA's index.html (see app.ts).
+const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
+
+// Modes: production, dev (default), and e2e. e2e is for browser tests on any machine: the e2e
+// entry and a fake IdP. Everything else (D1, sessions, assets, headers) is as in production.
+const MODES = {
+  production: {
+    name: "lugsail",
+    database: "lugsail-db",
+    domains: ["app.example.com"],
+    origin: "https://app.example.com",
+  },
+  dev: {
+    name: "lugsail-dev",
+    database: "lugsail-dev-db",
+    domains: [],
+    origin: "http://localhost:5173",
+  },
+  e2e: {
+    name: "lugsail-e2e",
+    database: "lugsail-e2e-db",
+    domains: [],
+    origin: "http://localhost:4173",
+  },
+};
+
+export default defineConfig(({ mode }) => {
+  const e2e = mode === "e2e";
+  const settings = MODES[mode === "production" || mode === "e2e" ? mode : "dev"];
+
+  return {
+    worker: {
+      name: settings.name,
+      compatibilityDate: "2026-12-17",
+      // The e2e entry is given by path, so its types stay out of the Env inference.
+      entrypoint: e2e ? "./src/server/e2e/entry.ts" : entrypoint,
+      // The client build is served as static assets, before the Worker runs. Unknown paths get
+      // index.html, so client routes work on reload. Only /api and /auth reach the Worker.
+      // Page headers (CSP) live in public/_headers. Cloudflare does not apply that file to
+      // Worker responses, so /assets/* sets its own headers in the Worker (app.ts).
+      assets: {
+        notFoundHandling: "single-page-application",
+        htmlHandling: "auto-trailing-slash",
+        runWorkerFirst: e2e ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
+      },
+      // Only the custom domain serves traffic. No public workers.dev or preview URLs.
+      domains: settings.domains,
+      workersDev: false,
+      previewUrls: false,
+      // A ceiling on every invocation. A runaway request cannot burn CPU forever.
+      limits: { cpuMs: 1_000, subrequests: 50 },
+      // One telemetry stream: structured logs plus traces, stored once in Workers Observability.
+      // Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
+      // includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
+      // Lower headSamplingRate when the volume makes that cost matter.
+      observability: {
+        enabled: true,
+        redactQueryString: true,
+        logs: { enabled: true, persist: true, invocationLogs: true },
+        traces: { enabled: true, headSamplingRate: 1 },
+      },
+      env: {
+        // The client build, for the /assets/* 404 check.
+        ASSETS: bindings.assets(),
+        // Plain config. Varies per environment, never secret.
+        AUTH_ISSUER: bindings.text(e2e ? "https://idp.e2e/" : "https://auth.example.com/"),
+        // The API's own audience. It must differ from AUTH_CLIENT_ID, so an ID token (whose
+        // audience is the client ID) never works as an access token.
+        AUTH_AUDIENCE: bindings.text("lugsail-api"),
+        AUTH_JWKS_URL: bindings.text("https://auth.example.com/.well-known/jwks.json"),
+        // Browser login (OIDC code flow with PKCE). The Worker is a confidential client.
+        AUTH_CLIENT_ID: bindings.text("lugsail"),
+        AUTH_CLIENT_SECRET: e2e ? bindings.text("e2e-client-secret") : bindings.secret(),
+        AUTH_ID_TOKEN_ALG: bindings.text(e2e ? "ES256" : "RS256"),
+        // The only origin that may use session cookies. Also builds the OIDC redirect URI.
+        APP_ORIGIN: bindings.text(settings.origin),
+        // The deployed version ID goes on every wide event, so a bad deploy is one query away.
+        VERSION: bindings.versionMetadata(),
+        // Data.
+        // One database per mode. An e2e or dev Worker never shares sessions with production.
+        DB: bindings.d1({ name: settings.database }),
+        // Edge rate limits, counted by Cloudflare across every instance.
+        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: { limit: 120, period: 60 } }),
+        // Per IP, before any auth check: invalid tokens and random cookies count too.
+        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: { limit: 600, period: 60 } }),
+        // Per IP on /auth/*: each login start writes a row.
+        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: { limit: 20, period: 60 } }),
+      },
+    },
+  };
+});
