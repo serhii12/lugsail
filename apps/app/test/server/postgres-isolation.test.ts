@@ -3,16 +3,23 @@ import { randomUUID } from "node:crypto";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
-import { inTenant, oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
+import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
+import {
+  inTenant,
+  oneStep,
+  postgresClient,
+  type TenantScope,
+} from "../../src/server/foundation/postgres.ts";
 import { createPostgres } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
-const A = randomUUID();
-const B = randomUUID();
+const A = TenantId.make(randomUUID());
+const B = TenantId.make(randomUUID());
+const ANA = UserId.make("ana");
 
 const POLICY = "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid";
 
@@ -56,8 +63,8 @@ const allBodies = SqlClient.use((sql) =>
   ),
 );
 
-const as = <T, E>(tenantId: string, program: Effect.Effect<T, E, SqlClient>) =>
-  inTenant({ tenantId, userId: "ana" }, program);
+const as = <T, E>(tenantId: TenantId, program: Effect.Effect<T, E, SqlClient>) =>
+  inTenant({ tenantId, userId: ANA }, program);
 
 describe("tenant isolation, as the app role", () => {
   it("shows no rows when no tenant is set", async () => {
@@ -67,6 +74,24 @@ describe("tenant isolation, as the app role", () => {
   it("shows only the rows of the tenant, with no WHERE in the query", async () => {
     expect(await request(as(A, allBodies))).toEqual(Exit.succeed(["a1", "a2"]));
     expect(await request(as(B, allBodies))).toEqual(Exit.succeed(["b1"]));
+  });
+
+  it("tells the database which user asks, and only inside the scope", async () => {
+    const currentUser = SqlClient.use(
+      (sql) => sql`SELECT coalesce(current_setting('app.user_id', true), '') AS body`,
+    );
+
+    expect(await request(as(A, currentUser))).toEqual(Exit.succeed([{ body: "ana" }]));
+    expect(await request(Effect.andThen(as(A, Effect.void), currentUser))).toEqual(
+      Exit.succeed([{ body: "" }]),
+    );
+  });
+
+  it("takes a tenant and a user that cannot be swapped", () => {
+    expectTypeOf<TenantScope>().toEqualTypeOf<{
+      readonly tenantId: TenantId;
+      readonly userId: UserId;
+    }>();
   });
 
   it("refuses to write a row of another tenant", async () => {

@@ -6,13 +6,14 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { Statement } from "effect/sql/Statement";
 
 import { DatabaseProbe } from "./database-probe.ts";
+import type { TenantId, UserId } from "./ids.ts";
 
 const CONNECT_TIMEOUT = "5 seconds";
 const STATEMENT_TIMEOUT = "5s";
 
 export interface TenantScope {
-  readonly tenantId: string;
-  readonly userId: string;
+  readonly tenantId: TenantId;
+  readonly userId: UserId;
 }
 
 // One connection, for one request.

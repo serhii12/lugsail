@@ -1,11 +1,9 @@
 // Signs people in and out, and says who is calling.
 import { Context, type Effect, type Option, Schema } from "effect";
 
-export const UserId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).pipe(
-  Schema.brand("UserId"),
-);
+import { UserId } from "../../foundation/ids.ts";
 
-export type UserId = typeof UserId.Type;
+export { UserId };
 
 // A verified caller. It has no role, because a role belongs to a membership in a tenant.
 export const Principal = Schema.Struct({
