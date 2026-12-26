@@ -33,6 +33,11 @@
     "tryAgain": "Noch einmal versuchen",
     "reference": "Referenz: {id}"
   },
+  "userChanged": {
+    "title": "Jemand anderes hat sich angemeldet",
+    "explain": "Diese Seite wurde für die Person geöffnet, die vorher angemeldet war. Laden Sie sie neu, um als die Person fortzufahren, die jetzt angemeldet ist.",
+    "reload": "Seite neu laden"
+  },
   "problem": {
     "unknown": "Das hat nicht funktioniert. Bitte versuchen Sie es noch einmal.",
     "unauthenticated": "Melden Sie sich an, um fortzufahren.",

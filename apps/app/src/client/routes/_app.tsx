@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 // client: the signed-in area. beforeLoad asks the server who we are. A 401 sends the user
 // to sign-in and brings them back here after.
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -24,7 +25,9 @@ const styles = stylex.create({
 
 const AppLayout = () => {
   const t = useTranslations("app");
-  const { me, pageUser } = Route.useRouteContext();
+  const { api, pageUser } = Route.useRouteContext();
+  // Not from the context: a mounted query asks again when the person comes back to this tab.
+  const { data: me } = useSuspenseQuery(meQuery(api));
 
   return (
     <>

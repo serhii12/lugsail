@@ -1,4 +1,6 @@
 export const SESSION = "__Host-lugsail_session";
+
+// Each sign-in has its own cookie, with its state after this name.
 export const LOGIN = "__Host-lugsail_login";
 
 // A minimal cookie jar: what a browser would send back on the next request.
@@ -26,4 +28,4 @@ export const cookieJar = () => {
 };
 
 export const setCookieFor = (response: Response, name: string): string =>
-  response.headers.getSetCookie().find((header) => header.startsWith(`${name}=`)) ?? "";
+  response.headers.getSetCookie().find((header) => header.startsWith(name)) ?? "";

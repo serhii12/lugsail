@@ -5,6 +5,7 @@ import { createBrowserHistory, createRouter, type RouterHistory } from "@tanstac
 
 import type { RouterContext } from "./routes/__root.tsx";
 import { routeTree } from "./routeTree.gen.ts";
+import { PageUserGate } from "./ui/page-user-gate.tsx";
 
 // Tests pass a memory history. The app uses the browser's.
 export const createAppRouter = (
@@ -19,6 +20,9 @@ export const createAppRouter = (
     defaultPreloadDelay: 50,
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
+    InnerWrap: ({ children }) => (
+      <PageUserGate pageUser={context.pageUser}>{children}</PageUserGate>
+    ),
   });
 
 declare module "@tanstack/react-router" {

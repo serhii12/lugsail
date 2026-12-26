@@ -55,7 +55,19 @@ const browser = () => {
     return visit(`${back.pathname}${back.search}`);
   };
 
-  return { app, idp, jar, visit, signIn };
+  // A tab that is at the IdP. It comes back when the user is done there.
+  const openTab = async (returnTo: string) => {
+    const login = await visit(`/auth/login?returnTo=${returnTo}`);
+
+    return async (subject: string) => {
+      const back = idp.approve(new URL(login.headers.get("location") ?? ""), subject);
+      const callback = await visit(`${back.pathname}${back.search}`);
+
+      return callback.headers.get("location");
+    };
+  };
+
+  return { app, idp, jar, visit, signIn, openTab };
 };
 
 describe("sign-in redirect", () => {
@@ -155,6 +167,42 @@ describe("callback", () => {
     const callback = await signIn("ana", returnTo);
 
     expect(callback.headers.get("location")).toBe("/");
+  });
+});
+
+describe("sign-in in two tabs", () => {
+  it.each([
+    ["older", 0, 1],
+    ["newer", 1, 0],
+  ] as const)("finishes both when the %s one comes back first", async (_first, first, last) => {
+    const { visit, openTab } = browser();
+    const tabs = [await openTab("/one"), await openTab("/two")] as const;
+    const pages = ["/one", "/two"] as const;
+
+    expect(await tabs[first]("ana")).toBe(pages[first]);
+    expect(await tabs[last]("ana")).toBe(pages[last]);
+    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: "ana" });
+  });
+
+  it("is not stopped by a callback that this browser never asked for", async () => {
+    const { visit, openTab } = browser();
+    const finish = await openTab("/one");
+
+    await visit("/auth/callback?code=x&state=forged");
+
+    expect(await finish("ana")).toBe("/one");
+  });
+
+  // Browsers keep about 50 cookies for a site, and may drop the session when there are more.
+  it("forgets the oldest ones that nobody finished, so at most ten stay", async () => {
+    const { visit } = browser();
+    const open = Array.from({ length: 12 }, (_, index) => `${LOGIN}_${index}=${index}`);
+    const login = await visit("/auth/login", { headers: { cookie: open.join("; ") } });
+    const forgotten = login.headers.getSetCookie().filter((cookie) => /max-age=0/iu.test(cookie));
+
+    expect(new Set(forgotten.map((cookie) => cookie.split("=")[0]))).toEqual(
+      new Set([0, 1, 2].map((index) => `${LOGIN}_${index}`)),
+    );
   });
 });
 

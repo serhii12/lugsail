@@ -12,12 +12,13 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import { TenantStore } from "../../business/tenants/tenants.ts";
 import {
+  bindLogin,
   cookieOptions,
   isPageOf,
   isSameOriginRequest,
-  LOGIN_COOKIE,
   safeReturnTo,
   SESSION_COOKIE,
+  takeLogin,
 } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import type { IdentityProvider } from "../oidc.ts";
@@ -77,9 +78,7 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
 
       const url = await identityProvider(c.env).authorizationUrl(attempt);
 
-      // Binds the login to this browser. Without it, an attacker could finish a login of
-      // their own in the victim's browser (login CSRF).
-      setCookie(c, LOGIN_COOKIE, attempt.state, cookieOptions(seconds(SESSION_POLICY.attemptTtl)));
+      bindLogin(c, attempt.state, Date.now(), seconds(SESSION_POLICY.attemptTtl));
       c.var.event.set("auth_step", "login");
 
       return c.redirect(url.href, 302);
@@ -87,12 +86,10 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
 
     .get("/callback", async (c) => {
       const state = c.req.query("state");
-      const boundState = getCookie(c, LOGIN_COOKIE, "host");
 
-      deleteCookie(c, LOGIN_COOKIE, cookieOptions(0));
       c.var.event.set("auth_step", "callback");
 
-      if (state === undefined || boundState !== state) {
+      if (state === undefined || !takeLogin(c, state)) {
         return signInFailed(c, "state");
       }
 
