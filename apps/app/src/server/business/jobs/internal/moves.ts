@@ -10,6 +10,8 @@ export interface Change {
   readonly ahead: 0 | 1;
   // Null keeps the time that is there.
   readonly runAfter: number | null;
+  // How many tries of the step to take off.
+  readonly uncounted: 0 | 1;
   readonly output: string | null;
   readonly failure: string | null;
   readonly finishedAt: number | null;
@@ -18,6 +20,7 @@ export interface Change {
 const NOTHING = {
   ahead: 0,
   runAfter: null,
+  uncounted: 0,
   output: null,
   failure: null,
   finishedAt: null,
@@ -29,8 +32,13 @@ export const changeFor = (move: JobMove, now: number): Change => {
     return { ...NOTHING, status: "waiting", ahead: 1, runAfter: now, output: move.output };
   }
 
-  if (move.to === "retry") {
-    return { ...NOTHING, status: "waiting", runAfter: move.at };
+  if (move.to === "retry" || move.to === "back") {
+    return {
+      ...NOTHING,
+      status: "waiting",
+      runAfter: move.at,
+      uncounted: move.to === "back" ? 1 : 0,
+    };
   }
 
   return move.to === "done"

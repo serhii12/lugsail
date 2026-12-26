@@ -44,12 +44,16 @@ const failureOf = (cause: Cause.Cause<StepFailed>): Failure => {
 const succeeded = ({ isLast }: Held, output: string): JobMove =>
   isLast ? { to: "done" } : { to: "next", output };
 
+interface Run extends Budget {
+  readonly endsAt: number;
+}
+
 // Cannot be stopped between the end of a step and its record, or a paid step would run again.
-const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tell }: Budget) =>
+const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tell, endsAt }: Run) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
-      const refused = whyNotTry(held, started);
+      const refused = whyNotTry(held, { now: started, endsAt });
 
       const exit = yield* Effect.exit(
         refused === null ? restore(inLimit(job, held)) : Effect.fail(refused),
@@ -136,7 +140,7 @@ export const runDue = <R>(
           return;
         }
 
-        yield* attempt(store, job, held, budget);
+        yield* attempt(store, job, held, { ...budget, endsAt });
       }
     });
 

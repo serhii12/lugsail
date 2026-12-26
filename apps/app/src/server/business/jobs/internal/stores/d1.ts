@@ -121,20 +121,23 @@ const claimJob =
 const recordMove =
   (db: D1Database): JobStoreContract["record"] =>
   ({ id, runner, step }, move, now) => {
-    const { status, ahead, runAfter, output, failure, finishedAt } = changeFor(move, now);
+    const { status, ahead, runAfter, uncounted, output, failure, finishedAt } = changeFor(
+      move,
+      now,
+    );
 
     return Effect.promise(() =>
       db.batch([
         // First, while the job still names its runner.
         db
           .prepare(
-            `UPDATE job_steps SET output = CASE
+            `UPDATE job_steps SET tries = tries - CASE WHEN name = ?4 THEN ?6 ELSE 0 END, output = CASE
                WHEN ?3 = 'done' THEN 'null'
                WHEN name = ?4 THEN coalesce(?5, output)
                ELSE output END
              WHERE job_id = (SELECT id FROM jobs WHERE id = ?1 AND runner = ?2)`,
           )
-          .bind(id, runner, status, step, output),
+          .bind(id, runner, status, step, output, uncounted),
         db
           .prepare(
             `UPDATE jobs SET status = ?3, step = step + ?4, run_after = coalesce(?5, run_after),

@@ -59,7 +59,7 @@ CREATE TABLE job_steps (
   first_tried_at timestamptz,
   output text CHECK (octet_length(output) <= 65536),
   PRIMARY KEY (job_id, position),
-  CHECK ((tries = 0) = (first_tried_at IS NULL)),
+  CHECK (tries = 0 OR first_tried_at IS NOT NULL),
   CHECK (output IS NULL OR tries > 0)
 );
 

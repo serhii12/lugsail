@@ -34,6 +34,8 @@ export type JobMove =
   | { readonly to: "next"; readonly output: string }
   | { readonly to: "done" }
   | { readonly to: "retry"; readonly at: number }
+  // The step did not start here, so this try does not count.
+  | { readonly to: "back"; readonly at: number }
   | { readonly to: "failed"; readonly failure: string };
 
 export interface Claim {
@@ -54,7 +56,8 @@ export interface JobStoreContract {
   // Takes the job that is due longest, and counts one more try of its step. Of two runners at once, one
   // gets it.
   readonly claim: (claim: Claim) => Effect.Effect<Option.Option<Held>>;
-  // False, and nothing changes, when another runner took the job over.
+  // False, and nothing changes, when another runner took the job over. A result that comes after the lease
+  // still counts when nobody did.
   readonly record: (held: Held, move: JobMove, now: number) => Effect.Effect<boolean>;
   // Removes the jobs that ended before this time.
   readonly purge: (endedBefore: number) => Effect.Effect<void>;

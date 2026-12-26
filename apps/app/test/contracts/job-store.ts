@@ -173,6 +173,31 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>, plain: P
       });
     });
 
+    it("takes a job back from a runner that did not start it, and counts no try", async () => {
+      const name = crypto.randomUUID();
+
+      const [early, again] = await run((store) =>
+        Effect.gen(function* () {
+          yield* store.add([job(name)]);
+          const first = yield* held(store.claim(claimOf(name)));
+
+          yield* store.record(first, { to: "back", at: NOW + MINUTE }, NOW);
+
+          return [
+            yield* store.claim(claimOf(name, { now: NOW + MINUTE - 1 })),
+            yield* store.claim(claimOf(name, { now: NOW + MINUTE })),
+          ];
+        }),
+      );
+
+      expect(early).toEqual(Option.none());
+      // The 23 hours still count from the first claim, so a job never goes back and forth for ever.
+      expect(Option.getOrNull(again ?? Option.none())).toMatchObject({
+        tries: 1,
+        firstTriedAt: NOW,
+      });
+    });
+
     it("lets another runner take over after the lease, and then ignores the first one", async () => {
       const name = crypto.randomUUID();
       const added = job(name);

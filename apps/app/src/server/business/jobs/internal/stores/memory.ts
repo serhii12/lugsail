@@ -106,7 +106,11 @@ const recordMove =
         return false;
       }
 
-      const { status, ahead, runAfter, output, failure, finishedAt } = changeFor(move, now);
+      const { status, ahead, runAfter, uncounted, output, failure, finishedAt } = changeFor(
+        move,
+        now,
+      );
+
       const isDone = status === "done";
       const isNext = ahead === 1;
 
@@ -118,7 +122,7 @@ const recordMove =
         step: row.step + ahead,
         runAfter: runAfter ?? row.runAfter,
         runner: null,
-        tries: isNext ? 0 : row.tries,
+        tries: isNext ? 0 : row.tries - uncounted,
         firstTriedAt: isNext ? null : row.firstTriedAt,
         input: isDone ? "{}" : row.input,
         made: isDone

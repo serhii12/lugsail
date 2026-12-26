@@ -52,6 +52,6 @@ CREATE TABLE job_steps ( -- allow: a step belongs to its job
   first_tried_at INTEGER,
   output TEXT CHECK (length(CAST(output AS BLOB)) <= 65536),
   PRIMARY KEY (job_id, position),
-  CHECK ((tries = 0) = (first_tried_at IS NULL)),
+  CHECK (tries = 0 OR first_tried_at IS NOT NULL),
   CHECK (output IS NULL OR tries > 0)
 ) STRICT, WITHOUT ROWID;

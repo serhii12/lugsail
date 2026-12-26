@@ -6,7 +6,7 @@ import { noWake } from "../../src/server/app/jobs.ts";
 import { execute } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { job, runDueJobs, type StepEnd, StepFailed } from "../../src/server/business/jobs/jobs.ts";
-import { JobStore } from "../../src/server/business/jobs/store.ts";
+import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 import { publicCall } from "../support/calls.ts";
 import { BUDGET } from "../support/jobs.ts";
@@ -316,6 +316,38 @@ describe("a run", () => {
 
     expect(asked).toHaveLength(0);
     expect(view).toMatchObject({ status: "waiting", step: "ask_ai" });
+  });
+});
+
+describe("a claim that comes back late", () => {
+  it("starts no step that does not fit any more, and uses up no try", async () => {
+    const { asked, ended, order, play, tick } = start(() => Effect.succeed("Sunny"));
+
+    const slow = Layer.effect(JobStore)(
+      Effect.map(JobStore, (store) => ({
+        ...store,
+        claim: (claim: Claim) => Effect.tap(store.claim(claim), TestClock.adjust(2 * SECOND)),
+      })),
+    );
+
+    const early = await play(
+      Effect.gen(function* () {
+        yield* order;
+        // Enough for the 120 seconds of ask_ai when it is claimed, and too little 2 seconds later.
+        yield* runDueJobs([reportJob], { ...BUDGET, atOnce: 1, forMs: 123 * SECOND }).pipe(
+          Effect.provide(slow),
+        );
+
+        const before = asked.length;
+
+        yield* tick;
+
+        return before;
+      }),
+    );
+
+    expect([early, asked.length]).toEqual([0, 1]);
+    expect(ended.find(({ step }) => step === "ask_ai")).toMatchObject({ tries: 1 });
   });
 });
 

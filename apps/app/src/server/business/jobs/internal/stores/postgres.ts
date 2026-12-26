@@ -106,7 +106,10 @@ const claimJob =
 const recordMove =
   (sql: SqlClient): JobStoreContract["record"] =>
   ({ id, runner, step }, move, now) => {
-    const { status, ahead, runAfter, output, failure, finishedAt } = changeFor(move, now);
+    const { status, ahead, runAfter, uncounted, output, failure, finishedAt } = changeFor(
+      move,
+      now,
+    );
 
     return oneStep(sql, [
       sql`WITH moved AS (
@@ -117,7 +120,9 @@ const recordMove =
               input = CASE WHEN ${status} = 'done' THEN '{}' ELSE input END
             WHERE id = ${id} AND status = 'running' AND runner = ${runner}
             RETURNING id)
-          UPDATE job_steps SET output = CASE
+          UPDATE job_steps SET
+            tries = tries - CASE WHEN job_steps.name = ${step} THEN ${uncounted}::integer ELSE 0 END,
+            output = CASE
               WHEN ${status} = 'done' THEN 'null'
               WHEN job_steps.name = ${step} THEN coalesce(${output}, output)
               ELSE output END

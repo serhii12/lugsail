@@ -16,14 +16,21 @@ const LAST_TRY_MS = 23 * HOUR;
 
 const CODE = /^[a-z][a-z0-9-]{0,63}$/u;
 
-// Why this try must not run, or null.
-export const whyNotTry = ({ tries, firstTriedAt }: Held, now: number): StepFailed | null => {
+// Why this try must not run, or null. A claim can come back late, so the end of the run counts again.
+export const whyNotTry = (
+  { tries, firstTriedAt, timeoutMs }: Held,
+  { now, endsAt }: { readonly now: number; readonly endsAt: number },
+): StepFailed | null => {
   if (tries > MAX_TRIES) {
     return new StepFailed({ outcome: "give-up", code: "runner-lost" });
   }
 
-  return now - firstTriedAt > LAST_TRY_MS
-    ? new StepFailed({ outcome: "give-up", code: "too-late" })
+  if (now - firstTriedAt > LAST_TRY_MS) {
+    return new StepFailed({ outcome: "give-up", code: "too-late" });
+  }
+
+  return now + timeoutMs > endsAt
+    ? new StepFailed({ outcome: "not-here", code: "no-time-left" })
     : null;
 };
 
@@ -37,6 +44,10 @@ export const moveAfterFailure = (
   { now, jitter }: { readonly now: number; readonly jitter: number },
 ): JobMove => {
   const wait = WAITS[tries - 1];
+
+  if (failed.outcome === "not-here") {
+    return { to: "back", at: now + (failed.afterMs ?? 0) };
+  }
 
   if (failed.outcome === "give-up" || wait === undefined) {
     return { to: "failed", failure: safeCode(failed) };
