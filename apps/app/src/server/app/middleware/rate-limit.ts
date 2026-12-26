@@ -12,7 +12,7 @@ const groupsOf = (part = ""): ReadonlyArray<string> => (part === "" ? [] : part.
 
 // The eight groups of an IPv6 address, or null for anything else.
 const ipv6Groups = (address: string): ReadonlyArray<string> | null => {
-  if (!URL.canParse(`http://[${address}]`)) {
+  if (!/^[\da-f:.]+$/iu.test(address) || !URL.canParse(`http://[${address}]`)) {
     return null;
   }
 

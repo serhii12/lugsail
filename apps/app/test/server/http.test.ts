@@ -175,6 +175,7 @@ describe("rate limits", () => {
     ["two IPv4 addresses", "192.0.2.1", "192.0.2.2", 401],
     ["two IPv4 addresses written as IPv6", "::ffff:192.0.2.1", "::ffff:192.0.2.2", 401],
     ["one IPv4 address in both forms", "::ffff:192.0.2.1", "192.0.2.1", 429],
+    ["two texts that are no address", "]@a#[", "]@b#[", 401],
   ])("counts %s together or apart: %s and %s", async (_name, first, second, status) => {
     const seen = new Set<string>();
 
