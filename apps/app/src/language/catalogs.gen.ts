@@ -60,6 +60,7 @@ export type Messages = {
     "idempotency-key-reused": "This was already sent with other details. Reload the page and try again.",
     "needs-confirmation": "A person has to do this in the app.",
     "bot-check-failed": "We could not check that you are a person. Reload the page and try again.",
+    "payment-required": "This has to be paid for first.",
     "session-changed": "Someone else signed in with this browser. Reload the page.",
     "version-conflict": "Someone changed this in the meantime. Reload the page and try again.",
     "already-member": "This person is already in here.",

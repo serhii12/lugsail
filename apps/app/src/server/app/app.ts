@@ -44,6 +44,7 @@ const createApi = ({ signIn }: AppDependencies) =>
 type GlobalProblems = {
   400: { json: ProblemBody };
   401: { json: ProblemBody };
+  402: { json: ProblemBody };
   403: { json: ProblemBody };
   404: { json: ProblemBody };
   409: { json: ProblemBody };

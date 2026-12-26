@@ -3,7 +3,15 @@ import { type Effect, Schema } from "effect";
 
 import type { TenantId, UserId } from "../../foundation/ids.ts";
 import type { IdempotencyStore } from "../idempotency/idempotency.ts";
-import { bind, type Implemented, type Ready, type Runs, start } from "./internal/bind.ts";
+import type { Payment, Price } from "../payments/payments.ts";
+import {
+  bind,
+  type Implemented,
+  type Ready,
+  type Runs,
+  start,
+  type Unpaid,
+} from "./internal/bind.ts";
 import { declare, type OnlyKnown } from "./internal/declare.ts";
 import type { Refused } from "./internal/refused.ts";
 
@@ -41,8 +49,11 @@ export interface Call {
   // For a day, a retry with the same key gets the first answer. A refusal frees the key. After any
   // other failure the action may have written, so the key stays in use for 30 seconds.
   readonly idempotencyKey: string | null;
-  // Asked only for a public action that costs money.
+  // Asked only for a public action that costs money, and not of a caller with a token.
   readonly passesBotCheck: Effect.Effect<boolean>;
+  // How the caller pays for an action with a price, as the door read it. Null when the caller did not
+  // say, which opens Checkout too.
+  readonly payment: Payment | null;
   // Unix milliseconds. The action stops then, and an answer after it counts as none.
   readonly deadline: number;
 }
@@ -64,6 +75,9 @@ export interface Action {
   readonly once?: true;
   // Set when each run costs money. A public call then passes the check against bots, if it is on.
   readonly costs?: true;
+  // Set when it must be paid for. The gate asks for the money, on every door. Such an action is public,
+  // `once` and `costs`, has the output `Sold`, and has no run function.
+  readonly price?: Price;
   // A struct with named fields, where every text and list has a maximum.
   readonly input: Schema.ConstraintDecoder<object>;
   // Only the fields named here reach the caller. Use Schema.Null when there is nothing to say.
@@ -90,6 +104,8 @@ export type GateCode =
   // Only a person in a signed-in browser may do this, and the caller is software.
   | "needs-confirmation"
   | "bot-check-failed"
+  // It has a price, and Stripe does not say that it is paid. The error PaymentRequired says where to pay.
+  | "payment-required"
   // The key is missing or malformed. For a public action, the client must make it with
   // crypto.randomUUID(): whoever has the key gets the answer.
   | "idempotency-key-required"
@@ -117,20 +133,20 @@ export { holdsPublicId } from "./internal/output-rules.ts";
 export type { Ready } from "./internal/bind.ts";
 
 // Joins the actions of a feature to the functions that run them. It does not compile when one is
-// missing, returns the wrong output or refuses with an undeclared code.
+// missing, returns the wrong output or refuses with an undeclared code. An action with a price has none.
 export const implement = <As extends Readonly<Record<string, Action>>, Rs extends Runs<As>>(
   actions: As,
   runs: Rs,
 ): Implemented<As, Rs> => bind(actions, runs);
 
 // Runs an action, and is the only way to. It checks who calls, the input, the role, then that a
-// person decided. The answer is in its JSON form.
+// person decided, and then that it is paid for. The answer is in its JSON form.
 export const execute = <A extends Action, R>(
   ready: Ready<A, R>,
   call: Call,
   input: Schema.Json,
 ): Effect.Effect<
   A["output"]["Encoded"],
-  Refused<A["refuses"][number] | GateCode>,
+  Refused<A["refuses"][number] | GateCode> | Unpaid<A>,
   R | IdempotencyStore
 > => start(ready, call, input);

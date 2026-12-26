@@ -23,12 +23,21 @@ export type ProblemCode =
   | "rate-limited"
   | "internal";
 
+// For a browser: send the person to `payAt`. Whoever has the `id` may read the order.
+interface PaymentAsk {
+  pay: "checkout";
+  id: string;
+  payAt: string;
+}
+
 export interface ProblemBody {
   type: string;
   status: number;
   // A ProblemCode, or a code of an action, which needs a text with no placeholder.
   code: string;
   errors: FieldIssue[] | null;
+  // Where to pay, with the code payment-required only.
+  payment: PaymentAsk | null;
   traceId: string;
 }
 
@@ -36,6 +45,7 @@ interface ProblemInput<Status extends ContentfulStatusCode, Code extends string 
   readonly status: Status;
   readonly code: Code;
   readonly errors?: ReadonlyArray<FieldIssue>;
+  readonly payment?: PaymentAsk;
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -53,6 +63,7 @@ export const anyProblem = <Status extends ContentfulStatusCode>(
     status: input.status,
     code: input.code,
     errors: input.errors === undefined ? null : [...input.errors],
+    payment: input.payment ?? null,
     traceId: c.var.requestId,
   };
 

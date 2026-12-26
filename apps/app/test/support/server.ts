@@ -12,6 +12,7 @@ import { memorySessionStore } from "../../src/server/business/auth/internal/stor
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
+import { paymentsOff } from "../../src/server/business/payments/internal/off.ts";
 import {
   memoryTenantStore,
   type Rows,
@@ -67,6 +68,7 @@ export const memoryServices = (
     idempotency,
     memoryMemberStore(rows),
     memoryTenantStore(rows),
+    paymentsOff,
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 

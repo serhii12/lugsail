@@ -1,14 +1,13 @@
 import { Effect, Result } from "effect";
 
 import type { Action, Call } from "../action.ts";
-import type { Refused } from "./refused.ts";
 
 // One span for a run of an action. A refusal is an answer, so it does not mark the span as failed.
-export const traced = <A, Code extends string, R>(
+export const traced = <A, E extends { readonly code: string }, R>(
   { name }: Action,
   { caller }: Call,
-  run: Effect.Effect<A, Refused<Code>, R>,
-): Effect.Effect<A, Refused<Code>, R> =>
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
   Effect.result(run).pipe(
     Effect.tap((result) =>
       Effect.annotateCurrentSpan(

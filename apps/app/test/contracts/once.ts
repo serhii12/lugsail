@@ -105,6 +105,7 @@ const refusalsOf = <R>({ name, refuses }: Action, refused: OnceCase<R>["refused"
   return Object.entries(refused);
 };
 
+// An action with a price runs no store of its own. The orders of the payments keep its key.
 export const onceWithoutContract = (
   actions: Iterable<Action>,
   cases: ReadonlyArray<{ readonly ready: { readonly action: Action } }>,
@@ -112,7 +113,7 @@ export const onceWithoutContract = (
   const covered = new Set(cases.map(({ ready }) => ready.action));
 
   return [...actions].flatMap((action) =>
-    action.once === true && !covered.has(action)
+    action.once === true && action.price === undefined && !covered.has(action)
       ? [`${action.name} is not in test/contracts/once-actions.ts`]
       : [],
   );

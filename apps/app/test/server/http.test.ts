@@ -41,6 +41,7 @@ describe("authentication", () => {
       status: 401,
       code: "unauthenticated",
       errors: null,
+      payment: null,
       traceId: response.headers.get("x-request-id"),
     });
   });

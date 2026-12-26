@@ -33,6 +33,12 @@ interface AnyProblem extends Omit<ProblemBody, "errors"> {
   readonly errors: ReadonlyArray<Issue> | null;
 }
 
+const isPayment = (payment: ProblemBody["payment"]): boolean => {
+  const { pay, id, payAt } = Object(payment);
+
+  return pay === "checkout" && isText(id) && isText(payAt) && /^https?:/u.test(payAt);
+};
+
 const isProblem = (data: JSONValue | AnyProblem | undefined): data is AnyProblem => {
   const { type, status, code, errors, traceId } = Object(data);
 
@@ -57,11 +63,18 @@ export const readProblem = (data: JSONValue | undefined): ProblemBody | null => 
     return null;
   }
 
-  const { type, status, code, errors, traceId }: AnyProblem = data;
+  const { type, status, code, errors, payment, traceId }: AnyProblem = data;
 
   const known = errors?.map((issue): FieldIssue =>
     isKnownIssue(issue) ? issue : { field: issue.field, code: "invalid" },
   );
 
-  return { type, status, code, errors: known ?? null, traceId };
+  return {
+    type,
+    status,
+    code,
+    errors: known ?? null,
+    payment: isPayment(payment) ? payment : null,
+    traceId,
+  };
 };

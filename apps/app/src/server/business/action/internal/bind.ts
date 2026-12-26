@@ -1,10 +1,11 @@
-import { Effect, Schema } from "effect";
+import { Effect, type Exit, Schema } from "effect";
 
 import type { IdempotencyStore } from "../../idempotency/idempotency.ts";
+import { type PaymentRequired, Payments, type Price } from "../../payments/payments.ts";
 import type { Action, Call, GateCode } from "../action.ts";
 import { admit, type Admitted, type CallerFor, checkBots } from "./gate.ts";
 import { once } from "./once.ts";
-import type { Refused } from "./refused.ts";
+import { Refused } from "./refused.ts";
 import { checkRules } from "./rules.ts";
 import { traced } from "./traced.ts";
 
@@ -21,7 +22,22 @@ type Run<A extends Action, R> = (
   input: A["input"]["Type"],
 ) => Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number]>, R>;
 
-export type Runs<As extends Actions> = { readonly [K in keyof As]: Run<As[K], unknown> };
+interface Priced {
+  readonly price: Price;
+}
+
+// Only an action that may have a price can fail with this. `name` is here because TypeScript matches
+// nothing against a type with only optional fields.
+export type Unpaid<A extends Action> = A extends {
+  readonly name: string;
+  readonly price?: never;
+}
+  ? never
+  : PaymentRequired;
+
+export type Runs<As extends Actions> = {
+  readonly [K in keyof As as As[K] extends Priced ? never : K]: Run<As[K], unknown>;
+};
 
 const START: unique symbol = Symbol("start");
 
@@ -32,7 +48,7 @@ export interface Ready<A extends Action, R> {
     input: Schema.Json,
   ) => Effect.Effect<
     A["output"]["Encoded"],
-    Refused<A["refuses"][number] | GateCode>,
+    Refused<A["refuses"][number] | GateCode> | Unpaid<A>,
     R | IdempotencyStore
   >;
 }
@@ -42,7 +58,7 @@ type Services<F> = F extends (...args: never) => Effect.Effect<unknown, unknown,
   : never;
 
 export type Implemented<As extends Actions, Rs extends Runs<As>> = {
-  readonly [K in keyof As]: Ready<As[K], Services<Rs[K]>>;
+  readonly [K in keyof As]: Ready<As[K], K extends keyof Rs ? Services<Rs[K]> : Payments>;
 };
 
 // The log keeps the name and drops the message, so the code is in the name.
@@ -76,7 +92,25 @@ const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, in
     Effect.flatMap((output) => Effect.exit(toJson(action, output))),
   );
 
-const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
+type Work<R> = (
+  call: Call,
+  admitted: Admitted,
+  input: Schema.Json,
+) => Effect.Effect<Exit.Exit<string>, Refused | PaymentRequired, R>;
+
+const sell =
+  (action: Action, price: Price): Work<Payments> =>
+  ({ idempotencyKey, payment }, _admitted, input) =>
+    idempotencyKey === null
+      ? Effect.fail(new Refused("idempotency-key-required"))
+      : Payments.use((payments) =>
+          payments.settle(
+            { action: action.name, input, price, requestKey: idempotencyKey },
+            payment,
+          ),
+        ).pipe(Effect.flatMap((sold) => Effect.exit(toJson(action, sold))));
+
+const bindOne = <R>(action: Action, work: Work<R>): Ready<Action, R> => ({
   action,
   [START]: (call, input) =>
     Effect.gen(function* () {
@@ -85,7 +119,7 @@ const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
       return JSON.parse(
         yield* once(action, call, admitted, {
           check: checkBots(action, call),
-          work: answer(action, run, call, admitted),
+          work: work(call, admitted, input),
           again: (saved) => again(action, saved),
         }),
       );
@@ -107,11 +141,21 @@ export function bind(actions: Actions, runs: Runs<Actions>): Implemented<Actions
     Object.entries(actions).map(([key, action]) => {
       const run = runs[key];
 
+      if (action.price !== undefined) {
+        if (run !== undefined) {
+          throw new Error(
+            `${action.name} has a price, so its run function never runs. Take "${key}" out of implement().`,
+          );
+        }
+
+        return [key, bindOne(action, sell(action, action.price))];
+      }
+
       if (run === undefined) {
         throw new Error(`${action.name} has no run function. Add "${key}" to implement().`);
       }
 
-      return [key, bindOne(action, run)];
+      return [key, bindOne(action, (call, admitted) => answer(action, run, call, admitted))];
     }),
   );
 }

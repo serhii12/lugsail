@@ -1,8 +1,9 @@
 import type { Context } from "hono";
 
 import type { GateCode, Refused } from "../business/action/action.ts";
+import type { Ask } from "../business/payments/payments.ts";
 import type { AppEnv } from "./env.ts";
-import { anyProblem, type ProblemCode, problems } from "./problem.ts";
+import { anyProblem, problem, type ProblemCode, problems } from "./problem.ts";
 
 const STATUS = {
   "bot-check-failed": 403,
@@ -13,6 +14,7 @@ const STATUS = {
   "invalid-input": 422,
   "needs-confirmation": 403,
   "not-found": 404,
+  "payment-required": 402,
   "session-changed": 409,
   unauthenticated: 401,
 } as const satisfies Partial<Record<ProblemCode, number>> & Record<GateCode, number>;
@@ -45,3 +47,6 @@ export const refuse = (
     ...(retryAfterSeconds !== null && { headers: { "Retry-After": String(retryAfterSeconds) } }),
   });
 };
+
+export const askToPay = (c: Context<AppEnv>, ask: Ask) =>
+  problem(c, { status: STATUS["payment-required"], code: "payment-required", payment: ask });

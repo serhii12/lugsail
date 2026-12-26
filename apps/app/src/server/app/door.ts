@@ -10,11 +10,14 @@ import {
   holdsPublicId,
   type Issue,
   type Ready,
+  type Refused,
 } from "../business/action/action.ts";
+import type { IdempotencyStore } from "../business/idempotency/idempotency.ts";
+import type { PaymentRequired } from "../business/payments/payments.ts";
 import { isSafeMethod } from "./browser.ts";
 import { queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
-import { refuse } from "./refusals.ts";
+import { askToPay, refuse } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
@@ -48,6 +51,8 @@ const callOf = (c: Context<AppEnv>, action: Action): Call => ({
   // A read is never saved, or a retry would show old data.
   idempotencyKey: isSafeMethod(c) ? null : (c.req.header("idempotency-key") ?? null),
   passesBotCheck: Effect.promise(() => c.var.botCheck?.(c, action.name) ?? Promise.resolve(true)),
+  // A page always sends this header, so that it still gets Checkout when there is another way to pay.
+  payment: c.req.header("x-pay-with") === "checkout" ? { by: "checkout" } : null,
   deadline: c.var.deadline,
 });
 
@@ -179,21 +184,29 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
   c.set("holdsKey", call.idempotencyKey !== null);
   c.var.event.set("action", ready.action.name);
 
+  const run: Effect.Effect<
+    A["output"]["Encoded"],
+    Refused | PaymentRequired,
+    R | IdempotencyStore
+  > = execute(ready, call, input);
+
   return runAction(
     c,
-    execute(ready, call, input).pipe(
+    run.pipe(
       Effect.map((output) => respond(c, output)),
-      Effect.catchTag("Refused", (refused) =>
-        Effect.sync(() => {
-          if (refused.denied) {
-            c.var.event.set("access_denied", refused.code);
-          }
+      Effect.catchTags({
+        PaymentRequired: ({ ask }) => Effect.sync(() => askToPay(c, ask)),
+        Refused: (refused) =>
+          Effect.sync(() => {
+            if (refused.denied) {
+              c.var.event.set("access_denied", refused.code);
+            }
 
-          return isBadAddress(refused.issues)
-            ? refuse(c, "not-found")
-            : refuse(c, refused.code, refused);
-        }),
-      ),
+            return isBadAddress(refused.issues)
+              ? refuse(c, "not-found")
+              : refuse(c, refused.code, refused);
+          }),
+      }),
     ),
   );
 };
