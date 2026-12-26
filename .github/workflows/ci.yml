@@ -18,6 +18,7 @@ name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -88,6 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -104,7 +106,37 @@ jobs:
       - name: Generate runtime types
         run: pnpm exec vp run -r types
 
-      - name: Tests (shard ${{ matrix.shard }}/2)
+      # Pull requests targeting a non-main branch run only tests affected by the diff,
+      # plus repo-wide tests that read files outside the module import graph.
+      # Pull requests targeting main and pushes to main always run the full test suite.
+      - name: Tests (affected, shard ${{ matrix.shard }}/2)
+        id: affected-tests
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        working-directory: apps/app
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}"; then
+            echo "Base commit '${BASE_SHA}' is missing from the checkout; refusing to select affected tests." >&2
+            exit 1
+          fi
+          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
+
+      - name: Tests (always-run repo checks)
+        if: >-
+          (success() || steps.affected-tests.outcome == 'failure') &&
+          github.event_name == 'pull_request' && github.base_ref != 'main' &&
+          matrix.shard == 1
+        working-directory: apps/app
+        run: |
+          set -- test/server/production-build.test.ts
+          # only: template
+          set -- "$@" test/lint/init.test.ts test/lint/init-parts.test.ts test/lint/init-run.test.ts
+          # end
+          pnpm exec vp test run "$@"
+
+      - name: Tests (full, shard ${{ matrix.shard }}/2)
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
         run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
 
@@ -121,6 +153,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -137,7 +170,20 @@ jobs:
       - name: Generate runtime types
         run: pnpm exec vp run -r types
 
-      - name: Tests on Postgres 15 (shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/2)
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        working-directory: apps/app
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}"; then
+            echo "Base commit '${BASE_SHA}' is missing from the checkout; refusing to select affected tests." >&2
+            exit 1
+          fi
+          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
+
+      - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/2)
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
         run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
   # end
@@ -242,7 +288,10 @@ jobs:
   # end
 
   # The one check that `main` requires. See .github/rulesets/main.json.
+  # On pull requests targeting another branch, tests are filtered to affected files,
+  # so this job publishes a distinct check name and can never satisfy the `main` rule.
   checks-passed:
+    name: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'checks-passed (affected)' || 'checks-passed' }}
     if: always()
     needs:
       - static
