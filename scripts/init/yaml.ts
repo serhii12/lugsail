@@ -81,10 +81,10 @@ const rangeToDrop = (
   const end = blockEnd(lines, index);
   const isItem = /^\s*- /u.test(line);
 
-  // A key with lines below it is never dropped as a whole, because it can hold shared parts.
-  return (isItem || end === index + 1) && matches(purposeOf(lines, index, end))
-    ? [start, end]
-    : undefined;
+  // A key with lines below it can hold shared parts, and a step is broken without its command.
+  const isValue = end === index + 1 && !/^\s*(?:name|run|uses):/u.test(line);
+
+  return (isItem || isValue) && matches(purposeOf(lines, index, end)) ? [start, end] : undefined;
 };
 
 const without = (lines: Lines, start: number, end: number): Lines => {
@@ -97,12 +97,13 @@ const without = (lines: Lines, start: number, end: number): Lines => {
 export const withoutEntries = (text: string, matches: Test): string => {
   let lines: Lines = text.split("\n");
 
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
+  // From the top, so a step is judged as a whole before its lines are.
+  for (let index = 0; index < lines.length; index += 1) {
     const range = rangeToDrop(lines, index, matches);
 
     if (range !== undefined) {
       lines = without(lines, ...range);
-      [index] = range;
+      index = range[0] - 1;
     }
   }
 

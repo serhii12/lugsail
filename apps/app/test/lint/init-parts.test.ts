@@ -7,6 +7,7 @@ import { nextSteps } from "../../../../scripts/init/next-steps.ts";
 import { withoutEntries, withoutJob } from "../../../../scripts/init/yaml.ts";
 
 const isOld = (text: string): boolean => text.includes("OLD");
+const isOnlyOld = (text: string): boolean => isOld(text) && !text.includes("NEW");
 
 // Types these lines one after the other, and records what was asked.
 const person = (...lines: string[]) => {
@@ -191,6 +192,17 @@ jobs:
     steps:
       - run: finish
 `);
+  });
+
+  it("loses a whole step when only its command names the old part", () => {
+    const step = "steps:\n  - name: Boot\n    run: OLD up\n  - run: check\n";
+
+    expect(withoutEntries(step, isOld)).toBe("steps:\n  - run: check\n");
+  });
+
+  it("never leaves a step without its command", () => {
+    const step = "steps:\n  - name: Boot NEW\n    run: OLD up\n";
+    expect(withoutEntries(step, isOnlyOld)).toBe(step);
   });
 
   it("loses a job, and no other job waits for it", () => {
