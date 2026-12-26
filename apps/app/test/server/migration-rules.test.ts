@@ -118,9 +118,9 @@ describe("migrationProblems", () => {
   });
 
   it.each([
-    ["a backtick", "CREATE TABLE n (`it's` int); DROP TABLE t; --'"],
-    ["a bracket", "CREATE TABLE n ([it's] int); DROP TABLE t; --'"],
-    ["a bracket after a word", "CREATE TABLE n (a[it's] int); DROP TABLE t; --'"],
+    ["a backtick", "CREATE TABLE n (`it's` int); DROP TABLE t; --'\n)"],
+    ["a bracket", "CREATE TABLE n ([it's] int); DROP TABLE t; --'\n)"],
+    ["a bracket after a word", "CREATE TABLE n (a[it's] int); DROP TABLE t; --'\n)"],
     ["a carriage return", "-- x\r'\nDROP TABLE t; --'"],
   ])("refuses %s that hides code from it", (_name, sql) => {
     expect(migrationProblems(sql)).toHaveLength(1);

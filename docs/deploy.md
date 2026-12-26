@@ -214,8 +214,8 @@ The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/
 
 `HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. The log line of the request does:
 
-- `database`: `schema-behind` when the newest migration of this release did not run on the database that the app uses, `unsafe-role` when its role can do too much, `unreachable` when there is no answer.
-- `settings`: the name of each setting that is empty or wrong.
+- `database`: `schema-behind` when the newest migration of this release did not run on the database that the app uses, `unsafe-role` when its role can do too much, `unreachable` when there is no answer within 3 seconds.
+- `settings`: the name of each setting that is empty or wrong. `APP_ORIGIN` must be an `https` origin with nothing after it.
 
 To ask by hand:
 
