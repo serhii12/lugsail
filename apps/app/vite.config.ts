@@ -9,6 +9,7 @@ import { defineConfig, type PluginOption } from "vite-plus";
 
 import { localStatePath } from "./database/adapter.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
+import { settingsPlugin } from "./scripts/settings-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
   // Generates src/client/routeTree.gen.ts and splits each route into its own chunk.
@@ -38,6 +39,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
+      settingsPlugin(),
       ...clientPlugins(mode),
       // Tests run in Node and happy-dom, with no Worker.
       ...(mode === "test"
