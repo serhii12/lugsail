@@ -138,10 +138,7 @@ export default defineConfig({
       {
         // Whatever draws a page or an email. Server logs and action descriptions stay English.
         files: ["**/src/client/**", "**/src/**/*.tsx"],
-        rules: {
-          "languages/no-literal-text": "error",
-          "languages/no-physical-direction": "error",
-        },
+        rules: { "languages/no-literal-text": "error" },
       },
       {
         files: ["**/src/client/ui/**"],

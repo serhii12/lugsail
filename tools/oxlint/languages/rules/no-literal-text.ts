@@ -1,59 +1,91 @@
-import { defineRule, type ESTree } from "vite-plus/lint/plugins";
+import { defineRule, type ESTree, type SourceCode } from "vite-plus/lint/plugins";
 
-const IS_STRING = /^["']/u;
+const READABLE = /\p{L}|\p{N}/u;
 
-const READABLE = /[\p{L}\p{N}]/u;
-
-// Two words that start with a capital, or a script without capitals. A key or a CSS value is not
-// written like this.
-const SENTENCE = /^\p{Lu}[\p{L}\p{N}'’]*,? \p{L}|\p{Lo}/u;
-
-const VISIBLE_PROPS =
+const VISIBLE_PROP =
   /^(?:title|alt|placeholder|label|description|children|aria-(?:label|description|placeholder|roledescription|valuetext))$/u;
 
-// A value that passes through one of these is still what the page shows.
-const PASSES_THROUGH = new Set([
-  "ConditionalExpression",
-  "LogicalExpression",
-  "ParenthesizedExpression",
-  "TemplateLiteral",
-  "TSAsExpression",
-  "TSNonNullExpression",
-  "TSSatisfiesExpression",
-]);
+const PASSES_ON =
+  /^(?:(?:Array|Chain|Logical|Object|Parenthesized|TS\w+)Expression|JSXExpressionContainer|SpreadElement|TemplateLiteral)$/u;
 
-const NOT_FOR_READERS = new Set([
-  "NewExpression",
-  "ImportDeclaration",
-  "ImportExpression",
-  "TSLiteralType",
-]);
+// Their answer is not the text that they are called on.
+const OTHER_ANSWER =
+  /^(?:map|flatMap|some|every|search|includes|indexOf|length|startsWith|endsWith)$/u;
 
-// The message of an error goes to the log.
-const isErrorMessage = ({ parent }: ESTree.Node): boolean =>
-  parent?.type === "CallExpression" && parent.callee.type === "Super";
+const SHOWS_ITS_VALUE = /^<input\b[^]*\stype=\{?["'`](?:button|reset|submit)["'`]/u;
 
-const isVisibleProp = (node: ESTree.Node): boolean =>
-  node.type === "JSXAttribute" &&
-  node.name.type === "JSXIdentifier" &&
-  VISIBLE_PROPS.test(node.name.name);
-
-const isShown = (node: ESTree.Node): boolean => {
-  const { parent } = node;
-
-  if (parent === null) {
-    return false;
+// The name of a key, or the text of a string. Empty for a number.
+const wordOf = (node: ESTree.Node): string => {
+  switch (node.type) {
+    case "Identifier":
+    case "JSXIdentifier":
+      return node.name;
+    case "TemplateLiteral":
+      return node.quasis.map(({ value }) => value.cooked ?? "").join("…");
+    case "JSXText":
+      return node.value;
+    case "Literal":
+      return /^["']/u.test(node.raw ?? "") ? String(node.value) : "";
+    default:
+      return "";
   }
+};
 
-  if (parent.type === "JSXExpressionContainer") {
-    return parent.parent.type === "JSXAttribute" ? isVisibleProp(parent.parent) : true;
+// Whether a parent shows what it holds. `key` is where the text is in an object.
+const passesOn = (node: ESTree.Node, parent: ESTree.Node, key: string): boolean => {
+  switch (parent.type) {
+    case "CallExpression":
+      return node === parent.callee;
+    case "ConditionalExpression":
+      return node !== parent.test;
+    case "BinaryExpression":
+      return parent.operator === "+";
+    case "Property":
+      return node === parent.value;
+    case "MemberExpression":
+      return (
+        node === parent.object &&
+        (parent.computed || ["", wordOf(parent.property)].includes(key)) &&
+        !OTHER_ANSWER.test(wordOf(parent.property))
+      );
+    default:
+      return PASSES_ON.test(parent.type);
   }
+};
 
-  const passes =
-    PASSES_THROUGH.has(parent.type) ||
-    (parent.type === "BinaryExpression" && parent.operator === "+");
+const keyIn = (parent: ESTree.Node, key: string): string => {
+  const below = parent.type === "MemberExpression" ? "" : key;
 
-  return isVisibleProp(parent) || (passes && isShown(parent));
+  return parent.type === "Property" ? wordOf(parent.key) : below;
+};
+
+const isShownByProp = (name: string, element: string): boolean =>
+  name === "value" ? SHOWS_ITS_VALUE.test(element) : VISIBLE_PROP.test(name);
+
+// Only later uses, so that following them always ends.
+const usesOf = (declared: ESTree.Node, source: SourceCode): ReadonlyArray<ESTree.Node> =>
+  (source.getDeclaredVariables?.(declared) ?? []).flatMap(({ references }) =>
+    references.flatMap(({ identifier: use }) => (use.range[0] > declared.range[1] ? [use] : [])),
+  );
+
+const isShown = (node: ESTree.Node, source: SourceCode, key: string): boolean => {
+  const parent = node.parent ?? node;
+
+  switch (parent.type) {
+    case "JSXElement":
+    case "JSXFragment":
+      return true;
+    case "JSXAttribute":
+      return isShownByProp(wordOf(parent.name), source.getText(parent.parent));
+    case "JSXSpreadAttribute":
+      return isShownByProp(key, source.getText(parent.parent));
+    case "AssignmentExpression":
+      return /^(?:\w+\.)?document\.title$/u.test(source.getText(parent.left));
+    case "VariableDeclarator":
+      return usesOf(parent, source).some((use) => isShown(use, source, key));
+    default:
+      return passesOn(node, parent, key) && isShown(parent, source, keyIn(parent, key));
+  }
 };
 
 export const noLiteralTextRule = defineRule({
@@ -65,34 +97,14 @@ export const noLiteralTextRule = defineRule({
     },
   },
   createOnce(context) {
-    const report = (node: ESTree.Node, text: string) =>
-      context.report({ node, messageId: "text", data: { text: text.trim() } });
+    const check = (node: ESTree.Node) => {
+      const text = wordOf(node).trim();
 
-    const check = (node: ESTree.Node, text: string) => {
-      const isSentence =
-        SENTENCE.test(text) &&
-        !NOT_FOR_READERS.has(node.parent?.type ?? "") &&
-        !isErrorMessage(node);
-
-      if (isSentence || (READABLE.test(text) && isShown(node))) {
-        report(node, text);
+      if (READABLE.test(text) && isShown(node, context.sourceCode, "")) {
+        context.report({ node, messageId: "text", data: { text } });
       }
     };
 
-    return {
-      JSXText(node) {
-        if (READABLE.test(node.value)) {
-          report(node, node.value);
-        }
-      },
-      Literal(node) {
-        if (IS_STRING.test(node.raw ?? "")) {
-          check(node, String(node.value));
-        }
-      },
-      TemplateLiteral(node) {
-        check(node, node.quasis.map(({ value }) => value.cooked ?? "").join("…"));
-      },
-    };
+    return { JSXText: check, Literal: check, TemplateLiteral: check };
   },
 });
