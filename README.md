@@ -34,12 +34,11 @@ Postgres is the default. D1 fits small, internal or single-tenant apps. It has n
 
 To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
 
-To remove an adapter:
+To remove D1, delete `database/d1`, `migrations/d1`, `src/server/foundation/d1.ts`, each `internal/stores/d1.ts`, and the `d1*.ts` files under `test`. Its package is `miniflare`.
 
-| Remove   | Delete these                                                                                                                                                 | Then                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| D1       | `database/d1`, `migrations/d1`, `src/server/foundation/d1.ts`, every `internal/stores/d1.ts`, `test/**/d1*.ts`                                               | Nothing                                                                                |
-| Postgres | `compose.yaml`, `database/postgres`, `migrations/postgres`, `src/server/foundation/postgres.ts`, every `internal/stores/postgres.ts`, `test/**/postgres*.ts` | Switch to D1, and remove `@effect/sql-pg` from `apps/app/package.json` and the catalog |
+To remove Postgres, switch to D1 first. Then delete `compose.yaml`, `database/postgres`, `migrations/postgres`, `src/server/foundation/postgres.ts`, each `internal/stores/postgres.ts`, and the `postgres*.ts` files under `test`. Its package is `@effect/sql-pg`.
+
+Remove the package from `apps/app/package.json` and from the catalog in `pnpm-workspace.yaml`, then run `vp install`. The check names both lines if you forget one.
 
 In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can skip row-level security.
 
