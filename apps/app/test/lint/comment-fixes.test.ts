@@ -168,6 +168,7 @@ const KEPT = [
   "// SAFETY: the row was checked above.\n// -----\nconst a = b;",
   "/** SAFETY: the row was checked above. */\nconst a = b;",
   "// Never reorder: the lock comes first.\nconst lock = first();",
+  "// Open the sockets\n// only after the pool is ready.\nconst sockets = open();",
   "// The pool closes idle\n// sockets\nconst sockets = open();",
   "// The pool closes every idle socket, so open\n// sockets\nconst sockets = open();",
   "const a = 1; // the pool closes idle\n// sockets\nconst sockets = open();",

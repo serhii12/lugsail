@@ -83,7 +83,7 @@ const wholeDeletions = (
     resume = skips ? resume : unit.end;
 
     const neighbors = [units[index - 1], after].filter(
-      (other) =>
+      (other): other is CommentUnit =>
         other !== undefined && !other.kept && !deleted.has(other) && !isDecorationOnly(other),
     );
 
