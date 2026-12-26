@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -9,9 +10,21 @@ import { type Listener, startPostgresListener } from "../support/postgres-listen
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
+// The scripts load the adapter that package.json picks. These tests are about Postgres, also in a
+// project that picked another one.
+const WITH_POSTGRES = `data:text/javascript,${encodeURIComponent(`
+  import { registerHooks } from "node:module";
+  registerHooks({
+    resolve: (name, context, next) =>
+      next(name.replace(/^#database\\/(.*)$/, "${pathToFileURL(APP_DIR).href}/database/postgres/$1.ts"), context),
+  });
+`)}`;
+
+const MIGRATE = ["--import", WITH_POSTGRES, "scripts/database.ts", "migrate"];
+
 const COMMANDS = [
-  ["migrate", ["scripts/database.ts", "migrate"]],
-  ["deploy:check", ["scripts/deploy-check.ts"]],
+  ["migrate", MIGRATE],
+  ["deploy:check", ["--import", WITH_POSTGRES, "scripts/deploy-check.ts"]],
 ] as const;
 
 const runCommand = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
@@ -88,7 +101,7 @@ describe("a DATABASE_OWNER_URL that would not be safe", () => {
 
 describe("a database that cannot be used", () => {
   it("is named by its variable, without its address and without Docker", async () => {
-    const { failed, output } = await runCommand(["scripts/database.ts", "migrate"], {
+    const { failed, output } = await runCommand(MIGRATE, {
       DATABASE_OWNER_URL: "postgres://owner:Sesame@kite.invalid/app?sslmode=verify-full",
     });
 
