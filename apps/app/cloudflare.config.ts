@@ -64,11 +64,19 @@ const signInBindings = (provider: SignInProvider | null, local: boolean) =>
 // Off in the local modes: the test keys of Turnstile answer with another hostname and no action.
 const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings.secret() } : {});
 
-const exportTo = (kind: keyof typeof TELEMETRY_EXPORT) => {
-  const names = TELEMETRY_EXPORT[kind];
+const exportTo = (names: ReadonlyArray<string> | null) =>
+  names === null ? {} : { destinations: [...names] };
 
-  return names === null ? {} : { destinations: [...names] };
-};
+// One telemetry stream: structured logs plus traces, stored once in Workers Observability.
+// Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
+// includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
+// Lower headSamplingRate when the volume makes that cost matter.
+export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => ({
+  enabled: true,
+  redactQueryString: true,
+  logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo(logs) },
+  traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo(traces) },
+});
 
 export default defineConfig(({ mode }) => {
   const target = targetOf(mode);
@@ -99,16 +107,7 @@ export default defineConfig(({ mode }) => {
       previewUrls: false,
       // A ceiling on every invocation. A runaway request cannot burn CPU forever.
       limits: { cpuMs: 1_000, subrequests: 50 },
-      // One telemetry stream: structured logs plus traces, stored once in Workers Observability.
-      // Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
-      // includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
-      // Lower headSamplingRate when the volume makes that cost matter.
-      observability: {
-        enabled: true,
-        redactQueryString: true,
-        logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo("logs") },
-        traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo("traces") },
-      },
+      observability: observabilityWith(TELEMETRY_EXPORT),
       env: {
         // The client build, for the /assets/* 404 check.
         ASSETS: bindings.assets(),

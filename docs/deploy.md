@@ -115,9 +115,9 @@ Cloudflare keeps the logs and traces of every request. It can also send a copy t
 2. In `apps/app/settings.ts`, put their names in `TELEMETRY_EXPORT`, such as `{ traces: ["my-traces"], logs: ["my-logs"] }`. Leave `null` where the tool takes only one of the two. More than one name sends a copy to each.
 3. After the deploy, the same dashboard page shows when each destination last got data.
 
-To change tools, change the destination or the name. To keep no copy at Cloudflare, set `persist` to `false` in `cloudflare.config.ts`.
+To change tools, change the destination or the name. To keep no copy at Cloudflare, set `persist` to `false` in `cloudflare.config.ts`. The deploy check refuses that when there is no destination.
 
-A log line has the ID of its trace in `cf_trace_id`. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
+A log line has the ID of its trace in `host_trace_id`. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
 
 ## 3. Domain and names
 
