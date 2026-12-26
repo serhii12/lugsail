@@ -127,17 +127,23 @@ const emit = async (code: string): Promise<string> => {
   return compact.replaceAll("`,`", "");
 };
 
+const isSeparatorOnly = (value: string): boolean =>
+  /^[-=*_#~]{4,}$/u.test(value.replaceAll(/\s/gu, ""));
+
 const commentsOf = (code: string) =>
   parseSync("sample.tsx", code).comments.map(({ type, value, start }) => ({
     type,
     value,
-    below: code.slice(start).split("\n")[1] ?? "",
+    // Separator lines go too, so the name is on the first line after them.
+    below:
+      code
+        .slice(start)
+        .split("\n")
+        .slice(1)
+        .find((line) => !isSeparatorOnly(line.replace("//", ""))) ?? "",
   }));
 
 type Found = ReturnType<typeof commentsOf>[number];
-
-const isSeparatorOnly = (value: string): boolean =>
-  /^[-=*_#~]{4,}$/u.test(value.replaceAll(/\s/gu, ""));
 
 const withoutSeparators = (value: string): string =>
   value

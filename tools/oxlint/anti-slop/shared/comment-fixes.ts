@@ -58,6 +58,9 @@ const isAtStart = (sourceCode: SourceCode, { comments: [comment] }: CommentUnit,
     : sourceCode.lines.slice(0, first - 1).every(isBlank);
 };
 
+const isAtEnd = ({ lines }: SourceCode, last: number): boolean =>
+  /^\s*\}/u.test(lines[last] ?? "") || lines.slice(last).every(isBlank);
+
 const offsetOf = (sourceCode: SourceCode, line: number): number =>
   line > sourceCode.lines.length
     ? sourceCode.text.length
@@ -71,16 +74,14 @@ export function deleteLines(
   [first, last]: readonly [number, number],
 ): TextFix | null {
   const { lines } = sourceCode;
-  const below = lines[last] ?? "";
-  const isAtEnd = /^\s*\}/u.test(below) || lines.slice(last).every(isBlank);
+  const below = lines[last];
   const opens = isAtStart(sourceCode, unit, first);
   const followsBlank = first > 1 && isBlank(lines[first - 2]);
 
-  if (isAtEnd && (opens || followsBlank)) return null;
+  if (isAtEnd(sourceCode, last) && (opens || followsBlank)) return null;
 
   const from = followsBlank && isBlank(below) ? first - 1 : first;
   const to = opens && isBlank(below) ? last + 1 : last;
-
 
   return { range: [offsetOf(sourceCode, from), offsetOf(sourceCode, to + 1)], text: "" };
 }

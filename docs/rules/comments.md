@@ -28,7 +28,7 @@ Keep a comment to one or two lines. If it needs a paragraph, make the code simpl
 
 1. A separator line is deleted. It has at least four of `- = * _ # ~`, with or without spaces, and nothing else.
 2. A JSDoc block with no tag becomes `//` lines. The text stays the same.
-3. A `//` line is deleted when it is only the name that the next line declares, such as `// user name` above `const userName`.
+3. A `//` line is deleted when it is only the name that the next line declares, such as `// user name` above `const userName`. Separator lines around it go too.
 
 Everything else is reported and never changed. A wrong report costs a minute. A wrong deletion costs a reason that nobody can get back. Even these three are only reported when the code around them would need the formatter again.
 
