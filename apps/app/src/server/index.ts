@@ -12,7 +12,6 @@ import { cloudflareTracing } from "./foundation/cloudflare-tracing.ts";
 
 const app = createApp({
   services: liveServices,
-  newestMigration: NEWEST_MIGRATION,
   signIn:
     SIGN_IN === null
       ? null

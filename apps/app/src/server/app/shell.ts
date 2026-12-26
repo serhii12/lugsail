@@ -27,8 +27,6 @@ export interface SignInMethods {
 
 export interface AppDependencies {
   readonly services: ServicesFactory;
-  // The name of the newest migration that this release knows. It is ready only on a database that has it.
-  readonly newestMigration: string;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
@@ -106,7 +104,7 @@ const strictPolicy = middleware(async (c, next) => {
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
 export const createShell = <S extends Schema, P extends Schema, Path extends string>(
-  { services, signIn, botCheck, tracing }: Omit<AppDependencies, "newestMigration">,
+  { services, signIn, botCheck, tracing }: AppDependencies,
   api: HonoBase<AppEnv, S>,
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {

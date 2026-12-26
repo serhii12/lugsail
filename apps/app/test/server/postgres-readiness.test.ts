@@ -10,6 +10,7 @@ import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
 import { newestMigration } from "../../database/postgres/migrations.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { SESSION } from "../support/cookies.ts";
+import { startFrozenPostgres } from "../support/postgres-frozen.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
@@ -60,12 +61,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const get = async (
-  connectionString: string,
-  path: string,
-  headers: HeadersInit = {},
-  newest = newestMigration(),
-) => {
+const get = async (connectionString: string, path: string, headers: HeadersInit = {}) => {
   const lines: string[] = [];
 
   vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
@@ -73,7 +69,6 @@ const get = async (
   const app = createApp({
     ...testDependencies(),
     services: () => liveServices({ DB: { connectionString } }),
-    newestMigration: newest,
   });
 
   const response = await app.request(path, { headers }, testEnv());
@@ -115,11 +110,24 @@ describe("readiness", () => {
   });
 
   it("is ready when the database is ahead, so that an older release can come back", async () => {
-    expect((await get(database.app, READY, {}, "0001_init.sql")).status).toBe(200);
+    await asSuperuser(database.superuser, [
+      "INSERT INTO schema_migrations (name, checksum) VALUES ('9999_next.sql', '')",
+    ]);
+
+    expect((await get(database.app, READY)).status).toBe(200);
   });
 
   it("is not ready on a database that is behind", async () => {
-    const answer = await get(database.app, READY, {}, "9999_next.sql");
+    const rename = (from: string, to: string) =>
+      asSuperuser(database.superuser, [
+        `UPDATE schema_migrations SET name = '${to}' WHERE name = '${from}'`,
+      ]);
+
+    await rename(newestMigration(), "0000_other.sql");
+
+    const answer = await get(database.app, READY);
+
+    await rename("0000_other.sql", newestMigration());
 
     expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
     expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind" });
@@ -233,6 +241,26 @@ describe("readiness", () => {
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
   });
 });
+
+// The start message of a connection names its user, and the first query of the check reads pg_roles.
+it.each([
+  ["to a new connection", APP_ROLE],
+  ["to a query", "pg_roles"],
+])(
+  "is not ready, and says so in time, when the database does not answer %s",
+  async (_name, at) => {
+    const frozen = await startFrozenPostgres(database.app, at);
+    const started = Date.now();
+    const answer = await get(frozen.url, READY);
+    const took = Date.now() - started;
+
+    frozen.stop();
+    expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
+    expect(took).toBeLessThan(4_500);
+  },
+  20_000,
+);
 
 describe("a database failure", () => {
   it("is a plain 500, and the log has the SQLSTATE but no SQL and no password", async () => {

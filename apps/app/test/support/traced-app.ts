@@ -40,7 +40,7 @@ export const tracedApp = ({ callOut, ...wiring }: Wiring) => {
           return yield* Effect.die(new TypeError(text));
         }
 
-        yield* DatabaseProbe.use((probe) => probe.check("0001_test.sql"));
+        yield* DatabaseProbe.use((probe) => probe.check);
         yield* Effect.promise(callOut);
 
         return { text };

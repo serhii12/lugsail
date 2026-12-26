@@ -39,7 +39,7 @@ const answerAs = async ({ version, state = "ready", secret = "set" }: Release, p
     services: (env) =>
       Layer.merge(
         memoryServices()(env),
-        Layer.succeed(DatabaseProbe)({ check: () => Effect.succeed(state) }),
+        Layer.succeed(DatabaseProbe)({ check: Effect.succeed(state) }),
       ),
   });
 

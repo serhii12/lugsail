@@ -7,10 +7,21 @@ import { runEffect } from "../run-effect.ts";
 import { settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-type Needs = Pick<AppDependencies, "newestMigration" | "signIn" | "botCheck">;
+type Needs = Pick<AppDependencies, "signIn" | "botCheck">;
+
+// Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
+const PROBE_MS = 3_000;
+
+const askDatabase = DatabaseProbe.use((probe) => probe.check).pipe(
+  Effect.timeoutOrElse({
+    duration: PROBE_MS,
+    orElse: () => Effect.succeed("unreachable" as const),
+  }),
+  Effect.catchDefect(() => Effect.succeed("unreachable" as const)),
+);
 
 // Public, so an answer never says what is wrong. The log and the trace do.
-export const healthRoutes = ({ newestMigration, signIn, botCheck }: Needs) =>
+export const healthRoutes = ({ signIn, botCheck }: Needs) =>
   new Hono<AppEnv>()
     .get("/live", (c) => c.json({ status: "up" }, 200))
     .get("/ready", async (c) => {
@@ -23,8 +34,7 @@ export const healthRoutes = ({ newestMigration, signIn, botCheck }: Needs) =>
 
       const database = await runEffect(
         c,
-        DatabaseProbe.use((probe) => probe.check(newestMigration)).pipe(
-          Effect.catchDefect(() => Effect.succeed("unreachable" as const)),
+        askDatabase.pipe(
           Effect.tap((state) => Effect.annotateCurrentSpan({ database: state, settings })),
           Effect.withSpan("readiness"),
         ),

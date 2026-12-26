@@ -188,10 +188,7 @@ const checkDatabase = Effect.fnUntraced(function* (sql: SqlClient, newest: strin
   return isApplied ? "ready" : "schema-behind";
 });
 
-export const postgresProbe: Layer.Layer<DatabaseProbe, never, SqlClient> = Layer.effect(
-  DatabaseProbe,
-)(
-  Effect.map(SqlClient, (sql) => ({
-    check: (newest) => Effect.orDie(checkDatabase(sql, newest)),
-  })),
-);
+export const postgresProbe = (newest: string): Layer.Layer<DatabaseProbe, never, SqlClient> =>
+  Layer.effect(DatabaseProbe)(
+    Effect.map(SqlClient, (sql) => ({ check: Effect.orDie(checkDatabase(sql, newest)) })),
+  );

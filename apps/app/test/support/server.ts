@@ -67,7 +67,7 @@ export const memoryServices = (
     idempotency,
     memoryMemberStore(rows),
     memoryTenantStore(rows),
-    Layer.succeed(DatabaseProbe)({ check: () => Effect.succeed("ready") }),
+    Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 
   return () => services;
@@ -93,7 +93,6 @@ export const testApp = (
 
   const dependencies: AppDependencies = {
     services: memoryServices(sessions),
-    newestMigration: "0001_test.sql",
     signIn: {
       resolveKey: () => createLocalJWKSet({ keys: [publicJwk] }),
       identityProvider: () => identityProvider,

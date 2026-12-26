@@ -19,7 +19,7 @@ export interface DatabaseAdapter<Binding> {
   };
   // composition.ts: gives one request its stores and its readiness check, all on this database.
   readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<Services>;
-  // migrations.ts: the name of the newest file, which the build puts into the server.
+  // migrations.ts: the name of the newest file. The build gives it to the readiness check as NEWEST_MIGRATION.
   readonly newestMigration: () => string;
   // tooling.ts: what the command-line scripts run.
   readonly tooling: DatabaseTooling;
