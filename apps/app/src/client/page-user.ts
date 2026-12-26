@@ -6,6 +6,8 @@ export interface PageUser {
   readonly send: (fetcher: Fetcher) => Fetcher;
 }
 
+const HEADER = "x-page-user";
+
 // Tells the server which user this page was loaded for, so that it can refuse a write after someone
 // else signed in from another tab. Must match app/middleware/authenticate.ts. Encoded, because a
 // header cannot hold every character.
@@ -20,7 +22,7 @@ export const createPageUser = (): PageUser => {
       const headers = new Headers(init?.headers);
 
       if (loadedFor !== undefined) {
-        headers.set("x-page-user", encodeURIComponent(loadedFor));
+        headers.set(HEADER, encodeURIComponent(loadedFor));
       }
 
       return fetcher(input, { ...init, headers });
