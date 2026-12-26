@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import en from "../../messages/en.json" with { type: "json" };
+import { pageProblems } from "../../src/site/internal/page-rules.ts";
 import { buildSite } from "../../src/site/site.ts";
 
 const ORIGIN = "https://site.test";
+
+const TAKEN = "/blog/taken";
 
 const post = (title: string, body = "Text.", more = "draft: false") =>
   `---\ntitle: "${title}"\ndescription: "About ${title}"\ndate: 2026-12-26\n${more}\n---\n\n${body}\n`;
@@ -13,8 +17,16 @@ const build = (posts: Readonly<Record<string, string>> = {}) =>
     assets: { styles: ["/site/a.css"], script: "/site/a.js" },
     posts: new Map(Object.entries(posts)),
     sizeOf: (src) => ({ width: src.length, height: 10 }),
-    isElsewhere: (address) => address === "/home",
+    isElsewhere: (address) => address === "/home" || address === TAKEN,
   });
+
+// Name and value of each Open Graph tag.
+const cardIn = (html = "") =>
+  Object.fromEntries(
+    [...html.matchAll(/<meta property="og:([^"]+)" content="([^"]*)"/gu)].map(
+      ([, name = "", value = ""]) => [name, value],
+    ),
+  );
 
 const alternatesIn = (html = "") =>
   [...html.matchAll(/hrefLang="([^"]+)" href="([^"]+)"/gu)].map(([, code, href]) => [code, href]);
@@ -41,9 +53,32 @@ describe("a site with posts", () => {
     expect(files.has("de/blog/note.html")).toBe(false);
     expect(files.has("de/blog/index.html")).toBe(false);
 
-    const listed = [...(files.get("sitemap.xml") ?? "").matchAll(/<loc>([^<]+)<\/loc>/gu)];
+    const map = files.get("sitemap.xml") ?? "";
+    const listed = [...map.matchAll(/<loc>([^<]+)<\/loc>/gu)];
 
     expect(listed.map(([, url]) => url)).toEqual(addresses.map((address) => ORIGIN + address));
+
+    const entry = map.split("<url>").find((part) => part.includes(`<loc>${ORIGIN}/es/blog/note<`));
+    const inMap = [...(entry ?? "").matchAll(/hreflang="([^"]+)" href="([^"]+)"/gu)];
+
+    expect(Object.fromEntries(inMap.map(([, code, href]) => [code, href]))).toEqual(
+      Object.fromEntries(both),
+    );
+    expect(files.get("robots.txt")).toContain(`\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+  });
+
+  it("tells search engines and link previews the address and the texts of each page", async () => {
+    const { files } = await build({ "note/es.md": post("Nota") });
+    const note = files.get("es/blog/note.html");
+
+    expect(note).toContain(`<link rel="canonical" href="${ORIGIN}/es/blog/note"/>`);
+    expect(cardIn(note)).toMatchObject({
+      title: "Nota",
+      description: "About Nota",
+      url: `${ORIGIN}/es/blog/note`,
+      type: "article",
+    });
+    expect(cardIn(files.get("index.html"))).toMatchObject({ url: `${ORIGIN}/`, type: "website" });
   });
 
   it("keeps a draft out of every file", async () => {
@@ -97,6 +132,28 @@ it("has nothing of a blog when there is no post", async () => {
   expect([...files].filter(([name, text]) => /blog|\.rss|rss\+xml/u.test(name + text))).toEqual([]);
 });
 
+it("shows what the landing page is about, not only in its head", async () => {
+  const [, body] = ((await build()).files.get("index.html") ?? "").split("<body>");
+
+  expect(body).toContain(en.landing.description);
+});
+
+// No post can reach this: its header is refused first. Only an empty text in messages/ can, and
+// `buildSite` takes no other messages.
+it("refuses a written page with no description", () => {
+  const page = {
+    path: "/",
+    language: "en",
+    title: "Home",
+    description: " ",
+    content: null,
+  } as const;
+
+  expect(pageProblems([{ page, html: "" }], { origin: ORIGIN, isElsewhere: () => false })).toEqual([
+    "/ has no description.",
+  ]);
+});
+
 describe("the build stops at", () => {
   it.each([
     ["a missing title", { "a/en.md": post("  ") }, "a/en.md is not right"],
@@ -108,6 +165,16 @@ describe("the build stops at", () => {
       "two pages with one title",
       { "a/en.md": post("A"), "b/en.md": post("A") },
       "/blog/a and /blog/b have the same title",
+    ],
+    [
+      "two pages with one description",
+      { "a/en.md": post("A"), "b/en.md": post("B").replace("About B", "About A") },
+      "/blog/a and /blog/b have the same description",
+    ],
+    [
+      "a page at an address of the app",
+      { "taken/en.md": post("A") },
+      "blog/taken.html hides /blog/taken of the app",
     ],
     [
       "a link to a translation that is not there",
@@ -123,3 +190,19 @@ describe("the build stops at", () => {
     await expect(build(posts)).rejects.toThrow(message);
   });
 });
+
+it("lets a post link to itself, its neighbours and other sites", async () => {
+  const links =
+    "[1](#top) [2](b?x=1&y=2) [3](/home) [4](https://other.test/none) [5](mailto:a@b.test)";
+
+  await expect(build({ "a/en.md": post("A", links), "b/en.md": post("B") })).resolves.toBeDefined();
+});
+
+it.each(["../de/blog/a", `${ORIGIN}/de/blog/a`, "//site.test/de/blog/a#top"])(
+  "stops at a link to a missing page, written as %s",
+  async (link) => {
+    await expect(build({ "a/en.md": post("A", `[Deutsch](${link})`) })).rejects.toThrow(
+      "/blog/a links to /de/blog/a, which does not exist",
+    );
+  },
+);

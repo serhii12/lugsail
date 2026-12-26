@@ -138,7 +138,7 @@ export const makeSite = async (input: SiteInput): Promise<Site> => {
   const catalogs = await loadCatalogs();
   const pages = [...catalogs].flatMap(([language, catalog]) => pagesIn(catalog, language, posts));
   const drawn = drawAll(pages, catalogs, input);
-  const problems = pageProblems(drawn, input.isElsewhere);
+  const problems = pageProblems(drawn, input);
 
   if (problems.length > 0) {
     throw new Error(`The public pages are not right.\n${problems.join("\n")}`);

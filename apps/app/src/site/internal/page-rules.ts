@@ -1,3 +1,4 @@
+import type { SiteInput } from "../site.ts";
 import { addressOf, htmlFileOf, type SitePage } from "./page.ts";
 
 export interface DrawnPage {
@@ -39,19 +40,25 @@ const imageProblems = ({ page, html }: DrawnPage): ReadonlyArray<string> => {
     : absent;
 };
 
+// Reads each link as a browser does, from the address of its page. Other sites are not checked.
 const linkProblems = (
   { page, html }: DrawnPage,
+  origin: string,
   exists: (address: string) => boolean,
 ): ReadonlyArray<string> =>
-  [...html.matchAll(/<a\b[^>]*? href="(\/[^"#?]*)/gu)].flatMap(([, address = ""]) =>
-    exists(address) ? [] : [`${addressOf(page)} links to ${address}, which does not exist.`],
-  );
+  [...html.matchAll(/<a\b[^>]*? href="([^"]*)"/gu)].flatMap(([, href = ""]) => {
+    const target = URL.parse(href.replaceAll("&amp;", "&"), origin + addressOf(page));
+
+    return target !== null && (target.origin !== origin || exists(target.pathname))
+      ? []
+      : [`${addressOf(page)} links to ${target?.pathname ?? href}, which does not exist.`];
+  });
 
 // Everything that is wrong with the pages of the site. `isElsewhere` knows the addresses of the app
 // and of the files in public/.
 export const pageProblems = (
   drawn: ReadonlyArray<DrawnPage>,
-  isElsewhere: (address: string) => boolean,
+  { origin, isElsewhere }: Pick<SiteInput, "origin" | "isElsewhere">,
 ): ReadonlyArray<string> => {
   const pages = drawn.map(({ page }) => page);
   const addresses = new Set(pages.map(addressOf));
@@ -62,7 +69,7 @@ export const pageProblems = (
     ...repeated(pages, "description"),
     ...drawn.flatMap(imageProblems),
     ...drawn.flatMap((one) =>
-      linkProblems(one, (address) => addresses.has(address) || isElsewhere(address)),
+      linkProblems(one, origin, (address) => addresses.has(address) || isElsewhere(address)),
     ),
     ...[...addresses].flatMap((address) =>
       isElsewhere(address) ? [`${htmlFileOf(address)} hides ${address} of the app.`] : [],
