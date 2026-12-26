@@ -1,6 +1,6 @@
 // Runs short Postgres transactions with a time limit, and keeps tenants apart inside them.
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Statement } from "effect/sql/Statement";
@@ -44,18 +44,29 @@ export const oneStep = (
 // Runs the program in one transaction that can see only this tenant's rows. After the
 // transaction the setting is an empty string, so a policy must compare with
 // nullif(current_setting('app.tenant_id', true), '').
+//
+// Never inside another transaction. There it would be a savepoint, and Postgres keeps these
+// settings when a savepoint ends, so the rest of the outer transaction would run as this tenant.
 export const inTenant = <A, E, R>(
   scope: TenantScope,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> =>
   SqlClient.use((sql) =>
-    sql.withTransaction(
-      Effect.andThen(
-        sql`SELECT set_config('app.tenant_id', ${scope.tenantId}, true),
-                   set_config('app.user_id', ${scope.userId}, true),
-                   set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
-        program,
-      ),
+    Effect.flatMap(Effect.serviceOption(sql.transactionService), (open) =>
+      Option.isSome(open)
+        ? Effect.die(
+            new Error(
+              "inTenant cannot run inside a transaction. Finish that transaction first, or do the work in the scope that is already open.",
+            ),
+          )
+        : sql.withTransaction(
+            Effect.andThen(
+              sql`SELECT set_config('app.tenant_id', ${scope.tenantId}, true),
+                         set_config('app.user_id', ${scope.userId}, true),
+                         set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
+              program,
+            ),
+          ),
     ),
   );
 

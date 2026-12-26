@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -97,6 +97,49 @@ describe("tenant isolation, as the app role", () => {
     const created = await request(SqlClient.use((sql) => sql`CREATE TABLE mine (n int)`));
 
     expect(JSON.stringify(created)).toContain("AuthorizationError");
+  });
+});
+
+describe("a tenant scope inside an open transaction", () => {
+  const REFUSED = "inTenant cannot run inside a transaction";
+
+  it.each([
+    [
+      "another tenant",
+      (inner: Effect.Effect<ReadonlyArray<string>, SqlError, SqlClient>) => as(A, inner),
+    ],
+    [
+      "a plain transaction",
+      (inner: Effect.Effect<ReadonlyArray<string>, SqlError, SqlClient>) =>
+        SqlClient.use((sql) => sql.withTransaction(inner)),
+    ],
+  ])("is refused inside %s, before it reads a row", async (_name, open) => {
+    let read = false;
+
+    const inner = as(
+      B,
+      Effect.tap(allBodies, () => Effect.sync(() => void (read = true))),
+    );
+
+    const exit = await request(open(inner));
+
+    expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain(REFUSED);
+    expect(read).toBe(false);
+  });
+
+  it("leaves the outer scope as it was when the refusal is caught", async () => {
+    const caught = Effect.catchDefect(as(B, Effect.void), () => Effect.void);
+    const forged = SqlClient.use((sql) => sql`INSERT INTO notes VALUES (${B}, 'forged')`);
+
+    expect(await request(as(A, Effect.andThen(caught, allBodies)))).toEqual(
+      Exit.succeed(["a1", "a2"]),
+    );
+    expect(JSON.stringify(await request(as(A, Effect.andThen(caught, forged))))).toContain(
+      "AuthorizationError",
+    );
+    expect(
+      await request(SqlClient.use((sql) => sql.withTransaction(Effect.andThen(caught, allBodies)))),
+    ).toEqual(Exit.succeed([]));
   });
 });
 
