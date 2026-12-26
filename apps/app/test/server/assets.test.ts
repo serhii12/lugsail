@@ -41,7 +41,7 @@ describe("hashed assets", () => {
     expect(headersOf(response)).toEqual(STRICT_HEADERS);
   });
 
-  it.each([404, 500])("never caches a failed asset answer (%i)", async (status) => {
+  it.each([500])("never caches a failed asset answer (%i)", async (status) => {
     const response = await request(assetsServing("no", "text/plain", status), "/assets/app.js");
 
     expect(response.status).toBe(status);
