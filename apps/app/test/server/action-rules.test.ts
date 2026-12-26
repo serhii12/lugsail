@@ -43,6 +43,12 @@ const Settings = Schema.Struct({ password: Schema.String });
 
 class Label extends Schema.Class<Label>("Label")({ text: Text }) {}
 
+const asJson = <S extends Schema.Constraint>(schema: S) =>
+  Text.pipe(Schema.decodeTo(Schema.fromJsonString(schema)));
+
+const withDefault = <S extends Schema.Codec<unknown, string>>(schema: S) =>
+  schema.pipe(Schema.withDecodingDefault(Effect.succeed("{}")));
+
 const shortList = <S extends Schema.Constraint>(item: S) =>
   Schema.Array(item).check(Schema.isMaxLength(5));
 
@@ -76,6 +82,29 @@ describe("an action that may start", () => {
     expect(start(withInput(Schema.Struct({ field })))).not.toThrow();
   });
 
+  it("with the inputs that products need", () => {
+    const input = Schema.Struct({
+      id: Schema.String.check(Schema.isUUID()),
+      email: Schema.String.check(Schema.isBetweenLength(3, 254), Schema.isPattern(/@/u)),
+      price: Text.pipe(Schema.decodeTo(Schema.BigDecimalFromString)),
+      quantity: Text.pipe(Schema.decodeTo(Schema.FiniteFromString)),
+      dueOn: Text.pipe(Schema.decodeTo(Schema.DateFromString)),
+      startsAt: Schema.optionalKey(Text.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString))),
+      tags: Schema.Array(Text).check(Schema.isBetweenLength(0, 10)),
+      reviewers: Schema.NonEmptyArray(Text).check(Schema.isMaxLength(5)),
+      note: Schema.OptionFromOptionalKey(Text),
+      summary: Schema.OptionFromNullOr(Text),
+      pageSize: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
+      filter: Schema.Struct({ open: Schema.Boolean }).pipe(
+        Schema.withDecodingDefault(Effect.succeed({ open: true })),
+      ),
+      status: Schema.Literals(["draft", "sent"]),
+      label: Label,
+    });
+
+    expect(start(withInput(input))).not.toThrow();
+  });
+
   it("with a sentence of 200 characters", () => {
     expect(start(action({ ...good, does: `${"a".repeat(199)}.` }))).not.toThrow();
   });
@@ -84,7 +113,7 @@ describe("an action that may start", () => {
 const NAMED = "must name each of its fields";
 const LIST = "must be Schema.Array with Schema.isMaxLength";
 const LENGTH = "needs Schema.isMaxLength";
-const HIDDEN = "hides data in a string";
+const HIDDEN = "may turn text only into";
 const TYPE = "has a type that no input may have";
 
 describe("an input that stops the start-up", () => {
@@ -112,7 +141,7 @@ describe("an input that stops the start-up", () => {
     ["an unknown value", Schema.Unknown, TYPE],
     ["any value", Schema.Any, TYPE],
     ["raw JSON", Schema.Json, TYPE],
-    ["a number that may be NaN", Schema.Number, "needs Schema.Finite or Schema.Int"],
+    ["a number that may be NaN", Schema.Number, "Use Schema.Finite or Int"],
     ["recursion", DeepNode, `input.field.child ${TYPE}`],
     [
       "a string that holds JSON",
@@ -129,6 +158,20 @@ describe("an input that stops the start-up", () => {
       Text.pipe(Schema.decodeTo(Schema.fromJsonString(Schema.Unknown))),
       HIDDEN,
     ],
+    ["JSON in a string with a default", withDefault(asJson(Settings)), HIDDEN],
+    ["unknown JSON in a string with a default", withDefault(asJson(Schema.Unknown)), HIDDEN],
+    ["recursive JSON in a string with a default", withDefault(asJson(DeepNode)), HIDDEN],
+    ["JSON in a nullable string", Schema.NullOr(asJson(Settings)), HIDDEN],
+    ["JSON in an optional string", Schema.OptionFromNullOr(asJson(Settings)), HIDDEN],
+    [
+      "JSON in a field of a second struct",
+      Schema.Struct({ raw: Text }).pipe(Schema.decodeTo(Schema.Struct({ raw: asJson(Settings) }))),
+      HIDDEN,
+    ],
+    ["text that may become NaN", Text.pipe(Schema.decodeTo(Schema.NumberFromString)), HIDDEN],
+    ["money without a limit", Schema.BigDecimalFromString, LENGTH],
+    ["a list of one or more without a limit", Schema.NonEmptyArray(Text), LIST],
+    ["a date that JSON cannot carry", Schema.Date, TYPE],
   ])("%s", (_case, field, message) => {
     expect(start(withField(field))).toThrow(message);
   });
@@ -194,10 +237,10 @@ describe("a declaration that stops the start-up", () => {
     expect(start(good)).toThrow("invite_member: declare it with action()");
   });
 
-  it("an output with no JSON Schema", () => {
-    const output = Schema.Struct({ [Symbol.for("hidden")]: Schema.String });
+  it.each(["input", "output"] as const)("an %s with no JSON Schema", (side) => {
+    const schema = Schema.Struct({ [Symbol.for("hidden")]: Text });
 
-    expect(start(action({ ...good, output }))).toThrow("output has no JSON Schema");
+    expect(start(action({ ...good, [side]: schema }))).toThrow(`${side} has no JSON Schema`);
   });
 
   it("and the message lists every problem, with the action's name", () => {

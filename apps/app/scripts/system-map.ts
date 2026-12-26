@@ -5,6 +5,8 @@ import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
 
+import { declaredActions } from "../src/server/business/action/action.ts";
+
 const Listed = Schema.Struct({
   name: Schema.String,
   does: Schema.String,
@@ -70,48 +72,45 @@ export const systemMap = (features: ReadonlyArray<Feature>): string => {
 const titleOf = (folder: string): string =>
   `${folder.charAt(0).toUpperCase()}${folder.slice(1).replaceAll("-", " ")}`;
 
-// Counts the calls of action(), and the imports that rename it, outside comments.
-const countDeclared = (file: string): number =>
-  readFileSync(file, "utf8")
-    .replaceAll(/\/\/.*$/gmu, "")
-    .match(/\baction(?: as\b|[(<])/gu)?.length ?? 0;
+const readFile = async (business: string, path: string) => {
+  const module = Object.entries<unknown>(await import(pathToFileURL(join(business, path)).href));
+  const exported = Object.fromEntries(module);
+  const { dir, name } = parse(path);
 
-const readActions = async (file: string, isInterface: boolean): Promise<ReadonlyArray<Listed>> => {
-  const exported = isInterface ? { ...(await import(pathToFileURL(file).href)) } : {};
-  const listed = Object.values(Schema.decodeUnknownSync(Interface)(exported).actions ?? {});
-
-  const values = Object.values<unknown>(exported);
-
-  const reachable = [
-    ...values,
-    ...values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value)),
-  ].filter(Schema.is(Listed));
-
-  if (countDeclared(file) !== listed.length || reachable.length !== listed.length) {
-    throw new Error("Declare each action once, with action(), in `actions` of <feature>.ts.");
+  if (!Schema.is(Interface)(exported)) {
+    throw new Error(`Only complete actions belong in \`actions\` of business/${path}.`);
   }
 
-  return listed;
+  return {
+    title: titleOf(name),
+    actions: dir === name ? Object.values(exported.actions ?? {}) : [],
+    values: Object.values<unknown>(exported),
+  };
 };
 
 const readFeatures = async (business: string): Promise<ReadonlyArray<Feature>> => {
-  const features = await Promise.all(
-    globSync("*/**/*.ts", { cwd: business, exclude: ["action/**"] })
-      .toSorted()
-      .map(async (path) => {
-        const { dir, name } = parse(path);
+  const paths = globSync("**/*.ts", { cwd: business }).toSorted();
+  const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
-        const actions = await readActions(join(business, path), dir === name).catch(
-          (cause: unknown) => {
-            throw new Error(`${path}: ${String(cause)}`, { cause });
-          },
-        );
+  const declared: ReadonlySet<Listed> = declaredActions();
+  const listed = new Set(files.flatMap(({ actions }) => actions));
+  const values = files.flatMap((file) => file.values);
+  const held = values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value));
 
-        return { title: titleOf(name), actions };
-      }),
-  );
+  const isPlaced = (action: Listed): boolean =>
+    declared.has(action) &&
+    listed.has(action) &&
+    [...values, ...held].filter((value) => value === action).length === 1;
 
-  return features.filter(({ actions }) => actions.length > 0);
+  const misplaced = [...declared.union(listed)].filter((action) => !isPlaced(action));
+
+  if (misplaced.length > 0) {
+    throw new Error(
+      `${misplaced.map(({ name }) => name).join(", ")}: list it once, in \`actions\` of business/<feature>/<feature>.ts, made with action().`,
+    );
+  }
+
+  return files.filter(({ actions }) => actions.length > 0);
 };
 
 const main = async (): Promise<void> => {

@@ -31,13 +31,34 @@ const issuesOf = (error: Schema.SchemaError): ReadonlyArray<Issue> =>
     message,
   }));
 
+// Decoding recurses, so this holds even if a schema that nests without end gets past the rules.
+const MAX_DEPTH = 32;
+
+const isTooDeep = (input: Schema.Json): boolean => {
+  let level: ReadonlyArray<Schema.Json> = [input];
+
+  for (let depth = 0; depth < MAX_DEPTH && level.length > 0; depth += 1) {
+    level = level.flatMap((value) =>
+      Predicate.isObjectKeyword(value) ? Object.values(value) : [],
+    );
+  }
+
+  return level.some(Predicate.isObjectKeyword);
+};
+
 const decode = <A extends Action>(
   { input: schema }: A,
   input: Schema.Json,
 ): Effect.Effect<A["input"]["Type"], Refused<GateCode>> =>
-  Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
-    Effect.mapError((error) => new Refused("invalid-input", issuesOf(error))),
-  );
+  isTooDeep(input)
+    ? Effect.fail(
+        new Refused("invalid-input", [
+          { field: "", message: `Nested deeper than ${MAX_DEPTH} levels` },
+        ]),
+      )
+    : Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
+        Effect.mapError((error) => new Refused("invalid-input", issuesOf(error))),
+      );
 
 export const admit = <A extends Action>(
   action: A,

@@ -72,6 +72,9 @@ export { Refused } from "./internal/refused.ts";
 // Declares an action.
 export const action = <const A extends Action>(declared: A & OnlyKnown<A>): A => declare(declared);
 
+// Every action declared so far. The system map compares it with what the features list.
+export { declaredActions } from "./internal/declare.ts";
+
 // Joins the actions of a feature to the functions that run them. It does not compile when one is
 // missing, returns the wrong output or refuses with an undeclared code.
 export const implement = <As extends Readonly<Record<string, Action>>, Rs extends Runs<As>>(

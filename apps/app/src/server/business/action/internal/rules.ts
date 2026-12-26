@@ -1,7 +1,7 @@
 import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
-import { isDeclared } from "./declare.ts";
+import { declaredActions } from "./declare.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
 const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
@@ -10,27 +10,22 @@ const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 const SECRET =
   /pass(?:word|wd|phrase)|secret|token|jwt|bearer|cookie|authorization|credential|session ?id|\b(?:otp|pin|cvv)\b|(?<!^|^idempotency )key$/u;
 
-const marked = (...ids: ReadonlyArray<string>) =>
-  Schema.is(Schema.Struct({ representation: Schema.Struct({ id: Schema.Literals(ids) }) }));
+const marked = (...names: ReadonlyArray<string>) => {
+  const id = Schema.Literals(names.map((name) => `effect/schema/${name}`));
 
-const isMaxLength = marked("effect/schema/isMaxLength");
-const isFinite = marked("effect/schema/isFinite", "effect/schema/isInt");
-const isDate = marked("effect/schema/Date", "effect/schema/DateTimeUtc");
+  return Schema.is(Schema.Struct({ representation: Schema.Struct({ id }) }));
+};
 
-const isPlain = (ast: AST.AST): boolean =>
-  AST.isBoolean(ast) || AST.isLiteral(ast) || AST.isNull(ast) || AST.isUndefined(ast);
+const hasCheck = (isWanted: ReturnType<typeof marked>) => {
+  const isIn = (check: AST.Check<never>): boolean =>
+    "checks" in check ? check.checks.some(isIn) : isWanted(check.annotations);
 
-const isScalar = (ast: AST.AST): boolean =>
-  [isPlain, AST.isString, AST.isNumber, AST.isBigInt].some((is) => is(ast)) ||
-  isDate(ast.annotations);
+  return ({ checks }: AST.AST): boolean => checks?.some(isIn) === true;
+};
 
-const hasCheck = (
-  isWanted: typeof isMaxLength,
-  checks: ReadonlyArray<AST.Check<never>> | undefined,
-): boolean =>
-  (checks ?? []).some((check) =>
-    "checks" in check ? hasCheck(isWanted, check.checks) : isWanted(check.annotations),
-  );
+const hasMaximum = hasCheck(marked("isMaxLength", "isBetweenLength", "isUUID"));
+const isFinite = hasCheck(marked("isFinite", "isInt"));
+const isValue = marked("Date", "DateTimeUtc", "BigDecimal", "Option");
 
 // From the decoded type to what arrives on the wire, which is last.
 const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
@@ -38,97 +33,102 @@ const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
   ...(ast.encoding ?? []).flatMap(({ to }) => stagesOf(to)),
 ];
 
-const wireOf = (ast: AST.AST): AST.AST => stagesOf(ast).at(-1) ?? ast;
+const isScalar = (ast: AST.AST): boolean =>
+  [AST.isBoolean, AST.isLiteral, AST.isNull, AST.isUndefined, AST.isString].some((is) => is(ast)) ||
+  (AST.isNumber(ast) && isFinite(ast));
 
-const stringProblems = (path: string, ast: AST.AST): ReadonlyArray<string> => {
-  if (!stagesOf(ast).every(isScalar)) {
-    return [`${path} hides data in a string. Make it a struct.`];
-  }
+// One value, with no fields or items inside it.
+const isFlat = (ast: AST.AST): boolean =>
+  stagesOf(ast).every(
+    (stage) =>
+      isScalar(stage) ||
+      (AST.isUnion(stage) && stage.types.every(isFlat)) ||
+      (AST.isDeclaration(stage) &&
+        isValue(stage.annotations) &&
+        stage.typeParameters.every(isFlat)),
+  );
 
-  return hasCheck(isMaxLength, wireOf(ast).checks)
-    ? []
-    : [`${path} needs Schema.isMaxLength on the text that arrives, before any transform.`];
-};
+const isSecret = (name: string): boolean =>
+  SECRET.test(name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+/gu, " ").toLowerCase());
 
-const wordsOf = (name: string): string =>
-  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+/gu, " ").toLowerCase();
+const structProblems = (path: string, struct: AST.Objects): ReadonlyArray<string> => {
+  const { propertySignatures: fields, indexSignatures: open } = struct;
 
-const structProblems = (
-  path: string,
-  { propertySignatures: fields, indexSignatures: open }: AST.Objects,
-): ReadonlyArray<string> => {
   if (open.some(({ type }) => !AST.isNever(type)) || fields.length + open.length === 0) {
     return [`${path} must name each of its fields. For an action without input, use noInput.`];
   }
 
   return fields.flatMap(({ name, type }) => {
     const field = `${path}.${String(name)}`;
+    const secret = isSecret(String(name)) ? [`${field} looks like a secret. Remove it.`] : [];
 
-    return [
-      ...(SECRET.test(wordsOf(String(name))) ? [`${field} looks like a secret. Remove it.`] : []),
-      ...problemsAt(field, type),
-    ];
+    return secret.concat(problemsAt(field, type));
   });
 };
 
-const listProblems = (
-  path: string,
-  { elements, rest: [item, ...others], checks }: AST.Arrays,
-): ReadonlyArray<string> =>
-  item === undefined || elements.length + others.length > 0 || !hasCheck(isMaxLength, checks)
-    ? [`${path} must be Schema.Array with Schema.isMaxLength. Tuples are not accepted.`]
-    : problemsAt(`${path}[]`, item);
+const listProblems = (path: string, list: AST.Arrays): ReadonlyArray<string> => {
+  const items = new Set([...list.elements, ...list.rest]);
+
+  return list.rest.length === 1 && items.size === 1 && hasMaximum(list)
+    ? list.rest.flatMap((item) => problemsAt(`${path}[]`, item))
+    : [`${path} must be Schema.Array with Schema.isMaxLength. Tuples are not accepted.`];
+};
 
 // Accepts what it knows and refuses the rest, so a new kind of schema never slips through.
-function problemsAt(path: string, ast: AST.AST): ReadonlyArray<string> {
-  const wire = wireOf(ast);
-
-  if (AST.isObjects(wire)) {
-    return structProblems(path, wire);
+const stageProblems = (path: string, stage: AST.AST): ReadonlyArray<string> => {
+  if (AST.isObjects(stage)) {
+    return structProblems(path, stage);
   }
 
-  if (AST.isArrays(wire)) {
-    return listProblems(path, wire);
+  if (AST.isArrays(stage)) {
+    return listProblems(path, stage);
   }
 
-  if (AST.isUnion(wire)) {
-    return wire.types.flatMap((part) => problemsAt(path, part));
+  if (AST.isUnion(stage)) {
+    return stage.types.flatMap((part) => problemsAt(path, part));
   }
 
-  if (AST.isString(wire)) {
-    return stringProblems(path, ast);
+  if (AST.isString(stage) && !hasMaximum(stage)) {
+    return [`${path} needs Schema.isMaxLength on the text that arrives, before any transform.`];
   }
 
-  if (AST.isNumber(wire)) {
-    return hasCheck(isFinite, wire.checks) ? [] : [`${path} needs Schema.Finite or Schema.Int.`];
-  }
-
-  return isPlain(wire)
+  return isScalar(stage)
     ? []
-    : [
-        `${path} has a type that no input may have, such as an unknown value, raw JSON or recursion. Use structs, lists, strings, finite numbers, booleans or literals.`,
-      ];
+    : [`${path} has a type that no input may have. Use Schema.Finite or Int for a number.`];
+};
+
+// A class or an Option. The stage after it says what it holds.
+const isHolder = (ast: AST.AST): boolean => AST.isDeclaration(ast) && ast.typeParameters.length > 0;
+
+function problemsAt(path: string, ast: AST.AST): ReadonlyArray<string> {
+  const stages = stagesOf(ast);
+
+  if (stages.some(isFlat) && !stages.every(isFlat)) {
+    return [`${path} may turn text only into a finite number, a date, a decimal or a literal.`];
+  }
+
+  return stages
+    .filter((stage) => stage === stages.at(-1) || !(isFlat(stage) || isHolder(stage)))
+    .flatMap((stage) => stageProblems(path, stage));
 }
 
-const inputProblems = ({ ast }: Action["input"]): ReadonlyArray<string> =>
-  AST.isObjects(wireOf(ast))
-    ? problemsAt("input", ast)
+const inputProblems = ({ ast }: Action["input"]): Iterable<string> =>
+  stagesOf(ast).slice(-1).some(AST.isObjects)
+    ? new Set(problemsAt("input", ast))
     : ["input must be a struct. For an action without input, use noInput."];
 
-const outputProblems = (output: Action["output"]): ReadonlyArray<string> =>
+const jsonProblems = (side: string, schema: Schema.Constraint): ReadonlyArray<string> =>
   Result.match(
-    Result.try(() => Schema.toJsonSchemaDocument(output)),
-    { onSuccess: () => [], onFailure: (error) => [`output has no JSON Schema. ${String(error)}`] },
+    Result.try(() => Schema.toJsonSchemaDocument(schema)),
+    { onSuccess: () => [], onFailure: (error) => [`${side} has no JSON Schema. ${String(error)}`] },
   );
 
 const problemsOf = (action: Action): ReadonlyArray<string> => [
-  ...(isDeclared(action) ? [] : ["declare it with action()."]),
+  ...(declaredActions().has(action) ? [] : ["declare it with action()."]),
   ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
-  ...(SENTENCE.test(action.does)
-    ? []
-    : ["does must be one sentence of at most 200 characters, with a full stop."]),
+  ...(SENTENCE.test(action.does) ? [] : ["does must be one sentence, at most 200 characters."]),
   ...inputProblems(action.input),
-  ...outputProblems(action.output),
+  ...(["input", "output"] as const).flatMap((side) => jsonProblems(side, action[side])),
 ];
 
 export const checkRules = (actions: ReadonlyArray<Action>): void => {

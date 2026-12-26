@@ -186,6 +186,25 @@ describe("deep input", () => {
   });
 });
 
+const nest = (levels: number): Schema.Json =>
+  JSON.parse(`${"[".repeat(levels)}${"]".repeat(levels)}`);
+
+const issuesOf = (input: Schema.Json) => {
+  const { answer } = remove(callFrom("http", "session", "owner"), input);
+
+  return "code" in answer ? answer.issues : [];
+};
+
+describe("the depth of an input", () => {
+  it("is at most 32 levels, whatever the schema says", () => {
+    const tooDeep = [{ field: "", message: "Nested deeper than 32 levels" }];
+
+    expect(issuesOf({ more: nest(31) })).toEqual([{ field: "more", message: "Expected never" }]);
+    expect(issuesOf({ more: nest(32) })).toEqual(tooDeep);
+    expect(issuesOf({ more: nest(100_000) })).toEqual(tooDeep);
+  });
+});
+
 describe("what the run function gets and gives", () => {
   it("gets the decoded input and the idempotency key, and its output comes back", () => {
     expect(rename(callFrom("mcp", "token", "admin"))).toEqual({
