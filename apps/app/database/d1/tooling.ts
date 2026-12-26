@@ -26,6 +26,13 @@ export const tooling: DatabaseTooling = {
     }
   },
 
+  deployProblems: (env) =>
+    Promise.resolve(
+      (env["D1_DATABASE_ID"] ?? "") === ""
+        ? ["D1_DATABASE_ID has no value. Set it to the ID of the production database."]
+        : [],
+    ),
+
   migrate: async () => {
     const id = process.env["D1_DATABASE_ID"];
 

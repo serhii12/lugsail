@@ -10,6 +10,8 @@ export interface DatabaseTooling {
   readonly prepare: (mode: LocalMode) => Promise<void>;
   // Applies new migrations to the production database.
   readonly migrate: () => Promise<void>;
+  // What must be fixed before a deploy, one plain sentence each. Never contains a secret.
+  readonly deployProblems: (env: NodeJS.ProcessEnv) => Promise<ReadonlyArray<string>>;
 }
 
 // Vite and the scripts must use the same folder.
