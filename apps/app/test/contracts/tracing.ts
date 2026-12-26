@@ -1,4 +1,3 @@
-// What holds on every host: the spans that the app itself makes, before a host sends them on.
 import { inspect } from "node:util";
 
 import { Exit, Option, Tracer } from "effect";
@@ -21,7 +20,7 @@ const record = () => {
     },
   });
 
-  return { spans, tracing: { tracer, addTraceId: () => undefined } };
+  return { spans, tracing: { tracer, traceId: () => undefined } };
 };
 
 const hasFailed = ({ status }: Tracer.NativeSpan): boolean =>

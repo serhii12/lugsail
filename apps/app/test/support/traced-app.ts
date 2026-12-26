@@ -1,4 +1,3 @@
-// One public action that claims a key, reads the database and calls another service.
 import { Effect, Schema } from "effect";
 import { Hono } from "hono";
 

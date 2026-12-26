@@ -100,9 +100,11 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 
 1. Add fields to the wide event with `c.var.event.set`. Do not add a second log line for a request.
 2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs.
-3. Make a span with `Effect.withSpan`, on any host. Give it a fixed name of at most 64 bytes.
-4. Never put input, output, SQL values, an email, a name, a token or a URL on a span. `test/contracts/tracing.ts` holds this for the gate and the stores.
-5. Only `foundation/cloudflare-tracing.ts` uses Cloudflare's tracing. Another host needs its own `HostTracing`.
+3. Make a span with `Effect.withSpan`, on any host. Give it a fixed name of at most 64 bytes. Start-up holds the length for the name of an action. For any other span: (review only).
+4. Never put input, output, SQL values, an email, a name, a token or a URL on a span. `test/contracts/tracing.ts` holds this for the gate and the stores. For a span of your own: (review only).
+5. Only `foundation/cloudflare-tracing.ts` uses Cloudflare's tracing, and the Worker entry hands it over. Lint holds this for the import. Do not use `ctx.tracing` (review only).
+6. Another host needs its own `HostTracing` (review only). A host that fails never breaks a request: `test/server/tracing-faults.test.ts` holds this.
+7. `trace_id` on the wide event is the browser's. The host's own ID is `host_trace_id`. `test/contracts/cloudflare-tracing.ts` holds this.
 
 ## Tests
 

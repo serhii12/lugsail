@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import cloudflareConfig from "../../cloudflare.config.ts";
+import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
   missingValues,
   PLACEHOLDERS,
@@ -151,6 +151,24 @@ describe("the export of traces and logs", () => {
     expect(exporting([], ["b", " "])).toEqual([
       `The production setting observability.traces.destinations ${wrong}.`,
       `The production setting observability.logs.destinations ${wrong}.`,
+    ]);
+  });
+});
+
+describe("where the traces and logs go", () => {
+  it("is what settings.ts says for each", () => {
+    expect(observabilityWith({ traces: ["my-traces"], logs: ["my-logs"] })).toMatchObject({
+      traces: { destinations: ["my-traces"] },
+      logs: { destinations: ["my-logs"] },
+    });
+  });
+
+  it("may not be nowhere, and may not be one destination two times", () => {
+    const observability = { traces: { persist: false }, logs: { destinations: ["a", " a"] } };
+
+    expect(settingProblems({ ...FINISHED, observability })).toEqual([
+      "The production setting observability.traces.destinations must have a name, because persist is false.",
+      "The production setting observability.logs.destinations must name each destination one time.",
     ]);
   });
 });
