@@ -37,6 +37,10 @@ const readOwner = async (hostname: string, env: NodeJS.ProcessEnv): Promise<stri
     },
   );
 
+  if (!response.ok) {
+    throw new Error(`Cloudflare answered HTTP ${response.status}.`);
+  }
+
   return decodeDomains(await response.text()).result[0]?.service;
 };
 

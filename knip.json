@@ -16,7 +16,8 @@
         "e2e/**/*.ts",
         "scripts/**/*.ts"
       ],
-      "ignoreDependencies": ["@effect/language-service"]
+      "ignoreDependencies": ["@effect/language-service"],
+      "ignoreBinaries": ["openssl"]
     }
   }
 }

@@ -103,7 +103,7 @@ describe("the deploy step", () => {
 
 describe("the deploy job", () => {
   it("gives every secret to the check and to the deploy", () => {
-    const steps = [stepText("Check the settings, secrets and database role"), stepText("Deploy")];
+    const steps = [stepText("Check the settings, secrets and database"), stepText("Deploy")];
 
     expect(names).toContain("AUTH_CLIENT_SECRET");
 

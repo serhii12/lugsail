@@ -47,19 +47,23 @@ jobs:
           pnpm exec vp run routes
           git diff --exit-code -- src/client/routeTree.gen.ts
 
+      # only: postgres
       - name: Start Postgres 18
         run: docker compose up -d --wait
+      # end
 
       # Types, format, lint, tsc, Effect diagnostics, React Doctor, tests, migration rules
       # and knip.
       - name: Check
         run: pnpm exec vp run check
 
+      # only: postgres
       # Some hosts still run 15, so no SQL here may need a newer version.
       - name: Tests on Postgres 15
         run: docker compose up -d --wait && pnpm exec vp run test
         env:
           POSTGRES_VERSION: "15"
+      # end
 
       - name: Scan for committed secrets
         run: >
@@ -92,8 +96,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # only: postgres
       - name: Start Postgres 18
         run: docker compose up -d --wait
+      # end
 
       - name: Build (e2e mode)
         working-directory: apps/app
@@ -137,13 +143,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Before the migrations, so a wrong setting changes nothing.
-      - name: Check the settings, secrets and database role
+      - name: Check the settings, secrets and database
         working-directory: apps/app
         run: pnpm exec vp run deploy:check
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # only: postgres
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
+          # end
           AUTH_CLIENT_SECRET: ${{ secrets.AUTH_CLIENT_SECRET }}
 
       # Migrations are additive (expand and contract), so old and new code both work
@@ -154,7 +162,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # only: postgres
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
+          # end
 
       # Builds the client and the Worker, then uploads one version tagged with the commit.
       # The secrets go with it, because a Worker that does not exist yet cannot hold any.

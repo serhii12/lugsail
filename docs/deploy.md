@@ -1,22 +1,27 @@
 # First deploy
 
-Do the steps in order. Nothing deploys until step 8. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
+Do the steps in order. Nothing deploys until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
+
+There is one environment, production. The local modes sign anyone in, so `cf deploy` refuses them.
 
 Run the `vp exec cf` commands in `apps/app`, after `vp exec cf auth login`. Values such as `<domain>` are yours to fill in.
 
-| Step                  | Who                                             |
-| --------------------- | ----------------------------------------------- |
-| 1. Database and roles | A person creates them. They hold passwords      |
-| 2. Hyperdrive         | A person runs it. An agent puts the ID in Git   |
-| 3. Sign-in provider   | A person registers the app. An agent edits      |
-| 4. Domain and names   | An agent                                        |
-| 5. API token          | A person                                        |
-| 6. GitHub environment | An agent, with permission. A person for secrets |
-| 7. Check              | An agent                                        |
-| 8. Turn on deploys    | A person decides                                |
-| 9. Watch              | An agent                                        |
+| Step                  | Who                                                   |
+| --------------------- | ----------------------------------------------------- |
+| 1. Database           | A person creates it. An agent puts the ID in Git      |
+| 2. Sign-in provider   | A person registers the app. An agent edits            |
+| 3. Domain and names   | A person confirms that the hostname is free           |
+| 4. API token          | A person                                              |
+| 5. GitHub environment | An agent, with permission. A person types the secrets |
+| 6. Check              | An agent                                              |
+| 7. Turn on deploys    | A person decides                                      |
+| 8. Watch              | An agent                                              |
 
-## 1. Database and its two roles
+## 1. Database
+
+<!-- only: postgres -->
+
+### Postgres and its two roles
 
 Create a Postgres 15 or newer database. Then run this in `psql`, connected to it as its admin:
 
@@ -30,9 +35,21 @@ GRANT CREATE ON SCHEMA public TO lugsail_owner;
 
 The owner role runs migrations. The Worker connects as `lugsail_app`, which owns nothing. Never give the Worker the admin role: on some hosts it skips row-level security.
 
-On D1, run `vp exec cf d1 create --name <name>` instead, put the name in `database/d1/binding.ts`, and skip step 2.
+The pipeline connects as the owner role, with this string in `DATABASE_OWNER_URL`:
 
-## 2. Hyperdrive, with caching off
+```
+postgresql://lugsail_owner:<password>@<host>:5432/<database>?sslmode=verify-full
+```
+
+- Use the direct address of the database, not one through a pooler.
+- Keep `sslmode=verify-full`. Without it, the driver sends the session unencrypted. `deploy:check` and `migrate` refuse any other mode.
+- In the password, write `%` as `%25`, `@` as `%40`, `/` as `%2F`, `#` as `%23`, `?` as `%3F`, `:` as `%3A` and a space as `%20`.
+- On PlanetScale the user is `lugsail_owner.<branch-id>`. On the shared pooler of Supabase it is `lugsail_owner.<project-ref>`.
+- If the host signs its certificate with its own authority, download that root certificate and set `NODE_EXTRA_CA_CERTS` to its path. The deploy job then needs the file and the variable too.
+
+### Hyperdrive, with caching off
+
+Use the same host, port and database as in `DATABASE_OWNER_URL`, and the app role with the same suffix, if there is one.
 
 Put the app role's password in a file with no line break at the end, outside the repo. Delete it afterwards.
 
@@ -45,7 +62,21 @@ The second command matters. Caching is on by default and serves reads up to a mi
 
 In `database/postgres/binding.ts`, set the ID, and set `placement` to the region of the database.
 
-## 3. Sign-in provider
+<!-- end -->
+
+<!-- only: d1 -->
+
+### D1
+
+```sh
+vp exec cf d1 create --name <name>
+```
+
+Put the ID that it prints in `database/d1/binding.ts`. The migrations and the Worker both use that ID.
+
+<!-- end -->
+
+## 2. Sign-in provider
 
 Register a web app with a client secret at any OpenID Connect provider:
 
@@ -55,48 +86,78 @@ Register a web app with a client secret at any OpenID Connect provider:
 
 In `cloudflare.config.ts`, set `AUTH_ISSUER`, `AUTH_JWKS_URL`, `AUTH_CLIENT_ID`, `AUTH_ID_TOKEN_ALG` and `AUTH_AUDIENCE`. The audience must differ from the client ID.
 
-## 4. Domain and names
+## 3. Domain and names
 
-The domain's zone must be active in the same Cloudflare account. In `cloudflare.config.ts`, under `production`, set `name`, `domains` and `origin`. The first deploy creates the DNS record and the certificate.
+The domain's zone must be active in the same Cloudflare account.
 
-## 5. API token
+Choose a hostname that nothing uses. **A deploy takes the hostname over without asking.** Look at its DNS records in the dashboard first: there must be none, and no wildcard record that covers it.
+
+In `cloudflare.config.ts`, under `production`, set `name`, `domains` and `origin`. The first deploy creates the DNS record and the certificate.
+
+`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you.
+
+## 4. API token
 
 Create an account API token in the Cloudflare dashboard with only these rights:
 
-| Right                                | Why                                               |
-| ------------------------------------ | ------------------------------------------------- |
-| Workers, `Admin`, all Workers        | Only `Admin` can create a Worker                  |
-| Zone, Workers Routes Write, one zone | Attaches the domain                               |
-| Hyperdrive Read                      | `deploy:check` reads the role and the caching     |
-| D1 Write, only on D1                 | Applies migrations. Then Hyperdrive is not needed |
+- Workers, `Admin`, all Workers. Only `Admin` can create a Worker.
+- Zone, Workers Routes Write, on the one zone. It attaches the domain.
+
+<!-- only: postgres -->
+
+- Hyperdrive Read. `deploy:check` reads the address, the role and the caching.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+- D1 Write. It applies the migrations.
+
+<!-- end -->
 
 After the first deploy, replace the Workers right with `Editor` on this one Worker.
 
-## 6. GitHub environment
+## 5. GitHub environment
+
+First make the environment, and let only `main` use it:
 
 ```sh
-gh api --method PUT repos/{owner}/{repo}/environments/production
+gh api --method PUT repos/{owner}/{repo}/environments/production -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api --method POST repos/{owner}/{repo}/environments/production/deployment-branch-policies -f name=main
+gh api repos/{owner}/{repo}/environments/production/deployment-branch-policies
+```
+
+The last command must list `main` and nothing else. If GitHub refuses, stop here: without this rule, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy.
+
+Then add the values. Each `gh secret set` asks for the value, so it stays out of the shell history:
+
+```sh
 gh variable set CLOUDFLARE_ACCOUNT_ID --env production --body <account-id>
 gh secret set CLOUDFLARE_API_TOKEN --env production
-gh secret set DATABASE_OWNER_URL --env production
 gh secret set AUTH_CLIENT_SECRET --env production
 ```
 
-Each `gh secret set` asks for the value, so it stays out of the shell history. `DATABASE_OWNER_URL` is the owner role's direct connection string, not one through a pooler. On D1, set the variable `D1_DATABASE_ID` instead.
+<!-- only: postgres -->
 
-In the repo settings, let only `main` use this environment. Add a required reviewer if a person must approve each deploy.
+Add the connection string of step 1 too:
+
+```sh
+gh secret set DATABASE_OWNER_URL --env production
+```
+
+<!-- end -->
 
 The deploy job sends the Worker's secrets with each version. For a new secret, declare it in `cloudflare.config.ts` and add it to the deploy job in `.github/workflows/ci.yml`. A test fails when the two differ.
 
-## 7. Check
+## 6. Check
 
 ```sh
 vp run deploy:check
 ```
 
-It needs the values of step 6 as environment variables. With none set, it still lists every setting that needs work.
+It needs the values of step 5 as environment variables. With none set, it still lists every setting that needs work.
 
-## 8. Turn on deploys
+## 7. Turn on deploys
 
 `DEPLOY_ENABLED` is a variable of the repo, not of the environment. GitHub reads it before the environment opens.
 
@@ -106,9 +167,9 @@ gh variable set DEPLOY_ENABLED --body true
 
 The next push to `main` checks, migrates and deploys. To stop deploys, set it to `false`.
 
-## 9. Watch the deploy
+## 8. Watch the deploy
 
-The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit, and fails if it does not. To ask by hand:
+The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`. To ask by hand:
 
 ```sh
 vp run @lugsail/app#deploy:verify <commit>
@@ -135,6 +196,12 @@ Check it with `deploy:verify` and the older commit. Then revert the bad commit o
 A rollback does not undo:
 
 - **Migrations and data.** The older code runs on the newer schema. That works because migrations only add. To change the schema back, write a new migration.
-- **Hyperdrive, the domain and the provider's settings.** They are outside the version.
+- **The domain and the provider's settings.** They are outside the version.
+
+<!-- only: postgres -->
+
+- **The Hyperdrive config.** It is outside the version too.
+
+<!-- end -->
 
 Cloudflare can refuse when a secret changed since that version. `--bypass-deployment-checks` skips this. Use it only when the old secret still works.
