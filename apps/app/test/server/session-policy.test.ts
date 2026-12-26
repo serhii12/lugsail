@@ -8,12 +8,15 @@ import {
   LoginExpired,
   type Principal,
   SESSION_POLICY,
+  SessionStore,
   UserId,
 } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import { sha256Hex } from "../../src/server/foundation/crypto.ts";
 
 const ana: Principal = { userId: UserId.make("ana") };
+const laptop = { sessionToken: undefined, ids: ["laptop"] };
 
 const run = <A, E>(program: Effect.Effect<A, E, Auth>) =>
   Effect.runPromise(
@@ -31,7 +34,7 @@ describe("session timeouts", () => {
   it("ends a session after the idle timeout", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
+        const token = yield* Auth.use((auth) => auth.startSession(ana, laptop));
 
         yield* TestClock.adjust(SESSION_POLICY.idleTimeout);
 
@@ -42,10 +45,31 @@ describe("session timeouts", () => {
     expect(active).toBe(false);
   });
 
+  it("removes an expired session when someone still uses it", async () => {
+    const left = await Effect.runPromise(
+      Effect.gen(function* () {
+        const token = yield* Auth.use((auth) => auth.startSession(ana, laptop));
+
+        yield* TestClock.adjust(SESSION_POLICY.idleTimeout);
+        yield* isActive(token);
+
+        const idHash = yield* Effect.promise(() => sha256Hex(token));
+
+        return yield* SessionStore.use((store) => store.find(idHash));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(authLayer.pipe(Layer.provideMerge(memorySessionStore())), TestClock.layer()),
+        ),
+      ),
+    );
+
+    expect(Option.isNone(left)).toBe(true);
+  });
+
   it("keeps an active session alive past one idle window", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
+        const token = yield* Auth.use((auth) => auth.startSession(ana, laptop));
 
         yield* TestClock.adjust(SESSION_POLICY.idleTimeout - SESSION_POLICY.touchInterval);
         yield* isActive(token);
@@ -61,7 +85,7 @@ describe("session timeouts", () => {
   it("ends even an active session at the absolute timeout", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
+        const token = yield* Auth.use((auth) => auth.startSession(ana, laptop));
         const step = SESSION_POLICY.idleTimeout / 2;
 
         for (let elapsed = 0; elapsed < SESSION_POLICY.absoluteTimeout; elapsed += step) {
@@ -74,6 +98,36 @@ describe("session timeouts", () => {
     );
 
     expect(active).toBe(false);
+  });
+});
+
+describe("two requests at once", () => {
+  it("keep a session that one of them used while the other found it expired", async () => {
+    const stored = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* SessionStore;
+
+        // The other request lands between the read and the clean-up.
+        const overtaken = {
+          ...store,
+          find: (idHash: string) =>
+            Effect.tap(store.find(idHash), () => store.touch(idHash, SESSION_POLICY.idleTimeout)),
+        };
+
+        const auth = authLayer.pipe(Layer.provide(Layer.succeed(SessionStore)(overtaken)));
+
+        return yield* Effect.gen(function* () {
+          const token = yield* Auth.use((service) => service.startSession(ana, laptop));
+
+          yield* TestClock.adjust(SESSION_POLICY.idleTimeout);
+          yield* isActive(token);
+
+          return yield* isActive(token);
+        }).pipe(Effect.provide(auth));
+      }).pipe(Effect.provide(Layer.merge(memorySessionStore(), TestClock.layer()))),
+    );
+
+    expect(stored).toBe(true);
   });
 });
 

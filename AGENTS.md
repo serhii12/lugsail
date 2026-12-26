@@ -108,7 +108,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 2. Return 404 when the caller may not see an object.
 3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
 4. Do not store a session token. Store its hash.
-5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both. A read that names another user is refused too, so an old page never shows the new user. `test/server/session-changed.test.ts` holds this.
 6. Every redirect target from a request must pass `safeReturnTo`.
 
 ## Telemetry

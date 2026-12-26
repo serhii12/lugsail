@@ -45,6 +45,7 @@ const openPage = async (user: string) => {
   return {
     runs,
     queryClient,
+    pageUser,
     write: () => pageUser.send(fetcher)(`http://localhost${board}`, { method: "PUT" }),
     askAgain: () => router.invalidate(),
     signInElsewhere: async (other: string) => {
@@ -68,13 +69,41 @@ describe("a page of one user with the session of another", () => {
     expect((await page.write()).status).toBe(200);
 
     await page.signInElsewhere("adam");
+    expect(page.pageUser.hasChanged()).toBe(false);
     await page.askAgain();
+    expect(page.pageUser.hasChanged()).toBe(true);
+    expect(
+      JSON.stringify(
+        page.queryClient
+          .getQueryCache()
+          .getAll()
+          .map(({ state }) => state.data),
+      ),
+    ).not.toContain("adam");
 
     const refused = await page.write();
 
     expect(refused.status).toBe(409);
     expect(await codeOf(refused)).toBe("session-changed");
     expect(page.runs.rename).toBe(2);
+  });
+
+  it("may not read as the new user either", async () => {
+    const { send, signedIn } = setup();
+    const headers = { ...(await signedIn("adam", "session")), "x-page-user": "olga" };
+    const refused = await send("/api/v1/boards", { headers });
+
+    expect(refused.status).toBe(409);
+    expect(await codeOf(refused)).toBe("session-changed");
+  });
+
+  it("learns it from a write that is refused", async () => {
+    const page = await openPage("olga");
+
+    await page.signInElsewhere("adam");
+    await page.write();
+
+    expect(page.pageUser.hasChanged()).toBe(true);
   });
 
   it("may not write when it does not say whose page it is, but may read", async () => {

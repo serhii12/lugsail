@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
+  costProblems,
   missingValues,
   PLACEHOLDERS,
   secretNames,
@@ -43,6 +44,21 @@ describe("the production settings", () => {
     const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
     expect(settingProblems(worker).join("\n")).not.toContain("redactQueryString");
+  });
+
+  // The browser tests get a higher limit. `cf` takes no Worker with a space in its name.
+  it("keep their request limits, and only a mode that nobody can deploy has higher ones", () => {
+    const [live, e2e] = (["production", "e2e"] as const).map(
+      (mode) => cloudflareConfig({ mode, isPreview: false }).worker,
+    );
+
+    expect(live?.env).toMatchObject({
+      API_LIMITER: { simple: { limit: 120, period: 60 } },
+      IP_LIMITER: { simple: { limit: 600, period: 60 } },
+      AUTH_LIMITER: { simple: { limit: 20, period: 60 } },
+    });
+    expect(e2e?.name).toContain(" ");
+    expect(e2e).toMatchObject({ domains: [], workersDev: false, previewUrls: false });
   });
 
   it("pass when they are finished", () => {
@@ -194,6 +210,25 @@ describe("where the traces and logs go", () => {
       "The production setting observability.traces.destinations must have a name, because persist is false.",
       "The production setting observability.logs.destinations must name each destination one time.",
     ]);
+  });
+});
+
+describe("a public action that costs money", () => {
+  const features = [
+    {
+      actions: [
+        { name: "make_result", allowed: "anyone", costs: true },
+        { name: "read_result", allowed: "anyone" },
+        { name: "make_report", allowed: "signed-in", costs: true },
+      ],
+    },
+  ];
+
+  it("may not go live with the check against bots off", () => {
+    expect(costProblems(features, false)).toEqual([
+      "The public action make_result costs money, and BOT_CHECK in settings.ts is off.",
+    ]);
+    expect(costProblems(features, true)).toEqual([]);
   });
 });
 

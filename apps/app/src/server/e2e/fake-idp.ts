@@ -83,8 +83,10 @@ export const createFakeIdp = (options: FakeIdpOptions) => {
 
       return c.json({ keys: [{ ...jwk, kid: KEY_ID, alg: "ES256", use: "sig" }] });
     })
-    // The sign-in page. It approves at once.
-    .get("/authorize", (c) => c.redirect(approve(new URL(c.req.url), "e2e-user").href, 302))
+    // The sign-in page. It approves at once, as the user that `login_hint` names.
+    .get("/authorize", (c) =>
+      c.redirect(approve(new URL(c.req.url), c.req.query("login_hint") ?? "e2e-user").href, 302),
+    )
     .post("/token", async (c) => {
       if (!isClient(c.req.header("authorization"))) {
         return c.json({ error: "invalid_client" }, 401);

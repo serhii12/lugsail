@@ -33,6 +33,11 @@
     "tryAgain": "Reintentar",
     "reference": "Referencia: {id}"
   },
+  "userChanged": {
+    "title": "Otra persona inició sesión",
+    "explain": "Esta página se abrió para la persona que tenía la sesión iniciada antes. Recárgala para continuar como la persona que tiene la sesión iniciada ahora.",
+    "reload": "Recargar la página"
+  },
   "problem": {
     "unknown": "No funcionó. Inténtalo de nuevo.",
     "unauthenticated": "Inicia sesión para continuar.",
