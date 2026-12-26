@@ -199,7 +199,10 @@ describe("a run that stopped in the middle", () => {
 
   it.each([0, 0.1, 0.4, 0.7, -3, -2])("is finished by the same answers, from %s", (part) => {
     const folder = stopAfter(part);
+    const isMarked = !readFileSync(join(folder, "package.json"), "utf8").includes('"lugsail"');
 
+    // The new name in the root package.json comes after every other change.
+    expect(isMarked).toBe(part === -2);
     expect(runInit(folder, ["other", "--db", "d1", "--yes"]).output).toContain(
       "init.ts acme --db d1 --yes",
     );
