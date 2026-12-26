@@ -10,7 +10,7 @@ export const color = stylex.defineVars({
   sunken: { default: "hsl(214 28% 93%)", [DARK]: "hsl(218 26% 6%)" },
   ink: { default: "hsl(214 40% 14%)", [DARK]: "hsl(210 30% 93%)" },
   ink2: { default: "hsl(212 20% 34%)", [DARK]: "hsl(212 18% 74%)" },
-  ink3: { default: "hsl(211 14% 48%)", [DARK]: "hsl(212 12% 58%)" },
+  ink3: { default: "hsl(211 16% 40%)", [DARK]: "hsl(212 13% 64%)" },
   line: { default: "hsl(212 24% 88%)", [DARK]: "hsl(216 18% 21%)" },
   accent: { default: "hsl(222 64% 44%)", [DARK]: "hsl(219 82% 70%)" },
   accentInk: { default: "hsl(224 70% 30%)", [DARK]: "hsl(218 90% 84%)" },
