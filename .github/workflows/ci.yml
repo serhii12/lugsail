@@ -9,6 +9,8 @@
 # The first install uses pnpm, because `vp` comes with it. After that, `pnpm exec vp` runs the
 # project's own copy.
 #
+# Node comes from .node-version, because the runner's own is older.
+#
 # Actions are pinned by commit SHA. A moved tag cannot change what runs here.
 name: ci
 
@@ -38,6 +40,9 @@ jobs:
 
       # Reads the pnpm version from packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
 
       - name: Install (frozen lockfile, supply-chain policies on)
         run: pnpm install --frozen-lockfile
@@ -94,6 +99,9 @@ jobs:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
 
       - run: pnpm install --frozen-lockfile
 
@@ -138,6 +146,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
       - working-directory: apps/app
         run: pnpm exec vp exec playwright install --with-deps chromium
@@ -175,6 +186,9 @@ jobs:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
 
       - run: pnpm install --frozen-lockfile
 
