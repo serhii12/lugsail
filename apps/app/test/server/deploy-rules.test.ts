@@ -180,7 +180,11 @@ describe("where the traces and logs go", () => {
   });
 
   it("may not be nowhere, and may not be one destination two times", () => {
-    const observability = { traces: { persist: false }, logs: { destinations: ["a", " a"] } };
+    const observability = {
+      redactQueryString: true,
+      traces: { persist: false },
+      logs: { destinations: ["a", " a"] },
+    };
 
     expect(settingProblems({ ...FINISHED, observability })).toEqual([
       "The production setting observability.traces.destinations must have a name, because persist is false.",
