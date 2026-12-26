@@ -40,6 +40,8 @@ jobs:
 
       # Reads the pnpm version from packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -99,6 +101,8 @@ jobs:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -120,10 +124,12 @@ jobs:
 
       - name: Install Chromium
         working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps chromium
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
 
       - name: Playwright
         working-directory: apps/app
+        env:
+          E2E_PREBUILT: "1"
         run: pnpm exec vp run e2e
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,12 +152,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
       - working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps chromium
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
       - run: node scripts/init/check-copy.ts --db ${{ matrix.db }}
   # end
 
@@ -186,6 +194,8 @@ jobs:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
