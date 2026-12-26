@@ -109,8 +109,10 @@ describe("the addresses of a mail", () => {
     ["the reply address of the app", "help@harbor.example", { reply_to: "help@harbor.example" }],
   ])("have the name of the product, and %s", async (_name, replyTo, expected) => {
     const bodies: string[] = [];
+    const agents: Array<string | undefined> = [];
 
     const keep: Send = async (_url, init) => {
+      agents.push(init.headers["user-agent"]);
       bodies.push(await new Response(init.body).text());
 
       return Response.json({ id: "1" });
@@ -136,6 +138,8 @@ describe("the addresses of a mail", () => {
       to: [ANA],
       ...expected,
     });
+    // Workers send no name of their own, and Resend refuses a request without one.
+    expect(agents).toEqual([`${encodeURIComponent(en.app.name)}/1.0`]);
   });
 });
 
@@ -157,7 +161,7 @@ describe("Resend", () => {
     [
       "is down, with no JSON",
       async () => new Response("<html>", { status: 502 }),
-      { outcome: "retry", code: "mail-status-502" },
+      { outcome: "retry", code: "mail-502" },
     ],
     [
       "still works on the same key",
@@ -176,8 +180,18 @@ describe("Resend", () => {
     ],
     [
       "refuses the key of the app",
-      async () => problem(401, "restricted_api_key"),
-      { outcome: "give-up", code: "mail-restricted-api-key" },
+      async () => problem(401, "validation_error"),
+      { outcome: "retry", code: "mail-401-validation-error" },
+    ],
+    [
+      "does not know the domain of the sender",
+      async () => problem(403, "validation_error"),
+      { outcome: "retry", code: "mail-403-validation-error" },
+    ],
+    [
+      "blocks the request before it reads the key",
+      async () => new Response("error code: 1010", { status: 403 }),
+      { outcome: "retry", code: "mail-403" },
     ],
     ["refuses the mail", async () => problem(422, "validation_error"), { outcome: "give-up" }],
   ])("%s", async (_name, answer, expected) => {
@@ -270,7 +284,7 @@ describe("a mail job", () => {
     const run = createJobRunner(
       {
         services: () => Layer.merge(memoryServices()(), store),
-        email: () => emailThrough(async () => problem(403, "validation_error")),
+        email: () => emailThrough(async () => problem(422, "validation_error")),
         tracing: { tracer, traceId: () => undefined },
       },
       readyJobs,
@@ -279,7 +293,7 @@ describe("a mail job", () => {
     await runOnce(run);
 
     expect(events.text()).toContain('"job_name":"send_email","job_step":"send_mail"');
-    expect(events.text()).toContain('"job_failed":true,"job_code":"mail-validation-error"');
+    expect(events.text()).toContain('"job_failed":true,"job_code":"mail-422-validation-error"');
     expect(spans.map(({ name }) => name)).toContain("resend.emails.send");
 
     const seen = `${events.text()} ${inspect(

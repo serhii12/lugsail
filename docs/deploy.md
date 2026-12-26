@@ -119,6 +119,12 @@ Only for an app that sends mail. `deploy:check` refuses an app that declares a m
 
 The free plan sends 100 mails a day and 3,000 a month. At that limit Resend refuses, and the app tries again after midnight UTC.
 
+A mail that Resend refuses is tried 8 times in 23 hours. The log line of each try has a `job_code` with the status and the [name of the error](https://resend.com/docs/api-reference/errors). If you fix one of these in that time, the mail still goes out:
+
+- `mail-401-...`, `mail-403-restricted-api-key` or `mail-403-suspended-api-key`: the key is wrong or was turned off.
+- `mail-403-validation-error`: Resend did not verify the domain of `from`.
+- `mail-403` with no name: the request was blocked before Resend read the key.
+
 ### Jobs
 
 Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan.

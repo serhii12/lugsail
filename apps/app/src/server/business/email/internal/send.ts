@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Schema } from "effect";
 
+import { loadCatalog } from "../../../../language/language.ts";
 import { StepFailed } from "../../jobs/jobs.ts";
 import type { Written } from "../email.ts";
 
@@ -21,23 +22,28 @@ const decodeProblem = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ name: Schema.String })),
 );
 
-const mayPass = (status: number, name: string): boolean =>
-  status === 429 || status >= 500 || (status === 409 && name === "concurrent_idempotent_requests");
+// 401 and 403 are about the key, the domain of the sender or the request, never about one mail. The owner
+// can fix those while the job still waits.
+const mayPass = (status: number, name: string | null): boolean =>
+  [401, 403, 429].includes(status) ||
+  status >= 500 ||
+  (status === 409 && name === "concurrent_idempotent_requests");
 
 interface Refusal {
   readonly status: number;
-  readonly name: string;
+  // Null for an answer that is not from the API of Resend, but from what stands before it.
+  readonly name: string | null;
   readonly retryAfter: string | null;
 }
 
-// Resend refuses for one of three reasons: it is busy, the quota is used up, or the mail or the key is
-// wrong. Only the last one never changes. A daily quota starts again at midnight UTC.
+// Resend uses the same name with more than one status, so the code has both. A daily quota starts again
+// at midnight UTC.
 const failureFrom = ({ status, name, retryAfter }: Refusal, now: number): StepFailed => {
   const seconds = Number(retryAfter ?? "");
 
   return new StepFailed({
     outcome: mayPass(status, name) ? "retry" : "give-up",
-    code: `mail-${name.replaceAll("_", "-")}`,
+    code: ["mail", status, ...(name === null ? [] : [name.replaceAll("_", "-")])].join("-"),
     afterMs:
       name === "daily_quota_exceeded"
         ? DAY_MS - (now % DAY_MS)
@@ -53,6 +59,8 @@ export const sendMail = (
   key: string,
 ): Effect.Effect<void, StepFailed> =>
   Effect.gen(function* () {
+    const { messages } = yield* Effect.promise(() => loadCatalog("en"));
+
     const { ok, status, headers, text } = yield* Effect.tryPromise({
       try: (signal) =>
         request(SEND_URL, {
@@ -61,6 +69,9 @@ export const sendMail = (
             authorization: `Bearer ${apiKey}`,
             "content-type": "application/json",
             "idempotency-key": key,
+            // Resend refuses a request without one, and a Worker sends none by itself. Encoded, because a
+            // header takes no name such as Café.
+            "user-agent": `${encodeURIComponent(messages.app.name)}/1.0`,
           },
           body: JSON.stringify({
             ...mail,
@@ -80,10 +91,7 @@ export const sendMail = (
       catch: unreachable,
     });
 
-    const name = Option.match(decodeProblem(text), {
-      onNone: () => `status-${status}`,
-      onSome: (problem) => problem.name,
-    });
+    const name = Option.getOrNull(decodeProblem(text))?.name ?? null;
 
     const refusal = { status, name, retryAfter: headers.get("retry-after") };
 

@@ -31,6 +31,10 @@ export const createFakeResend = () => {
     const [key, body] = [c.req.header("idempotency-key") ?? "", await c.req.text()];
     const known = mails.findIndex((kept) => kept.key === key);
 
+    if ((c.req.header("user-agent") ?? "") === "") {
+      return c.text("error code: 1010", 403);
+    }
+
     if (c.req.header("authorization")?.startsWith("Bearer ") !== true) {
       return c.json({ name: "missing_api_key" }, 401);
     }
