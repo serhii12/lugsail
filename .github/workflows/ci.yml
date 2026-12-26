@@ -120,10 +120,12 @@ jobs:
 
       - name: Install Chromium
         working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps chromium
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
 
       - name: Playwright
         working-directory: apps/app
+        env:
+          E2E_PREBUILT: "1"
         run: pnpm exec vp run e2e
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -151,7 +153,7 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
       - working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps chromium
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
       - run: node scripts/init/check-copy.ts --db ${{ matrix.db }}
   # end
 
