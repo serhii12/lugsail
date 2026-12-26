@@ -1,0 +1,39 @@
+import { Effect, Layer, Schema } from "effect";
+import { afterAll, beforeAll } from "vite-plus/test";
+
+import { withConnection } from "../../database/postgres/connect.ts";
+import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
+import { postgresClient, timestamp } from "../../src/server/foundation/postgres.ts";
+import { orderStoreContract } from "../contracts/order-store.ts";
+import { createPostgres } from "../support/postgres.ts";
+
+let database: Awaited<ReturnType<typeof createPostgres>>;
+
+beforeAll(async () => {
+  database = await createPostgres();
+});
+
+afterAll(async () => {
+  await database.dispose();
+});
+
+const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
+
+const store = () =>
+  postgresOrderStore.pipe(Layer.provide(postgresClient(database.app)), Layer.orDie);
+
+orderStoreContract(store, {
+  set: (id, { paid_at: paidAt, ...columns }) =>
+    withConnection(database.app, (sql) => {
+      const row =
+        paidAt === undefined ? columns : { ...columns, paid_at: timestamp(Number(paidAt)) };
+
+      return Effect.asVoid(sql`UPDATE orders SET ${sql.update(row)} WHERE id = ${id}`);
+    }),
+  events: (id) =>
+    withConnection(database.app, (sql) =>
+      Effect.map(sql`SELECT name FROM order_events WHERE order_id = ${id} ORDER BY id`, (rows) =>
+        decodeNames(rows).map(({ name }) => name),
+      ),
+    ),
+});

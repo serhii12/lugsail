@@ -20,10 +20,15 @@ const isSafePage = (page: Price["page"]): boolean => {
   );
 };
 
+// The most that an American Express card takes in most currencies. It fits the column, too.
+const MAX_AMOUNT = 999_999_999;
+
 const amountProblems = ({ amount, currency, title, page }: Price): ReadonlyArray<string> => [
-  ...(Number.isSafeInteger(amount) && amount > 0
+  ...(Number.isInteger(amount) && amount > 0 && amount <= MAX_AMOUNT
     ? []
-    : ["price.amount must be a whole number above zero, in the smallest unit of the currency."]),
+    : [
+        `price.amount must be a whole number from 1 to ${MAX_AMOUNT}, in the smallest unit of the currency.`,
+      ]),
   ...(CURRENCIES.has(currency)
     ? []
     : ["price.currency must be an ISO 4217 code in lower case, such as usd."]),

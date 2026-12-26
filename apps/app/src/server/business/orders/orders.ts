@@ -1,0 +1,81 @@
+// Orders: what was sold for a price, and whether Stripe says that it is paid.
+import { Context, type Effect, type Option, Schema } from "effect";
+
+import { PublicId } from "../../foundation/ids.ts";
+import type { Refused } from "../action/action.ts";
+
+// open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
+// closed, and may open again.
+export const OrderStatus = Schema.Literals(["open", "paid", "expired", "refunded", "disputed"]);
+
+export type OrderStatus = typeof OrderStatus.Type;
+
+// Every move there is. The database refuses any other, so a change here needs a migration.
+export const ORDER_MOVES: Readonly<Record<OrderStatus, ReadonlyArray<OrderStatus>>> = {
+  open: ["paid", "expired", "refunded", "disputed"],
+  paid: ["refunded", "disputed"],
+  expired: [],
+  refunded: ["paid", "disputed"],
+  disputed: ["paid", "refunded"],
+};
+
+// An order as it is saved. The fields up to `currency` never change.
+export const SavedOrder = Schema.Struct({
+  id: PublicId,
+  action: Schema.String,
+  // JSON.
+  input: Schema.String,
+  title: Schema.String,
+  // The path where the buyer lands after paying.
+  page: Schema.String,
+  amount: Schema.Int,
+  currency: Schema.String,
+  status: OrderStatus,
+  // Goes up by one with each move.
+  version: Schema.Int,
+  checkoutSessionId: Schema.NullOr(Schema.String),
+  email: Schema.NullOr(Schema.String),
+});
+
+export type SavedOrder = typeof SavedOrder.Type;
+
+export interface NewOrder extends Pick<
+  SavedOrder,
+  "id" | "action" | "input" | "title" | "page" | "amount" | "currency"
+> {
+  readonly requestKey: string;
+}
+
+export interface Move {
+  readonly status: Exclude<OrderStatus, "open">;
+  // The PaymentIntent, null only for an order that expired. The first one stays.
+  readonly paymentId: string | null;
+  readonly email: string | null;
+}
+
+// Where orders are kept. Each method is one atomic step, and `now` is in Unix milliseconds.
+export interface OrderStoreContract {
+  // Makes one order for each request key, for good. Gives the first one when the action and the input are
+  // the same.
+  readonly open: (
+    order: NewOrder,
+    now: number,
+  ) => Effect.Effect<SavedOrder, Refused<"idempotency-key-reused">>;
+  readonly find: (id: PublicId) => Effect.Effect<Option.Option<SavedOrder>>;
+  readonly findBySession: (checkoutSessionId: string) => Effect.Effect<Option.Option<SavedOrder>>;
+  // Ties the order to its one Checkout session. The first session stays, and the answer is its ID.
+  readonly attach: (id: PublicId, checkoutSessionId: string) => Effect.Effect<string>;
+  // True when it is time to ask Stripe about an open order again. Of two calls at once, one gets true.
+  readonly takeTurn: (id: PublicId, now: number) => Effect.Effect<boolean>;
+  // Moves the order and writes the event. Does nothing and gives false when the order has moved since
+  // it was read, because what Stripe said may be older than that move.
+  readonly move: (
+    read: Pick<SavedOrder, "id" | "version">,
+    move: Move,
+    now: number,
+  ) => Effect.Effect<boolean>;
+}
+
+export const TURN_MS = 5_000;
+
+export class OrderStore extends Context.Service<OrderStore, OrderStoreContract>()("OrderStore") {}
