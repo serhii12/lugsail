@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { serve as listen } from "@hono/node-server";
 
 import { migrate } from "../../database/postgres/migrations.ts";
+import { ownServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { SERVING } from "../serving.ts";
 import { readDatabase, readSettings } from "./env.ts";
 import { imageMigrations } from "./image-migrations.ts";
@@ -45,6 +46,10 @@ const serve = async (program: Program, folder: string): Promise<void> => {
     program,
     settings: { ...settings, databaseUrl: smokeUrl ?? settings.databaseUrl },
     files: await staticFiles(join(folder, "client"), SERVING),
+    tracing:
+      settings.collector === undefined
+        ? null
+        : await ownServerTracing({ ...settings.collector, version: settings.commit }),
   });
 
   const server = listen(

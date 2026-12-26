@@ -10,6 +10,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { ownerUrl } from "../../database/postgres/local.ts";
 import { limitsFor } from "../../hosting/limits.ts";
+import { startCollector } from "../support/own-server-collector.ts";
 import { createPostgres } from "../support/postgres.ts";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -99,8 +100,8 @@ const start = (command: string, env: Readonly<Record<string, string>>) => {
   };
 };
 
-const serve = async (url = database.app) => {
-  const server = start("serve", { DATABASE_URL: url, PORT: "0" });
+const serve = async (url = database.app, env: Readonly<Record<string, string>> = {}) => {
+  const server = start("serve", { DATABASE_URL: url, PORT: "0", ...env });
 
   const port = await vi.waitFor(
     () => {
@@ -217,6 +218,21 @@ describe("the program of the own server", () => {
 
     expect(await status).toBe(204);
     expect([await ended, output().includes('"level":"error"')]).toEqual([0, false]);
+  });
+
+  it("sends traces to the collector that its environment names", async () => {
+    const collector = await startCollector();
+
+    const { child, ended, ask } = await serve(database.app, {
+      OTEL_EXPORTER_OTLP_ENDPOINT: collector.endpoint,
+    });
+
+    await ask("/api/health/ready");
+    child.kill("SIGTERM");
+    await ended;
+    collector.stop();
+
+    expect(collector.spans().map(({ name }) => name)).toContain("GET");
   });
 
   it("applies migrations with one command, and a second run finds none", async () => {

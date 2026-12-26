@@ -3,6 +3,7 @@ import { Layer, ManagedRuntime } from "effect";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
 import type { AppDependencies } from "../../src/server/app/shell.ts";
+import type { OwnServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import type { HostEnv } from "../host.ts";
 import type { Mode } from "../modes.ts";
@@ -29,9 +30,11 @@ interface Parts {
   readonly program: Program;
   readonly settings: ServerSettings;
   readonly files: HostEnv["ASSETS"];
+  // Null when nothing collects traces.
+  readonly tracing: OwnServerTracing | null;
 }
 
-export const openServer = ({ program, settings, files }: Parts) => {
+export const openServer = ({ program, settings, files, tracing }: Parts) => {
   const { databaseUrl, databaseCa } = settings;
 
   const services = ManagedRuntime.make(
@@ -43,7 +46,7 @@ export const openServer = ({ program, settings, files }: Parts) => {
 
   const app = program.appOn({
     services: () => shared,
-    tracing: null,
+    tracing,
     callerAddress: (request, { PEER }) =>
       addressOf(request.headers.get("x-forwarded-for") ?? undefined, PEER),
   });
@@ -52,10 +55,18 @@ export const openServer = ({ program, settings, files }: Parts) => {
 
   return {
     // `peer` is the address of the other end of the connection.
-    answer: (request: Request, peer: string | undefined): Response | Promise<Response> =>
-      isServerAddress(new URL(request.url).pathname)
-        ? app.fetch(request, { ...env, PEER: peer })
-        : files.fetch(request),
-    close: () => services.dispose(),
+    answer: async (request: Request, peer: string | undefined): Promise<Response> => {
+      if (!isServerAddress(new URL(request.url).pathname)) {
+        return files.fetch(request);
+      }
+
+      const answer = async () => app.fetch(request, { ...env, PEER: peer });
+
+      return tracing === null ? answer() : tracing.inRequest(request.method, answer);
+    },
+    close: async () => {
+      await tracing?.close();
+      await services.dispose();
+    },
   };
 };

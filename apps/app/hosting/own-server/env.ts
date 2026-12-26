@@ -17,6 +17,8 @@ export interface ServerSettings {
   readonly commit: string;
   readonly clientSecret: string | undefined;
   readonly turnstileKey: string | undefined;
+  // Undefined when nothing collects traces.
+  readonly collector: { readonly endpoint: string; readonly service: string } | undefined;
 }
 
 const given = (value: string | undefined): string | undefined =>
@@ -45,12 +47,16 @@ export const readSettings = (env: NodeJS.ProcessEnv): ServerSettings => {
     throw new Error("PORT must be a number from 0 to 65535.");
   }
 
+  const endpoint = given(env["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+  const service = given(env["OTEL_SERVICE_NAME"]) ?? "lugsail";
+
   return {
     ...readDatabase(env),
     port,
     commit: given(env["GIT_SHA"]) ?? "unknown",
     clientSecret: given(env["AUTH_CLIENT_SECRET"]),
     turnstileKey: given(env["TURNSTILE_SECRET_KEY"]),
+    collector: endpoint === undefined ? undefined : { endpoint, service },
   };
 };
 

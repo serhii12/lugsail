@@ -9,4 +9,5 @@ export const openLocalServer = () =>
     program: local,
     settings: readSettings({ DATABASE_URL: appUrl("lugsail_dev") }),
     files: { fetch: () => Promise.resolve(new Response(null, { status: 404 })) },
+    tracing: null,
   });
