@@ -1,7 +1,7 @@
 // Actions: everything a caller can do in the product, and the one gate that every call passes.
 import { Data, Effect, Schema } from "effect";
 
-import type { UserId } from "../auth/principal.ts";
+import type { UserId } from "../auth/auth.ts";
 import { ADMIT, bind } from "./internal/bind.ts";
 import type { Approval, GateCode, Issue, Stopped } from "./internal/gate.ts";
 

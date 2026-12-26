@@ -13,7 +13,7 @@ import {
   type Runs,
   type SignIn,
 } from "../../src/server/business/action/action.ts";
-import { UserId } from "../../src/server/business/auth/principal.ts";
+import { UserId } from "../../src/server/business/auth/auth.ts";
 
 const Board = Schema.Struct({ name: Schema.String, version: Schema.Int });
 
