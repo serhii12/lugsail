@@ -23,8 +23,8 @@ These rules apply to every change in this repository. Read them before you write
 
 ## Actions
 
-1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/`. Start-up fails on a declaration that breaks a rule.
-2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name each part of the address in `path`, such as `{ id: "result" }` for `/results/:result`, so that no body can replace it. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
+1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/ready.ts`, and export its result from `business/<feature>/ready.ts` for the routes. `tenants` and `members` show the pattern. Start-up fails on a declaration that breaks a rule.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name each part of the address in `path`, such as `{ id: "result" }` for `/results/:result`, so that no body can replace it. Name each field of a query string in `query`, such as `{ after: String, limit: Number }`: it does not compile without one. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
 3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
 4. A public action names what it makes with a `PublicId`. Start-up holds this.
 5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
@@ -36,22 +36,25 @@ These rules apply to every change in this repository. Read them before you write
 2. Add a store change to every adapter, and cover it in `test/contracts`.
 3. Never edit or delete a migration that was applied. A new file may only add. `check:migrations` holds this.
 4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
-5. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+5. Write the `audit_events` row in the same step as the change, and only when the change took effect. For an action with `once`, save its key in that row, so that a second run finds it. `test/contracts/tenants-api.ts` holds this for tenants and members.
+6. Let the database refuse a state that must not exist, with a constraint, a trigger or a missing right (review only).
+7. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
 
 <!-- only: postgres -->
 
 On Postgres:
 
 1. Run a step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that.
-2. Do not wait for the network or a user inside a transaction.
-3. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
-4. Use no SQL that needs Postgres 16 or newer.
+2. Give a table with a `tenant_id` a forced policy on `app.tenant_id`. `test/server/postgres-tenants.test.ts` holds this. Read what a user has in all their tenants with `asUser`, and open it with a policy that holds only while no tenant is set.
+3. Do not wait for the network or a user inside a transaction.
+4. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
+5. Use no SQL that needs Postgres 16 or newer.
 
 <!-- end -->
 
 <!-- only: d1 -->
 
-On D1, write a step as one `batch`. It is the only transaction that D1 has.
+On D1, write a step as one `batch`. It is the only transaction that D1 has. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. `test/server/d1-tenants.test.ts` holds this.
 
 <!-- end -->
 

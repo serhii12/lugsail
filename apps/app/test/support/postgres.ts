@@ -96,3 +96,23 @@ export const tablesWithoutScope = (url: string): Promise<ReadonlyArray<string>> 
       (rows) => decodeNames(rows).map(({ name }) => name),
     ),
   );
+
+// Tables that hold rows of a tenant, and `tenants` itself, that the database does not keep apart.
+export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>> =>
+  withConnection(url, (sql) =>
+    Effect.map(
+      sql`SELECT c.relname AS name
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relkind IN ('r', 'p')
+            AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+            AND (c.relname = 'tenants' OR EXISTS (
+              SELECT 1 FROM pg_attribute a
+              WHERE a.attrelid = c.oid AND NOT a.attisdropped AND a.attname = 'tenant_id'))
+            AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+              SELECT 1 FROM pg_policy p
+              WHERE p.polrelid = c.oid
+                AND pg_get_expr(p.polqual, p.polrelid) LIKE '%app.tenant_id%'))
+          ORDER BY c.relname`,
+      (rows) => decodeNames(rows).map(({ name }) => name),
+    ),
+  );

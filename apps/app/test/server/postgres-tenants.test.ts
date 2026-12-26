@@ -1,0 +1,144 @@
+import { Effect, Exit, Schema } from "effect";
+import { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { liveServices } from "../../database/postgres/composition.ts";
+import { withConnection } from "../../database/postgres/connect.ts";
+import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
+import { asUser, inTenant, postgresClient } from "../../src/server/foundation/postgres.ts";
+import { tenantsApiContract } from "../contracts/tenants-api.ts";
+import { asSuperuser, createPostgres, tablesWithoutPolicy } from "../support/postgres.ts";
+
+let database: Awaited<ReturnType<typeof createPostgres>>;
+
+beforeAll(async () => {
+  database = await createPostgres();
+});
+
+afterAll(async () => {
+  await database.dispose();
+});
+
+const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
+
+tenantsApiContract(() => ({
+  services: () => liveServices({ DB: { connectionString: database.app } }),
+  events: async (tenantId) =>
+    decodeNames(
+      await withConnection(
+        database.superuser,
+        (sql) => sql`SELECT name FROM audit_events WHERE tenant_id = ${tenantId}::uuid ORDER BY id`,
+      ),
+    ).map(({ name }) => name),
+}));
+
+const run = <T>(program: Effect.Effect<T, SqlError, SqlClient>) =>
+  Effect.runPromiseExit(Effect.provide(program, postgresClient(database.app)));
+
+const namesFrom = (exit: Exit.Exit<ReadonlyArray<object>, SqlError>) =>
+  Exit.isSuccess(exit) ? decodeNames(exit.value).map(({ name }) => name) : exit;
+
+const sqlAs = (user: string, statement: string) =>
+  run(
+    asUser(
+      UserId.make(user),
+      SqlClient.use((sql) => sql.unsafe(statement)),
+    ),
+  );
+
+describe("what the database itself refuses, as the app role", () => {
+  const A = TenantId.make(crypto.randomUUID());
+  const B = TenantId.make(crypto.randomUUID());
+  const OWN = TenantId.make(crypto.randomUUID());
+
+  const ana = UserId.make(`ana-${A}`);
+
+  // Ana is in both tenants, so a policy that opens her own rows must not open B while she works in A.
+  beforeAll(async () => {
+    await asSuperuser(database.superuser, [
+      `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${A}', 'A'), ('${B}', 'B') RETURNING id),
+            joined AS (INSERT INTO members SELECT id, '${ana}', 'owner' FROM made)
+       INSERT INTO audit_events (tenant_id, actor_id, name, details)
+       SELECT id, '${ana}', 'tenant.created', '{}' FROM made`,
+      `WITH made AS (INSERT INTO tenants (id, personal_of) VALUES ('${OWN}', '${ana}') RETURNING id)
+       INSERT INTO members SELECT id, unnest(ARRAY['${ana}', 'bob']), 'owner' FROM made`,
+    ]);
+  });
+
+  const sqlIn = (tenantId: TenantId, statement: string) =>
+    run(
+      inTenant(
+        { tenantId, userId: ana },
+        SqlClient.use((sql) => sql.unsafe(statement)),
+      ),
+    );
+
+  // No WHERE on purpose: only the policies keep the tenants apart.
+  const ALL = `SELECT id::text AS name FROM tenants
+    UNION ALL SELECT tenant_id::text FROM members
+    UNION ALL SELECT tenant_id::text FROM audit_events`;
+
+  it("shows only the rows of the tenant, with no WHERE in the query", async () => {
+    expect(namesFrom(await sqlIn(A, ALL))).toEqual([A, A, A]);
+    expect(namesFrom(await sqlIn(A, "UPDATE tenants SET name = 'x' RETURNING id AS name"))).toEqual(
+      [A],
+    );
+    expect(
+      namesFrom(await sqlIn(A, `SELECT id::text AS name FROM tenants WHERE id = '${B}'`)),
+    ).toEqual([]);
+  });
+
+  it("shows a user with no tenant their own rows only, and lets them write none", async () => {
+    expect(namesFrom(await sqlAs("zoe", ALL))).toEqual([]);
+    expect(namesFrom(await sqlAs("bob", ALL))).toEqual([OWN, OWN]);
+    expect(
+      namesFrom(await sqlAs(ana, "UPDATE tenants SET name = 'y' RETURNING id AS name")),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["the last owner to go", A, `DELETE FROM members`, "23514"],
+    [
+      "the user of a personal workspace to go",
+      OWN,
+      `DELETE FROM members WHERE user_id <> 'bob'`,
+      "23503",
+    ],
+    ["a change of role", A, `UPDATE members SET role = 'member'`, "42501"],
+    ["another role", A, `INSERT INTO members VALUES ('${A}', 'eve', 'root')`, "23514"],
+    [
+      "a member of another tenant",
+      A,
+      `INSERT INTO members VALUES ('${B}', 'eve', 'member')`,
+      "42501",
+    ],
+    ["a tenant to go", A, `DELETE FROM tenants`, "42501"],
+    ["a changed event", A, `UPDATE audit_events SET name = 'x'`, "42501"],
+    ["a deleted event", A, `DELETE FROM audit_events`, "42501"],
+  ])("does not allow %s", async (_case, tenantId, statement, code) => {
+    expect(JSON.stringify(await sqlIn(tenantId, statement))).toContain(`"code":"${code}"`);
+  });
+
+  it("does not allow a tenant with no owner", async () => {
+    const id = TenantId.make(crypto.randomUUID());
+    const made = await sqlIn(id, `INSERT INTO tenants (id, name) VALUES ('${id}', 'Empty')`);
+
+    expect(JSON.stringify(made)).toContain('"constraint":"tenants_owner"');
+  });
+});
+
+it("has a forced policy on every table of a tenant", async () => {
+  expect(await tablesWithoutPolicy(database.owner)).toEqual([]);
+
+  await asSuperuser(database.owner, [
+    "CREATE TABLE bare (tenant_id uuid)",
+    "CREATE TABLE unforced (tenant_id uuid)",
+    "ALTER TABLE unforced ENABLE ROW LEVEL SECURITY",
+    "CREATE POLICY tenant ON unforced USING (true)",
+    "CREATE TABLE no_policy (tenant_id uuid)",
+    "ALTER TABLE no_policy ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",
+  ]);
+
+  expect(await tablesWithoutPolicy(database.owner)).toEqual(["bare", "no_policy", "unforced"]);
+});

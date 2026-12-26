@@ -85,6 +85,39 @@ describe("route inventory", () => {
     expect(results.length).toBeGreaterThan(0);
   });
 
+  it("hides every tenant from someone outside it", async () => {
+    const send = async (user: string, path: string, method: string, name?: string) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: {
+            authorization: `Bearer ${await token(user)}`,
+            "content-type": "application/json",
+            "idempotency-key": crypto.randomUUID(),
+          },
+          body: method === "GET" ? null : JSON.stringify({ name }),
+        },
+        testEnv(),
+      );
+
+    const made = await send("ana", "/api/v1/tenants", "POST", "Acme");
+    const { id } = await made.json<{ id: string }>();
+    const routes = privateRoutesOf(app).filter((route) => route.includes("/:tenantId"));
+
+    const results = await Promise.all(
+      routes.map(async (route) => {
+        const [method = "GET", path = "/"] = route.split(" ");
+        const { status } = await send("zoe", path.replace(":tenantId", id), method);
+
+        return `${route} -> ${status}`;
+      }),
+    );
+
+    expect(results.filter((line) => !line.endsWith("-> 404"))).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+  });
+
   it("has a route for every action, and an action behind every other route", async () => {
     await loadFeatures();
 
