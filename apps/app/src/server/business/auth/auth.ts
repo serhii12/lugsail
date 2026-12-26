@@ -75,8 +75,11 @@ export interface SessionStoreContract {
   // Also removes the session that this one replaces.
   readonly insert: (session: SessionRecord, replacesIdHash: string | null) => Effect.Effect<void>;
   readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
+  // Records a use. An earlier time than the saved one changes nothing.
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
   readonly remove: (idHash: string) => Effect.Effect<void>;
+  // Removes the session only if nobody used it after `lastSeenAt`.
+  readonly removeUnused: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
 }
 
 export class SessionStore extends Context.Service<SessionStore, SessionStoreContract>()(

@@ -41,7 +41,7 @@ const loginAttempts = (
 
 const sessions = (
   sql: SqlClient,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove" | "removeUnused"> => ({
   insert: (session, replacesIdHash) =>
     oneStep(sql, [
       sql`DELETE FROM sessions WHERE id_hash = ${replacesIdHash}`,
@@ -65,7 +65,8 @@ const sessions = (
 
   touch: (idHash, lastSeenAt) =>
     oneStep(sql, [
-      sql`UPDATE sessions SET last_seen_at = ${timestamp(lastSeenAt)} WHERE id_hash = ${idHash}`,
+      sql`UPDATE sessions SET last_seen_at = ${timestamp(lastSeenAt)}
+          WHERE id_hash = ${idHash} AND last_seen_at < ${timestamp(lastSeenAt)}`,
     ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.touch")),
 
   remove: (idHash) =>
@@ -74,6 +75,12 @@ const sessions = (
       Effect.orDie,
       Effect.withSpan("postgres.sessions.remove"),
     ),
+
+  removeUnused: (idHash, lastSeenAt) =>
+    oneStep(sql, [
+      sql`DELETE FROM sessions
+          WHERE id_hash = ${idHash} AND last_seen_at <= ${timestamp(lastSeenAt)}`,
+    ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.remove_unused")),
 });
 
 export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(

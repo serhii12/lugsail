@@ -78,7 +78,7 @@ const sessions = (
     }
 
     if (isExpired(found.value, now)) {
-      yield* store.remove(idHash);
+      yield* store.removeUnused(idHash, found.value.lastSeenAt);
 
       return Option.none<Principal>();
     }

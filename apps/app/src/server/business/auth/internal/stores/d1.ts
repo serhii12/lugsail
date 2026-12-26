@@ -60,7 +60,7 @@ const loginAttempts = (
 // Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove" | "removeUnused"> => ({
   insert: (session, replacesIdHash) =>
     Effect.promise(() =>
       db.batch([
@@ -88,7 +88,7 @@ const sessions = (
   touch: (idHash, lastSeenAt) =>
     Effect.promise(() =>
       db
-        .prepare("UPDATE sessions SET last_seen_at = ?2 WHERE id_hash = ?1")
+        .prepare("UPDATE sessions SET last_seen_at = ?2 WHERE id_hash = ?1 AND last_seen_at < ?2")
         .bind(idHash, lastSeenAt)
         .run(),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.touch")),
@@ -97,6 +97,14 @@ const sessions = (
     Effect.promise(() =>
       db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(idHash).run(),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove")),
+
+  removeUnused: (idHash, lastSeenAt) =>
+    Effect.promise(() =>
+      db
+        .prepare("DELETE FROM sessions WHERE id_hash = ?1 AND last_seen_at <= ?2")
+        .bind(idHash, lastSeenAt)
+        .run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove_unused")),
 });
 
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>

@@ -8,6 +8,7 @@ import {
   LoginExpired,
   type Principal,
   SESSION_POLICY,
+  SessionStore,
   UserId,
 } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
@@ -74,6 +75,36 @@ describe("session timeouts", () => {
     );
 
     expect(active).toBe(false);
+  });
+});
+
+describe("two requests at once", () => {
+  it("keep a session that one of them used while the other found it expired", async () => {
+    const stored = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* SessionStore;
+
+        // The other request lands between the read and the clean-up.
+        const overtaken = {
+          ...store,
+          find: (idHash: string) =>
+            Effect.tap(store.find(idHash), () => store.touch(idHash, SESSION_POLICY.idleTimeout)),
+        };
+
+        const auth = authLayer.pipe(Layer.provide(Layer.succeed(SessionStore)(overtaken)));
+
+        return yield* Effect.gen(function* () {
+          const token = yield* Auth.use((service) => service.startSession(ana, undefined));
+
+          yield* TestClock.adjust(SESSION_POLICY.idleTimeout);
+          yield* isActive(token);
+
+          return yield* isActive(token);
+        }).pipe(Effect.provide(auth));
+      }).pipe(Effect.provide(Layer.merge(memorySessionStore(), TestClock.layer()))),
+    );
+
+    expect(stored).toBe(true);
   });
 });
 

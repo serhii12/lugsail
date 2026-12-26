@@ -212,6 +212,7 @@ describe("nothing secret reaches the logs or the client", () => {
       find: crash,
       touch: crash,
       remove: crash,
+      removeUnused: crash,
     });
 
     const response = await createApp(testDependencies(crashing)).request(

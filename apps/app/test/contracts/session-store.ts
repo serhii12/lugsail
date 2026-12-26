@@ -135,4 +135,40 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       });
       expect(Option.isNone(states.removed)).toBe(true);
     });
+
+    it("keeps the later of two uses, in any order", async () => {
+      const seen = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
+
+          yield* store.insert({ idHash: "busy", ...times }, null);
+          yield* store.touch("busy", 602_000);
+          yield* store.touch("busy", 601_000);
+
+          return yield* store.find("busy");
+        }),
+      );
+
+      expect(Option.getOrNull(seen)?.lastSeenAt).toBe(602_000);
+    });
+
+    it("cleans up a session only when nobody used it since", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 5 };
+
+          yield* store.insert({ idHash: "idle", ...times }, null);
+          yield* store.insert({ idHash: "used", ...times }, null);
+          yield* store.touch("used", 6);
+          yield* store.removeUnused("idle", 5);
+          yield* store.removeUnused("used", 5);
+
+          return yield* Effect.all(["idle", "used"].map(store.find));
+        }),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, true]);
+    });
   });

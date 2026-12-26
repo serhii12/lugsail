@@ -43,11 +43,20 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
       Effect.sync(() => {
         const session = sessions.get(idHash);
 
-        if (session !== undefined) {
+        if (session !== undefined && session.lastSeenAt < lastSeenAt) {
           sessions.set(idHash, { ...session, lastSeenAt });
         }
       }),
 
     remove: (idHash) => Effect.sync(() => void sessions.delete(idHash)),
+
+    removeUnused: (idHash, lastSeenAt) =>
+      Effect.sync(() => {
+        const session = sessions.get(idHash);
+
+        if (session !== undefined && session.lastSeenAt <= lastSeenAt) {
+          sessions.delete(idHash);
+        }
+      }),
   });
 };
