@@ -14,7 +14,7 @@ const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
 const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
 
-// The entries of the Worker hand the platform's tracing to its one adapter.
+// The entries of the server hand the platform's tracing to its one adapter.
 const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
 
 // The packages of one host, and starting a program, which not every host can.
@@ -33,7 +33,7 @@ interface Import {
 const leavesFoundation = ({ importer, source, target }: Import): boolean =>
   importer.includes(FOUNDATION) && /^[./#]/u.test(source) && !target.includes(FOUNDATION);
 
-// The browser and the Worker both load it, so server code here would reach the browser.
+// The browser and the server both load it, so server code here would reach the browser.
 const leavesLanguage = ({ importer, source, target }: Import): boolean =>
   importer.includes(LANGUAGE) &&
   /^[./#]/u.test(source) &&
@@ -82,7 +82,7 @@ const imports = defineRule({
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
-      tracing: "Only the Worker entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
+      tracing: "Only the server entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",

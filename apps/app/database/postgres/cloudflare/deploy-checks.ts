@@ -1,7 +1,9 @@
-import { Option } from "effect";
+import { type Effect, Option } from "effect";
 
-import { findRoleRisks, type RoleRisks } from "../../../src/server/foundation/postgres.ts";
+import { findRoleRisks } from "../../../src/server/foundation/postgres-role.ts";
 import { withConnection } from "../connect.ts";
+
+type RoleRisks = Option.Option.Value<Effect.Success<ReturnType<typeof findRoleRisks>>>;
 
 const FIXES: Readonly<Record<keyof RoleRisks, string>> = {
   bypasses:

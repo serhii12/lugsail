@@ -3,11 +3,13 @@ import { readSettings } from "./env.ts";
 import { local } from "./local.ts";
 import { openServer } from "./server.ts";
 
+const LOCAL_URL = appUrl("lugsail_dev");
+
 // For the dev server, which serves the files itself.
 export const openLocalServer = () =>
   openServer({
     program: local,
-    settings: readSettings({ DATABASE_URL: appUrl("lugsail_dev") }),
+    settings: readSettings({ DATABASE_URL: LOCAL_URL }),
     files: { fetch: () => Promise.resolve(new Response(null, { status: 404 })) },
     tracing: null,
   });

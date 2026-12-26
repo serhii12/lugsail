@@ -6,6 +6,7 @@ import { codeOf, type Sent, setup } from "../support/boards-client.ts";
 import type { BoardsApi } from "../support/boards.ts";
 import { TENANT } from "../support/calls.ts";
 import { SESSION } from "../support/cookies.ts";
+import { jsonOf } from "../support/http.ts";
 import { assertStatus } from "../support/http.ts";
 import { captureEvents } from "../support/logs.ts";
 import { APP_ORIGIN, deny, testEnv } from "../support/server.ts";
@@ -89,7 +90,7 @@ describe("who may do what over HTTP", () => {
           headers,
         });
 
-        const { traceId: _traceId, ...body } = await response.json<{ traceId: string }>();
+        const { traceId: _traceId, ...body } = await jsonOf<{ traceId: string }>(response);
 
         return { status: response.status, body };
       }),
@@ -163,7 +164,7 @@ describe("a public result", () => {
   it("never sends a column that the action does not name", async () => {
     const { send, results } = setup();
     const made = await send("/api/public/results", make(KEY));
-    const { id } = await made.clone().json<{ id: string }>();
+    const { id } = await jsonOf<{ id: string }>(made.clone());
     const read = await send(`/api/public/result?id=${id}`);
 
     expect(results.get(id)?.ip).toBe("secret-column");
@@ -173,7 +174,7 @@ describe("a public result", () => {
 
   it("is read with no account, is never stored and sends no referrer", async () => {
     const { send } = setup();
-    const { id } = await (await send("/api/public/results", make(KEY))).json<{ id: string }>();
+    const { id } = await jsonOf<{ id: string }>(await send("/api/public/results", make(KEY)));
     const read = await send(`/api/public/result?id=${id}`);
 
     expect(read.status).toBe(200);
@@ -184,8 +185,7 @@ describe("a public result", () => {
   it("is read fresh each time, also when the reader sends a key", async () => {
     const { send, results } = setup();
     const made = await send("/api/public/results", make(KEY));
-    const { id } = await made.json<{ id: string }>();
-
+    const { id } = await jsonOf<{ id: string }>(made);
     const read = () => send(`/api/public/result?id=${id}`, { headers: { "idempotency-key": KEY } });
 
     expect((await read()).status).toBe(200);
@@ -199,7 +199,7 @@ describe("a public result", () => {
     const answers = await Promise.all(
       ["short", "a".repeat(43), "a".repeat(200), "a%00b"].map(async (id) => {
         const response = await send(`/api/public/result?id=${id}`);
-        const { traceId: _traceId, ...body } = await response.json<{ traceId: string }>();
+        const { traceId: _traceId, ...body } = await jsonOf<{ traceId: string }>(response);
 
         return { status: response.status, cache: response.headers.get("cache-control"), body };
       }),
@@ -213,7 +213,7 @@ describe("a public result", () => {
     const { send } = setup();
 
     const post = async (sent: Sent) =>
-      (await send("/api/public/results", sent)).json<{ id: string }>();
+      jsonOf<{ id: string }>(await send("/api/public/results", sent));
 
     const [mine, other] = [await post(make(KEY)), await post(make(crypto.randomUUID()))];
 

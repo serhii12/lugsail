@@ -8,9 +8,9 @@
         "hosting/*/{build,check-image,deploy-check,dev,e2e-entry,entry}.ts",
         "src/site/internal/{entry,view}.ts",
         "database/*/tooling.ts",
-        "database/*/cloudflare/{binding,composition,deploy}.ts",
+        "database/**/{binding,composition,deploy}.ts",
         "test/**/*.test.{ts,tsx}",
-        "test/support/cloudflare-traced-worker.ts"
+        "test/support/*traced-worker.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}",

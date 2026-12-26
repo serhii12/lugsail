@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Answers, type Database, Refusal } from "./answers.ts";
+import { type Answers, type Database, type Host, Refusal } from "./answers.ts";
 import { withoutPackages } from "./lockfile.ts";
-import { keepPart } from "./markers.ts";
+import { keepParts } from "./markers.ts";
 
 // Paths from the root, with forward slashes.
 export type Files = ReadonlyMap<string, { readonly bytes: Buffer; readonly mode: number }>;
@@ -44,10 +44,12 @@ export const readTemplate = (root: string): Files => {
 };
 
 const isTemplateOnly = (path: string): boolean =>
-  /^\.gitleaksignore$|^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(path);
+  /^\.gitleaksignore$|^init\.sh$|^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(
+    path,
+  );
 
 // In a folder with the name of the part, or in a file such as d1.test.ts or database-d1.md.
-export const belongsTo = (path: string, part: Database | "own-server"): boolean =>
+export const belongsTo = (path: string, part: Database | Host): boolean =>
   new RegExp(`(?:^|/)${part}/|(?:^|[/.-])${part}[.-][^/]*$`, "u").test(path);
 
 const rename = (text: string, name: string, title: string): string =>
@@ -66,15 +68,52 @@ const withoutKeys = (text: string, keys: ReadonlyArray<string>): string =>
     .join("\n")
     .replaceAll(/,(?=\n\s*\})/gu, "");
 
-export const projectFrom = (template: Files, { name, database }: Answers): Files => {
-  const removed = database === "d1" ? "postgres" : "d1";
+interface PartList {
+  readonly packages: ReadonlyArray<string>;
+  // Only for a host: the commands of package.json that it runs in another way than Cloudflare. Null
+  // for one that it does not have.
+  readonly scripts?: Readonly<Record<string, string | null>>;
+}
 
-  const packages: ReadonlyArray<string> = [
-    `apps/app/database/${removed}/adapter.json`,
-    "apps/app/hosting/own-server/host.json",
-  ].flatMap((path) => JSON.parse(template.get(path)?.bytes.toString() ?? "{}").packages);
+const readList = (template: Files, path: string): PartList =>
+  JSON.parse(template.get(path)?.bytes.toString() ?? '{"packages":[]}');
+
+// The files of a project at its root, such as a Dockerfile. The template keeps them in this folder.
+const ROOT_FOLDER = /^own-server\//u;
+
+export const projectFrom = (template: Files, { name, on, database }: Answers): Files => {
+  const removed = {
+    database: database === "d1" ? "postgres" : "d1",
+    host: on === "cloudflare" ? "own-server" : "cloudflare",
+  } as const;
+
+  const lists = [
+    readList(template, `apps/app/database/${removed.database}/adapter.json`),
+    readList(template, `apps/app/hosting/${removed.host}/host.json`),
+  ];
+
+  const packages = lists.flatMap((list) => list.packages);
+
+  const scripts = Object.entries(
+    readList(template, `apps/app/hosting/${on}/host.json`).scripts ?? {},
+  );
 
   const title = name.replaceAll(/(?:^|-)./gu, (start) => start.replace("-", " ").toUpperCase());
+
+  const editManifest = (text: string): string => {
+    const gone = scripts.flatMap(([script, command]) => (command === null ? [script] : []));
+    let manifest = withoutKeys(text, [...packages, ...gone, "init", "template:check"]);
+
+    for (const [script, command] of scripts) {
+      if (command !== null) {
+        manifest = manifest.replace(new RegExp(`(?<="${script}": ").*(?=")`, "u"), () => command);
+      }
+    }
+
+    return manifest
+      .replaceAll("./database/postgres/", `./database/${database}/`)
+      .replaceAll("hosting/cloudflare/", `hosting/${on}/`);
+  };
 
   const edit = (path: string, bytes: Buffer): Buffer | undefined => {
     // A license says who wrote the code, so its text never changes.
@@ -82,28 +121,34 @@ export const projectFrom = (template: Files, { name, database }: Answers): Files
       return bytes;
     }
 
-    let text = keepPart(path, bytes.toString(), database);
+    let text = keepParts(path, bytes.toString(), [database, on]);
 
     if (path === "pnpm-lock.yaml") {
       text = withoutPackages(text, packages);
     } else if (/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml)$/u.test(path)) {
-      text = withoutKeys(text, [...packages, "init", "template:check"]);
-      text = text.replace("./database/postgres/", `./database/${database}/`);
+      text = editManifest(text);
     }
 
     // A file that was one block for another part has nothing left.
     return text === "" && bytes.length > 0 ? undefined : Buffer.from(rename(text, name, title));
   };
 
-  const entries = [...template].flatMap(([path, file]) => {
+  // Last, so that they win over a file of the same name for the other host.
+  const paths = [...template.keys()].toSorted(
+    (a, b) => Number(ROOT_FOLDER.test(a)) - Number(ROOT_FOLDER.test(b)),
+  );
+
+  const entries = paths.flatMap((path) => {
     const source = path === "README.md" ? "scripts/init/project-readme.md" : path;
+    const file = template.get(source);
+    const isGone = [removed.database, removed.host].some((part) => belongsTo(path, part));
 
-    const isGone =
-      isTemplateOnly(path) || belongsTo(path, removed) || belongsTo(path, "own-server");
+    const bytes =
+      file === undefined || isGone || isTemplateOnly(path) ? undefined : edit(path, file.bytes);
 
-    const bytes = isGone ? undefined : edit(path, (template.get(source) ?? file).bytes);
+    const mode = template.get(path)?.mode ?? 0o644;
 
-    return bytes === undefined ? [] : [[path, { bytes, mode: file.mode }] as const];
+    return bytes === undefined ? [] : [[path.replace(ROOT_FOLDER, ""), { bytes, mode }] as const];
   });
 
   return new Map(entries);

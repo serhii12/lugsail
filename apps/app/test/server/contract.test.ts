@@ -1,8 +1,3 @@
-// Contract tests. Each test fails when its control is removed.
-//
-// - every route is public by choice, or refuses a caller with no credentials
-// - security headers on every Worker response, errors included
-// - no token, cookie or secret reaches the logs
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,6 +18,12 @@ import type { TenantStoreContract } from "../../src/server/business/tenants/tena
 import { onceActions } from "../contracts/once-actions.ts";
 import { onceWithoutContract } from "../contracts/once.ts";
 import { SESSION } from "../support/cookies.ts";
+// Contract tests. Each test fails when its control is removed.
+//
+// - every route is public by choice, or refuses a caller with no credentials
+// - security headers on every response of the server, errors included
+// - no token, cookie or secret reaches the logs
+import { jsonOf } from "../support/http.ts";
 import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
@@ -113,7 +114,7 @@ describe("route inventory", () => {
       );
 
     const made = await send("ana", "/api/v1/tenants", "POST", "Acme");
-    const { id } = await made.json<{ id: string }>();
+    const { id } = await jsonOf<{ id: string }>(made);
     const routes = privateRoutesOf(app).filter((route) => route.includes("/:tenantId"));
 
     const results = await Promise.all(

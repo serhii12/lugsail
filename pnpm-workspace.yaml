@@ -11,9 +11,11 @@ trustPolicy: no-downgrade
 strictDepBuilds: true
 # Only direct dependencies may come from git or tarballs.
 blockExoticSubdeps: true
+# only: cloudflare
 # Only these packages may run install scripts.
 allowBuilds:
   workerd: true
+# end
 
 # Agent skills come from this repo only, never from a dependency.
 permissions:
@@ -66,7 +68,7 @@ catalog:
   "@playwright/test": 1.66.1
   happy-dom: 21.0.4
   react-doctor: 0.9.23
-  # Checks the message files. It never reaches the browser or the Worker.
+  # Checks the message files. It never reaches the browser or the server.
   "@formatjs/icu-messageformat-parser": 3.5.23
 
 # Every plugin loads the Vite copy that Vite+ ships.

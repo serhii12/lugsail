@@ -188,7 +188,7 @@ describe("a store that hangs", () => {
   });
 });
 
-// Moves only the clock, as when a busy Worker runs its timers late.
+// Moves only the clock, as when a busy server runs its timers late.
 const jump = (milliseconds: number) =>
   Effect.sync(() => {
     vi.setSystemTime(Date.now() + milliseconds);

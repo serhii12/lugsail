@@ -113,7 +113,7 @@ export const serveSiteInDev = (server: ViteDevServer, shell: string): void => {
     if (isText && event === "change") {
       server.environments.client.hot.send({ type: "full-reload" });
     } else if (isText && /^(?:add|unlink)$/u.test(event)) {
-      // The Worker holds the list of addresses, and only a restart gives it a new one.
+      // The server holds the list of addresses, and only a restart gives it a new one.
       void server.restart();
     }
   });

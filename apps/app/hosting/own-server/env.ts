@@ -1,4 +1,5 @@
 import { SIGN_IN } from "../../settings.ts";
+import { isBlank } from "../../src/server/app/settings-rules.ts";
 import type { HostEnv } from "../host.ts";
 import { limitsFor } from "../limits.ts";
 import { type Mode, ORIGINS } from "../modes.ts";
@@ -22,7 +23,7 @@ export interface ServerSettings {
 }
 
 const given = (value: string | undefined): string | undefined =>
-  (value ?? "").trim() === "" ? undefined : value;
+  isBlank(value) ? undefined : value;
 
 export const readDatabase = (
   env: NodeJS.ProcessEnv,

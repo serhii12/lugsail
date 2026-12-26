@@ -55,7 +55,7 @@ it.each([
   expect(matcherOf([pattern])(address)).toBe(matches);
 });
 
-// The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built Worker.
+// The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built server.
 it.each([
   ["/", 200, "index.html"],
   ["/index.html", 307, "/"],

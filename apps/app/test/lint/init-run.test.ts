@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -37,6 +37,17 @@ it.each<[string, ReadonlyArray<string>, string]>([
   ["an unknown database", ["acme", "--db", "mysql", "--yes"], "postgres, d1"],
   ["an unknown host", ["acme", "--db", "postgres", "--host", "x", "--yes"], "planetscale"],
   ["a host for D1", ["acme", "--db", "d1", "--host", "neon", "--yes"], "--host"],
+  ["an unknown place to run", ["acme", "--on", "heroku", "--yes"], "cloudflare, own-server"],
+  [
+    "D1 on your own server",
+    ["acme", "--on", "own-server", "--db", "d1", "--yes"],
+    "--db d1 goes with --on cloudflare only",
+  ],
+  [
+    "a Postgres host for your own server",
+    ["acme", "--on", "own-server", "--host", "neon", "--yes"],
+    "--host goes with --on cloudflare only",
+  ],
   ["an unknown flag", ["acme", "--db", "d1", "--force"], "--force"],
   ["two names", ["acme", "notes", "--db", "d1", "--yes"], "one name"],
   ["a capital letter", ["Acme"], "small letters"],
@@ -62,6 +73,25 @@ it("writes nothing in a dry run", () => {
   expect({ status, output }).toMatchObject({ status: 0 });
   expect(output).toContain("apps/app/package.json");
   expect(readdirSync(beside)).toEqual([basename(clone)]);
+});
+
+const startShell = (path = process.env["PATH"] ?? "") =>
+  spawnSync(join(clone, "init.sh"), ["acme", "--db", "d1", "--dry-run"], {
+    cwd: newFolder(),
+    encoding: "utf8",
+    env: { ...process.env, PATH: path },
+  });
+
+it("starts with init.sh from any folder, and refuses an old Node.js", () => {
+  const old = newFolder();
+
+  writeFileSync(join(old, "node"), "#!/bin/sh\necho v24.1.0\n", { mode: 0o755 });
+
+  expect(startShell()).toMatchObject({ status: 0 });
+  expect(startShell(`${old}:/usr/bin:/bin`)).toMatchObject({
+    status: 1,
+    stderr: expect.stringContaining("Node.js 26"),
+  });
 });
 
 it("writes beside the template, and only once", () => {

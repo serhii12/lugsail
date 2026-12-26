@@ -83,7 +83,7 @@ it("asks the database once for ten checks at the same moment on a new instance",
   expect(probes()).toBe(1);
 });
 
-// What Workers may do when a caller goes away: nothing of its request ever runs again.
+// What a host may do when a caller goes away: nothing of its request ever runs again.
 const askAndGoAway = async (ask: () => Promise<number>) => {
   void ask();
   await vi.advanceTimersByTimeAsync(10);

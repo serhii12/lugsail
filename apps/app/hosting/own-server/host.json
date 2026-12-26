@@ -1,3 +1,10 @@
 {
-  "packages": ["@hono/node-server"]
+  "packages": ["@hono/node-server"],
+  "scripts": {
+    "dev": "node scripts/database.ts prepare dev && vp dev --mode dev --strictPort",
+    "deploy": null,
+    "deploy:verify": null,
+    "migrate": null,
+    "types": null
+  }
 }

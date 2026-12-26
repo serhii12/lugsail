@@ -4,6 +4,7 @@ import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import type { SignIn } from "../../src/server/business/action/action.ts";
 import { cookieJar } from "./cookies.ts";
+import { jsonOf } from "./http.ts";
 import { APP_ORIGIN, signToken, type testApp, testEnv } from "./server.ts";
 
 export interface Sent {
@@ -54,7 +55,7 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
 };
 
 export const codeOf = async (response: Response): Promise<string> => {
-  const { type } = await response.json<{ type: string }>();
+  const { type } = await jsonOf<{ type: string }>(response);
 
   return type.replace("https://errors.example.com/", "");
 };

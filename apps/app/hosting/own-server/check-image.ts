@@ -8,6 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 const ROOT = join(import.meta.dirname, "../../../..");
 const POSTGRES = "postgres:18.7";
 
+// Every migration grants to this role.
+const APP_ROLE = "lugsail_app";
+
 const id = `image-check-${randomBytes(4).toString("hex")}`;
 const [image, database, app] = [`${id}:test`, `${id}-db`, `${id}-app`];
 const commit = randomBytes(20).toString("hex");
@@ -131,8 +134,8 @@ const run = async (): Promise<void> => {
   check("applies the migrations with one command", migrate().startsWith("Applied 0001_"));
   check("finds none the second time", migrate() === "No new migrations.");
 
-  psql("postgres", `ALTER ROLE lugsail_app PASSWORD '${password}'`);
-  start(["--detach", `--name=${app}`, ...LOCKED], urlOf("lugsail_app", "production"));
+  psql("postgres", `ALTER ROLE ${APP_ROLE} PASSWORD '${password}'`);
+  start(["--detach", `--name=${app}`, ...LOCKED], urlOf(APP_ROLE, "production"));
   await waitFor("is ready as the app role, with a file system that it cannot write", app, isUp);
   docker("stop", "--time=30", app);
   check("ends well when it is stopped", docker("wait", app) === "0");

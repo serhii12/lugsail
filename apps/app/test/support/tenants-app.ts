@@ -6,6 +6,7 @@ import type { SignIn } from "../../src/server/business/action/action.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import type { Member, MemberStore } from "../../src/server/business/members/members.ts";
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
+import { jsonOf } from "./http.ts";
 import { requestsTo, type Sent } from "./requests.ts";
 import { testApp } from "./server.ts";
 
@@ -55,7 +56,7 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
     });
 
   const create = async (user: string, name = "Acme"): Promise<Tenant> =>
-    (await as(user, "", { method: "POST", json: { name } }, "token")).json<Tenant>();
+    jsonOf<Tenant>(await as(user, "", { method: "POST", json: { name } }, "token"));
 
   const add = (by: string, id: string, userId: string, role: Member["role"]) =>
     role === "owner"
@@ -63,10 +64,10 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
       : as(by, `/${id}/members`, { method: "POST", json: { userId, role } }, "token");
 
   const membersOf = async (by: string, id: string) =>
-    (await (await as(by, `/${id}/members`)).json<{ members: ReadonlyArray<Member> }>()).members;
+    (await jsonOf<{ members: ReadonlyArray<Member> }>(await as(by, `/${id}/members`))).members;
 
   const tenantsOf = async (user: string) =>
-    (await (await as(user, "", {}, "token")).json<{ tenants: ReadonlyArray<Tenant> }>()).tenants;
+    (await jsonOf<{ tenants: ReadonlyArray<Tenant> }>(await as(user, "", {}, "token"))).tenants;
 
   return { app, as, create, add, credentials, membersOf, tenantsOf, signedIn };
 };

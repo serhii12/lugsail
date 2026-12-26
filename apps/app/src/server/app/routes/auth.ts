@@ -1,5 +1,5 @@
 // app: browser login with OpenID Connect. Browser navigations, not API calls, so these
-// routes are not part of AppType. The Worker keeps every token. The browser gets only
+// routes are not part of AppType. The server keeps every token. The browser gets only
 // an HttpOnly session cookie.
 //
 // /auth/login     -> stores state, nonce and PKCE verifier, redirects to the IdP

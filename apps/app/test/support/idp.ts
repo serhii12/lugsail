@@ -1,4 +1,4 @@
-// The fake IdP for in-process tests. Same implementation as the e2e Worker uses.
+// The fake IdP for in-process tests. Same implementation as the e2e mode uses.
 import { createFakeIdp as createIdp } from "../../src/server/e2e/fake-idp.ts";
 
 export const IDP_ISSUER = "https://idp.test/";

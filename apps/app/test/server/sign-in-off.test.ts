@@ -16,7 +16,7 @@ afterEach(() => {
 
 const off = { ...testDependencies(), signIn: null };
 
-// What the Worker gets when no provider is set.
+// What the server gets when no provider is set.
 const bareEnv = () => {
   const { API_LIMITER, IP_LIMITER, APP_ORIGIN, VERSION } = testEnv();
 

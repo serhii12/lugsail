@@ -20,7 +20,7 @@ type Files = ReadonlyMap<string, string | Uint8Array>;
 const hostFiles = () => host.filesFor(SERVING);
 
 const CONFIG: UserConfig = {
-  // One instance of this plugin for all environments, or the Worker would not see the pages.
+  // One instance of this plugin for all environments, or the server would not see the pages.
   builder: { sharedConfigBuild: true },
   environments: {
     client: { build: { rollupOptions: { input: SERVING.shell } } },
@@ -68,7 +68,7 @@ export const sitePlugin = (mode: string): Plugin => {
     }
 
     if (built === undefined) {
-      throw new Error("The public pages are built before the Worker, but they are not there.");
+      throw new Error("The public pages are built before the server, but they are not there.");
     }
 
     return moduleFor(built.assets, built.site.addresses);

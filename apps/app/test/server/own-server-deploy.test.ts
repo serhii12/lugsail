@@ -195,7 +195,11 @@ describe("the check before a deploy", () => {
       "<owner>",
     ],
     ["another host", { kamal: { proxy: { host: "harbor.app" } } }, "proxy.host"],
-    ["an address with a path", { origin: "https://harbor.dev/" }, "nothing after it"],
+    [
+      "an address with a path",
+      { origin: "https://harbor.dev/" },
+      "must be an https origin with no path",
+    ],
     ["workflows that are off", { callers: { "deploy.yml": null } }, "deploy.yml does not exist"],
     [
       "another address in a workflow",
@@ -210,7 +214,7 @@ describe("the check before a deploy", () => {
     [
       "a provider with no https",
       { signIn: { ...FINISHED.signIn, issuer: "http://login.harbor.dev/" } },
-      "https addresses",
+      "must be a real https address",
     ],
   ])("fails with %s", (_case, change, message) => {
     expect(deployProblems({ ...FINISHED, ...change }).join("\n")).toContain(message);

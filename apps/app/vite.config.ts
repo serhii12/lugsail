@@ -33,13 +33,15 @@ const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 // A change to any of these can affect every test. With --changed, they rerun everything.
 // File globs, in the form the Vitest docs use. A trailing /** would match only paths
 // inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
-const EVERY_TEST_TRIGGERS = [
+const RERUN_ALL = [
   "**/package.json",
   "**/pnpm-lock.yaml",
   "**/pnpm-workspace.yaml",
   "**/vitest.config.*",
   "**/vite.config.*",
+  // only: cloudflare
   "**/cloudflare.config.ts",
+  // end
   "**/tsconfig*.json",
   "**/tsr.config.json",
   "**/knip.json",
@@ -63,8 +65,18 @@ const EVERY_TEST_TRIGGERS = [
   "**/src/client/styles/tokens.stylex.ts",
   "**/src/server/business/*/*.ts",
   "**/src/server/e2e/**",
+  // only: cloudflare
   "**/src/server/foundation/cloudflare-tracing.ts",
+  // end
+  // only: cloudflare
   "**/test/support/cloudflare-traced-worker.ts",
+  // end
+  // only: own-server
+  "**/own-server/**",
+  "**/config/deploy.yml",
+  "**/.kamal/**",
+  "**/Dockerfile",
+  // end
   "**/hosting/**",
   "**/public/**",
   "**/index.html",
@@ -91,7 +103,7 @@ export default defineConfig(({ command, mode }) => {
       manifest: true,
     },
     test: {
-      forceRerunTriggers: EVERY_TEST_TRIGGERS,
+      forceRerunTriggers: RERUN_ALL,
       projects: [
         { extends: true, test: { name: "server", include: [SERVER_TESTS], environment: "node" } },
         {

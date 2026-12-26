@@ -16,7 +16,7 @@ An agent does the same. Each error of the check names the file, the key and the 
 ## Add a text
 
 1. Add the key to `messages/en.json` and to every other file.
-2. Show it with `useTranslations("group")` in a component. In the Worker or in a script, use `translatorFor(await loadCatalog(language))`, and make a new one for each request, email or page.
+2. Show it with `useTranslations("group")` in a component. In the server or in a script, use `translatorFor(await loadCatalog(language))`, and make a new one for each request, email or page.
 3. Pass numbers, money, dates and lists in already written, with `useFormat()` in a component or `formatFor(language, timeZone)` elsewhere. Money takes the currency of the payment. A date is in UTC when no time zone is known.
 
 A message may have `{name}`, `plural` and `selectordinal`. The check refuses the rest of ICU, such as `{x, date}` and tags, because it cannot compare them between languages yet.

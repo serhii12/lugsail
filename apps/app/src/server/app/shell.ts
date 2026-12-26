@@ -59,8 +59,8 @@ const refuseSignedInActions = (app: Hono<AppEnv>): void => {
   }
 };
 
-// The ID in the address of such a page is all that it takes to read it. Cloudflare's traces keep the
-// path of each request, and `redactQueryString` in cloudflare.config.ts keeps out only the query.
+// The ID in the address of such a page is all that it takes to read it. Traces and logs can
+// keep the path of each request, and a host may be able to leave out only the query.
 const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   for (const route of pages.routes) {
     if (!isMiddleware(route) && /[:*]/u.test(route.path)) {

@@ -5,19 +5,23 @@ export class Refusal extends Error {}
 
 export type Database = (typeof DATABASES)[number];
 
+export type Host = (typeof RUNS_ON)[number];
+
 export type Ask = (question: string) => Promise<string>;
 
 export type Answers = Awaited<ReturnType<typeof readAnswers>>;
 
 export const USAGE = `Usage: node scripts/init.ts [name] [options]
 
-  --db postgres|d1   The database to keep
-  --host <host>      planetscale, supabase, neon, other or later. Postgres only
+  --on <host>        cloudflare or own-server: where the app runs. Default: cloudflare
+  --db postgres|d1   The database to keep. Your own server runs Postgres
+  --host <host>      Where Postgres is, for Cloudflare: planetscale, supabase, neon, other or later
   --to <folder>      A new or empty folder for the project. Default: ../<name>
   --yes              Ask nothing, and write
   --dry-run          Show what it would write, and write nothing
 In a terminal and without --yes, it asks for what you leave out.`;
 
+const RUNS_ON = ["cloudflare", "own-server"] as const;
 const DATABASES = ["postgres", "d1"] as const;
 const HOSTS = ["planetscale", "supabase", "neon", "other", "later"] as const;
 
@@ -58,7 +62,17 @@ const oneOf =
 export const readFlags = (args: ReadonlyArray<string>) => {
   const text = { type: "string" } as const;
   const yesNo = { type: "boolean", default: false } as const;
-  const options = { db: text, host: text, to: text, yes: yesNo, "dry-run": yesNo, help: yesNo };
+
+  const options = {
+    on: text,
+    db: text,
+    host: text,
+    to: text,
+    yes: yesNo,
+    "dry-run": yesNo,
+    help: yesNo,
+  };
+
   const { positionals, values } = parseArgs({ args: [...args], allowPositionals: true, options });
 
   if (positionals.length > 1) {
@@ -68,8 +82,26 @@ export const readFlags = (args: ReadonlyArray<string>) => {
   return { ...values, name: positionals[0] };
 };
 
-// With no `ask`, a missing name or database is refused, and the rest gets its default.
-export const readAnswers = async (flags: ReturnType<typeof readFlags>, ask?: Ask) => {
+type Flags = ReturnType<typeof readFlags>;
+
+const refuseMismatch = ({ db, host }: Flags, on: Host): void => {
+  if (on === "cloudflare") {
+    return;
+  }
+
+  if (db !== undefined && oneOf(DATABASES)(db) === "d1") {
+    throw new Refusal(
+      "--db d1 goes with --on cloudflare only, because D1 is a part of Cloudflare. Your own server runs Postgres: use --db postgres, or leave it out.",
+    );
+  }
+
+  if (host !== undefined) {
+    throw new Refusal("--host goes with --on cloudflare only. Your own server runs its Postgres.");
+  }
+};
+
+// Takes what a flag gave, or asks until the answer is right.
+const readerWith = (ask?: Ask) => {
   const read = async <A>(
     given: string | undefined,
     question: string,
@@ -92,21 +124,46 @@ export const readAnswers = async (flags: ReturnType<typeof readFlags>, ask?: Ask
     }
   };
 
+  return read;
+};
+
+// With no `ask`, a missing name or database is refused, and the rest gets its default.
+export const readAnswers = async (flags: Flags, ask?: Ask) => {
+  const read = readerWith(ask);
+
+  // Where the default is taken when nobody can be asked.
+  const orDefault = (given: string | undefined, normal: string) =>
+    given ?? (ask === undefined ? normal : undefined);
+
   const name = await read(flags.name, "App name, for example acme-notes", parseName);
 
-  const database = await read(flags.db, "Database: postgres or d1 [postgres]", oneOf(DATABASES));
+  const on = await read(
+    orDefault(flags.on, "cloudflare"),
+    "Where it runs: cloudflare or own-server [cloudflare]",
+    oneOf(RUNS_ON),
+  );
 
-  if (database === "d1" && flags.host !== undefined) {
+  refuseMismatch(flags, on);
+
+  const database = await read(
+    on === "own-server" ? "postgres" : flags.db,
+    "Database: postgres or d1 [postgres]",
+    oneOf(DATABASES),
+  );
+
+  const needsHost = on === "cloudflare" && database === "postgres";
+
+  if (!needsHost && flags.host !== undefined) {
     throw new Refusal("--host goes with --db postgres only.");
   }
 
   const host = await read(
-    flags.host ?? (ask === undefined || database === "d1" ? "later" : undefined),
+    needsHost ? orDefault(flags.host, "later") : "later",
     `Postgres host: ${HOSTS.join(", ")} [later]`,
     oneOf(HOSTS),
   );
 
   const to = flags.to ?? (await ask?.(`Folder [../${name}]: `))?.trim();
 
-  return { name, database, host, to: to === "" ? undefined : to };
+  return { name, on, database, host, to: to === "" ? undefined : to };
 };

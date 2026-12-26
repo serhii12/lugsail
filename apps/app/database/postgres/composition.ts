@@ -8,7 +8,7 @@ import { postgresSessionStore } from "../../src/server/business/auth/internal/st
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresMemberStore } from "../../src/server/business/members/internal/stores/postgres.ts";
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
-import { postgresProbe } from "../../src/server/foundation/postgres.ts";
+import { postgresProbe } from "../../src/server/foundation/postgres-probe.ts";
 
 // The stores and the readiness check, all on this client.
 export const servicesOn = (client: Layer.Layer<SqlClient, SqlError>): Layer.Layer<Services> =>

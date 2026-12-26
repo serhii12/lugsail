@@ -21,7 +21,9 @@ const PARTS = [
   "hosting",
   "migrations",
   "src",
+  // only: cloudflare
   "cloudflare.config.ts",
+  // end
   "settings.ts",
   "package.json",
 ];

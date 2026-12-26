@@ -6,7 +6,7 @@ These rules apply to every change in this repository. Read them before you write
 
 1. After each code change, run `vp run test --since-last-run`. This command runs only the tests that the change affects.
 2. Before you say that the work is complete, run `vp run check` one time. It runs all tests and every other check, and all must pass. Plain `vp check` is only format, lint and types.
-3. If you change the client or the Worker entry, also run `vp run @lugsail/app#e2e`.
+3. If you change the client, the entry of the server or `hosting/`, also run `vp run @lugsail/app#e2e`.
 4. Do not disable a lint rule to make the gate pass. Fix the code.
 5. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
 6. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
@@ -20,7 +20,7 @@ These rules apply to every change in this repository. Read them before you write
 5. `foundation/` imports nothing from the project. Lint holds this.
 6. Write the path of an `import()` as a plain string, not in backticks. Lint holds this.
 7. Code in `src/` runs on every host. It asks for what a host must give through `hosting/host.ts`, and never imports a package of a host, code from `hosting/<host>/` or `node:child_process`. Lint holds this.
-8. Do not import from `src/server/e2e/` in production code. The dev and e2e modes load it by path. `test/server/cloudflare-production-build.test.ts` holds this.
+8. Do not import from `src/server/e2e/` in production code. Only the entry of the dev and e2e modes does. A test of the production build in `test/server/` holds this.
 
 ## Actions
 
@@ -119,9 +119,15 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs.
 3. Make a span with `Effect.withSpan`, on any host. Give it a fixed name of at most 64 bytes. Start-up holds the length for the name of an action. For any other span: (review only).
 4. Never put input, output, SQL values, an email, a name, a token or a URL on a span. `test/contracts/tracing.ts` holds this for the gate and the stores. For a span of your own: (review only).
-5. Only `foundation/cloudflare-tracing.ts` uses Cloudflare's tracing, and the Worker entry hands it over. Lint holds this for the import. Do not use `ctx.tracing` (review only).
-6. Another host needs its own `HostTracing` (review only). A host that fails never breaks a request: `test/server/tracing-faults.test.ts` holds this.
-7. `trace_id` on the wide event is the browser's. The host's own ID is `host_trace_id`. `test/contracts/cloudflare-tracing.ts` holds this.
+5. Use no tracing of a host in `src/`. The entry of the host hands over its `HostTracing`. Lint holds this for the import.
+6. A new host needs its own `HostTracing` (review only). A host that fails never breaks a request: `test/server/tracing-faults.test.ts` holds this.
+7. `trace_id` on the wide event is the browser's. The host's own ID is `host_trace_id`. The tracing tests of the host hold this.
+
+<!-- only: cloudflare -->
+
+On Cloudflare, only `foundation/cloudflare-tracing.ts` uses the platform's tracing. Do not use `ctx.tracing` (review only).
+
+<!-- end -->
 
 ## Tests
 
@@ -139,11 +145,14 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 
 ## Starting a project from this template
 
-1. Ask the person for the app name, the database (Postgres or D1) and, for Postgres, the host: PlanetScale, Supabase, Neon, another one, or decide later.
-2. In a clone of the template, run `node scripts/init.ts <name> --db postgres --host <host> --yes`, or `node scripts/init.ts <name> --db d1 --yes`. It writes the project to `../<name>`, or to the folder after `--to`, and never changes the clone. Add `--dry-run` to see only what it would write.
+1. Ask the person for the app name and where it runs: on Cloudflare or on their own server. For Cloudflare, ask for the database (Postgres or D1) and, for Postgres, its host: PlanetScale, Supabase, Neon, another one, or decide later. Their own server runs Postgres.
+2. In a clone of the template, run one of these. It writes the project to `../<name>`, or to the folder after `--to`, and never changes the clone. Add `--dry-run` to see only what it would write.
+   - `node scripts/init.ts <name> --on cloudflare --db postgres --host <host> --yes`
+   - `node scripts/init.ts <name> --on cloudflare --db d1 --yes`
+   - `node scripts/init.ts <name> --on own-server --yes`
 3. In the new folder, run the next steps that it prints. The folder is a Git repo with no commit yet.
 4. Follow `docs/deploy.md`. Stop and ask for a yes before each step that costs money or needs an account.
 
-To change the template itself, keep what belongs to one database in a folder or file with its name, such as `database/d1/` or `d1.test.ts`. In a shared file, put it between two comments, `only: <part>` and `end`, each on a line of its own. The parts are `postgres`, `d1` and `template`, which no project gets. The script stops at a marker that it cannot read. List the packages of an adapter in its `adapter.json`. `apps/app/test/lint/init.test.ts` holds this, and `node scripts/init/check-copy.ts --db postgres` runs the full check in a new project.
+To change the template itself, keep what belongs to one database or one host in a folder or file with its name, such as `database/d1/`, `hosting/own-server/` or `d1.test.ts`. What an own server needs at the root of a project is in `own-server/`, and the script moves it there. In a shared file, put it between two comments, `only: <part>` and `end`, each on a line of its own. The parts are `postgres`, `d1`, `cloudflare`, `own-server` and `template`, which no project gets. A block can name two parts, with a comma between them. It stays only in a project that has both. The script stops at a marker that it cannot read. List the packages of a database in its `adapter.json`, and of a host in its `host.json`. `apps/app/test/lint/init.test.ts` holds this, and `node scripts/init/check-copy.ts --on own-server` runs the full check in a new project.
 
 <!-- end -->

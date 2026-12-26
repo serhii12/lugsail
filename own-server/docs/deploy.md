@@ -49,9 +49,9 @@ Register a web app with a client secret at any OpenID Connect provider:
 
 In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
 
-### A check against bots (optional)
+### A check against bots
 
-It stands in front of public actions that cost money (`costs: true`). It stops scripts, so it also stops an agent with no account.
+You need it only when a public action costs money (`costs: true`), and then `deploy:check` refuses a release without it. It stops scripts, so it also stops an agent with no account.
 
 1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`. Add `TURNSTILE_SECRET_KEY` to `env.secret` in `config/deploy.yml`, to `.kamal/secrets` and to Infisical.
