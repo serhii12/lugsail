@@ -20,6 +20,7 @@
     "build:e2e": "vp build --mode e2e",
     "e2e": "playwright test",
     "routes": "tsr generate",
+    "map": "node scripts/system-map.ts",
     "budget": "node scripts/bundle-budget.ts"
   },
   "dependencies": {
