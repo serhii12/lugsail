@@ -27,6 +27,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/health/ready",
   // Web Vitals. The sign-in page reports too. It returns nothing.
   "POST /api/events",
+  // Page views and other named events. It returns nothing.
+  "POST /api/events/named",
   // The client build. Public files only.
   "GET /assets/*",
   // Browser sign-in. These set or clear cookies. They never return user data.

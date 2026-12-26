@@ -35,7 +35,13 @@ describe("typed client", () => {
 
   it("types an error status with the problem body", async () => {
     const response = await clientFor("ana").events.$post({
-      json: { name: "LCP", value: -1, rating: "good", navigationType: "navigate", route: "/" },
+      json: {
+        name: "LCP",
+        value: -1,
+        rating: "good",
+        navigationType: "navigate",
+        route: "/signin",
+      },
     });
 
     assertStatus(response, 422);

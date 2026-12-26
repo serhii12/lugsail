@@ -73,6 +73,10 @@ In production, Postgres needs two roles. The owner role runs `vp run @lugsail/ap
 
 The app speaks English, Spanish, German, French and Japanese. No native speaker has read the last four yet. One more language is one more file in `apps/app/messages`, and the check says what is missing. See `docs/rules/languages.md`.
 
+## Public pages
+
+The landing page, a blog from Markdown files and pages made from data are finished HTML, in every language, with a sitemap, link previews and Markdown for agents. See `docs/rules/public-pages.md`.
+
 ## Commands
 
 | Command                        | Does                                                                                                     |
@@ -102,6 +106,8 @@ apps/app/
   database/               One folder for each database adapter. package.json picks one.
   migrations/             SQL for each database. Later files only add.
   messages/               The text of the app, one file for each language.
+  hosting/                What a host has to do with the built files, and how Cloudflare is told.
+  src/site/               Public pages. site.ts says how to declare one.
   src/language/           Picks the language, loads its text, writes numbers and dates.
   src/server/app/         HTTP: middleware, routes, error bodies, sign-in, cookies.
   src/server/business/    One folder for each feature. <feature>.ts says what it offers.

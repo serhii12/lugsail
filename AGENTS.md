@@ -73,6 +73,15 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 2. Write numbers, money, dates and lists with `useFormat` or `formatFor` (review only).
 3. Make a translator for each request, email or page. Do not keep a current language in a module (review only).
 
+## Public pages
+
+1. A page that a search engine or a stranger reads is in `src/site/`, a post is in `content/blog/`, as `docs/rules/public-pages.md` says. The build refuses a page that is not right.
+2. Do not make many pages to catch searches (review only).
+3. Make a page from data with `pagesAt` and `showPage` from `app/pages.ts`. Take its ID from the query string, as in `/r?id=<id>`, because traces keep the path. Start-up holds this, and `test/server/pages.test.ts` holds the headers.
+4. Add the name of an event to `src/site/names.ts`. Types and the server refuse every other name.
+5. Import from `src/site/internal/` only inside `src/site/`. Lint holds this.
+6. Put what a host has to be told about the built files in `hosting/`. Page code knows no host (review only).
+
 ## Input and output
 
 1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.

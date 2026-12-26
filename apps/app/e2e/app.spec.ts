@@ -1,4 +1,4 @@
-// The app in a real browser. Every test also fails on any console error or CSP violation,
+// The app in a real browser. The public pages have their own file. Every test also fails on any console error or CSP violation,
 // so the strict CSP (no inline script or style, Trusted Types) is proven on every page.
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
@@ -63,7 +63,7 @@ test("has no sign-in page and no /auth route when sign-in is off", async ({ page
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
   expect((await request.get("/auth/login", { maxRedirects: 0 })).status()).toBe(404);
   await page.goto("/");
-  await expect(page).toHaveURL("/");
+  await expect(page.locator('a[href="/home"]')).toHaveCount(0);
 });
 
 test("signs in through the IdP and returns to the page it started on", async ({ page }) => {
@@ -117,7 +117,7 @@ test("signs out, and a copy of the old cookie stops working", async ({
   await replay.dispose();
 });
 
-test("answers 404 for a missing build file, not index.html", async ({ request }) => {
+test("answers 404 for a missing build file, not a page", async ({ request }) => {
   const response = await request.get("/assets/index-missing.js");
 
   expect(response.status()).toBe(404);
@@ -130,4 +130,21 @@ test("reports Web Vitals to the server", async ({ page }) => {
   await page.goto("/signin");
 
   expect((await beacon).status()).toBe(204);
+});
+
+test("reports one view of the page that a redirect ends at", async ({ page }) => {
+  test.skip(SIGN_IN === null, "Sign-in is off");
+
+  const views: unknown[] = [];
+
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/events/named")) {
+      views.push(request.postDataJSON());
+    }
+  });
+  await page.goto("/home");
+  await expect(page).toHaveURL(/\/signin/u);
+  await page.waitForLoadState("networkidle");
+
+  expect(views).toEqual([{ name: "page_viewed", page: "/signin" }]);
 });

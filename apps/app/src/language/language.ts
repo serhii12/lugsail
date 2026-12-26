@@ -5,6 +5,8 @@ import { catalogs, languages, type Messages } from "./catalogs.gen.ts";
 
 export type Language = (typeof languages)[number];
 
+export const languageNames: ReadonlyArray<Language> = languages;
+
 declare module "use-intl/core" {
   interface AppConfig {
     Messages: Messages;

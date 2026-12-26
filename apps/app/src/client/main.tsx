@@ -12,7 +12,7 @@ import { showLanguage, wantedLanguages } from "./language.ts";
 import { createPageUser } from "./page-user.ts";
 import { createQueryClient } from "./query-client.ts";
 import { createAppRouter } from "./router.tsx";
-import { reportWebVitals } from "./telemetry.ts";
+import { reportEvent, reportWebVitals } from "./telemetry.ts";
 import { LanguageProvider } from "./ui/language-provider.tsx";
 
 // Development only: StyleX serves its CSS from a virtual module with hot reload.
@@ -35,13 +35,23 @@ const router = createAppRouter({ queryClient, api, pageUser, hasSignIn: SIGN_IN 
 const container = document.querySelector("#root");
 
 if (container === null) {
-  throw new Error("index.html must contain #root");
+  throw new Error("app-shell.html must contain #root");
 }
 
 // Before the first paint, so the page never shows another language first.
 const first = await loadCatalog(pickLanguage(wantedLanguages()));
 
 showLanguage(first);
+
+// Route patterns only, such as /_app/home. Never IDs or query strings.
+const currentRoute = () => router.state.matches.at(-1)?.routeId ?? "__root__";
+
+// After a redirect, so that it names the page that the reader sees.
+router.subscribe("onResolved", ({ pathChanged }) => {
+  if (pathChanged) {
+    reportEvent("page_viewed", currentRoute());
+  }
+});
 
 createRoot(container).render(
   <StrictMode>
@@ -53,5 +63,4 @@ createRoot(container).render(
   </StrictMode>,
 );
 
-// Route patterns only, such as /_app/home. Never IDs or query strings.
-reportWebVitals(() => router.state.matches.at(-1)?.routeId ?? "__root__");
+reportWebVitals(currentRoute);

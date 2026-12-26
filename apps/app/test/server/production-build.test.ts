@@ -12,18 +12,19 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
-// Text of the fake identity provider that a minifier keeps.
-const CODE = ["/__e2e", "fake-idp-key", "opaque-access-token"];
+// Text of the fake identity provider, and of a post for the browser tests, that a minifier keeps.
+const CODE = ["/__e2e", "fake-idp-key", "opaque-access-token", "Which inks stay dark"];
 const SETTINGS = ["idp.e2e", "e2e-client-secret"];
 const MARKERS = [...CODE, ...SETTINGS];
 
 const FILES = [
   "src",
   "database",
-  "public",
+  "hosting",
   "messages",
   "scripts",
-  "index.html",
+  "e2e/content",
+  "app-shell.html",
   "package.json",
   "tsconfig.json",
   "tsr.config.json",

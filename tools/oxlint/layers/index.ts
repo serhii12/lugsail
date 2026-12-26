@@ -9,8 +9,8 @@ const BUSINESS = "/src/server/business/";
 const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
 const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 
-// Captures the feature folder that owns the private file.
-const PRIVATE = /^(.*\/src\/server\/business\/[^/]+)\/internal\//u;
+// Captures the folder that owns the private file: a feature, or the public pages.
+const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
 const MAY_USE_PRIVATE = /\/(?:test\/|database\/[^/]+\/composition\.ts$)/u;
 
