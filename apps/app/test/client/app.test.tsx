@@ -78,6 +78,53 @@ describe("signed in", () => {
   });
 });
 
+// What a browser sends when a person comes back to a tab.
+const comeBack = () =>
+  act(async () => {
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+
+describe("signed out in another tab", () => {
+  it("drops the user and goes to sign-in", async () => {
+    const tab: Outage = { down: false };
+    const { container, router } = await open("/home", "ana", tab);
+
+    await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+
+    tab.signedOut = true;
+    await comeBack();
+
+    await eventually(() => expect(router.state.location.pathname).toBe("/signin"));
+    expect(router.state.location.search).toEqual({ returnTo: "/home" });
+    await eventually(() => expect(container.textContent).not.toContain("ana"));
+
+    await act(() => router.navigate({ to: "/home" }));
+    expect(router.state.location.pathname).toBe("/signin");
+  });
+
+  it("does not believe an answer that was on its way during the sign-out", async () => {
+    const tab: Outage = { down: false };
+    const { container, router } = await open("/home", "ana", tab);
+    const { promise, resolve } = Promise.withResolvers<void>();
+
+    await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+
+    tab.late = promise;
+    await comeBack();
+    tab.late = undefined;
+    tab.signedOut = true;
+    await comeBack();
+
+    await eventually(() => expect(router.state.location.pathname).toBe("/signin"));
+
+    await act(async () => resolve());
+    await act(() => router.navigate({ to: "/home" }));
+
+    expect(router.state.location.pathname).toBe("/signin");
+    expect(container.textContent).not.toContain("ana");
+  });
+});
+
 const openWithout = async (path: string) => {
   const view = await renderApp(path, null, undefined, false);
 

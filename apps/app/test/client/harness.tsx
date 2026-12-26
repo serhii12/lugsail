@@ -8,7 +8,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { createApi } from "../../src/client/api.ts";
+import { createApi, type Fetcher } from "../../src/client/api.ts";
 import { createPageUser } from "../../src/client/page-user.ts";
 import { createQueryClient } from "../../src/client/query-client.ts";
 import { createAppRouter } from "../../src/client/router.tsx";
@@ -23,6 +23,10 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 export interface Outage {
   down: boolean;
   says?: string;
+  // Someone signed out in another tab.
+  signedOut?: boolean;
+  // An answer that the server gave now reaches the page only after this.
+  late?: Promise<void> | undefined;
 }
 
 // Signed in as `user` with a Bearer token, or signed out with null.
@@ -36,24 +40,31 @@ export const renderApp = async (
   const server = createApp(testDependencies());
   const authorization = user === null ? null : `Bearer ${await signToken(user)}`;
 
-  const api = createApi("http://localhost/api", (input, init) => {
-    const headers = new Headers(init?.headers);
+  const pageUser = createPageUser();
 
-    if (authorization !== null) {
+  const fetcher: Fetcher = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    const late = outage?.late;
+
+    if (authorization !== null && outage?.signedOut !== true) {
       headers.set("authorization", authorization);
     }
 
     if (outage?.down === true) {
-      return Promise.resolve(
-        new Response(outage.says ?? null, {
-          status: 503,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      return new Response(outage.says ?? null, {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      });
     }
 
-    return Promise.resolve(server.request(input, { ...init, headers }, testEnv()));
-  });
+    const response = await server.request(input, { ...init, headers }, testEnv());
+
+    await late;
+
+    return response;
+  };
+
+  const api = createApi("http://localhost/api", pageUser.send(fetcher));
 
   const queryClient = createQueryClient();
 
@@ -66,10 +77,7 @@ export const renderApp = async (
 
   const history = createMemoryHistory({ initialEntries: [path] });
 
-  const router = createAppRouter(
-    { queryClient, api, pageUser: createPageUser(), hasSignIn },
-    history,
-  );
+  const router = createAppRouter({ queryClient, api, pageUser, hasSignIn }, history);
 
   const container = document.createElement("div");
 

@@ -11,6 +11,8 @@ export interface PageUser {
   // True for good once the server said that someone else signed in. Only a reload helps then.
   readonly hasChanged: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
+  // Runs when the server no longer knows the user of this page, such as after a sign-out in another tab.
+  readonly whenSignedOut: (listener: () => void) => void;
   readonly send: (fetcher: Fetcher) => Fetcher;
 }
 
@@ -27,12 +29,16 @@ const saysChanged = async (response: Response): Promise<boolean> => {
   return readProblem(body)?.code === "session-changed";
 };
 
+const headersOf = (...[input, init]: Parameters<Fetcher>): Headers =>
+  new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+
 // Tells the server which user this page was loaded for, so that it refuses the page after someone
 // else signed in from another tab. Must match app/browser.ts. Encoded, because a header cannot hold
 // every character.
 export const createPageUser = (): PageUser => {
   let loadedFor: string | undefined;
   let changed = false;
+  let signedOut: (() => void) | undefined;
   const listeners = new Set<() => void>();
 
   return {
@@ -48,10 +54,11 @@ export const createPageUser = (): PageUser => {
         listeners.delete(listener);
       };
     },
+    whenSignedOut: (listener) => {
+      signedOut = listener;
+    },
     send: (fetcher) => async (input, init) => {
-      const headers = new Headers(
-        init?.headers ?? (input instanceof Request ? input.headers : undefined),
-      );
+      const headers = headersOf(input, init);
 
       if (loadedFor !== undefined) {
         headers.set("x-page-user", encodeURIComponent(loadedFor));
@@ -65,6 +72,10 @@ export const createPageUser = (): PageUser => {
         for (const listener of listeners) {
           listener();
         }
+      }
+
+      if (response.status === 401 && loadedFor !== undefined) {
+        signedOut?.();
       }
 
       return response;
