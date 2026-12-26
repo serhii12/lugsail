@@ -19,12 +19,14 @@ import type { ProblemBody } from "./problem.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { meRoutes } from "./routes/me.ts";
+import { sessionRoutes } from "./routes/sessions.ts";
 import { tenantRoutes } from "./routes/tenants.ts";
 import { type AppDependencies, createShell } from "./shell.ts";
 
 export type { AppDependencies };
 
 const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
+const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
 const createApi = (dependencies: AppDependencies) =>
@@ -36,6 +38,7 @@ const createApi = (dependencies: AppDependencies) =>
       "/v1",
       signedInArea(dependencies.signIn)
         .route("/me", meRoutes)
+        .route("/sessions", dependencies.signIn === null ? noSessions : sessionRoutes)
         .route("/tenants", dependencies.signIn === null ? noTenants : tenantRoutes),
     );
 

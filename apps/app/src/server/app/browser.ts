@@ -26,6 +26,12 @@ export const cookieOptions = (maxAgeSeconds: number): CookieOptions => ({
   maxAge: maxAgeSeconds,
 });
 
+export const forgetSession = (c: Context<AppEnv>): void => {
+  deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
+  // Not "cookies": that would end a sign-in that is open in another tab.
+  c.header("Clear-Site-Data", '"storage"');
+};
+
 const TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 
 // Cookies of this kind, each with a token of ours after its name. Hono reads other names too, and

@@ -7,7 +7,7 @@
 // /auth/logout    -> same-origin POST only, ends the session
 import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import { TenantStore } from "../../business/tenants/tenants.ts";
@@ -15,6 +15,7 @@ import {
   bindLogin,
   browserOf,
   cookieOptions,
+  forgetSession,
   isPageOf,
   isSameOriginRequest,
   rememberBrowser,
@@ -65,9 +66,7 @@ const signOut = async (c: Context<AppEnv>) => {
 
   await withAuth(c, (auth) => auth.endSessions(browser));
 
-  deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
-  // Not "cookies": that would end a sign-in that is open in another tab.
-  c.header("Clear-Site-Data", '"storage"');
+  forgetSession(c);
 
   return c.redirect(SIGN_IN_PATH, 303);
 };

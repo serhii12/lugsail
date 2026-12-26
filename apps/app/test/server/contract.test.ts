@@ -224,6 +224,7 @@ describe("nothing secret reaches the logs or the client", () => {
       find: crash,
       touch: crash,
       removeAll: crash,
+      removeAllOf: crash,
       removeUnused: crash,
     });
 
