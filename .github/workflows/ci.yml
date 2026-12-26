@@ -34,76 +34,290 @@ concurrency:
 jobs:
   static:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: static
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       # Reads the pnpm version from packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
 
       - name: Install (frozen lockfile, supply-chain policies on)
+        timeout-minutes: 2
         run: pnpm install --frozen-lockfile
 
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "90"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+
       - name: Route tree is up to date
+        timeout-minutes: 1
         working-directory: apps/app
         run: |
           pnpm exec vp run routes
           git diff --exit-code -- src/client/routeTree.gen.ts
 
-      # Types, format, lint, tsc, Effect diagnostics, React Doctor, messages, migrations and knip.
-      # Defined in root vite.config.ts with bail: false so one failure never hides another.
-      - name: Static checks
-        run: pnpm exec vp run --log grouped check:static-all
+      # Reads the task list from check:static-all in root vite.config.ts so no future check:*
+      # task is missed, times format/lint/typecheck separately, and runs with bail: false so
+      # one failure never hides another.
+      - name: Static checks (per-stage time limits)
+        timeout-minutes: 4
+        env:
+          TYPES_LIMIT_SECONDS: "30"
+          FORMAT_LIMIT_SECONDS: "30"
+          LINT_LIMIT_SECONDS: "30"
+          TYPECHECK_LIMIT_SECONDS: "30"
+          DEFAULT_TASK_LIMIT_SECONDS: "60"
+        run: |
+          node --input-type=module -e '
+            import { execFileSync, spawn } from "node:child_process";
+
+            const limits = {
+              "check:types": Number(process.env.TYPES_LIMIT_SECONDS),
+              "check:format": Number(process.env.FORMAT_LIMIT_SECONDS),
+              "check:lint": Number(process.env.LINT_LIMIT_SECONDS),
+              "check:tsc": Number(process.env.TYPECHECK_LIMIT_SECONDS),
+            };
+            const fallback = Number(process.env.DEFAULT_TASK_LIMIT_SECONDS);
+
+            const plan = JSON.parse(
+              execFileSync(
+                "pnpm",
+                ["exec", "vp", "run", "--dry-run", "--json", "check:static-all"],
+                { encoding: "utf8" },
+              ),
+            ).plan;
+
+            const runTask = (name, ignoreDeps) =>
+              new Promise((resolve) => {
+                const limit = limits[name] ?? fallback;
+                const args = [
+                  "exec",
+                  "vp",
+                  "run",
+                  ...(ignoreDeps ? ["--ignore-depends-on"] : []),
+                  name,
+                ];
+                const started = Date.now();
+                let timedOut = false;
+                let output = "";
+                const child = spawn("pnpm", args, { stdio: ["ignore", "pipe", "pipe"] });
+                child.stdout.on("data", (d) => {
+                  output += d;
+                });
+                child.stderr.on("data", (d) => {
+                  output += d;
+                });
+                const timer = setTimeout(() => {
+                  timedOut = true;
+                  child.kill("SIGTERM");
+                  setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+                }, limit * 1000);
+                child.on("close", (code, signal) => {
+                  clearTimeout(timer);
+                  const elapsed = Math.round((Date.now() - started) / 1000);
+                  const ok = !timedOut && code === 0 && elapsed <= limit;
+                  resolve({ name, elapsed, limit, ok, timedOut, code, signal, output });
+                });
+              });
+
+            const types = await runTask("check:types", false);
+            const tasks = plan["check:static-all"]?.dependsOn ?? [];
+            if (tasks.length === 0) throw new Error("check:static-all has no tasks.");
+
+            const results = [
+              types,
+              ...(await Promise.all(
+                tasks.map((name) => {
+                  const deps = plan[name]?.dependsOn ?? [];
+                  if (!types.ok && deps.includes("check:types")) {
+                    return Promise.resolve({
+                      name,
+                      elapsed: 0,
+                      limit: limits[name] ?? fallback,
+                      ok: false,
+                      timedOut: false,
+                      code: 1,
+                      signal: null,
+                      output: "Skipped: check:types failed.\n",
+                    });
+                  }
+                  const onlyTypes = deps.every((d) => d === "check:types");
+                  return runTask(name, onlyTypes);
+                }),
+              )),
+            ];
+
+            for (const r of results) {
+              const status = r.timedOut
+                ? "TIMEOUT"
+                : r.ok
+                  ? "PASS"
+                  : `FAIL (exit ${r.code ?? r.signal})`;
+              console.log(`::group::${r.name}: ${r.elapsed}s / ${r.limit}s [${status}]`);
+              if (r.output) process.stdout.write(r.output);
+              console.log("::endgroup::");
+            }
+
+            console.log("\nStatic stage summary:");
+            for (const r of results) {
+              const status = r.timedOut ? "TIMEOUT" : r.ok ? "PASS" : "FAIL";
+              console.log(`  ${r.name}: ${r.elapsed}s (limit: ${r.limit}s) [${status}]`);
+            }
+
+            const failed = results.filter((r) => !r.ok);
+            if (failed.length > 0) {
+              console.error(`Failed static stages: ${failed.map((r) => r.name).join(", ")}`);
+              process.exit(1);
+            }
+          '
 
       - name: Scan for committed secrets
+        timeout-minutes: 1
         run: >
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
           git /repo --redact --exit-code 1
 
       - name: Audit dependencies
+        timeout-minutes: 1
         run: pnpm exec vp pm audit --level high
 
       # `vp` has no command for this.
       - name: Software bill of materials
+        timeout-minutes: 1
         run: pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 1
         with:
           name: sbom
           path: sbom.cdx.json
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: test (${{ matrix.shard }})
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install
+        timeout-minutes: 2
+        run: pnpm install --frozen-lockfile
 
       # only: postgres
       - name: Start Postgres 18
+        timeout-minutes: 2
         run: docker compose up -d --wait
       # end
 
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "120"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+
       - name: Generate runtime types
+        timeout-minutes: 1
         run: pnpm exec vp run -r types
 
       # Pull requests targeting a non-main branch run only tests affected by the diff,
@@ -111,6 +325,7 @@ jobs:
       # Pull requests targeting main and pushes to main always run the full test suite.
       - name: Tests (affected, shard ${{ matrix.shard }}/2)
         id: affected-tests
+        timeout-minutes: 3
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         working-directory: apps/app
         env:
@@ -123,6 +338,7 @@ jobs:
           pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
 
       - name: Tests (always-run repo checks)
+        timeout-minutes: 2
         if: >-
           (success() || steps.affected-tests.outcome == 'failure') &&
           github.event_name == 'pull_request' && github.base_ref != 'main' &&
@@ -136,6 +352,7 @@ jobs:
           pnpm exec vp test run "$@"
 
       - name: Tests (full, shard ${{ matrix.shard }}/2)
+        timeout-minutes: 3
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
         run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
@@ -144,33 +361,85 @@ jobs:
   # Some hosts still run 15, so no SQL here may need a newer version.
   test-postgres-15:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: test-postgres-15 (${{ matrix.shard }})
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install
+        timeout-minutes: 2
+        run: pnpm install --frozen-lockfile
 
       - name: Start Postgres 15
+        timeout-minutes: 2
         run: docker compose up -d --wait
         env:
           POSTGRES_VERSION: "15"
 
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "120"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+
       - name: Generate runtime types
+        timeout-minutes: 1
         run: pnpm exec vp run -r types
 
       - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/2)
+        timeout-minutes: 3
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         working-directory: apps/app
         env:
@@ -183,6 +452,7 @@ jobs:
           pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
 
       - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/2)
+        timeout-minutes: 3
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
         run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
@@ -190,45 +460,100 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     env:
       CI: "true"
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: browser
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install
+        timeout-minutes: 2
+        run: pnpm install --frozen-lockfile
 
       # only: postgres
       - name: Start Postgres 18
+        timeout-minutes: 2
         run: docker compose up -d --wait
       # end
 
+      - name: Install Chromium
+        timeout-minutes: 2
+        working-directory: apps/app
+        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
+
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "180"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+
       - name: Build (e2e mode)
+        timeout-minutes: 1
         working-directory: apps/app
         run: pnpm exec vp run build:e2e
 
       - name: Bundle budget (Brotli)
+        timeout-minutes: 1
         working-directory: apps/app
         run: pnpm exec vp run budget
 
-      - name: Install Chromium
-        working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
-
       - name: Playwright
+        timeout-minutes: 2
         working-directory: apps/app
         env:
           E2E_PREBUILT: "1"
         run: pnpm exec vp run e2e
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 1
         if: failure()
         with:
           name: playwright
@@ -239,52 +564,204 @@ jobs:
   # only: template
   template-d1:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template-d1
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - working-directory: apps/app
+      - name: Install
+        timeout-minutes: 2
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        timeout-minutes: 2
+        working-directory: apps/app
         run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
-      - run: node scripts/init/check-copy.ts --db d1
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "150"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+      - name: Check copy (d1)
+        timeout-minutes: 4
+        run: node scripts/init/check-copy.ts --db d1
 
   template-postgres-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         shard: ["1/2", "2/2"]
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template-postgres-check (${{ matrix.shard }})
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
-      - run: node scripts/init/check-copy.ts --db postgres --only check --shard "${{ matrix.shard }}"
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "90"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+      - name: Check copy (postgres, ${{ matrix.shard }})
+        timeout-minutes: 4
+        run: node scripts/init/check-copy.ts --db postgres --only check --shard "${{ matrix.shard }}"
 
   template-postgres-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Check queue time
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template-postgres-e2e
+          QUEUE_LIMIT_SECONDS: "60"
+        run: |
+          echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            const limit = Number(process.env.QUEUE_LIMIT_SECONDS);
+            const url = `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/jobs?per_page=100`;
+            const res = await fetch(url, {
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              },
+            });
+            if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
+            const { jobs } = await res.json();
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
+            console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
+            if (queued > limit) {
+              console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
+              process.exit(1);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 1
         with:
           node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - working-directory: apps/app
+      - name: Install
+        timeout-minutes: 2
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        timeout-minutes: 2
+        working-directory: apps/app
         run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
-      - run: node scripts/init/check-copy.ts --db postgres --only e2e
+      - name: Check setup time
+        timeout-minutes: 1
+        env:
+          SETUP_LIMIT_SECONDS: "150"
+        run: |
+          elapsed=$(( $(date +%s) - SETUP_START ))
+          echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
+          test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
+      - name: Check copy e2e (postgres)
+        timeout-minutes: 2
+        run: node scripts/init/check-copy.ts --db postgres --only e2e
   # end
 
   # The one check that `main` requires. See .github/rulesets/main.json.
@@ -306,9 +783,10 @@ jobs:
       - template-postgres-e2e
       # end
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
       - name: Every job passed
+        timeout-minutes: 1
         run: test "$ALL_PASSED" = "true"
         env:
           ALL_PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
