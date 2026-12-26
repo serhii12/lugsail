@@ -39,6 +39,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: static
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -53,9 +54,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -72,8 +76,6 @@ jobs:
       # Reads the pnpm version from packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
@@ -148,12 +150,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '[1]' || '[1, 2, 3]') }}
     steps:
       - name: Check queue time
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: test (${{ matrix.shard }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -168,9 +171,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -186,8 +192,6 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
@@ -216,17 +220,17 @@ jobs:
         timeout-minutes: 1
         run: pnpm exec vp run -r types
 
-      - name: Tests (affected, shard ${{ matrix.shard }}/2)
+      - name: Tests (affected)
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         timeout-minutes: 3
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2 --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
+        run: pnpm exec vp test run --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
 
-      - name: Tests (full, shard ${{ matrix.shard }}/2)
+      - name: Tests (full, shard ${{ matrix.shard }}/3)
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         timeout-minutes: 3
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
 
   # only: postgres
   # Some hosts still run 15, so no SQL here may need a newer version.
@@ -236,12 +240,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '[1]' || '[1, 2, 3]') }}
     steps:
       - name: Check queue time
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: test-postgres-15 (${{ matrix.shard }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -256,9 +261,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -274,8 +282,6 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
@@ -304,17 +310,17 @@ jobs:
         timeout-minutes: 1
         run: pnpm exec vp run -r types
 
-      - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (affected)
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         timeout-minutes: 3
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2 --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
+        run: pnpm exec vp test run --changed "${{ github.event.pull_request.base.sha }}" --passWithNoTests
 
-      - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/3)
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         timeout-minutes: 3
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
   # end
 
   browser:
@@ -327,6 +333,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: browser
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -341,9 +348,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -358,8 +368,6 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
@@ -424,9 +432,11 @@ jobs:
       matrix:
         include:
           - db: postgres
-            shard: "1/2"
+            shard: "1/3"
           - db: postgres
-            shard: "2/2"
+            shard: "2/3"
+          - db: postgres
+            shard: "3/3"
           - db: d1
             shard: "1/2"
           - db: d1
@@ -436,6 +446,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template-check (${{ matrix.db }}, ${{ matrix.shard }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -450,9 +461,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -466,8 +480,6 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
@@ -496,6 +508,7 @@ jobs:
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_NAME: template-e2e (${{ matrix.db }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -510,9 +523,12 @@ jobs:
             });
             if (!res.ok) throw new Error(`Jobs API failed: ${res.status}`);
             const { jobs } = await res.json();
-            const job = jobs.find((j) => j.runner_name === process.env.RUNNER_NAME && j.status === "in_progress");
-            if (!job) throw new Error("Current job not found in workflow run.");
-            const queued = Math.max(0, Math.round((Date.parse(job.started_at) - Date.parse(job.created_at)) / 1000));
+            const job =
+              jobs.find((j) => j.runner_name === process.env.RUNNER_NAME) ??
+              jobs.find((j) => j.name === process.env.JOB_NAME);
+            if (!job) throw new Error(`Job ${process.env.JOB_NAME} not found in workflow run.`);
+            const started = job.started_at ? Date.parse(job.started_at) : Date.now();
+            const queued = Math.max(0, Math.round((started - Date.parse(job.created_at)) / 1000));
             console.log(`Queue time: ${queued}s (limit: ${limit}s)`);
             if (queued > limit) {
               console.error(`Queue time ${queued}s exceeded limit ${limit}s.`);
@@ -526,8 +542,6 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
-        with:
-          cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 1
         with:
