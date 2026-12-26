@@ -9,8 +9,9 @@ import { Refused } from "./refused.ts";
 
 const KEY = /^[!-~]{8,255}$/u;
 
-// What crypto.randomUUID() gives (version 4), or version 7. No check can prove that it is random.
-const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
+// What crypto.randomUUID() gives (version 4), or version 7, in lower case only: the store tells the
+// cases apart, so a second form of one key would run the action again.
+const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u;
 
 // Saved when the action ran, but its answer is lost. No JSON is empty.
 const NO_ANSWER = "";

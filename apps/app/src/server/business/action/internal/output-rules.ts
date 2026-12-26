@@ -6,49 +6,77 @@ import { isFinite, isValue } from "./marks.ts";
 interface Place {
   readonly path: string;
   readonly ast: AST.AST;
+  // A field that may be left out.
+  readonly optional: boolean;
 }
 
-const inside = ({ path, ast }: Place): ReadonlyArray<Place> => {
+const isId = (path: string): boolean => /(?:\.id|Id)(?:\[\])*$/u.test(path);
+
+const rootOf = (path: string, { ast }: Schema.Constraint): Place => ({
+  path,
+  ast,
+  optional: false,
+});
+
+const inside = ({ path, ast, optional }: Place): ReadonlyArray<Place> => {
   if (AST.isObjects(ast)) {
     return [
       ...ast.propertySignatures.map(({ name, type }) => ({
         path: `${path}.${String(name)}`,
         ast: type,
+        optional: AST.isOptional(type),
       })),
-      ...ast.indexSignatures.map(({ type }) => ({ path: `${path}.*`, ast: type })),
+      ...ast.indexSignatures.map(({ type }) => ({
+        path: `${path}.*`,
+        ast: type,
+        optional: false,
+      })),
     ];
   }
 
   if (AST.isArrays(ast)) {
-    return [...ast.elements, ...ast.rest].map((item) => ({ path: `${path}[]`, ast: item }));
+    return [...ast.elements, ...ast.rest].map((item) => ({
+      path: `${path}[]`,
+      ast: item,
+      optional: false,
+    }));
   }
 
   if (AST.isUnion(ast)) {
-    return ast.types.map((part) => ({ path, ast: part }));
+    return ast.types.map((part) => ({ path, ast: part, optional }));
   }
 
   if (AST.isSuspend(ast)) {
-    return [{ path, ast: ast.thunk() }];
+    return [{ path, ast: ast.thunk(), optional }];
   }
 
-  return AST.isDeclaration(ast) ? ast.typeParameters.map((held) => ({ path, ast: held })) : [];
+  return AST.isDeclaration(ast)
+    ? ast.typeParameters.map((held) => ({ path, ast: held, optional }))
+    : [];
 };
 
 // Every value in a schema, at each path, in each form from the decoded one to the one on the wire.
-// A schema that contains itself ends where it starts again.
-const placesIn = (place: Place, above: ReadonlySet<AST.AST> = new Set()): ReadonlyArray<Place> => {
-  if (above.has(place.ast)) {
+// A schema that contains itself ends where it starts again, unless other rules apply there.
+const placesIn = (place: Place, above: ReadonlyArray<Place> = []): ReadonlyArray<Place> => {
+  const isRepeated = above.some(
+    ({ path, ast, optional }) =>
+      ast === place.ast && optional === place.optional && isId(path) === isId(place.path),
+  );
+
+  if (isRepeated) {
     return [];
   }
 
   const next = [
     ...inside(place),
-    ...(place.ast.encoding ?? []).map(({ to }) => ({ path: place.path, ast: to })),
+    ...(place.ast.encoding ?? []).map(({ to }) => ({
+      path: place.path,
+      ast: to,
+      optional: place.optional,
+    })),
   ];
 
-  const around = new Set([...above, place.ast]);
-
-  return [place, ...next.flatMap((found) => placesIn(found, around))];
+  return [place, ...next.flatMap((found) => placesIn(found, [...above, place]))];
 };
 
 // Has a fixed set of names, because encoding keeps whatever an open struct lets in.
@@ -56,7 +84,7 @@ const isClosed = (ast: AST.Objects): boolean =>
   ast.propertySignatures.length > 0 && ast.indexSignatures.length === 0;
 
 // One value, or something whose parts are places of their own.
-const isKnown = ({ path, ast }: Place): boolean =>
+const isKnown = ({ ast }: Place): boolean =>
   [
     AST.isString,
     AST.isNumber,
@@ -65,17 +93,17 @@ const isKnown = ({ path, ast }: Place): boolean =>
     AST.isLiteral,
     AST.isTemplateLiteral,
     AST.isNull,
+    AST.isUndefined,
     AST.isArrays,
     AST.isUnion,
     AST.isSuspend,
   ].some((is) => is(ast)) ||
-  (AST.isUndefined(ast) && path !== "output") ||
   (AST.isObjects(ast) && isClosed(ast)) ||
   (AST.isDeclaration(ast) && (ast.encoding !== undefined || isValue(ast.annotations)));
 
-// JSON has no text for a missing item, a NaN or a big number: it would turn them into something else,
-// or fail after the action ran.
-const isJson = ({ path, ast }: Place): boolean =>
+// JSON cannot carry a NaN, a big number or an undefined value: it changes or drops them, or fails after
+// the action ran. Only a field that may be left out can be undefined.
+const isJson = ({ ast, optional }: Place): boolean =>
   [
     AST.isString,
     AST.isTemplateLiteral,
@@ -88,18 +116,18 @@ const isJson = ({ path, ast }: Place): boolean =>
   ].some((is) => is(ast)) ||
   (AST.isNumber(ast) && isFinite(ast)) ||
   (AST.isLiteral(ast) && !Predicate.isBigInt(ast.literal)) ||
-  (AST.isUndefined(ast) && !path.endsWith("[]"));
+  (AST.isUndefined(ast) && optional);
 
 // Accepts what it knows and refuses the rest, so a new kind of schema never slips through.
 export const outputProblems = (output: Schema.Constraint): ReadonlyArray<string> => {
-  const open = placesIn({ path: "output", ast: output.ast })
+  const open = placesIn(rootOf("output", output))
     .filter((place) => !isKnown(place))
     .map(
       ({ path }) =>
         `${path} must name each of its fields. For an action with no answer, use Schema.Null.`,
     );
 
-  const strange = placesIn({ path: "output", ast: Schema.toEncoded(output).ast })
+  const strange = placesIn(rootOf("output", Schema.toEncoded(output)))
     .filter((place) => !isJson(place))
     .map(
       ({ path }) =>
@@ -116,15 +144,13 @@ const isPublicId = ({ checks }: AST.AST): boolean =>
 const isUnguessable = (ast: AST.AST): boolean =>
   isPublicId(ast) || [AST.isNull, AST.isArrays, AST.isUnion, AST.isSuspend].some((is) => is(ast));
 
-const isId = (path: string): boolean => /(?:\.id|Id)(?:\[\])*$/u.test(path);
-
 // With no account to check, the ID itself decides who may read.
 export const publicIdProblems = (
   side: string,
-  { ast }: Schema.Constraint,
+  schema: Schema.Constraint,
 ): ReadonlyArray<string> => [
   ...new Set(
-    placesIn({ path: side, ast }).flatMap(({ path, ast: held }) =>
+    placesIn(rootOf(side, schema)).flatMap(({ path, ast: held }) =>
       isId(path) && !isUnguessable(held)
         ? [`${path} must be a PublicId or null, because anyone can call this action.`]
         : [],

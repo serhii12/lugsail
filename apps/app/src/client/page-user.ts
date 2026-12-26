@@ -9,8 +9,8 @@ export interface PageUser {
 }
 
 // Tells the server which user this page was loaded for, so that it can refuse a write after someone
-// else signed in from another tab. Must match app/browser.ts. Encoded, because a
-// header cannot hold every character.
+// else signed in from another tab. Must match app/browser.ts. Encoded, because a header cannot hold
+// every character.
 export const createPageUser = (): PageUser => {
   let loadedFor: string | undefined;
 
@@ -20,7 +20,9 @@ export const createPageUser = (): PageUser => {
     },
     encoded: () => encodeURIComponent(loadedFor ?? ""),
     send: (fetcher) => (input, init) => {
-      const headers = new Headers(init?.headers);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
 
       if (loadedFor !== undefined) {
         headers.set("x-page-user", encodeURIComponent(loadedFor));

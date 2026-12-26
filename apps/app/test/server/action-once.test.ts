@@ -143,8 +143,7 @@ describe("a public action with a key", () => {
   it.each([
     ["version 4", OTHER_KEY],
     ["version 7", `${KEY.slice(0, 14)}7${KEY.slice(15)}`],
-    ["capital letters", KEY.toUpperCase()],
-  ])("may be a UUID in %s", async (_case, key) => {
+  ])("may be a UUID of %s", async (_case, key) => {
     const { runs, send } = setup();
 
     await send(make(withKey(key)));
@@ -193,6 +192,8 @@ describe("a public action with a key", () => {
   it.each([
     ["no key", null],
     ["a word", "order-1234567890"],
+    // The store tells the two apart, so both would run the action.
+    ["a UUID in capital letters", KEY.toUpperCase()],
     ["a UUID with no dashes", KEY.replaceAll("-", "")],
     ["a UUID of another version", `${KEY.slice(0, 14)}1${KEY.slice(15)}`],
     ["a UUID with something after it", `${KEY}0`],
