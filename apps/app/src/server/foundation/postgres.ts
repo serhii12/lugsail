@@ -35,15 +35,14 @@ export const oneStep = (
 ): Effect.Effect<ReadonlyArray<ReadonlyArray<object>>, SqlError> =>
   sql
     .batch([
-      // Postgres sees that the batch is a transaction when its first statement ends, and takes a level
-      // only before the first query. SHOW is not a query, so it can come first.
-      sql`SHOW transaction_isolation`,
-      sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`,
+      // First, because Postgres takes a level only before the first query. It holds for this
+      // transaction only: each one starts again with the default.
+      sql`SET transaction_isolation = 'read committed'`,
       // Local to the transaction. A session setting would leak to the next user of the connection.
       sql`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
       ...statements,
     ])
-    .pipe(Effect.map(([, , , ...results]) => results));
+    .pipe(Effect.map(([, , ...results]) => results));
 
 // Never inside another transaction. There it would be a savepoint, and Postgres keeps these
 // settings when a savepoint ends, so the rest of the outer transaction would run in this scope.
