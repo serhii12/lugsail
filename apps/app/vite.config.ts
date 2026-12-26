@@ -25,7 +25,7 @@ const clientPlugins = (mode: string): PluginOption[] => [
   babel({ presets: [reactCompilerPreset()] }),
 ];
 
-const SERVER_TESTS = "test/server/**/*.test.ts";
+const SERVER_TESTS = "test/{server,lint}/**/*.test.ts";
 const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 
 export default defineConfig(({ mode }) => ({
