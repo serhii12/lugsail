@@ -2,6 +2,7 @@ import { Effect, Exit, type Fiber, Option, Tracer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cloudflareTracing } from "../../src/server/foundation/cloudflare-tracing.ts";
+import { doInside } from "../../src/server/foundation/guard.ts";
 import { type HostTracing, tracingLayer } from "../../src/server/foundation/tracing.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
 import { tracedApp } from "../support/traced-app.ts";
@@ -152,6 +153,37 @@ describe("a host that fails", () => {
     const program = linked.pipe(Effect.provide(tracingLayer(new Host(fault))));
 
     expect(await Effect.runPromise(program)).toBe("done");
+  });
+
+  it("never turns a failure that the program handles into a crash", async () => {
+    const program = Effect.fail(new TypeError("no")).pipe(
+      Effect.withSpan("work"),
+      Effect.catch(() => Effect.succeed("recovered")),
+      Effect.provide(tracingLayer(new Host("end"))),
+    );
+
+    expect(await Effect.runPromise(program)).toBe("recovered");
+  });
+
+  it("gets nothing from work that it does too late, and the caller still gets the error", () => {
+    const failure = new Error("The work fails");
+    let runs = 0;
+    let late: (() => void) | undefined;
+
+    const work = () => {
+      runs += 1;
+      throw failure;
+    };
+
+    const wrap = (run: () => void) => {
+      late = run;
+    };
+
+    expect(() => {
+      doInside(wrap, work);
+    }).toThrow(failure);
+    expect(late).not.toThrow();
+    expect(runs).toBe(1);
   });
 });
 

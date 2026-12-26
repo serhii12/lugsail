@@ -10,22 +10,47 @@ export const attempt = <A>(call: () => A): A | undefined => {
   }
 };
 
+interface Progress<A> {
+  work?: (() => A) | undefined;
+  done?: Result.Result<A, unknown> | undefined;
+}
+
+const valueOf = <A>(done: Result.Result<A, unknown>): A => {
+  if (Result.isFailure(done)) {
+    throw done.failure;
+  }
+
+  return done.success;
+};
+
 // Does the work exactly one time and gives back its own result, also when `wrap` throws, drops the
-// work or does it late.
-export const doInside = <A>(wrap: (work: () => A) => A | undefined, work: () => A): A => {
-  let done: Result.Result<A, unknown> | undefined;
+// work or does it late. A late call gets undefined.
+export const doInside = <A>(
+  wrap: (work: () => A | undefined) => A | undefined,
+  work: () => A,
+): A => {
+  const state: Progress<A> = { work };
 
-  const once = (): A => {
-    done ??= Result.try(work);
-
-    if (Result.isFailure(done)) {
-      throw done.failure;
+  const once = (): A | undefined => {
+    if (state.work !== undefined) {
+      state.done = Result.try(state.work);
+      state.work = undefined;
     }
 
-    return done.success;
+    return state.done === undefined ? undefined : valueOf(state.done);
   };
 
-  attempt(() => wrap(once));
+  // Not `attempt`: its closure would keep `wrap`, and all that it holds, as long as a host keeps `once`.
+  try {
+    wrap(once);
+  } catch {
+    // The result below says what the work did.
+  }
 
-  return once();
+  const done = state.done ?? Result.try(work);
+
+  state.work = undefined;
+  state.done = undefined;
+
+  return valueOf(done);
 };
