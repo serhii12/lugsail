@@ -17,7 +17,7 @@ const clientPlugins = (mode: string): PluginOption[] => [
   // so the CSP needs no 'unsafe-inline').
   stylex({
     useCSSLayers: true,
-    dev: mode === "development",
+    dev: mode === "dev",
     runtimeInjection: false,
   }),
   react(),

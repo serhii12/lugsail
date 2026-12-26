@@ -3,52 +3,108 @@ import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
 // Text of the fake identity provider that a minifier keeps.
 const MARKERS = ["/__e2e", "idp.e2e", "e2e-client-secret", "fake-idp-key", "opaque-access-token"];
 
-// A build of a copy, so it does not replace the output that another task reads.
-const build = (mode: string) => {
-  const copy = mkdtempSync(join(tmpdir(), "production-build-"));
-  const files = ["src", "database", "public", "index.html", "package.json", "tsconfig.json"];
+const FILES = [
+  "src",
+  "database",
+  "public",
+  "index.html",
+  "package.json",
+  "tsconfig.json",
+  "tsr.config.json",
+  "vite.config.ts",
+  "cloudflare.config.ts",
+];
 
-  for (const file of [...files, "tsr.config.json", "vite.config.ts", "cloudflare.config.ts"]) {
+let copy: string;
+
+// A copy, so a build here does not replace the output that another task reads.
+beforeAll(() => {
+  copy = mkdtempSync(join(tmpdir(), "production-build-"));
+
+  for (const file of FILES) {
     cpSync(join(APP_DIR, file), join(copy, file), { recursive: true });
   }
 
   symlinkSync(join(APP_DIR, "node_modules"), join(copy, "node_modules"));
+});
 
-  const { status, stderr } = spawnSync(
-    join(APP_DIR, "node_modules/.bin/vp"),
-    ["build", "--mode", mode],
-    { cwd: copy, encoding: "utf8", env: { ...process.env, AUTH_CLIENT_SECRET: "planted-secret" } },
+afterAll(() => {
+  rmSync(copy, { recursive: true, force: true });
+});
+
+const run = (command: string, ...args: ReadonlyArray<string>) => {
+  const { status, stdout, stderr } = spawnSync(
+    join(APP_DIR, "node_modules/.bin", command),
+    [...args],
+    {
+      cwd: copy,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        AUTH_CLIENT_SECRET: "planted-secret",
+        CLOUDFLARE_API_TOKEN: "test-token",
+        CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+      },
+    },
   );
 
-  const output = globSync(join(copy, ".cloudflare/output/**/*.{js,json,html,map}"))
+  return { status, output: stdout + stderr };
+};
+
+const build = (mode: string) => {
+  rmSync(join(copy, ".cloudflare/output"), { recursive: true, force: true });
+
+  const result = run("vp", "build", "--mode", mode);
+
+  const files = globSync(join(copy, ".cloudflare/output/**/*.{js,json,html,map}"))
     .map((file) => readFileSync(file, "utf8"))
     .join("\n");
 
-  rmSync(copy, { recursive: true, force: true });
-
-  return { status, stderr, found: (text: string) => output.includes(text) };
+  return { ...result, found: (text: string) => files.includes(text) };
 };
 
-describe("the fake identity provider", () => {
-  it.each(["development", "e2e"])("is in a %s build", (mode) => {
-    const { status, stderr, found } = build(mode);
+describe("a local mode", () => {
+  it.each(["dev", "e2e"])("%s has the fake identity provider and cannot be deployed", (mode) => {
+    const { status, output, found } = build(mode);
 
-    expect({ status, stderr }).toMatchObject({ status: 0 });
+    expect({ status, output }).toMatchObject({ status: 0 });
     expect(MARKERS.filter((marker) => !found(marker))).toEqual([]);
+
+    const deploy = run("cf", "deploy", "--dry-run", "--prebuilt");
+
+    expect(deploy.status).not.toBe(0);
+    expect(deploy.output).toContain("this-mode-signs-anyone-in/never-deploy-it");
+  });
+});
+
+describe("an unknown mode", () => {
+  it.each(["prod", "development", "Production"])("%s builds and deploys nothing", (mode) => {
+    const { status, output, found } = build(mode);
+
+    expect(status).not.toBe(0);
+    expect(output).toContain(`Unknown mode "${mode}". Use production, dev or e2e.`);
+    expect(found("fake-idp-key")).toBe(false);
   });
 
-  it("is not in a production build, and neither is a secret of the build machine", () => {
-    const { status, stderr, found } = build("production");
+  it("stops cf deploy", () => {
+    expect(run("cf", "deploy", "--dry-run", "--mode", "prod").status).not.toBe(0);
+  });
+});
 
-    expect({ status, stderr }).toMatchObject({ status: 0 });
+describe("a production build", () => {
+  it("has no fake identity provider and no secret of the build machine, and can be deployed", () => {
+    const { status, output, found } = build("production");
+
+    expect({ status, output }).toMatchObject({ status: 0 });
     expect([...MARKERS, "planted-secret"].filter(found)).toEqual([]);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
+    expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
   });
 });

@@ -12,8 +12,11 @@ import type { Mode } from "./database/adapter.ts";
 // the SPA's index.html (see app.ts).
 const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 
-// Modes: production, dev (default), and e2e, which is for browser tests. The two local modes use
+// Modes: production, dev, and e2e, which is for browser tests. The two local modes use
 // an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
+// A domain cannot hold a path, so `cf deploy` refuses a build of a local mode, prebuilt or not.
+const NEVER_DEPLOY = ["this-mode-signs-anyone-in/never-deploy-it"];
+
 const MODES = {
   production: {
     name: "lugsail",
@@ -22,18 +25,28 @@ const MODES = {
   },
   dev: {
     name: "lugsail-dev",
-    domains: [],
+    domains: NEVER_DEPLOY,
     origin: "http://localhost:5173",
   },
   e2e: {
     name: "lugsail-e2e",
-    domains: [],
+    domains: NEVER_DEPLOY,
     origin: "http://localhost:4173",
   },
 };
 
+// A typo such as "prod" must stop, or it would build the fake sign-in for production. `cf` gives
+// no mode when a command only reads the config, such as `cf hyperdrive get`.
+const targetOf = (mode = "production"): Mode => {
+  if (mode === "production" || mode === "dev" || mode === "e2e") {
+    return mode;
+  }
+
+  throw new Error(`Unknown mode "${mode}". Use production, dev or e2e.`);
+};
+
 export default defineConfig(({ mode }) => {
-  const target: Mode = mode === "production" || mode === "e2e" ? mode : "dev";
+  const target = targetOf(mode);
   const local = target !== "production";
   const settings = MODES[target];
   const database = databaseFor(target);
