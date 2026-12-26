@@ -1,0 +1,95 @@
+import { Hono } from "hono";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createApp } from "../../src/server/app/app.ts";
+import type { AppEnv } from "../../src/server/app/env.ts";
+import { createShell } from "../../src/server/app/shell.ts";
+import { createBoards } from "../support/boards.ts";
+import { SESSION } from "../support/cookies.ts";
+import { signToken, testDependencies, testEnv } from "../support/server.ts";
+
+const off = { ...testDependencies(), signIn: null };
+
+// What the Worker gets when no provider is set.
+const bareEnv = () => {
+  const { API_LIMITER, IP_LIMITER, APP_ORIGIN, VERSION } = testEnv();
+
+  return { API_LIMITER, IP_LIMITER, APP_ORIGIN, VERSION };
+};
+
+describe("an app where nobody signs in", () => {
+  const app = createApp(off);
+
+  it.each([
+    ["GET", "/auth/login"],
+    ["GET", "/auth/callback?code=a&state=b"],
+    ["POST", "/auth/logout"],
+    ["GET", "/api/v1/me"],
+  ])("has no %s %s, also with a credential", async (method, path) => {
+    const headers = {
+      authorization: `Bearer ${await signToken("ana")}`,
+      "sec-fetch-site": "same-origin",
+    };
+
+    expect((await app.request(path, { method }, bareEnv())).status).toBe(404);
+    expect((await app.request(path, { method, headers }, bareEnv())).status).toBe(404);
+  });
+
+  it("registers no route for sign-in", () => {
+    expect(app.routes.filter(({ path }) => path.startsWith("/auth"))).toEqual([]);
+  });
+
+  it("is up", async () => {
+    expect((await app.request("/api/health/ready", {}, bareEnv())).status).toBe(200);
+  });
+
+  it("does not start with an action that needs someone signed in", () => {
+    const { routes } = createBoards();
+
+    expect(() => createShell(off, routes(off))).toThrow(
+      "Sign-in is off, but these actions need someone signed in: list_boards, rename_board, delete_board. Set SIGN_IN in settings.ts, or allow anyone.",
+    );
+  });
+
+  it("runs its public actions", async () => {
+    const { routes } = createBoards();
+    const publicOnly = new Hono<AppEnv>();
+
+    for (const { method, path, handler } of routes(off).routes) {
+      if (path.startsWith("/public/")) {
+        publicOnly.on([method === "ALL" ? "POST" : method], [path], handler);
+      }
+    }
+
+    const response = await createShell(off, publicOnly).request(
+      "/api/public/results",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": crypto.randomUUID(),
+        },
+        body: '{"text":"hello"}',
+      },
+      bareEnv(),
+    );
+
+    expect(response.status).toBe(201);
+  });
+});
+
+describe("an app where sign-in is on but half set", () => {
+  it.each(["AUTH_ISSUER", "AUTH_CLIENT_SECRET", "AUTH_ID_TOKEN_ALG"] as const)(
+    "refuses everyone without %s",
+    async (name) => {
+      const env = { ...testEnv(), [name]: "" };
+      const headers = { authorization: `Bearer ${await signToken("ana")}` };
+      const session = { cookie: `${SESSION}=any` };
+      const app = createApp(testDependencies());
+
+      expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
+      expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
+      expect((await app.request("/auth/login", {}, env)).status).toBe(500);
+    },
+  );
+});

@@ -1,0 +1,103 @@
+// business/storage: SessionStore on Cloudflare D1. Parameterized SQL only.
+import { Effect, Layer, Option, Schema } from "effect";
+
+import {
+  LoginAttempt,
+  SessionRecord,
+  SessionStore,
+  type SessionStoreContract,
+} from "../../auth.ts";
+
+const decodeSession = Schema.decodeUnknownEffect(SessionRecord);
+const decodeAttempt = Schema.decodeUnknownEffect(LoginAttempt);
+
+const SESSION_COLUMNS =
+  "id_hash AS idHash, user_id AS userId, created_at AS createdAt, last_seen_at AS lastSeenAt";
+
+const ATTEMPT_COLUMNS =
+  "state, nonce, code_verifier AS codeVerifier, return_to AS returnTo, expires_at AS expiresAt";
+
+// In-flight logins (OIDC state, nonce and PKCE verifier).
+const loginAttempts = (
+  db: D1Database,
+): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
+  // Expired attempts are removed in the same batch, so the table stays small.
+  saveAttempt: (attempt, now) =>
+    Effect.promise(() =>
+      db.batch([
+        db.prepare("DELETE FROM login_attempts WHERE expires_at < ?1").bind(now),
+        db
+          .prepare(
+            `INSERT INTO login_attempts (state, nonce, code_verifier, return_to, expires_at)
+               VALUES (?1, ?2, ?3, ?4, ?5)`,
+          )
+          .bind(
+            attempt.state,
+            attempt.nonce,
+            attempt.codeVerifier,
+            attempt.returnTo,
+            attempt.expiresAt,
+          ),
+      ]),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.login_attempts.save")),
+
+  // DELETE ... RETURNING is one statement, so two callbacks cannot both take it.
+  takeAttempt: (state) =>
+    Effect.promise(() =>
+      db
+        .prepare(`DELETE FROM login_attempts WHERE state = ?1 RETURNING ${ATTEMPT_COLUMNS}`)
+        .bind(state)
+        .first(),
+    ).pipe(
+      Effect.flatMap((row) =>
+        row === null ? Effect.succeed(Option.none()) : Effect.map(decodeAttempt(row), Option.some),
+      ),
+      Effect.orDie,
+      Effect.withSpan("d1.login_attempts.take"),
+    ),
+});
+
+// Browser sessions. Only the SHA-256 hash of the session token is stored.
+const sessions = (
+  db: D1Database,
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove"> => ({
+  insert: (session, replacesIdHash) =>
+    Effect.promise(() =>
+      db.batch([
+        db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(replacesIdHash),
+        db
+          .prepare(
+            `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+             VALUES (?1, ?2, ?3, ?4)`,
+          )
+          .bind(session.idHash, session.userId, session.createdAt, session.lastSeenAt),
+      ]),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.insert")),
+
+  find: (idHash) =>
+    Effect.promise(() =>
+      db.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id_hash = ?1`).bind(idHash).first(),
+    ).pipe(
+      Effect.flatMap((row) =>
+        row === null ? Effect.succeed(Option.none()) : Effect.map(decodeSession(row), Option.some),
+      ),
+      Effect.orDie,
+      Effect.withSpan("d1.sessions.find"),
+    ),
+
+  touch: (idHash, lastSeenAt) =>
+    Effect.promise(() =>
+      db
+        .prepare("UPDATE sessions SET last_seen_at = ?2 WHERE id_hash = ?1")
+        .bind(idHash, lastSeenAt)
+        .run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.touch")),
+
+  remove: (idHash) =>
+    Effect.promise(() =>
+      db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(idHash).run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove")),
+});
+
+export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
+  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db) });

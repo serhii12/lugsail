@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import cloudflareConfig from "../../cloudflare.config.ts";
+import {
+  missingValues,
+  PLACEHOLDERS,
+  secretNames,
+  settingProblems,
+} from "../../scripts/deploy-rules.ts";
+import { BOT_CHECK, SIGN_IN } from "../../settings.ts";
+
+const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
+
+const text = (value: string) => ({ type: "text", value });
+
+const ENV = {
+  APP_ORIGIN: text("https://harbor.dev"),
+  AUTH_ISSUER: text("https://login.harbor.dev/"),
+  AUTH_JWKS_URL: text("https://login.harbor.dev/keys"),
+  AUTH_AUDIENCE: text("harbor-api"),
+  AUTH_CLIENT_ID: text("harbor"),
+  AUTH_ID_TOKEN_ALG: text("RS256"),
+  AUTH_CLIENT_SECRET: { type: "secret" },
+};
+
+const FINISHED = {
+  name: "harbor",
+  domains: ["harbor.dev"],
+  entrypoint: "./src/server/index.ts",
+  workersDev: false,
+  previewUrls: false,
+  env: ENV,
+};
+
+const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
+  ...FINISHED,
+  env: { ...ENV, ...env },
+});
+
+describe("the production settings", () => {
+  it("pass when they are finished", () => {
+    expect(settingProblems(FINISHED)).toEqual([]);
+  });
+
+  it.each([
+    ["an empty name", { ...FINISHED, name: " " }, "name"],
+    ["no domain", { ...FINISHED, domains: [] }, "domains"],
+    ["a domain with a path", { ...FINISHED, domains: ["harbor.dev/app"] }, "domains"],
+    ["a public workers.dev address", { ...FINISHED, workersDev: true }, "workersDev"],
+    ["public preview addresses", { ...FINISHED, previewUrls: true }, "previewUrls"],
+    [
+      "the entry of the local modes",
+      { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
+      "entrypoint",
+    ],
+    ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.dev") }), "env.APP_ORIGIN"],
+    ["another origin", withEnv({ APP_ORIGIN: text("https://harbor.app") }), "env.APP_ORIGIN"],
+    ["a slash after it", withEnv({ APP_ORIGIN: text("https://harbor.dev/") }), "env.APP_ORIGIN"],
+    ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
+    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.dev/") }), "env.AUTH_ISSUER"],
+    ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
+    [
+      "a fake key address",
+      withEnv({ AUTH_JWKS_URL: text("https://idp.e2e/x") }),
+      "env.AUTH_JWKS_URL",
+    ],
+    ["a blank algorithm", withEnv({ AUTH_ID_TOKEN_ALG: text("  ") }), "env.AUTH_ID_TOKEN_ALG"],
+    ["the client ID as audience", withEnv({ AUTH_AUDIENCE: text("harbor") }), "env.AUTH_AUDIENCE"],
+    [
+      "a client secret in Git",
+      withEnv({ AUTH_CLIENT_SECRET: text("abc") }),
+      "env.AUTH_CLIENT_SECRET",
+    ],
+  ])("fail with %s", (_name, settings, setting) => {
+    expect(settingProblems(settings).join("\n")).toContain(`The production setting ${setting} `);
+  });
+});
+
+describe("a blank setting", () => {
+  const names = Object.keys(ENV).filter((name) => name !== "AUTH_CLIENT_SECRET");
+
+  it.each(names)("%s is wrong when it is empty or only spaces", (name) => {
+    const { [name]: _gone, ...rest }: Record<string, { type: string; value?: string }> = ENV;
+
+    for (const env of [
+      { ...rest, [name]: text("") },
+      { ...rest, [name]: text(" \n") },
+    ]) {
+      expect(settingProblems({ ...FINISHED, env })).toContain(
+        `The production setting env.${name} is empty.`,
+      );
+    }
+  });
+
+  it("counts a missing audience as blank", () => {
+    const { AUTH_AUDIENCE: _gone, ...env } = ENV;
+
+    expect(settingProblems({ ...FINISHED, env })).toEqual([
+      "The production setting env.AUTH_AUDIENCE is empty.",
+    ]);
+  });
+});
+
+const SIGN_IN_NAMES = [
+  "AUTH_ISSUER",
+  "AUTH_JWKS_URL",
+  "AUTH_AUDIENCE",
+  "AUTH_CLIENT_ID",
+  "AUTH_ID_TOKEN_ALG",
+  "AUTH_CLIENT_SECRET",
+] as const;
+
+const without = (...names: ReadonlyArray<string>) => ({
+  ...FINISHED,
+  env: Object.fromEntries(Object.entries(ENV).filter(([name]) => !names.includes(name))),
+});
+
+describe("the sign-in provider", () => {
+  it("may be left out, and then needs no secret", () => {
+    const off = without(...SIGN_IN_NAMES);
+
+    expect(settingProblems(off)).toEqual([]);
+    expect(secretNames(off.env)).toEqual([]);
+  });
+
+  it.each(SIGN_IN_NAMES)("fails without %s", (name) => {
+    expect(settingProblems(without(name)).join("\n")).toContain(`setting env.${name} `);
+  });
+
+  it.each(SIGN_IN_NAMES)("fails with only %s", (name) => {
+    const others = SIGN_IN_NAMES.filter((other) => other !== name);
+
+    expect(settingProblems(without(...others)).length).toBeGreaterThanOrEqual(others.length);
+  });
+});
+
+describe("placeholders", () => {
+  it("are found in every setting and in any letter case", () => {
+    const problems = settingProblems({
+      ...withEnv({
+        APP_ORIGIN: text(`https://App.${DOMAIN}`),
+        AUTH_ISSUER: text(`https://auth.${DOMAIN.toUpperCase()}/`),
+      }),
+      name: PROJECT,
+      domains: [`App.${DOMAIN}`],
+    });
+
+    expect(problems.filter((problem) => problem.includes("placeholder"))).toEqual([
+      `The production setting name still has the placeholder "${PROJECT}".`,
+      `The production setting domains still has the placeholder "${DOMAIN}".`,
+      `The production setting env.APP_ORIGIN still has the placeholder "${DOMAIN}".`,
+      `The production setting env.AUTH_ISSUER still has the placeholder "${DOMAIN}".`,
+    ]);
+  });
+});
+
+describe("secrets", () => {
+  it("are the ones that the Worker declares", () => {
+    expect(secretNames(ENV)).toEqual(["AUTH_CLIENT_SECRET"]);
+    expect(
+      secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env),
+    ).toEqual([
+      ...(SIGN_IN === null ? [] : ["AUTH_CLIENT_SECRET"]),
+      ...(BOT_CHECK ? ["TURNSTILE_SECRET_KEY"] : []),
+    ]);
+  });
+
+  it("need a value that is more than spaces, and no value is printed", () => {
+    const env = { EMPTY: "", BLANK: " \n", SET: "hunter2" };
+    const problems = missingValues(["EMPTY", "BLANK", "SET", "NONE"], env);
+
+    expect(problems).toEqual(
+      ["EMPTY", "BLANK", "NONE"].map(
+        (name) => `${name} has no value. Add it to the production environment on GitHub.`,
+      ),
+    );
+  });
+});

@@ -1,0 +1,76 @@
+import { Schema } from "effect";
+import type { Hono } from "hono";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { AppEnv } from "../../src/server/app/env.ts";
+import { type Action, action, noInput } from "../../src/server/business/action/action.ts";
+import { actions, boardsApp } from "../support/boards.ts";
+import { routeProblems } from "../support/route-inventory.ts";
+import { testDependencies } from "../support/server.ts";
+
+const PLAIN = new Set([
+  "GET /auth/login",
+  "GET /auth/callback",
+  "POST /auth/logout",
+  "GET /assets/*",
+  "GET /api/v1/me",
+]);
+
+const boards = Object.values(actions);
+
+const problemsWith = (
+  change: (app: Hono<AppEnv>) => void,
+  more: ReadonlyArray<Action> = boards,
+  plain = PLAIN,
+) => {
+  const { app } = boardsApp(testDependencies());
+
+  change(app);
+
+  return routeProblems(app, more, plain);
+};
+
+const nothing = () => undefined;
+
+describe("the check that routes and actions match", () => {
+  it("passes when each action has a route", () => {
+    expect(problemsWith(nothing)).toEqual([]);
+  });
+
+  it.each(["post", "all"] as const)("finds a route made with %s that runs no action", (method) => {
+    const add = (app: Hono<AppEnv>) => app[method]("/api/v1/extra", (c) => c.body(null, 204));
+
+    expect(problemsWith(add)).toEqual([
+      `${method.toUpperCase()} /api/v1/extra has a handler that runs no action`,
+    ]);
+  });
+
+  it("finds a handler that can answer before the action does", () => {
+    const { app: other } = boardsApp(testDependencies());
+    const real = other.routes.findLast(({ path }) => path.endsWith("/board/delete"));
+
+    const add = (app: Hono<AppEnv>) =>
+      app.post("/api/v1/extra", (c) => c.body(null, 204), real!.handler);
+
+    expect(problemsWith(add)).toEqual(["POST /api/v1/extra has a handler that runs no action"]);
+  });
+
+  it("finds an action with no route", () => {
+    const lost = action({
+      name: "lose_board",
+      does: "Lose the board.",
+      allowed: "anyone",
+      input: noInput,
+      output: Schema.Null,
+      refuses: [],
+    });
+
+    expect(problemsWith(nothing, [...boards, lost])).toEqual(["lose_board has no route"]);
+  });
+
+  it("finds a plain route that is gone, or that became an action", () => {
+    expect(
+      problemsWith(nothing, boards, new Set([...PLAIN, "GET /old", "GET /api/v1/boards"])),
+    ).toEqual(["GET /api/v1/boards runs an action, so it is not plain", "GET /old does not exist"]);
+  });
+});

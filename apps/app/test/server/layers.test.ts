@@ -1,0 +1,80 @@
+import { RuleTester } from "vite-plus/lint/plugins-dev";
+import { describe, it } from "vite-plus/test";
+
+import plugin from "../../../../tools/oxlint/layers/index.ts";
+
+RuleTester.describe = describe;
+
+RuleTester.it = it;
+
+const from = (path: string, code: string) => ({
+  code,
+  filename: `/repo/apps/app/${path}`,
+  languageOptions: { parserOptions: { lang: "ts" as const } },
+});
+
+const refused = (messageId: string, path: string, code: string) => ({
+  ...from(path, code),
+  errors: [{ messageId }],
+});
+
+const FOUNDATION = "src/server/foundation/x.ts";
+const LANGUAGE = "src/language/x.ts";
+const FEATURE = "src/server/business/auth/internal/service.ts";
+
+new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
+  valid: [
+    from(FOUNDATION, 'import { a } from "./crypto.ts";'),
+    from(FOUNDATION, 'import { Effect } from "effect";'),
+    from(FEATURE, 'import { a } from "../../../foundation/crypto.ts";'),
+    from(LANGUAGE, 'const a = import("../../messages/en.json");'),
+    from(FEATURE, 'import { a } from "./stores/memory.ts";'),
+    from(
+      "database/any/composition.ts",
+      'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
+    ),
+    from(
+      "test/server/x.test.ts",
+      'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
+    ),
+  ],
+  invalid: [
+    refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),
+    refused("foundation", FOUNDATION, 'import { a } from "./../business/auth/auth.ts";'),
+    refused("foundation", FOUNDATION, 'export * from "./deep/../../app/app.ts";'),
+    refused("foundation", FOUNDATION, 'const a = import("./../app/app.ts");'),
+    refused("foundation", FOUNDATION, 'type A = import("../app/env.ts").AppEnv;'),
+    refused("foundation", FOUNDATION, 'import { a } from "#database/composition";'),
+    refused("language", LANGUAGE, 'import { a } from "../server/foundation/ids.ts";'),
+    // Backticks hide the path from every import rule, also from the ones for the client.
+    refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
+    refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
+    refused("http", FEATURE, 'import { Hono } from "hono";'),
+    refused("http", FEATURE, 'import { a } from "./../../../app/problem.ts";'),
+    refused(
+      "private",
+      "scripts/x.ts",
+      'import { a } from "../src/server/business/auth/internal/stores/sql.ts";',
+    ),
+    refused(
+      "private",
+      "vite.config.ts",
+      'import { a } from "./src/server/business/auth/internal/stores/sql.ts";',
+    ),
+    refused(
+      "private",
+      "src/client/x.ts",
+      'import type { A } from "../server/business/auth/internal/stores/sql.ts";',
+    ),
+    refused(
+      "private",
+      "src/server/app/routes/x.ts",
+      'const a = import("../../business/auth/internal/stores/sql.ts");',
+    ),
+    refused(
+      "private",
+      "src/server/business/idempotency/x.ts",
+      'export { a } from "../auth/internal/stores/sql.ts";',
+    ),
+  ],
+});

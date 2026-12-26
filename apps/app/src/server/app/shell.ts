@@ -1,0 +1,146 @@
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import type { HonoBase } from "hono/hono-base";
+import { secureHeaders } from "hono/secure-headers";
+import type { Schema } from "hono/types";
+
+import { summarizeFailure } from "../foundation/failure.ts";
+import type { BotCheck } from "./bot-check.ts";
+import { actionOf } from "./door.ts";
+import type { AppEnv } from "./env.ts";
+import type { KeyResolver } from "./middleware/authenticate.ts";
+import { middleware } from "./middleware/known.ts";
+import { rateLimit } from "./middleware/rate-limit.ts";
+import { requestServices } from "./middleware/request-services.ts";
+import { wideEvent } from "./middleware/wide-event.ts";
+import type { IdentityProvider } from "./oidc.ts";
+import { problem, problems } from "./problem.ts";
+import { authRoutes } from "./routes/auth.ts";
+import type { ServicesFactory } from "./services.ts";
+import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
+
+export interface SignInMethods {
+  readonly resolveKey: KeyResolver;
+  readonly identityProvider: (env: SignInEnv) => IdentityProvider;
+}
+
+export interface AppDependencies {
+  readonly services: ServicesFactory;
+  // Null for an app where nobody signs in.
+  readonly signIn: SignInMethods | null;
+  // Null when the check is off.
+  readonly botCheck: BotCheck | null;
+}
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+// At start-up, not at the first request: an action that nobody can ever run is a mistake.
+const refuseSignedInActions = (app: Hono<AppEnv>): void => {
+  const names = app.routes.flatMap((route) => {
+    const action = actionOf(route);
+
+    return action === undefined || action.allowed === "anyone" ? [] : [action.name];
+  });
+
+  if (names.length > 0) {
+    throw new Error(
+      `Sign-in is off, but these actions need someone signed in: ${names.join(", ")}. Set SIGN_IN in settings.ts, or allow anyone.`,
+    );
+  }
+};
+
+const noStore = middleware(async (c, next) => {
+  await next();
+
+  if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
+    c.header("Cache-Control", "no-store");
+  }
+});
+
+// The SPA fallback answers a missing hashed file with index.html. A tab still open from the
+// last deploy would then run HTML as a script, so that answer becomes a 404.
+const assetOr404 = async (c: Context<AppEnv>) => {
+  const asset = await c.env.ASSETS.fetch(c.req.raw);
+
+  if (asset.headers.get("content-type")?.startsWith("text/html") === true) {
+    return problems.notFound(c);
+  }
+
+  const response = new Response(asset.body, asset);
+
+  if (asset.status === 200) {
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  }
+
+  return response;
+};
+
+// Puts an API behind everything that each request goes through, and adds browser sign-in.
+export const createShell = <S extends Schema>(
+  { services, signIn, botCheck }: AppDependencies,
+  api: HonoBase<AppEnv, S>,
+): Hono<AppEnv> => {
+  const app = new Hono<AppEnv>();
+
+  app.use(wideEvent());
+
+  // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
+  // policy lives in public/_headers.
+  app.use(
+    middleware(
+      secureHeaders({
+        contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+        // Two years. Hono's default is 180 days.
+        strictTransportSecurity: "max-age=63072000; includeSubDomains",
+      }),
+    ),
+  );
+  app.use(noStore);
+  // Inside the headers above, so the answer at the deadline has them too.
+  app.use(requestServices(services));
+
+  app.get("/assets/*", assetOr404);
+  app.use(
+    middleware(
+      bodyLimit({
+        maxSize: MAX_BODY_BYTES,
+        onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
+      }),
+    ),
+  );
+
+  app.use(
+    middleware(async (c, next) => {
+      c.set("botCheck", botCheck);
+
+      return next();
+    }),
+  );
+  app.route("/api", api);
+
+  if (signIn === null) {
+    refuseSignedInActions(app);
+  } else {
+    app.use(
+      "/auth/*",
+      rateLimit("auth", (env) => env.AUTH_LIMITER),
+    );
+    app.route(
+      "/auth",
+      authRoutes((env) => signIn.identityProvider(signInEnv(env))),
+    );
+  }
+
+  app.notFound((c) => problems.notFound(c));
+  app.onError((error, c) => {
+    const failure = summarizeFailure(error);
+
+    c.var.event.set("error_name", failure.name);
+    c.var.event.set("error_code", failure.code);
+    c.var.event.set("error_stack", failure.stack);
+
+    return problems.internal(c);
+  });
+
+  return app;
+};

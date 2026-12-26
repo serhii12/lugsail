@@ -1,0 +1,44 @@
+// app: rules for browser requests that carry cookies.
+import type { Context } from "hono";
+import type { CookieOptions } from "hono/utils/cookie";
+
+import type { AppEnv } from "./env.ts";
+
+// The project is in the name, because all ports of localhost share their cookies.
+// The "host" prefix names them __Host-*: Secure, Path=/, no Domain. A subdomain cannot
+// set or overwrite them.
+export const SESSION_COOKIE = "lugsail_session";
+export const LOGIN_COOKIE = "lugsail_login";
+
+// HttpOnly: page scripts cannot read them. SameSite=Lax: sent on top-level navigation
+// (the IdP redirect back), never on cross-site subrequests.
+export const cookieOptions = (maxAgeSeconds: number): CookieOptions => ({
+  prefix: "host",
+  httpOnly: true,
+  secure: true,
+  sameSite: "Lax",
+  path: "/",
+  maxAge: maxAgeSeconds,
+});
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export const isSafeMethod = (c: Context<AppEnv>): boolean => SAFE_METHODS.has(c.req.method);
+
+// CSRF defense for cookie requests. Browsers send Sec-Fetch-Site on every request. Older
+// ones send Origin on unsafe requests. A request with neither is refused.
+export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
+  const site = c.req.header("sec-fetch-site");
+
+  if (site !== undefined) {
+    return site === "same-origin";
+  }
+
+  return c.req.header("origin") === c.env.APP_ORIGIN;
+};
+
+// Open redirect defense: only a path on this origin. "//evil.com" and "/\\evil.com" fail.
+// A control character would make the Location header invalid, after the session has started.
+// The client has the same pattern in routes/signin.tsx.
+export const safeReturnTo = (raw: string | undefined): string =>
+  raw !== undefined && raw.length <= 512 && /^\/(?![/\\])[^\s\p{Cc}\\]*$/u.test(raw) ? raw : "/";

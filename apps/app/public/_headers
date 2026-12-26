@@ -1,0 +1,18 @@
+# Headers for static assets. Cloudflare serves these files before the Worker runs, so the
+# Worker's secureHeaders middleware never sees them. /api and /auth get headers from the Worker.
+#
+# No referrer: the address of a public result is the only key to it, so no other site may see it.
+#
+# CSP: same-origin only, no inline script or style (StyleX writes a static CSS file),
+# and Trusted Types, so DOM sinks such as innerHTML refuse plain strings.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+# /assets/* runs through the Worker (runWorkerFirst), which sets its cache and nosniff
+# headers itself. Cloudflare does not apply this file to Worker responses.

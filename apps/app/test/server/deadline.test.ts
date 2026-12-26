@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { createApp } from "../../src/server/app/app.ts";
+import { LONGEST_REQUEST_MS } from "../../src/server/app/deadline.ts";
+import type { Fetcher as IdpFetcher } from "../../src/server/app/oidc.ts";
+import { CLAIM_LAPSE_MS } from "../../src/server/business/idempotency/idempotency.ts";
+import { cookieJar, SESSION } from "../support/cookies.ts";
+import { APP_ORIGIN, testApp, testDependencies, testEnv } from "../support/server.ts";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// A browser whose sign-in provider is slow. `onCall` runs before each answer of the provider.
+const browser = (onCall: (url: string, signal: AbortSignal | undefined) => Promise<void>) => {
+  const { dependencies, idp } = testApp(
+    undefined,
+    (fetcher: IdpFetcher): IdpFetcher =>
+      async (url, init) => {
+        await onCall(new URL(url).pathname, init.signal);
+
+        return fetcher(url, init);
+      },
+  );
+
+  const app = createApp(dependencies);
+  const jar = cookieJar();
+
+  const visit = async (path: string) => {
+    const headers = { cookie: jar.header() };
+    const response = await app.request(new URL(path, APP_ORIGIN).href, { headers }, testEnv());
+
+    jar.store(response);
+
+    return response;
+  };
+
+  const callbackPath = async () => {
+    const login = await visit("/auth/login");
+    const back = idp.approve(new URL(login.headers.get("location") ?? ""), "ana");
+
+    return `${back.pathname}${back.search}`;
+  };
+
+  return { jar, visit, callbackPath };
+};
+
+const jumpAt = (path: string) => (called: string) => {
+  if (called === path) {
+    vi.setSystemTime(31_000);
+  }
+
+  return Promise.resolve();
+};
+
+describe("the request deadline", () => {
+  it("leaves time before another request may take over a claim", () => {
+    expect(LONGEST_REQUEST_MS).toBeLessThan(CLAIM_LAPSE_MS);
+  });
+
+  it("covers the sign-in provider when a sign-in starts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+    const { visit } = browser(jumpAt("/.well-known/openid-configuration"));
+
+    expect((await visit("/auth/login")).status).toBe(500);
+  });
+
+  it.each(["/token", "/jwks"])(
+    "covers %s of the sign-in provider, and starts no session",
+    async (path) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+      const { jar, visit, callbackPath } = browser(jumpAt(path));
+
+      expect((await visit(await callbackPath())).status).toBe(500);
+      expect(jar.has(SESSION)).toBe(false);
+    },
+  );
+
+  it("answers at 15 seconds when the provider hangs, and cancels the call", async () => {
+    const called = Promise.withResolvers<AbortSignal | undefined>();
+
+    const { visit, callbackPath } = browser((path, signal) => {
+      if (path !== "/token") {
+        return Promise.resolve();
+      }
+
+      called.resolve(signal);
+
+      return new Promise(() => {});
+    });
+
+    const path = await callbackPath();
+
+    vi.useFakeTimers();
+
+    const answered = vi.fn<(response: Response) => void>();
+    const pending = visit(path).then(answered);
+    const signal = await called.promise;
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(signal?.aborted).toBe(false);
+    expect(answered).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    expect(signal?.aborted).toBe(true);
+    expect(answered.mock.lastCall?.[0].status).toBe(500);
+  });
+
+  it("covers a platform call that hangs, and the answer keeps the security headers", async () => {
+    vi.useFakeTimers();
+
+    const pending = createApp(testDependencies()).request(
+      "/api/health/live",
+      {},
+      { ...testEnv(), IP_LIMITER: { limit: () => new Promise(() => {}) } },
+    );
+
+    const limited = createApp(testDependencies()).request(
+      "/api/v1/me",
+      {},
+      { ...testEnv(), IP_LIMITER: { limit: () => new Promise(() => {}) } },
+    );
+
+    expect((await pending).status).toBe(200);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    const response = await limited;
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-request-id")).not.toBeNull();
+  });
+});

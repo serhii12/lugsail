@@ -1,0 +1,127 @@
+# Rules for coding agents
+
+These rules apply to every change in this repository. Read them before you write code.
+
+## Gate
+
+1. After each code change, run `vp run test --since-last-run`. This command runs only the tests that the change affects.
+2. Before you say that the work is complete, run `vp run check` one time. It runs all tests and every other check, and all must pass. Plain `vp check` is only format, lint and types.
+3. If you change the client or the Worker entry, also run `vp run @lugsail/app#e2e`.
+4. Do not disable a lint rule to make the gate pass. Fix the code.
+5. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
+6. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
+
+## Layers
+
+1. Put business rules in `apps/*/src/server/business`. This code must not import Hono or files from `app/`.
+2. Put HTTP code in `apps/*/src/server/app`. Handlers decode input, call business code, and map results to responses.
+3. Give each feature one interface file, `business/<feature>/<feature>.ts`: its data types, what it offers and its store contract. Put logic and stores in `internal/`.
+4. Import `internal/` only from the same feature, `database/<adapter>/composition.ts` and tests. Lint holds this.
+5. `foundation/` imports nothing from the project. Lint holds this.
+6. Write the path of an `import()` as a plain string, not in backticks. Lint holds this.
+7. Do not import from `src/server/e2e/` in production code. The dev and e2e modes load it by path. `test/server/production-build.test.ts` holds this.
+
+## Actions
+
+1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/`. Start-up fails on a declaration that breaks a rule.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Take a value of the address with `path`, never from the body. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
+3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
+4. A public action names what it makes with a `PublicId`. Start-up holds this.
+5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
+6. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
+
+## Database
+
+1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
+2. Add a store change to every adapter, and cover it in `test/contracts`.
+3. Never edit or delete a migration that was applied. A new file may only add. `check:migrations` holds this.
+4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
+5. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+
+<!-- only: postgres -->
+
+On Postgres:
+
+1. Run a step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that.
+2. Do not wait for the network or a user inside a transaction.
+3. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
+4. Use no SQL that needs Postgres 16 or newer.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+On D1, write a step as one `batch`. It is the only transaction that D1 has.
+
+<!-- end -->
+
+## Client
+
+1. The client may import server code with `import type` only. Do not import `effect`, `jose` or Cloudflare modules in `src/client`.
+2. Call the API with the typed client in `src/client/api.ts`. Put each resource's `queryOptions` in `src/client/queries.ts`.
+3. Pass an explicit status to every `c.json` call on the server. Without it, the client cannot narrow the response type.
+4. Use React 19 form actions. Do not read the submit event.
+5. Write styles with StyleX and the tokens in `styles/tokens.stylex.ts`. Do not add inline styles or new CSS files.
+6. Export only components from `.tsx` files.
+7. Do not write `useMemo` or `useCallback` for speed. The React Compiler does this.
+8. Add a component in `client/ui/`: Base UI (`@base-ui/react`) for behavior, StyleX through `className` for looks. `Button` is the example. Pages import from `client/ui/`, never from Base UI. Lint holds this.
+9. Before you use Base UI's Select, ScrollArea or PasswordField, wrap the app in `<CSPProvider disableStyleElements>`. The CSP blocks their `<style>` tags. Prefer a native `<select>`: Base UI's costs about 55 kB gzip.
+
+## Languages
+
+1. Put every text that a person reads in all files of `messages/`, as `docs/rules/languages.md` says. `check:messages` and `languages/no-literal-text` hold this.
+2. Write numbers, money, dates and lists with `useFormat` or `formatFor` (review only).
+3. Make a translator for each request, email or page. Do not keep a current language in a module (review only).
+
+## Input and output
+
+1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
+2. Reject unknown fields. Do not bind a body directly to a domain object.
+3. Return a response DTO with plain fields. Branded types do not survive JSON.
+4. Use parameterized SQL. Do not build SQL, shell commands or HTML from strings.
+
+## Errors
+
+1. Define each error that a client can see as a `Schema.TaggedError` in the domain. The exception is an action's `Refused`: its code differs per action, and the door turns it into a problem body, which has a schema.
+2. Map each of these errors to a Problem Details response with `Effect.catchTags`.
+3. Answer with a code, never with a sentence. Add a new code to `ProblemCode` and its text to `messages/*.json`. It does not compile without the text.
+4. Let all other failures become defects. The client gets a generic 500. The log gets the detail.
+
+## Authorization and sessions
+
+1. Load the object first. Then check access. Then act.
+2. Return 404 when the caller may not see an object.
+3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
+4. Do not store a session token. Store its hash.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name its user in `x-page-user`, or it gets a 409: `client/page-user.ts` sends it.
+6. Every redirect target from a request must pass `safeReturnTo`.
+
+## Telemetry
+
+1. Add fields to the wide event with `c.var.event.set`. Do not add a second log line for a request.
+2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs.
+
+## Tests
+
+1. Do not mock modules. Replace services with Effect layers.
+2. For a security control, add a test that fails when the control is removed.
+3. Write UI tests with `test/client/harness.tsx`.
+
+## Dependencies
+
+1. Add a version only in the `catalog` in `pnpm-workspace.yaml`.
+2. Do not lower `minimumReleaseAge`. If a package is too new, use the previous release.
+3. Do not approve packages that want to install agent skills.
+
+<!-- only: template -->
+
+## Starting a project from this template
+
+1. Ask the person for the app name, the database (Postgres or D1) and, for Postgres, the host: PlanetScale, Supabase, Neon, another one, or decide later.
+2. In a clone of the template, run `node scripts/init.ts <name> --db postgres --host <host> --yes`, or `node scripts/init.ts <name> --db d1 --yes`. It writes the project to `../<name>`, or to the folder after `--to`, and never changes the clone. Add `--dry-run` to see only what it would write.
+3. In the new folder, run the next steps that it prints. The folder is a Git repo with no commit yet.
+4. Follow `docs/deploy.md`. Stop and ask for a yes before each step that costs money or needs an account.
+
+To change the template itself, keep what belongs to one database in a folder or file with its name, such as `database/d1/` or `d1.test.ts`. In a shared file, put it between two comments, `only: <part>` and `end`, each on a line of its own. The parts are `postgres`, `d1` and `template`, which no project gets. The script stops at a marker that it cannot read. List the packages of an adapter in its `adapter.json`. `apps/app/test/lint/init.test.ts` holds this, and `node scripts/init/check-copy.ts --db postgres` runs the full check in a new project.
+
+<!-- end -->

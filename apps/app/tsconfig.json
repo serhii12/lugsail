@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    // Effect language service rules. `vp run effect` runs them with `effect-tsgo diagnostics`,
+    // without patching node_modules.
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // Everywhere: no lost Effects, no missing `return yield*`, no try/catch inside
+        // Effect.gen, no outdated APIs.
+        "diagnosticSeverity": {
+          "floatingEffect": "error",
+          "missingReturnYieldStar": "error",
+          "tryCatchInEffectGen": "error",
+          "outdatedApi": "error"
+        },
+        "overrides": [
+          {
+            // The Worker: config comes from bindings, and outside calls go through one place.
+            "include": ["src/server/**/*.ts", "database/*/composition.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "processEnv": "error",
+                "newPromise": "error",
+                "globalFetch": "error"
+              }
+            }
+          },
+          {
+            // Business code is Effect all the way down: no async functions, time through
+            // Clock, logs through the wide event. The HTTP layer and foundation helpers sit
+            // at the platform edge, where async is normal.
+            "include": ["src/server/business/**/*.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "globalDate": "error",
+                "globalConsole": "error"
+              }
+            }
+          },
+          {
+            // The one injection point where oauth4webapi gets fetch. Tests swap in a fake IdP.
+            "include": ["src/server/app/oidc.ts"],
+            "options": { "diagnosticSeverity": { "globalFetch": "off" } }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src", "database", "test", "e2e", "*.ts", ".cloudflare/types", "scripts"]
+}

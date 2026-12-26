@@ -1,0 +1,56 @@
+{
+  "app": {
+    "name": "Lugsail",
+    "signOut": "Cerrar sesión"
+  },
+  "signIn": {
+    "title": "Iniciar sesión",
+    "hint": "Usa tu cuenta de empresa para continuar.",
+    "continue": "Continuar para iniciar sesión",
+    "expired": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
+    "failed": "No pudimos iniciar tu sesión. Inténtalo de nuevo."
+  },
+  "home": {
+    "title": "Inicio",
+    "signedInAs": "Sesión iniciada como {name}"
+  },
+  "notFound": {
+    "title": "Página no encontrada",
+    "goHome": "Ir a la página de inicio"
+  },
+  "error": {
+    "title": "Algo salió mal",
+    "tryAgain": "Reintentar",
+    "reference": "Referencia: {id}"
+  },
+  "problem": {
+    "unknown": "No funcionó. Inténtalo de nuevo.",
+    "unauthenticated": "Inicia sesión para continuar.",
+    "forbidden": "No tienes permiso para hacer esto.",
+    "not-found": "No pudimos encontrarlo.",
+    "invalid-input": "Algunos campos no son correctos. Revísalos e inténtalo de nuevo.",
+    "malformed-json": "No pudimos leer esta solicitud. Inténtalo de nuevo.",
+    "unsupported-media-type": "No pudimos leer esta solicitud. Inténtalo de nuevo.",
+    "body-too-large": "Esto es demasiado grande para enviarlo.",
+    "rate-limited": "Demasiadas solicitudes. Espera un minuto e inténtalo de nuevo.",
+    "idempotency-key-required": "No se pudo enviar de forma segura. Recarga la página e inténtalo de nuevo.",
+    "idempotency-key-in-use": "Todavía se está guardando. Espera un momento.",
+    "idempotency-key-reused": "Esto ya se envió con otros datos. Recarga la página e inténtalo de nuevo.",
+    "needs-confirmation": "Una persona tiene que hacer esto en la aplicación.",
+    "bot-check-failed": "No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.",
+    "session-changed": "Otra persona inició sesión en este navegador. Recarga la página.",
+    "internal": "Algo falló de nuestro lado. Inténtalo de nuevo."
+  },
+  "field": {
+    "required": "Completa este campo.",
+    "unexpected": "Esto no se acepta aquí.",
+    "invalid": "Esto no es correcto.",
+    "too-short": "Usa al menos {min, plural, one {# carácter} many {# de caracteres} other {# caracteres}}.",
+    "too-long": "Usa como máximo {max, plural, one {# carácter} many {# de caracteres} other {# caracteres}}.",
+    "too-few": "Añade al menos {min, plural, one {# elemento} many {# de elementos} other {# elementos}}.",
+    "too-many": "Deja como máximo {max, plural, one {# elemento} many {# de elementos} other {# elementos}}.",
+    "too-small": "Usa {min} o más.",
+    "too-large": "Usa {max} o menos.",
+    "out-of-range": "Usa un número entre {min} y {max}."
+  }
+}

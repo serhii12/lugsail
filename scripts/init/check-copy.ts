@@ -1,0 +1,55 @@
+import { execSync } from "node:child_process";
+import { randomBytes, randomInt } from "node:crypto";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+const TEMPLATE = join(import.meta.dirname, "../..");
+const { db } = parseArgs({ options: { db: { type: "string", default: "postgres" } } }).values;
+
+// New for each run, so the cleanup reaches nothing else, and as long as the script allows.
+const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-x`;
+const outer = mkdtempSync(join(tmpdir(), "template-check-"));
+const project = join(outer, name);
+const compose = `docker compose --project-name ${name}`;
+
+const run = (command: string, cwd = project): void => {
+  console.log(`\n$ ${command}`);
+  execSync(command, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+};
+
+try {
+  run(`node scripts/init.ts ${name} --db ${db} --to ${project} --yes`, TEMPLATE);
+
+  // The template's own containers and servers can stay up.
+  const port = randomInt(20_000, 30_000);
+
+  for (const path of globSync("{compose.yaml,apps/app/**/*.ts}", { cwd: project })) {
+    const text = readFileSync(join(project, path), "utf8")
+      .replaceAll("15432", String(port))
+      .replaceAll("16432", String(port + 1))
+      .replaceAll("4173", String(port + 2));
+
+    writeFileSync(join(project, path), text);
+  }
+
+  run("pnpm install --frozen-lockfile && git add pnpm-lock.yaml");
+  // pnpm must write the same lockfile as scripts/init/lockfile.ts.
+  run("pnpm install --lockfile-only --no-frozen-lockfile && git diff --exit-code pnpm-lock.yaml");
+
+  if (db === "postgres") {
+    run(`${compose} up -d --wait`);
+  }
+
+  run("pnpm exec vp run check");
+  // With CI set, Playwright starts its own server and never uses one that is already there.
+  run("cd apps/app && CI=true pnpm exec vp run e2e");
+  console.log(`\nA new project with ${db} passes.`);
+} finally {
+  if (globSync("compose.yaml", { cwd: project }).length > 0) {
+    run(`${compose} down --volumes`);
+  }
+
+  rmSync(outer, { recursive: true, force: true });
+}

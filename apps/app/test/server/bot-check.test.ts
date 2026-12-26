@@ -1,0 +1,123 @@
+import type { Schema } from "effect";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { turnstile } from "../../src/server/app/bot-check.ts";
+import type { FetchInit } from "../../src/server/app/oidc.ts";
+import { boardsApp } from "../support/boards.ts";
+import { captureEvents } from "../support/logs.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
+
+const KEY = crypto.randomUUID();
+
+const setup = (answer: () => Promise<Response>) => {
+  const asked: Array<{ readonly url: string; readonly init: FetchInit }> = [];
+
+  const botCheck = turnstile((url, init) => {
+    asked.push({ url, init });
+
+    return answer();
+  });
+
+  const { app, runs } = boardsApp({ ...testDependencies(), botCheck });
+
+  const make = async (token: string | null) => {
+    const headers = new Headers({
+      "content-type": "application/json",
+      "idempotency-key": KEY,
+      "cf-connecting-ip": "192.0.2.7",
+    });
+
+    if (token !== null) {
+      headers.set("cf-turnstile-response", token);
+    }
+
+    return app.request(
+      "/api/public/results",
+      { method: "POST", headers, body: '{"text":"hello"}' },
+      { ...testEnv(), TURNSTILE_SECRET_KEY: "turnstile-secret" },
+    );
+  };
+
+  return { app, asked, make, runs };
+};
+
+const broken = () =>
+  new Response(new ReadableStream({ start: (stream) => stream.error(new Error("cut")) }));
+
+const says = (body: Schema.Json) => () => Promise.resolve(Response.json(body));
+
+const PASSED = {
+  success: true,
+  "error-codes": [],
+  hostname: "localhost",
+  action: "make_result",
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the check against bots", () => {
+  it("asks Cloudflare with the secret, the token and the IP, then runs the action", async () => {
+    const { asked, make, runs } = setup(says(PASSED));
+
+    expect((await make("a-token")).status).toBe(201);
+    expect(runs.make).toBe(1);
+    expect(asked[0]?.url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    expect(await new Response(asked[0]?.init.body ?? null).json()).toEqual({
+      secret: "turnstile-secret",
+      response: "a-token",
+      remoteip: "192.0.2.7",
+    });
+  });
+
+  it("does not spend a second token on a retry with the same key", async () => {
+    const { asked, make } = setup(says(PASSED));
+
+    await make("a-token");
+    expect((await make("a-token")).status).toBe(201);
+    expect(asked).toHaveLength(1);
+  });
+
+  it.each([
+    ["no token", null, says(PASSED), "missing"],
+    ["a token that is too long", "a".repeat(2_049), says(PASSED), "missing"],
+    [
+      "a used token",
+      "a-token",
+      says({ success: false, "error-codes": ["timeout-or-duplicate"] }),
+      "timeout-or-duplicate",
+    ],
+    [
+      "a token of another site",
+      "a-token",
+      says({ ...PASSED, hostname: "evil.example" }),
+      "other-hostname",
+    ],
+    ["a token for another action", "a-token", says({ ...PASSED, action: "x" }), "other-action"],
+    ["an answer that is no verdict", "a-token", says({ ok: true }), "unreadable"],
+    ["no answer", "a-token", () => Promise.reject(new Error("offline")), "unreachable"],
+    ["an answer that breaks off", "a-token", () => Promise.resolve(broken()), "unreachable"],
+  ])("refuses %s, runs nothing and logs why", async (_case, token, answer, verdict) => {
+    const { make, runs } = setup(answer);
+    const events = captureEvents();
+    const response = await make(token);
+
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("bot-check-failed");
+    expect(runs.make).toBe(0);
+    expect(events.last()).toMatchObject({
+      bot_check: verdict,
+      access_denied: "bot-check-failed",
+    });
+    expect(events.text()).not.toMatch(/turnstile-secret|a-token/u);
+  });
+
+  it("is not asked for an action that costs nothing", async () => {
+    const { app, asked } = setup(says(PASSED));
+
+    await app.request(`/api/public/results/${"a".repeat(43)}`, {}, testEnv());
+
+    expect(asked).toEqual([]);
+  });
+});

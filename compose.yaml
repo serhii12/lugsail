@@ -1,0 +1,49 @@
+# only: postgres
+# Postgres for local work and tests: docker compose up -d --wait
+# Passwords here are public. The ports and passwords must match database/postgres/local.ts.
+name: "lugsail"
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-18}-alpine
+    environment:
+      POSTGRES_PASSWORD: dev-only-superuser
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      # Postgres 18 keeps its data in a version folder below this one.
+      - postgres:/var/lib/postgresql
+      - ./apps/app/database/postgres/local-roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs the init scripts listens on a socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  # Pools in transaction mode, as Hyperdrive does, so code that needs a session fails here too.
+  pooler:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    environment:
+      DB_HOST: postgres
+      DB_USER: lugsail_app
+      DB_PASSWORD: dev-only-app
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "500"
+      DEFAULT_POOL_SIZE: "10"
+    ports:
+      - "127.0.0.1:16432:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres:
+    name: lugsail-postgres-${POSTGRES_VERSION:-18}
+# end

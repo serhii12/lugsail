@@ -1,0 +1,4 @@
+{
+  "packages": ["@effect/sql-pg"],
+  "inWorker": ["postgres.sessions.find", "postgres.idempotency_keys.claim", "@effect/sql-pg"]
+}

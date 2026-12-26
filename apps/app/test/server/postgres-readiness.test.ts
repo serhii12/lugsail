@@ -1,0 +1,215 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+
+import { liveServices } from "../../database/postgres/composition.ts";
+import { roleProblems } from "../../database/postgres/deploy-checks.ts";
+import { dropDatabase } from "../../database/postgres/local-databases.ts";
+import { ownerUrl } from "../../database/postgres/local.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import { SESSION } from "../support/cookies.ts";
+import {
+  asSuperuser,
+  createPostgres,
+  createUnsafeRoles,
+  UNSAFE_KINDS,
+} from "../support/postgres.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
+
+let database: Awaited<ReturnType<typeof createPostgres>>;
+
+const APP_ROLE = "lugsail_app";
+
+const role = `test_${randomUUID().slice(0, 8)}`;
+
+const urlAs = (user: string, password: string): string => {
+  const url = new URL(database.superuser);
+
+  [url.username, url.password] = [user, password];
+
+  return url.href;
+};
+
+const databaseName = (): string => new URL(database.superuser).pathname.slice(1);
+
+let roles: Awaited<ReturnType<typeof createUnsafeRoles>>;
+
+// Has no right of its own, and owns nothing.
+const plain = `${role}_plain`;
+
+const empty = `${role}_empty`;
+
+// Signs in as a member of the owner, then acts as the app role until RESET ROLE.
+const disguised = `${role}_disguised`;
+
+const READY = "/api/health/ready";
+
+beforeAll(async () => {
+  database = await createPostgres();
+  roles = await createUnsafeRoles(database.superuser, role);
+  await asSuperuser(database.superuser, [
+    `CREATE ROLE ${plain} LOGIN PASSWORD 'test'`,
+    `CREATE ROLE ${disguised} LOGIN PASSWORD 'test'`,
+    `GRANT lugsail_owner, ${APP_ROLE} TO ${disguised}`,
+    `ALTER ROLE ${disguised} SET role = ${APP_ROLE}`,
+    `CREATE DATABASE ${empty} OWNER lugsail_owner`,
+  ]);
+});
+
+afterAll(async () => {
+  await roles.drop();
+  await asSuperuser(database.superuser, [`DROP ROLE ${plain}, ${disguised}`]);
+  await dropDatabase(empty);
+  await database.dispose();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const get = async (connectionString: string, path: string, headers: HeadersInit = {}) => {
+  const lines: string[] = [];
+
+  vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+
+  const app = createApp({
+    ...testDependencies(),
+    services: () => liveServices({ DB: { connectionString } }),
+  });
+
+  const response = await app.request(path, { headers }, testEnv());
+
+  return { status: response.status, body: await response.text(), log: lines.join("\n") };
+};
+
+const UNSAFE: ReadonlyArray<readonly [string, () => string]> = [
+  ["the owner", () => database.owner],
+  ["the owner of an empty database", () => ownerUrl(empty)],
+  ["a superuser", () => database.superuser],
+  ...UNSAFE_KINDS.flatMap((kind) => [
+    [kind, () => urlAs(`${role}_${kind}`, "test")] as const,
+    [`a member of ${kind}`, () => urlAs(`${role}_${kind}_member`, "test")] as const,
+  ]),
+];
+
+describe("readiness", () => {
+  it("is ready as the app role", async () => {
+    expect((await get(database.app, "/api/health/ready")).status).toBe(200);
+  });
+
+  it("is ready as another role that has no such right", async () => {
+    expect((await get(urlAs(plain, "test"), "/api/health/ready")).status).toBe(200);
+  });
+
+  it.each(UNSAFE)("is not ready as %s", async (_name, url) => {
+    const answer = await get(url(), "/api/health/ready");
+
+    expect(answer.status).toBe(503);
+    expect(answer.body).toBe('{"status":"not ready"}');
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unsafe-role" });
+  });
+
+  it("is not ready when the login role only acts as the app role", async () => {
+    const answer = await get(urlAs(disguised, "test"), READY);
+
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unsafe-role", status: 503 });
+  });
+
+  it("is not ready when the login role acts as another role that is harmless", async () => {
+    await asSuperuser(database.superuser, [
+      `GRANT ${plain} TO ${APP_ROLE}`,
+      `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} SET role = ${plain}`,
+    ]);
+
+    // A direct connection, because the pooler keeps connections from before the change.
+    const answer = await get(urlAs(APP_ROLE, "dev-only-app"), READY);
+    const problems = await roleProblems(database.owner, APP_ROLE);
+
+    await asSuperuser(database.superuser, [
+      `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} RESET role`,
+      `REVOKE ${plain} FROM ${APP_ROLE}`,
+    ]);
+
+    expect(answer.status).toBe(503);
+    expect(problems.join()).toContain("switches to another role");
+  });
+
+  // Neither role is unsafe, and no setting of a role shows it.
+  it("is not ready when the connection itself asks to act as another role", async () => {
+    await asSuperuser(database.superuser, [`GRANT ${APP_ROLE} TO ${plain}`]);
+
+    const url = new URL(urlAs(plain, "test"));
+
+    url.searchParams.set("options", `-c role=${APP_ROLE}`);
+
+    const answer = await get(url.href, READY);
+
+    await asSuperuser(database.superuser, [`REVOKE ${APP_ROLE} FROM ${plain}`]);
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unsafe-role", status: 503 });
+  });
+
+  it("is not ready when everyone has a right on a table that the app does not need", async () => {
+    await asSuperuser(database.superuser, ["GRANT TRIGGER ON sessions TO PUBLIC"]);
+
+    const answer = await get(database.app, READY);
+
+    await asSuperuser(database.superuser, ["REVOKE TRIGGER ON sessions FROM PUBLIC"]);
+    expect(answer.status).toBe(503);
+  });
+
+  it("is not ready with the MAINTAIN right, on a Postgres that has it", async () => {
+    const hasRight = await asSuperuser(database.superuser, [
+      `GRANT MAINTAIN ON sessions TO ${APP_ROLE}`,
+    ]).then(
+      () => true,
+      () => false,
+    );
+
+    const answer = await get(database.app, READY);
+
+    if (hasRight) {
+      await asSuperuser(database.superuser, [`REVOKE MAINTAIN ON sessions FROM ${APP_ROLE}`]);
+    }
+
+    expect(answer.status).toBe(hasRight ? 503 : 200);
+  });
+
+  // pg_net on Supabase does this, and its grants cannot be revoked there.
+  it("is ready when an extension gives everyone all rights on its own table", async () => {
+    await asSuperuser(database.superuser, [
+      "CREATE TABLE extension_queue (n int)",
+      "GRANT ALL ON extension_queue TO PUBLIC",
+      "ALTER EXTENSION plpgsql ADD TABLE extension_queue",
+    ]);
+
+    const answer = await get(database.app, READY);
+
+    await asSuperuser(database.superuser, [
+      "ALTER EXTENSION plpgsql DROP TABLE extension_queue",
+      "DROP TABLE extension_queue",
+    ]);
+    expect(answer.status).toBe(200);
+  });
+
+  it("is not ready when the database does not answer", async () => {
+    const answer = await get("postgres://app:hunter2@127.0.0.1:1/none", "/api/health/ready");
+
+    expect(answer.status).toBe(503);
+    expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
+  });
+});
+
+describe("a database failure", () => {
+  it("is a plain 500, and the log has the SQLSTATE but no SQL and no password", async () => {
+    const url = urlAs(plain, "test");
+    const answer = await get(url, "/api/v1/me", { cookie: `${SESSION}=any` });
+
+    expect(answer.status).toBe(500);
+    expect(JSON.parse(answer.log)).toMatchObject({
+      error_name: "effect/sql/SqlError",
+      error_code: "42501",
+    });
+    expect(answer.log).not.toMatch(/SELECT|permission denied|test@/u);
+    expect(answer.body).not.toMatch(/SELECT|permission|sessions/u);
+  });
+});

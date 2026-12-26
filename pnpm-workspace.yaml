@@ -1,0 +1,112 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# A release must be 3 days old before it can enter the lockfile.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+# Fail when a package loses its trusted publisher or provenance.
+trustPolicy: no-downgrade
+# Fail on dependency build scripts that nobody approved.
+strictDepBuilds: true
+# Only direct dependencies may come from git or tarballs.
+blockExoticSubdeps: true
+# Only these packages may run install scripts.
+allowBuilds:
+  workerd: true
+
+# Agent skills come from this repo only, never from a dependency.
+permissions:
+  "@tanstack/react-router":
+    skills: false
+  "@tanstack/router-plugin":
+    skills: false
+
+# One version of each dependency for the whole repo. Bump here, never in a package.json.
+catalog:
+  # Toolchain
+  typescript: 7.1.2
+  vite-plus: 1.12.0
+  vite: "npm:@voidzero-dev/vite-plus-core@8.4.5000"
+  "@effect/tsgo": 0.80.0
+  "@types/node": 26.6.12
+  knip: 6.58.0
+  # Server
+  cf: 1.4.0
+  "@cloudflare/vite-plugin": 2.2.3
+  miniflare: 5.20261217.1
+  effect: 4.2.2
+  "@effect/sql-pg": 4.2.2
+  hono: 5.0.6
+  jose: 6.3.1
+  oauth4webapi: 3.8.9
+  # Client
+  react: 19.3.1
+  react-dom: 19.3.1
+  "@types/react": 19.3.4
+  "@types/react-dom": 19.3.0
+  "@tanstack/react-query": 5.108.10
+  "@tanstack/react-router": 1.172.1
+  "@tanstack/router-cli": 1.168.4
+  "@tanstack/router-plugin": 1.170.3
+  "@base-ui/react": 1.10.0
+  "@stylexjs/stylex": 0.19.2
+  "@stylexjs/unplugin": 0.19.2
+  "@vitejs/plugin-react": 6.4.0
+  "@rolldown/plugin-babel": 0.3.2
+  "@babel/core": 8.1.9
+  babel-plugin-react-compiler: 1.0.0
+  web-vitals: 6.2.3
+  use-intl: 4.16.2
+  # Client tests
+  "@playwright/test": 1.66.1
+  happy-dom: 21.0.4
+  react-doctor: 0.9.23
+  # Checks the message files. It never reaches the browser or the Worker.
+  "@formatjs/icu-messageformat-parser": 3.5.23
+
+# Every plugin loads the Vite copy that Vite+ ships.
+overrides:
+  vite@*: "catalog:"
+
+# Newest versions chosen on 26 Dec 2026, before they were 3 days old. Exact versions only.
+# Safe to delete this whole list after 29 Dec 2026.
+minimumReleaseAgeExclude:
+  - "@effect/tsgo-darwin-arm64@0.80.0"
+  - "@effect/tsgo-darwin-x64@0.80.0"
+  - "@effect/tsgo-linux-arm64@0.80.0"
+  - "@effect/tsgo-linux-arm@0.80.0"
+  - "@effect/tsgo-linux-x64@0.80.0"
+  - "@effect/tsgo-win32-arm64@0.80.0"
+  - "@effect/tsgo-win32-x64@0.80.0"
+  - "@effect/tsgo@0.80.0"
+  - "@pnpm/exe.android-arm64@12.31.0"
+  - "@pnpm/exe.android-x64@12.31.0"
+  - "@pnpm/exe.darwin-arm64@12.31.0"
+  - "@pnpm/exe.darwin-x64@12.31.0"
+  - "@pnpm/exe.freebsd-x64@12.31.0"
+  - "@pnpm/exe.linux-arm64-musl@12.31.0"
+  - "@pnpm/exe.linux-arm64@12.31.0"
+  - "@pnpm/exe.linux-loong64@12.31.0"
+  - "@pnpm/exe.linux-ppc64@12.31.0"
+  - "@pnpm/exe.linux-riscv64@12.31.0"
+  - "@pnpm/exe.linux-s390x@12.31.0"
+  - "@pnpm/exe.linux-x64-musl@12.31.0"
+  - "@pnpm/exe.linux-x64@12.31.0"
+  - "@pnpm/exe.netbsd-x64@12.31.0"
+  - "@pnpm/exe.win32-arm64@12.31.0"
+  - "@pnpm/exe.win32-x64@12.31.0"
+  - "@tanstack/query-core@5.108.10"
+  - "@tanstack/react-query@5.108.10"
+  - "@voidzero-dev/vite-plus-core@8.4.5000"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.12.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.12.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.12.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.12.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.12.0"
+  - "hono@5.0.6"
+  - "pnpm@12.31.0"
+  - "vite-plus@1.12.0"

@@ -1,0 +1,214 @@
+// Contract tests. Each test fails when its control is removed.
+//
+// - every route is public by choice, or refuses a caller with no credentials
+// - security headers on every Worker response, errors included
+// - no token, cookie or secret reaches the logs
+import { globSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
+
+import { Effect, Layer, Redacted } from "effect";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import en from "../../messages/en.json" with { type: "json" };
+import { createApp } from "../../src/server/app/app.ts";
+import { actionOf } from "../../src/server/app/door.ts";
+import { declaredActions } from "../../src/server/business/action/action.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import { SESSION } from "../support/cookies.ts";
+import { routeProblems } from "../support/route-inventory.ts";
+import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
+
+// The only routes a caller may reach with no credentials. A new public route must be added
+// here on purpose, in review.
+const PUBLIC_ROUTES = new Set([
+  "GET /api/health/live",
+  "GET /api/health/ready",
+  // Web Vitals. The sign-in page reports too. It returns nothing.
+  "POST /api/events",
+  // The client build. Public files only.
+  "GET /assets/*",
+  // Browser sign-in. These set or clear cookies. They never return user data.
+  "GET /auth/login",
+  "GET /auth/callback",
+  "POST /auth/logout",
+]);
+
+// The routes that run no action on purpose. Everything else a caller can do is an action.
+const PLAIN_ROUTES = new Set([...PUBLIC_ROUTES, "GET /api/v1/me"]);
+
+// Every method and path the app registered, from the router itself. A public action says so in its
+// declaration and in docs/system.md, so it needs no second list here.
+const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
+  ...new Set(
+    app.routes
+      .filter((route) => route.method !== "ALL" && actionOf(route)?.allowed !== "anyone")
+      .map((route) => `${route.method} ${route.path}`)
+      .filter((route) => !PUBLIC_ROUTES.has(route)),
+  ),
+];
+
+const BUSINESS = join(import.meta.dirname, "../../src/server/business");
+
+// Loads every feature, so an action that the app forgot to import counts too.
+const loadFeatures = () =>
+  Promise.all(
+    globSync("*/*.ts", { cwd: BUSINESS }).map(
+      (path) => import(pathToFileURL(join(BUSINESS, path)).href),
+    ),
+  );
+
+describe("route inventory", () => {
+  const app = createApp(testDependencies());
+
+  it("refuses every non-public route without credentials", async () => {
+    const results = await Promise.all(
+      privateRoutesOf(app).map(async (route) => {
+        const [method = "GET", path = "/"] = route.split(" ");
+
+        const response = await app.request(
+          path,
+          {
+            method,
+            headers: { "content-type": "application/json" },
+            body: method === "GET" ? null : "{}",
+          },
+          testEnv(),
+        );
+
+        return `${route} -> ${response.status}`;
+      }),
+    );
+
+    expect(results.filter((line) => !line.endsWith("-> 401"))).toEqual([]);
+    expect(results.length).toBeGreaterThan(0);
+  });
+
+  it("has a route for every action, and an action behind every other route", async () => {
+    await loadFeatures();
+
+    expect(routeProblems(app, declaredActions(), PLAIN_ROUTES)).toEqual([]);
+  });
+
+  // The codes of an action are plain strings, so no type asks for their text.
+  it("has a text in messages/en.json for every code of an action", async () => {
+    await loadFeatures();
+
+    const codes = [...declaredActions()].flatMap(({ refuses }) => refuses);
+
+    expect(codes.filter((code) => !Object.hasOwn(en.problem, code))).toEqual([]);
+  });
+});
+
+const REQUIRED_HEADERS = {
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "SAMEORIGIN",
+};
+
+describe("security headers", () => {
+  const app = createApp(testDependencies());
+
+  it.each([
+    ["a public route", "/api/health/live", 200],
+    ["a 401", "/api/v1/me", 401],
+    ["a 404", "/api/nothing-here", 404],
+  ])("are on %s", async (_name, path, status) => {
+    const response = await app.request(path, {}, testEnv());
+
+    expect(response.status).toBe(status);
+    expect(
+      Object.fromEntries(Object.keys(REQUIRED_HEADERS).map((h) => [h, response.headers.get(h)])),
+    ).toEqual(REQUIRED_HEADERS);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("x-request-id")).toMatch(/.+/u);
+    expect(response.headers.get("x-powered-by")).toBeNull();
+  });
+});
+
+// What a driver error looks like: a secret in the message, on a line shaped like a stack frame.
+class DatabaseCrash extends Error {
+  override readonly name = "DatabaseCrash";
+  readonly code = "08006";
+}
+
+const crash = () =>
+  Effect.die(new DatabaseCrash("connect failed\n    at password=hunter2 (/srv/app.ts:12:1)"));
+
+const captureLogs = () => {
+  const lines: string[] = [];
+
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+
+  return lines;
+};
+
+describe("nothing secret reaches the logs or the client", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("never logs the bearer token or the session cookie", async () => {
+    const lines = captureLogs();
+    const app = createApp(testDependencies());
+    const bearer = await token("ana");
+    const cookie = "cookie-value-that-must-not-be-logged";
+
+    await app.request("/api/v1/me", { headers: { authorization: `Bearer ${bearer}` } }, testEnv());
+    await app.request("/api/v1/me", { headers: { cookie: `${SESSION}=${cookie}` } }, testEnv());
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.includes(bearer) || line.includes(cookie))).toEqual([]);
+  });
+
+  it("answers a crash with a generic 500, and logs where it broke but never the message", async () => {
+    const lines = captureLogs();
+
+    const crashing = Layer.succeed(SessionStore)({
+      saveAttempt: crash,
+      takeAttempt: crash,
+      insert: crash,
+      find: crash,
+      touch: crash,
+      remove: crash,
+    });
+
+    const response = await createApp(testDependencies(crashing)).request(
+      "/api/v1/me",
+      { headers: { cookie: `${SESSION}=any` } },
+      testEnv(),
+    );
+
+    const body = await response.text();
+
+    expect(response.status).toBe(500);
+    expect(body).not.toContain("hunter2");
+    expect(body).not.toContain("/srv/");
+    expect(JSON.parse(body)).toMatchObject({ status: 500, traceId: expect.any(String) });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("hunter2");
+    expect(lines[0]).not.toContain("/srv/");
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      error_name: "DatabaseCrash",
+      error_code: "08006",
+      error_stack: expect.stringContaining("contract.test.ts:"),
+    });
+  });
+
+  it("shows <redacted> when a secret is printed or serialized", () => {
+    const secret = Redacted.make("client-secret-value");
+
+    // console.log formats objects with util.inspect.
+    expect(inspect(secret)).not.toContain("client-secret-value");
+    expect(JSON.stringify({ secret })).not.toContain("client-secret-value");
+  });
+});

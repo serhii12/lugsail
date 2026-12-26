@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["node"],
+    // The root has no @types/node of its own.
+    "typeRoots": ["../apps/app/node_modules/@types"]
+  },
+  "include": ["."]
+}

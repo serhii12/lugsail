@@ -1,0 +1,112 @@
+import { Effect, Schema } from "effect";
+
+import type { IdempotencyStore } from "../../idempotency/idempotency.ts";
+import type { Action, Call, GateCode } from "../action.ts";
+import { admit, type Admitted, type CallerFor, checkBots } from "./gate.ts";
+import { once } from "./once.ts";
+import type { Refused } from "./refused.ts";
+import { checkRules } from "./rules.ts";
+
+type Actions = Readonly<Record<string, Action>>;
+
+interface Admission<A extends Action> {
+  readonly caller: CallerFor<A["allowed"]>;
+  readonly idempotencyKey: string | null;
+}
+
+type Run<A extends Action, R> = (
+  call: Admission<A>,
+  input: A["input"]["Type"],
+) => Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number]>, R>;
+
+export type Runs<As extends Actions> = { readonly [K in keyof As]: Run<As[K], unknown> };
+
+const START: unique symbol = Symbol("start");
+
+export interface Ready<A extends Action, R> {
+  readonly action: A;
+  readonly [START]: (
+    call: Call,
+    input: Schema.Json,
+  ) => Effect.Effect<
+    A["output"]["Encoded"],
+    Refused<A["refuses"][number] | GateCode>,
+    R | IdempotencyStore
+  >;
+}
+
+type Services<F> = F extends (...args: never) => Effect.Effect<unknown, unknown, infer R>
+  ? R
+  : never;
+
+export type Implemented<As extends Actions, Rs extends Runs<As>> = {
+  readonly [K in keyof As]: Ready<As[K], Services<Rs[K]>>;
+};
+
+// The log keeps the name and drops the message, so the code is in the name.
+class UndeclaredRefusal extends Error {
+  constructor(code: string) {
+    super(`The action does not declare the refusal ${code}`);
+    this.name = `UndeclaredRefusal/${code}`;
+  }
+}
+
+// Encoding keeps only the fields of the schema, so a column that a store returned too much stops here.
+const toJson = ({ output }: Action, value: Action["output"]["Type"]) =>
+  Schema.encodeUnknownEffect(output)(value).pipe(Effect.map(JSON.stringify), Effect.orDie);
+
+// The action may have changed since the answer was saved. One that no longer fits is a defect: to
+// show it could leak a removed field, and to run again could do the work twice.
+const again = (action: Action, saved: string) =>
+  Schema.decodeUnknownEffect(action.output)(JSON.parse(saved)).pipe(
+    Effect.orDie,
+    Effect.flatMap((value) => toJson(action, value)),
+  );
+
+const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, input }: Admitted) =>
+  // Suspended, so nothing of the run function happens before its key is claimed.
+  Effect.suspend(() => run({ caller, idempotencyKey: call.idempotencyKey }, input)).pipe(
+    Effect.catchIf(
+      ({ code }) => !action.refuses.includes(code),
+      ({ code }) => Effect.die(new UndeclaredRefusal(code)),
+    ),
+    Effect.flatMap((output) => toJson(action, output)),
+  );
+
+const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
+  action,
+  [START]: (call, input) =>
+    Effect.gen(function* () {
+      const admitted = yield* admit(action, call, input);
+
+      const work = Effect.andThen(checkBots(action, call), answer(action, run, call, admitted));
+
+      return JSON.parse(
+        yield* once(action, call, admitted, { work, again: (saved) => again(action, saved) }),
+      );
+    }),
+});
+
+export const start = <A extends Action, R>(ready: Ready<A, R>, call: Call, input: Schema.Json) =>
+  ready[START](call, input);
+
+// The first signature keeps the types of each action. The body needs only what they share.
+export function bind<As extends Actions, Rs extends Runs<As>>(
+  actions: As,
+  runs: Rs,
+): Implemented<As, Rs>;
+export function bind(actions: Actions, runs: Runs<Actions>): Implemented<Actions, Runs<Actions>> {
+  checkRules(Object.values(actions));
+
+  return Object.fromEntries(
+    Object.entries(actions).map(([key, action]) => {
+      const run = runs[key];
+
+      if (run === undefined) {
+        throw new Error(`${action.name} has no run function. Add "${key}" to implement().`);
+      }
+
+      return [key, bindOne(action, run)];
+    }),
+  );
+}

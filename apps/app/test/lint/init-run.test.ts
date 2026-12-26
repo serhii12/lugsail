@@ -1,0 +1,227 @@
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { cloneTemplate, commit, git, newFolder, runInit, snapshot, textsIn } from "./init-copy.ts";
+
+const D1: ReadonlyArray<string> = ["acme", "--db", "d1", "--yes"];
+
+const clone = cloneTemplate();
+const beside = dirname(clone);
+const untouched = snapshot(clone);
+
+const refusalOf = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}): string => {
+  const { status, output } = runInit(clone, args, env);
+
+  expect({ status, output }).toMatchObject({ status: 1 });
+  expect(readdirSync(beside)).toEqual([basename(clone)]);
+
+  return output;
+};
+
+it.each<[string, ReadonlyArray<string>, string]>([
+  ["no name", ["--db", "d1", "--yes"], "App name"],
+  ["no database", ["acme", "--yes"], "--db"],
+  ["no yes", ["acme", "--db", "d1"], "--yes"],
+  ["an unknown database", ["acme", "--db", "mysql", "--yes"], "postgres, d1"],
+  ["an unknown host", ["acme", "--db", "postgres", "--host", "x", "--yes"], "planetscale"],
+  ["a host for D1", ["acme", "--db", "d1", "--host", "neon", "--yes"], "--host"],
+  ["an unknown flag", ["acme", "--db", "d1", "--force"], "--force"],
+  ["two names", ["acme", "notes", "--db", "d1", "--yes"], "one name"],
+  ["a capital letter", ["Acme"], "small letters"],
+  ["a digit first", ["1acme"], "small letters"],
+  ["a path", ["../acme"], "small letters"],
+  ["two dashes", ["acme--notes"], "small letters"],
+  ["null", ["null"], "reserved"],
+  ["true", ["true"], "reserved"],
+  ["a JavaScript word", ["class"], "reserved"],
+  ["41 characters", ["a".repeat(41)], "limit is 40"],
+  ["a name that Postgres reserves", ["pg-notes"], "pg_"],
+  ["the name of the template", ["lugsail"], "the template"],
+  ["a target in the template", [...D1, "--to", "docs/new"], "inside the template"],
+  ["the template as the target", [...D1, "--to", "."], "inside the template"],
+  ["a target with no parent", [...D1, "--to", "../none/acme"], "no such file or directory"],
+])("refuses %s and writes nothing", (_case, args, message) => {
+  expect(refusalOf(args)).toContain(message);
+});
+
+it("writes nothing in a dry run", () => {
+  const { status, output } = runInit(clone, ["acme", "--db", "d1", "--dry-run"]);
+
+  expect({ status, output }).toMatchObject({ status: 0 });
+  expect(output).toContain("apps/app/package.json");
+  expect(readdirSync(beside)).toEqual([basename(clone)]);
+});
+
+it("writes beside the template, and only once", () => {
+  const target = join(beside, "acme");
+
+  expect(runInit(clone, D1)).toMatchObject({ status: 0 });
+
+  const written = snapshot(target);
+
+  expect(runInit(clone, D1)).toMatchObject({ status: 1 });
+  expect(snapshot(target)).toEqual(written);
+  rmSync(target, { recursive: true });
+});
+
+describe("a target", () => {
+  it("that is empty is used, also through a linked parent", () => {
+    const folder = newFolder();
+
+    mkdirSync(join(folder, "real/acme"), { recursive: true });
+    symlinkSync(join(folder, "real"), join(folder, "link"));
+
+    expect(runInit(clone, [...D1, "--to", join(folder, "link/acme")])).toMatchObject({ status: 0 });
+    expect(textsIn(join(folder, "real/acme")).get("package.json")).toContain('"acme"');
+  });
+
+  it("that leads into the template through a link is refused", () => {
+    const folder = newFolder();
+
+    symlinkSync(join(clone, "docs"), join(folder, "link"));
+
+    expect(refusalOf([...D1, "--to", join(folder, "link/new")])).toContain("inside the template");
+  });
+
+  it.each(["a file", "a link", "a folder in use"])("that is %s stays as it is", (kind) => {
+    const folder = newFolder();
+    const target = join(folder, "acme");
+
+    mkdirSync(join(folder, "other"));
+
+    if (kind === "a file") {
+      writeFileSync(target, "mine");
+    } else if (kind === "a link") {
+      symlinkSync(join(folder, "other"), target);
+    } else {
+      mkdirSync(target);
+      writeFileSync(join(target, "mine.txt"), "mine");
+    }
+
+    const before = snapshot(folder);
+
+    expect(refusalOf([...D1, "--to", target])).toContain("not an empty folder");
+    expect(snapshot(folder)).toEqual(before);
+    expect(readdirSync(join(folder, "other"))).toEqual([]);
+  });
+});
+
+// A Git whose `init`, the last step, runs this shell command instead.
+const gitWithInit = (command: string): NodeJS.ProcessEnv => {
+  const folder = newFolder();
+  const real = process.env["PATH"] ?? "";
+  const script = `#!/bin/sh\n[ "$1" = init ] && { ${command}; }\nPATH='${real}' exec git "$@"\n`;
+
+  writeFileSync(join(folder, "git"), script, { mode: 0o755 });
+
+  return { PATH: `${folder}:${real}` };
+};
+
+describe("a run that breaks off", () => {
+  it("removes the folder that it made, and nothing beside it", () => {
+    const folder = newFolder();
+
+    writeFileSync(join(folder, "mine.txt"), "mine");
+
+    expect(refusalOf([...D1, "--to", join(folder, "acme")], gitWithInit("exit 9"))).toContain(
+      "git init",
+    );
+    expect(readdirSync(folder)).toEqual(["mine.txt"]);
+  });
+
+  it("leaves a folder that was there, empty again", () => {
+    const folder = newFolder();
+
+    refusalOf([...D1, "--to", folder], gitWithInit("exit 9"));
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("changes nothing in the template when it is killed", async () => {
+    const target = join(newFolder(), "acme");
+
+    const child = spawn(process.execPath, ["scripts/init.ts", ...D1, "--to", target], {
+      cwd: clone,
+      env: { ...process.env, ...gitWithInit("sleep 5; exit 9") },
+      stdio: "ignore",
+    });
+
+    const ended = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
+
+    await vi.waitFor(() => expect(existsSync(join(target, "vite.config.ts"))).toBe(true));
+    child.kill("SIGKILL");
+
+    expect(await ended).toBe("SIGKILL");
+    expect(snapshot(clone)).toEqual(untouched);
+  });
+});
+
+describe("a template that is not clean", () => {
+  it("is refused with a changed file, and not with a new one", () => {
+    const changed = cloneTemplate();
+    const target = join(newFolder(), "acme");
+
+    writeFileSync(join(changed, "draft.txt"), "mine");
+    writeFileSync(join(changed, "AGENTS.md"), "mine\n");
+
+    const refused = runInit(changed, [...D1, "--to", target]);
+
+    expect(refused.status).toBe(1);
+    expect(refused.output).toContain("AGENTS.md");
+    expect(refused.output).not.toContain("draft.txt");
+    expect(existsSync(target)).toBe(false);
+
+    git(changed, "checkout", "--quiet", "AGENTS.md");
+    expect(runInit(changed, [...D1, "--to", target])).toMatchObject({ status: 0 });
+    expect(existsSync(join(target, "draft.txt"))).toBe(false);
+  });
+
+  it("is refused with a link in it", () => {
+    const linked = cloneTemplate();
+
+    symlinkSync("../README.md", join(linked, "docs/linked.md"));
+    commit(linked);
+
+    const { status, output } = runInit(linked, D1);
+
+    expect(status).toBe(1);
+    expect(output).toContain("docs/linked.md is a link");
+    expect(readdirSync(dirname(linked))).toEqual(["template"]);
+  });
+});
+
+it("does not write the index of Git when a file only has a new date", () => {
+  const touched = cloneTemplate();
+
+  utimesSync(join(touched, "AGENTS.md"), 1, 1);
+
+  const before = snapshot(touched);
+
+  expect(runInit(touched, ["acme", "--db", "d1", "--dry-run"])).toMatchObject({ status: 0 });
+  expect(snapshot(touched)).toEqual(before);
+});
+
+it("reads the repo of the template when a Git hook names another one", () => {
+  const target = join(newFolder(), "acme");
+  const env = { GIT_DIR: join(newFolder(), "none"), GIT_INDEX_FILE: "none" };
+
+  expect(runInit(clone, [...D1, "--to", relative(clone, target)], env)).toMatchObject({
+    status: 0,
+  });
+  expect(readFileSync(join(target, "package.json"), "utf8")).toContain('"acme"');
+});
+
+it("has not changed one byte of the template in all the runs above", () => {
+  expect(snapshot(clone)).toEqual(untouched);
+});

@@ -1,0 +1,7 @@
+# Node, pnpm and vp for this folder only. mise turns them on when you enter it, so no global
+# vp is needed. Keep each version equal to .node-version, packageManager in package.json, and
+# vite-plus in pnpm-workspace.yaml.
+[tools]
+node = "26.15.1"
+pnpm = "12.31.0"
+vp = "1.12.0"

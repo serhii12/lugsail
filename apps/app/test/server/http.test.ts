@@ -1,0 +1,143 @@
+// The full HTTP stack in process: middleware order, real signed tokens, validation and error
+// bodies. Only the storage is swapped, through layers.
+import { Schema } from "effect";
+import { Hono } from "hono";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createApp } from "../../src/server/app/app.ts";
+import { validQuery } from "../../src/server/app/decode.ts";
+import type { AppEnv } from "../../src/server/app/env.ts";
+import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
+import { CLIENT_ID } from "../support/idp.ts";
+import {
+  AUDIENCE,
+  deny,
+  signToken as token,
+  testDependencies,
+  testEnv,
+} from "../support/server.ts";
+
+const request = (path: string, init: RequestInit = {}, env: Partial<Env> = {}) =>
+  createApp(testDependencies()).request(path, init, { ...testEnv(), ...env });
+
+const bearer = (value: string): RequestInit => ({ headers: { authorization: `Bearer ${value}` } });
+
+describe("authentication", () => {
+  it("accepts a token for this API and says who the caller is", async () => {
+    const response = await request("/api/v1/me", bearer(await token("ana")));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: "ana" });
+  });
+
+  it("rejects a request without a token, with a problem body", async () => {
+    const response = await request("/api/v1/me");
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(response.headers.get("www-authenticate")).toContain("Bearer");
+    expect(await response.json()).toEqual({
+      type: "https://errors.example.com/unauthenticated",
+      status: 401,
+      code: "unauthenticated",
+      errors: null,
+      traceId: response.headers.get("x-request-id"),
+    });
+  });
+
+  it.each([
+    ["issued for another service", "other-api"],
+    ["that is an ID token (its audience is the client)", CLIENT_ID],
+    ["for this client even when it also names the API", [AUDIENCE, CLIENT_ID]],
+  ])("rejects a token %s", async (_name, audience) => {
+    const response = await request("/api/v1/me", bearer(await token("ana", { audience })));
+
+    expect(response.status).toBe(401);
+  });
+
+  it("keeps health public", async () => {
+    expect((await request("/api/health/live")).status).toBe(200);
+  });
+
+  it("says which version is ready", async () => {
+    const response = await request("/api/health/ready");
+
+    expect(await response.json()).toEqual({ status: "ready", version: "test" });
+  });
+});
+
+const VITAL = { name: "LCP", value: 1_200, rating: "good", navigationType: "navigate", route: "/" };
+
+const sendEvent = (body: string, contentType = "application/json") =>
+  request("/api/events", { method: "POST", headers: { "content-type": contentType }, body });
+
+describe("JSON bodies", () => {
+  it("accepts a valid body", async () => {
+    expect((await sendEvent(JSON.stringify(VITAL))).status).toBe(204);
+  });
+
+  it("names an unknown field in a 422, so a caller cannot set what we do not read", async () => {
+    const response = await sendEvent(JSON.stringify({ ...VITAL, userId: "raj" }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: "invalid-input",
+      errors: [{ field: "userId", code: "unexpected" }],
+    });
+  });
+
+  it.each([
+    ["route", "/invite/secret-token-123"],
+    ["navigationType", "ana@example.com"],
+  ])("refuses a free-text %s, because it would go to the log", async (field, value) => {
+    const response = await sendEvent(JSON.stringify({ ...VITAL, [field]: value }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ field, code: "invalid" }] });
+  });
+
+  it("answers 400 for a body that is not JSON and 415 for another media type", async () => {
+    const malformed = await sendEvent("{");
+    const wrongType = await sendEvent("{}", "text/plain");
+
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ code: "malformed-json" });
+    expect(wrongType.status).toBe(415);
+    expect(await wrongType.json()).toMatchObject({ code: "unsupported-media-type" });
+  });
+});
+
+describe("query strings", () => {
+  const app = new Hono<AppEnv>()
+    .use(wideEvent())
+    .get("/list", validQuery(Schema.Struct({ limit: Schema.FiniteFromString })), (c) =>
+      c.json(c.req.valid("query"), 200),
+    );
+
+  it("decodes a single value", async () => {
+    const response = await app.request("/list?limit=5", {}, testEnv());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ limit: 5 });
+  });
+
+  it("rejects a repeated key with a 422, so no layer reads a different value", async () => {
+    const response = await app.request("/list?limit=1&limit=999", {}, testEnv());
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ field: "limit" }] });
+  });
+});
+
+describe("rate limits", () => {
+  it("counts requests with bad credentials against the IP limit", async () => {
+    const response = await request("/api/v1/me", bearer("not-a-token"), { IP_LIMITER: deny });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("60");
+  });
+
+  it("limits sign-in starts per IP", async () => {
+    expect((await request("/auth/login", {}, { AUTH_LIMITER: deny })).status).toBe(429);
+  });
+});
