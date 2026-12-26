@@ -4,6 +4,7 @@ import type { AppType } from "../server/app/app.ts";
 // client: the typed API. Every request and response type comes from the server's AppType.
 // The browser sends the session cookie (same origin). It never sees a token.
 import type { ProblemBody } from "../server/app/problem.ts";
+import { readProblem } from "./problem.ts";
 import { traceHeaders } from "./telemetry.ts";
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -29,20 +30,13 @@ export class ApiError extends Error {
   }
 }
 
-// The server writes every error body. A body without a code comes from something in between.
-const problemOf = (error: DetailedError): ProblemBody | null => {
-  const data: ProblemBody | undefined = error.detail?.data;
-
-  return data?.code === undefined ? null : data;
-};
-
 // Resolves to the success body, typed per route. Any error status throws ApiError.
 export const call = async <R extends ClientResponse<unknown>>(pending: Promise<R>) => {
   try {
     return await parseResponse(pending);
   } catch (error) {
     if (error instanceof DetailedError) {
-      throw new ApiError(Number(error.statusCode), problemOf(error));
+      throw new ApiError(Number(error.statusCode), readProblem(error.detail?.data));
     }
 
     throw error;

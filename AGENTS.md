@@ -68,12 +68,9 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 
 ## Languages
 
-Read `docs/rules/languages.md` before you add a text or a language.
-
-1. Put every text that a person reads in `messages/*.json`. Never write it in a component, an email or a page. `languages/no-literal-text` holds this.
-2. Use start and end in styles, never left and right. `languages/no-physical-direction` holds this.
-3. Write numbers, money, dates and lists with `useFormat` or `formatFor` (review only).
-4. Make a translator for each request, email or page. Do not keep a current language in a module (review only).
+1. Put every text that a person reads in all files of `messages/`, as `docs/rules/languages.md` says. `check:messages` and `languages/no-literal-text` hold this.
+2. Write numbers, money, dates and lists with `useFormat` or `formatFor` (review only).
+3. Make a translator for each request, email or page. Do not keep a current language in a module (review only).
 
 ## Input and output
 

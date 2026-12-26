@@ -1,0 +1,56 @@
+{
+  "app": {
+    "name": "Lugsail",
+    "signOut": "Se déconnecter"
+  },
+  "signIn": {
+    "title": "Se connecter",
+    "hint": "Utilisez votre compte professionnel pour continuer.",
+    "continue": "Continuer vers la connexion",
+    "expired": "La connexion a pris trop de temps. Veuillez réessayer.",
+    "failed": "Nous n’avons pas pu vous connecter. Veuillez réessayer."
+  },
+  "home": {
+    "title": "Accueil",
+    "signedInAs": "Connecté en tant que {name}"
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "goHome": "Aller à la page d’accueil"
+  },
+  "error": {
+    "title": "Un problème est survenu",
+    "tryAgain": "Réessayer",
+    "reference": "Référence : {id}"
+  },
+  "problem": {
+    "unknown": "Cela n’a pas fonctionné. Veuillez réessayer.",
+    "unauthenticated": "Connectez-vous pour continuer.",
+    "forbidden": "Vous n’avez pas le droit de faire cela.",
+    "not-found": "Nous n’avons rien trouvé.",
+    "invalid-input": "Certains champs sont incorrects. Vérifiez-les et réessayez.",
+    "malformed-json": "Nous n’avons pas pu lire cette demande. Veuillez réessayer.",
+    "unsupported-media-type": "Nous n’avons pas pu lire cette demande. Veuillez réessayer.",
+    "body-too-large": "C’est trop volumineux pour être envoyé.",
+    "rate-limited": "Trop de demandes. Attendez une minute et réessayez.",
+    "idempotency-key-required": "L’envoi n’a pas pu se faire en toute sécurité. Rechargez la page et réessayez.",
+    "idempotency-key-in-use": "L’enregistrement est encore en cours. Attendez un instant.",
+    "idempotency-key-reused": "Cela a déjà été envoyé avec d’autres informations. Rechargez la page et réessayez.",
+    "needs-confirmation": "Une personne doit faire cela dans l’application.",
+    "bot-check-failed": "Nous n’avons pas pu vérifier que vous êtes une personne. Rechargez la page et réessayez.",
+    "session-changed": "Une autre personne s’est connectée dans ce navigateur. Rechargez la page.",
+    "internal": "Un problème est survenu de notre côté. Veuillez réessayer."
+  },
+  "field": {
+    "required": "Remplissez ce champ.",
+    "unexpected": "Ce n’est pas accepté ici.",
+    "invalid": "Ce n’est pas correct.",
+    "too-short": "Utilisez au moins {min, plural, one {# caractère} many {# de caractères} other {# caractères}}.",
+    "too-long": "Utilisez au plus {max, plural, one {# caractère} many {# de caractères} other {# caractères}}.",
+    "too-few": "Ajoutez au moins {min, plural, one {# élément} many {# d’éléments} other {# éléments}}.",
+    "too-many": "Gardez au plus {max, plural, one {# élément} many {# d’éléments} other {# éléments}}.",
+    "too-small": "Utilisez {min} ou plus.",
+    "too-large": "Utilisez {max} ou moins.",
+    "out-of-range": "Utilisez un nombre entre {min} et {max}."
+  }
+}

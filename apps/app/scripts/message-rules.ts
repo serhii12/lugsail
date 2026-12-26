@@ -10,12 +10,16 @@ export interface MessageFile {
   readonly messages: MessageTree;
 }
 
-type Kind = "text" | "number" | "tag";
+type Kind = keyof typeof IN_WORDS;
 
 // What the code must pass in for one message.
 type Placeholders = ReadonlyMap<string, Kind>;
 
-const IN_WORDS = { text: "text", number: "a number", tag: "a tag" } as const;
+const IN_WORDS = {
+  text: "text",
+  cardinal: "a count",
+  ordinal: "an order, such as 2nd",
+} as const;
 
 type Report = (problem: string) => void;
 
@@ -23,25 +27,28 @@ const KEY = /^[\w-]+$/u;
 
 const EXACT_NUMBER = /^=\d+$/u;
 
-const write = (name: string, kind: Kind | undefined): string =>
-  kind === "tag" ? `<${name}>` : `{${name}}`;
-
-const canonicalOf = (language: string): string | undefined => {
+// The shortest standard name of the same language: es for es-Latn, and pt for pt-BR.
+const standardName = (language: string): string | undefined => {
   try {
-    return Intl.getCanonicalLocales(language)[0];
+    const { baseName } = new Intl.Locale(language);
+    const name = new Intl.Locale(baseName).minimize().toString();
+
+    return Intl.PluralRules.supportedLocalesOf(name)[0];
   } catch {
     return undefined;
   }
 };
 
 const languageProblem = (language: string): string | null => {
-  const canonical = canonicalOf(language);
+  const name = standardName(language);
 
-  if (canonical === undefined || Intl.PluralRules.supportedLocalesOf(canonical).length === 0) {
-    return `this version of Node does not know the language "${language}". Name the file by a standard code, such as es or pt-BR.`;
+  if (name === undefined) {
+    return `this version of Node does not know the language "${language}". Name the file by a standard code, such as es or es-MX.`;
   }
 
-  return canonical === language ? null : `rename this file to ${canonical}.json.`;
+  return name === language
+    ? null
+    : `rename this file to ${name}.json. Each language has one name, the shortest.`;
 };
 
 const flatten = (tree: MessageTree, report: Report): ReadonlyMap<string, string> => {
@@ -55,6 +62,8 @@ const flatten = (tree: MessageTree, report: Report): ReadonlyMap<string, string>
 
       if (Predicate.isString(value)) {
         texts.set(`${prefix}${key}`, value);
+      } else if (Object.keys(value).length === 0) {
+        report(`"${prefix}${key}" has no texts. Delete it.`);
       } else {
         walk(value, `${prefix}${key}.`);
       }
@@ -104,7 +113,7 @@ const readPlaceholders = (language: string, text: string, report: Report): Place
 
   const reportFormat = (name: string) =>
     report(
-      `formats {${name}} in the message, and the check cannot compare that yet. Use {${name}} and pass it in formatted, or use plural.`,
+      `uses "${name}" in a way that the check cannot compare yet. Use only {name} and plurals, and pass numbers and dates in already written.`,
     );
 
   const walk = (elements: ReadonlyArray<MessageFormatElement>): void => {
@@ -116,16 +125,12 @@ const readPlaceholders = (language: string, text: string, report: Report): Place
         case TYPE.argument:
           add(element.value, "text");
           break;
-        case TYPE.tag:
-          add(element.value, "tag");
-          walk(element.children);
-          break;
         case TYPE.plural:
           if (element.offset !== 0) {
             reportFormat(element.value);
           }
 
-          add(element.value, "number");
+          add(element.value, element.pluralType ?? "cardinal");
           pluralProblems(language, element).forEach(report);
           Object.values(element.options).forEach(({ value }) => walk(value));
           break;
@@ -152,9 +157,7 @@ const placeholdersOf = (language: string, text: string, report: Report): Placeho
   } catch (error) {
     const reason = error instanceof Error ? error.message : "unknown";
 
-    report(
-      `is not a valid message (${reason}). Close each { and <tag>, and write '{' for a brace.`,
-    );
+    report(`is not a valid message (${reason}). Close each {, and write '{' for a brace.`);
 
     return null;
   }
@@ -165,7 +168,7 @@ const compare = (english: Placeholders, translated: Placeholders, report: Report
     const other = translated.get(name);
 
     if (other === undefined) {
-      report(`must use ${write(name, kind)}, as the English text does.`);
+      report(`must use {${name}}, as the English text does.`);
     } else if (other !== kind) {
       report(
         `uses {${name}} as ${IN_WORDS[other]}, and the English text uses it as ${IN_WORDS[kind]}. Use the same kind.`,
@@ -173,9 +176,9 @@ const compare = (english: Placeholders, translated: Placeholders, report: Report
     }
   }
 
-  for (const [name, kind] of translated) {
+  for (const name of translated.keys()) {
     if (!english.has(name)) {
-      report(`uses ${write(name, kind)}, and the English text does not. Fix the name.`);
+      report(`uses {${name}}, and the English text does not. Fix the name.`);
     }
   }
 };

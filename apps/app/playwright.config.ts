@@ -19,7 +19,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `node scripts/database.ts prepare e2e && vp build --mode e2e && vp build --config e2e/sample/vite.config.ts && vp preview --mode e2e --port ${PORT} --strictPort`,
+    command: `node scripts/database.ts prepare e2e && vp build --mode e2e && vp preview --mode e2e --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/api/health/ready`,
     reuseExistingServer: process.env["CI"] === undefined,
     timeout: 120_000,

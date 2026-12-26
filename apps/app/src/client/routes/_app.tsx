@@ -32,7 +32,7 @@ const AppLayout = () => {
         <div {...stylex.props(layout.row, layout.between)}>
           <span {...stylex.props(styles.brand)}>{t("name")}</span>
           <div {...stylex.props(layout.row)}>
-            <bdi {...stylex.props(styles.user)}>{me.userId}</bdi>
+            <span {...stylex.props(styles.user)}>{me.userId}</span>
             {/* A real form POST: the browser adds Origin and Sec-Fetch-Site for the CSRF check. */}
             <form method="post" action="/auth/logout">
               <Button type="submit" variant="quiet">

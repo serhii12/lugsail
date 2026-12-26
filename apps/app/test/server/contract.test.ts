@@ -11,6 +11,7 @@ import { inspect } from "node:util";
 import { Effect, Layer, Redacted } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { actionOf } from "../../src/server/app/door.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
@@ -50,6 +51,14 @@ const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<strin
 
 const BUSINESS = join(import.meta.dirname, "../../src/server/business");
 
+// Loads every feature, so an action that the app forgot to import counts too.
+const loadFeatures = () =>
+  Promise.all(
+    globSync("*/*.ts", { cwd: BUSINESS }).map(
+      (path) => import(pathToFileURL(join(BUSINESS, path)).href),
+    ),
+  );
+
 describe("route inventory", () => {
   const app = createApp(testDependencies());
 
@@ -77,14 +86,18 @@ describe("route inventory", () => {
   });
 
   it("has a route for every action, and an action behind every other route", async () => {
-    // Loads every feature, so an action that the app forgot to import counts too.
-    await Promise.all(
-      globSync("*/*.ts", { cwd: BUSINESS }).map(
-        (path) => import(pathToFileURL(join(BUSINESS, path)).href),
-      ),
-    );
+    await loadFeatures();
 
     expect(routeProblems(app, declaredActions(), PLAIN_ROUTES)).toEqual([]);
+  });
+
+  // The codes of an action are plain strings, so no type asks for their text.
+  it("has a text in messages/en.json for every code of an action", async () => {
+    await loadFeatures();
+
+    const codes = [...declaredActions()].flatMap(({ refuses }) => refuses);
+
+    expect(codes.filter((code) => !Object.hasOwn(en.problem, code))).toEqual([]);
   });
 });
 

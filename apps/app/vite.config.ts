@@ -8,7 +8,7 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
 import { localStatePath } from "./database/adapter.ts";
-import { messagesPlugin, testLanguagesPlugin } from "./scripts/messages-plugin.ts";
+import { messagesPlugin } from "./scripts/messages-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
   // Generates src/client/routeTree.gen.ts and splits each route into its own chunk.
@@ -38,8 +38,6 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
-      // Spanish, Arabic and Japanese, to prove that every language works. Never in production.
-      mode === "test" || mode === "e2e" ? testLanguagesPlugin() : null,
       ...clientPlugins(mode),
       // Tests run in Node and happy-dom, with no Worker.
       ...(mode === "test"

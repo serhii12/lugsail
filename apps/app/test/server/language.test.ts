@@ -1,32 +1,35 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadCatalog, pickLanguage } from "../../src/language/language.ts";
+import { closestLanguage } from "../../src/language/language.ts";
 
-describe("pickLanguage", () => {
-  // The test run has at least English, Spanish, Arabic and Japanese. No app can have xx or yy.
+describe("closestLanguage", () => {
   it.each([
-    [["ja"], "ja"],
-    [["es-PR", "ja"], "es"],
-    [["xx", "ar-YE", "es"], "ar"],
-    [["ES"], "es"],
-    [["xx", "yy"], "en"],
-    [[], "en"],
-    [["", "not a language", "es"], "es"],
-    // Japanese in Latin letters is not what a reader of that asks for.
-    [["ja-Latn"], "en"],
-  ])("for %j is %s", (wanted, expected) => {
-    expect(pickLanguage(wanted)).toBe(expected);
+    ["the exact file before the first one", ["es-AR", "es"], ["es"], "es"],
+    ["no region before another region", ["es-AR", "es"], ["es-MX"], "es"],
+    ["the region in the short code of a script", ["zh-HK", "zh-TW"], ["zh-Hant-TW"], "zh-TW"],
+    ["the region of most readers", ["en-AU", "en-US"], ["en-GB"], "en-US"],
+    ["the first by name, not by place", ["es-MX", "es-AR"], ["es-PR"], "es-AR"],
+    ["never another script", ["zh-SG"], ["zh-Hant"], undefined],
+    ["the next wanted one", ["es"], ["", "not a language", "de", "es"], "es"],
+  ])("takes %s", (_rule, offered, wanted, expected) => {
+    expect(closestLanguage(offered, wanted)).toBe(expected);
   });
 });
 
-describe("loadCatalog", () => {
-  it("gives the texts and the direction of the language", async () => {
-    const catalog = await loadCatalog(pickLanguage(["ar"]));
+// Vite reads JSON without the import attribute that Node needs.
+it("loads texts in plain Node, for a script that makes pages", () => {
+  const script = `
+    import { loadCatalog, translatorFor } from "./src/language/language.ts";
+    translatorFor(await loadCatalog("en"))("app.name");
+  `;
 
-    expect(catalog).toMatchObject({
-      language: "ar",
-      direction: "rtl",
-      messages: { home: { title: "الرئيسية" } },
-    });
+  const { stderr } = spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+    cwd: join(import.meta.dirname, "../.."),
+    encoding: "utf8",
   });
+
+  expect(stderr).toBe("");
 });

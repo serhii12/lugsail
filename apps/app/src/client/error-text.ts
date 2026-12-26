@@ -37,7 +37,7 @@ export const useFieldErrorText = () => {
           max: format.number(issue.params.max),
         });
       default:
-        return t.has(issue.code) ? t(issue.code) : t("unknown");
+        return t(issue.code);
     }
   };
 };

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import en from "../../messages/en.json" with { type: "json" };
 import { eventually, type Outage, renderApp } from "./harness.tsx";
 
 let cleanup: (() => void) | undefined;
@@ -119,5 +120,18 @@ describe("errors", () => {
     });
 
     await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+  });
+
+  // "constructor" is on every object, and the last one is what a proxy says.
+  it.each([
+    '{ "code": "constructor", "traceId": "t" }',
+    '{ "code": 5, "traceId": "t" }',
+    '{ "code": "not-found", "error": "no upstream" }',
+  ])("shows the general text for the answer %s", async (says) => {
+    const { container } = await open("/home", "ana", { down: true, says });
+
+    await eventually(() =>
+      expect(container.querySelector("[role=alert]")?.textContent).toBe(en.problem.unknown),
+    );
   });
 });

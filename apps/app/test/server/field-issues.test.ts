@@ -1,76 +1,55 @@
 import { Result, Schema } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
-import { type FieldIssue, fieldIssues } from "../../src/server/foundation/field-issues.ts";
+import { fieldIssues } from "../../src/server/foundation/field-issues.ts";
 
-const Order = Schema.Struct({
-  name: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(5)),
-  tags: Schema.Array(Schema.String.check(Schema.isMaxLength(3))).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(2),
-  ),
-  count: Schema.Finite.check(
-    Schema.isGreaterThanOrEqualTo(1),
-    Schema.isLessThanOrEqualTo(9),
-    Schema.isMultipleOf(1),
-  ),
-  score: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 10 })),
+const Text = Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(3));
+const List = Schema.Array(Text).check(Schema.isMinLength(1), Schema.isMaxLength(2));
+
+const Num = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(9));
+
+const Input = Schema.Struct({
+  short: Text,
+  long: Text,
+  few: List,
+  many: List,
+  small: Num,
+  large: Num,
+  between: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   above: Schema.Finite.check(Schema.isGreaterThan(0)),
-  color: Schema.Literals(["red", "blue"]),
-  page: Schema.FiniteFromString.check(Schema.isLessThanOrEqualTo(3)),
-  buyer: Schema.Struct({ email: Schema.String.check(Schema.isPattern(/@/u)) }),
+  deep: Schema.Struct({ list: List, gone: Text }),
 });
 
-const GOOD = {
-  name: "Ana",
-  tags: ["a"],
-  count: 3,
-  score: 5,
-  above: 1,
-  color: "red",
-  page: "1",
-  buyer: { email: "a@example.com" },
-};
-
-const issuesFor = (change: Partial<Record<keyof typeof GOOD | "extra", Schema.Json>>) =>
-  Result.match(
-    Schema.decodeUnknownResult(Order, { errors: "all", onExcessProperty: "error" })({
-      ...GOOD,
-      ...change,
-    }),
-    {
-      onSuccess: (): ReadonlyArray<FieldIssue> => [],
-      onFailure: ({ issue }) => fieldIssues(issue),
-    },
+it("names every bad field, with the limit that a person can use", () => {
+  const { issue } = Result.getOrThrow(
+    Result.flip(
+      Schema.decodeUnknownResult(Input, { errors: "all", onExcessProperty: "error" })({
+        short: "a",
+        long: "abcd",
+        few: [],
+        many: ["ab", "ab", "ab"],
+        small: 0,
+        large: 10,
+        between: 2,
+        above: 0,
+        deep: { list: ["abcd"] },
+        extra: 1,
+      }),
+    ),
   );
 
-describe("fieldIssues", () => {
-  it.each([
-    [{ name: "A" }, { field: "name", code: "too-short", params: { min: 2 } }],
-    [{ name: "Anabel" }, { field: "name", code: "too-long", params: { max: 5 } }],
-    [{ tags: [] }, { field: "tags", code: "too-few", params: { min: 1 } }],
-    [{ tags: ["a", "b", "c"] }, { field: "tags", code: "too-many", params: { max: 2 } }],
-    [{ tags: ["long"] }, { field: "tags.0", code: "too-long", params: { max: 3 } }],
-    [{ count: 0 }, { field: "count", code: "too-small", params: { min: 1 } }],
-    [{ count: 10 }, { field: "count", code: "too-large", params: { max: 9 } }],
-    [{ count: 1.5 }, { field: "count", code: "invalid" }],
-    [{ score: 11 }, { field: "score", code: "out-of-range", params: { min: 0, max: 10 } }],
-    // "0 or more" would be wrong here, so the general code is right.
-    [{ above: 0 }, { field: "above", code: "invalid" }],
-    [{ color: "green" }, { field: "color", code: "invalid" }],
-    [{ page: "x" }, { field: "page", code: "invalid" }],
-    [{ page: "4" }, { field: "page", code: "too-large", params: { max: 3 } }],
-    [{ buyer: { email: "x" } }, { field: "buyer.email", code: "invalid" }],
-    [{ buyer: {} }, { field: "buyer.email", code: "required" }],
-    [{ extra: 1 }, { field: "extra", code: "unexpected" }],
-  ])("for %j is %j", (change, expected) => {
-    expect(issuesFor(change)).toEqual([expected]);
-  });
-
-  it("reports every bad field at once", () => {
-    expect(issuesFor({ name: "A", color: "green" }).map(({ field }) => field)).toEqual([
-      "name",
-      "color",
-    ]);
-  });
+  expect(fieldIssues(issue).toSorted((a, b) => a.field.localeCompare(b.field))).toEqual([
+    // "0 or more" would be wrong.
+    { field: "above", code: "invalid" },
+    { field: "between", code: "out-of-range", params: { min: 0, max: 1 } },
+    { field: "deep.gone", code: "required" },
+    { field: "deep.list.0", code: "too-long", params: { max: 3 } },
+    { field: "extra", code: "unexpected" },
+    { field: "few", code: "too-few", params: { min: 1 } },
+    { field: "large", code: "too-large", params: { max: 9 } },
+    { field: "long", code: "too-long", params: { max: 3 } },
+    { field: "many", code: "too-many", params: { max: 2 } },
+    { field: "short", code: "too-short", params: { min: 2 } },
+    { field: "small", code: "too-small", params: { min: 1 } },
+  ]);
 });

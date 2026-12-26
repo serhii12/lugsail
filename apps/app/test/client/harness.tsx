@@ -12,7 +12,7 @@ import { createApi } from "../../src/client/api.ts";
 import { createQueryClient } from "../../src/client/query-client.ts";
 import { createAppRouter } from "../../src/client/router.tsx";
 import { LanguageProvider } from "../../src/client/ui/language-provider.tsx";
-import { loadCatalog, pickLanguage } from "../../src/language/language.ts";
+import { loadCatalog } from "../../src/language/language.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -21,6 +21,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // The API answers 503 while `down` is true. Retries are off, so the error shows at once.
 export interface Outage {
   down: boolean;
+  says?: string;
 }
 
 // Signed in as `user` with a Bearer token, or signed out with null.
@@ -29,9 +30,8 @@ export const renderApp = async (
   user: string | null,
   outage?: Outage,
   hasSignIn = true,
-  language = "en",
 ) => {
-  const catalog = await loadCatalog(pickLanguage([language]));
+  const catalog = await loadCatalog("en");
   const server = createApp(testDependencies());
   const authorization = user === null ? null : `Bearer ${await signToken(user)}`;
 
@@ -43,7 +43,12 @@ export const renderApp = async (
     }
 
     if (outage?.down === true) {
-      return Promise.resolve(new Response(null, { status: 503 }));
+      return Promise.resolve(
+        new Response(outage.says ?? null, {
+          status: 503,
+          headers: { "content-type": "application/json" },
+        }),
+      );
     }
 
     return Promise.resolve(server.request(input, { ...init, headers }, testEnv()));
@@ -68,7 +73,7 @@ export const renderApp = async (
 
   await act(async () => {
     root.render(
-      <LanguageProvider catalog={catalog}>
+      <LanguageProvider first={catalog}>
         <QueryClientProvider client={queryClient}>
           <RouterProvider router={router} />
         </QueryClientProvider>

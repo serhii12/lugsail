@@ -40,7 +40,7 @@ In production, Postgres needs two roles. The owner role runs `vp run @lugsail/ap
 
 ## Languages
 
-The app ships in English and is ready for any language, right-to-left ones too. Add `apps/app/messages/es.json` and it also speaks Spanish. The check says what is missing. See `docs/rules/languages.md`.
+The app speaks English, Spanish, German, French and Japanese. No native speaker has read the last four yet. One more language is one more file in `apps/app/messages`, and the check says what is missing. See `docs/rules/languages.md`.
 
 ## Commands
 

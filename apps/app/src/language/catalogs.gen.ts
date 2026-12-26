@@ -1,11 +1,13 @@
 // Generated from messages/*.json. Do not edit.
-export const languages = ["en"] as const;
-
-type Texts = Promise<{ default: Messages }>;
+export const languages = ["de","en","es","fr","ja"] as const;
 
 export const catalogs = {
-  "en": { direction: "ltr" as const, load: () => import("../../messages/en.json") as Texts },
-};
+  "de": () => import("../../messages/de.json", { with: { type: "json" } }),
+  "en": () => import("../../messages/en.json", { with: { type: "json" } }),
+  "es": () => import("../../messages/es.json", { with: { type: "json" } }),
+  "fr": () => import("../../messages/fr.json", { with: { type: "json" } }),
+  "ja": () => import("../../messages/ja.json", { with: { type: "json" } }),
+} as const;
 
 // The English text itself, so that a call knows the placeholders of its message.
 export type Messages = {
@@ -22,7 +24,7 @@ export type Messages = {
   },
   "home": {
     "title": "Home",
-    "signedInAs": "Signed in as <user>{name}</user>"
+    "signedInAs": "Signed in as {name}"
   },
   "notFound": {
     "title": "Page not found",
@@ -31,7 +33,7 @@ export type Messages = {
   "error": {
     "title": "Something went wrong",
     "tryAgain": "Try again",
-    "reference": "Reference: <code>{id}</code>"
+    "reference": "Reference: {id}"
   },
   "problem": {
     "unknown": "That did not work. Please try again.",
@@ -52,7 +54,6 @@ export type Messages = {
     "internal": "Something broke on our side. Please try again."
   },
   "field": {
-    "unknown": "This is not right.",
     "required": "Fill this in.",
     "unexpected": "This is not accepted here.",
     "invalid": "This is not right.",

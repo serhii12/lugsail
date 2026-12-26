@@ -1,0 +1,56 @@
+{
+  "app": {
+    "name": "Lugsail",
+    "signOut": "ログアウト"
+  },
+  "signIn": {
+    "title": "ログイン",
+    "hint": "会社のアカウントで続行してください。",
+    "continue": "ログインに進む",
+    "expired": "ログインに時間がかかりすぎました。もう一度お試しください。",
+    "failed": "ログインできませんでした。もう一度お試しください。"
+  },
+  "home": {
+    "title": "ホーム",
+    "signedInAs": "{name}としてログイン中"
+  },
+  "notFound": {
+    "title": "ページが見つかりません",
+    "goHome": "ホームに戻る"
+  },
+  "error": {
+    "title": "問題が発生しました",
+    "tryAgain": "再試行",
+    "reference": "参照番号：{id}"
+  },
+  "problem": {
+    "unknown": "うまくいきませんでした。もう一度お試しください。",
+    "unauthenticated": "続行するにはログインしてください。",
+    "forbidden": "この操作を行う権限がありません。",
+    "not-found": "見つかりませんでした。",
+    "invalid-input": "正しくない項目があります。確認して、もう一度お試しください。",
+    "malformed-json": "リクエストを読み取れませんでした。もう一度お試しください。",
+    "unsupported-media-type": "リクエストを読み取れませんでした。もう一度お試しください。",
+    "body-too-large": "サイズが大きすぎるため送信できません。",
+    "rate-limited": "リクエストが多すぎます。1分ほど待ってから、もう一度お試しください。",
+    "idempotency-key-required": "安全に送信できませんでした。ページを再読み込みして、もう一度お試しください。",
+    "idempotency-key-in-use": "まだ保存中です。しばらくお待ちください。",
+    "idempotency-key-reused": "すでに別の内容で送信されています。ページを再読み込みして、もう一度お試しください。",
+    "needs-confirmation": "この操作は、アプリで人が行う必要があります。",
+    "bot-check-failed": "人による操作であることを確認できませんでした。ページを再読み込みして、もう一度お試しください。",
+    "session-changed": "このブラウザで別の人がログインしました。ページを再読み込みしてください。",
+    "internal": "こちら側で問題が発生しました。もう一度お試しください。"
+  },
+  "field": {
+    "required": "入力してください。",
+    "unexpected": "ここでは使用できません。",
+    "invalid": "正しくありません。",
+    "too-short": "{min, plural, other {#文字}}以上で入力してください。",
+    "too-long": "{max, plural, other {#文字}}以内で入力してください。",
+    "too-few": "{min, plural, other {#個}}以上追加してください。",
+    "too-many": "{max, plural, other {#個}}以下にしてください。",
+    "too-small": "{min}以上にしてください。",
+    "too-large": "{max}以下にしてください。",
+    "out-of-range": "{min}から{max}までの数字を入力してください。"
+  }
+}

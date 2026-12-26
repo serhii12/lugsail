@@ -22,7 +22,6 @@ const FILES = [
   "database",
   "public",
   "messages",
-  "test/messages",
   "scripts",
   "index.html",
   "package.json",

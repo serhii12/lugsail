@@ -2,7 +2,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { isolate } from "../../ui/isolate.ts";
 import { Card, Muted, Page, Title } from "../../ui/primitives.tsx";
 
 const HomePage = () => {
@@ -13,7 +12,7 @@ const HomePage = () => {
     <Page>
       <Title>{t("title")}</Title>
       <Card>
-        <Muted>{t.rich("signedInAs", { name: me.userId, user: isolate })}</Muted>
+        <Muted>{t("signedInAs", { name: me.userId })}</Muted>
       </Card>
     </Page>
   );

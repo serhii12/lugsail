@@ -13,7 +13,6 @@ import { useTranslations } from "use-intl";
 
 import { type Api, ApiError } from "../api.ts";
 import { useProblemText } from "../error-text.ts";
-import { isolate } from "../ui/isolate.ts";
 import { layout } from "../ui/layout.ts";
 import { Alert, Button, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 
@@ -59,9 +58,7 @@ const ErrorScreen = ({ error }: ErrorComponentProps) => {
         <Title>{t("title")}</Title>
         <Alert>{problemText(problem)}</Alert>
         <Button onClick={() => void router.invalidate()}>{t("tryAgain")}</Button>
-        {problem === null ? null : (
-          <Muted>{t.rich("reference", { id: problem.traceId, code: isolate })}</Muted>
-        )}
+        {problem === null ? null : <Muted>{t("reference", { id: problem.traceId })}</Muted>}
       </Card>
     </Page>
   );

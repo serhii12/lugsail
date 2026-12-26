@@ -3,7 +3,7 @@ import type { ExecutionContext } from "hono";
 
 // The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
 // Two differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
-// /__e2e/idp, which approves at once, and /__e2e/text answers with text in any test language.
+// /__e2e/idp, which approves at once, and /__e2e/text answers with text made in the Worker.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
 

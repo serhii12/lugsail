@@ -7,18 +7,44 @@ import { Result, Schema } from "effect";
 import { type MessageFile, messageProblems, type MessageTree } from "./message-rules.ts";
 
 export const APP_DIR = join(import.meta.dirname, "..");
-export const CATALOGS = "src/language/catalogs.gen.ts";
+const CATALOGS = "src/language/catalogs.gen.ts";
 
 const Tree: Schema.Codec<MessageTree> = Schema.Record(
   Schema.String,
   Schema.Union([Schema.String, Schema.suspend(() => Tree)]),
 );
 
+// JSON.parse keeps the last of two equal keys and says nothing.
+const repeatedKey = (json: string): string | undefined => {
+  const groups: Set<string>[] = [];
+
+  for (const [token, key] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/gu)) {
+    if (token === "{") {
+      groups.push(new Set());
+    } else if (token === "}") {
+      groups.pop();
+    } else if (key !== undefined && groups.at(-1)?.has(key) === true) {
+      return key;
+    } else if (key !== undefined) {
+      groups.at(-1)?.add(key);
+    }
+  }
+
+  return undefined;
+};
+
 const readMessages = (app: string, path: string): MessageTree => {
-  const json = Result.try(() => JSON.parse(readFileSync(join(app, path), "utf8")));
+  const text = readFileSync(join(app, path), "utf8");
+  const json = Result.try(() => JSON.parse(text));
 
   if (Result.isFailure(json)) {
     throw new Error(`${path} is not valid JSON. ${String(json.failure)}`);
+  }
+
+  const repeated = repeatedKey(text);
+
+  if (repeated !== undefined) {
+    throw new Error(`${path} has ${repeated} twice in one group. Delete one.`);
   }
 
   return Result.getOrThrowWith(
@@ -27,29 +53,23 @@ const readMessages = (app: string, path: string): MessageTree => {
   );
 };
 
-export const readFolder = (app: string, folder: string): ReadonlyArray<MessageFile> =>
-  globSync(`${folder}/*.json`, { cwd: app })
+const readFolder = (app: string): ReadonlyArray<MessageFile> =>
+  globSync("messages/*.json", { cwd: app })
     .toSorted()
     .map((path) => ({ language: parse(path).name, messages: readMessages(app, path) }));
 
-const catalogEntry = (language: string, folder: string): string => {
-  const { direction } = new Intl.Locale(language).getTextInfo();
+const catalogEntry = (language: string): string =>
+  `  "${language}": () => import("../../messages/${language}.json", { with: { type: "json" } }),`;
 
-  return `  ${JSON.stringify(language)}: { direction: "${direction}" as const, load: () => import("../../${folder}/${language}.json") as Texts },`;
-};
-
-// The cast is safe, because the check gives every language the keys and placeholders of English.
-export const catalogModule = (
+const catalogModule = (
   english: MessageTree,
-  folders: ReadonlyMap<string, string>,
+  languages: ReadonlyArray<string>,
 ): string => `// Generated from messages/*.json. Do not edit.
-export const languages = ${JSON.stringify([...folders.keys()])} as const;
-
-type Texts = Promise<{ default: Messages }>;
+export const languages = ${JSON.stringify(languages)} as const;
 
 export const catalogs = {
-${[...folders].map(([language, folder]) => catalogEntry(language, folder)).join("\n")}
-};
+${languages.map(catalogEntry).join("\n")}
+} as const;
 
 // The English text itself, so that a call knows the placeholders of its message.
 export type Messages = ${JSON.stringify(english, null, 2)};
@@ -58,7 +78,7 @@ export type Messages = ${JSON.stringify(english, null, 2)};
 // Checks the message files, and writes the list of languages and the types of the texts. With
 // `write` off, it only says whether they were right.
 export const updateCatalogs = (app: string = APP_DIR, write = true): "current" | "stale" => {
-  const files = readFolder(app, "messages");
+  const files = readFolder(app);
   const english = files.find(({ language }) => language === "en");
 
   if (english === undefined) {
@@ -75,7 +95,7 @@ export const updateCatalogs = (app: string = APP_DIR, write = true): "current" |
 
   const source = catalogModule(
     english.messages,
-    new Map(files.map(({ language }) => [language, "messages"])),
+    files.map(({ language }) => language),
   );
 
   if (existsSync(target) && readFileSync(target, "utf8") === source) {
@@ -96,7 +116,7 @@ const main = (): void => {
     const state = updateCatalogs(APP_DIR, !values.check);
 
     if (values.check && state === "stale") {
-      throw new Error(`${CATALOGS} is stale. Run: vp run @lugsail/app#messages`);
+      throw new Error(`${CATALOGS} is stale. Run: node apps/app/scripts/messages.ts`);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);

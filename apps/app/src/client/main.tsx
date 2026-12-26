@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { SIGN_IN } from "../../settings.ts";
 import { loadCatalog, pickLanguage } from "../language/language.ts";
 import { createApi } from "./api.ts";
-import { savedLanguages, showLanguage } from "./language.ts";
+import { showLanguage, wantedLanguages } from "./language.ts";
 import { sendPageUser } from "./page-user.ts";
 import { meQuery } from "./queries.ts";
 import { createQueryClient } from "./query-client.ts";
@@ -35,20 +35,21 @@ const api = createApi(
 );
 
 const router = createAppRouter({ queryClient, api, hasSignIn: SIGN_IN !== null });
+
 const container = document.querySelector("#root");
 
 if (container === null) {
   throw new Error("index.html must contain #root");
 }
 
-// Before the first paint, so the page never shows another language or direction first.
-const catalog = await loadCatalog(pickLanguage(savedLanguages()));
+// Before the first paint, so the page never shows another language first.
+const first = await loadCatalog(pickLanguage(wantedLanguages()));
 
-showLanguage(catalog);
+showLanguage(first);
 
 createRoot(container).render(
   <StrictMode>
-    <LanguageProvider catalog={catalog}>
+    <LanguageProvider first={first}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>

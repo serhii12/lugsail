@@ -7,52 +7,73 @@ export type Language = (typeof languages)[number];
 
 declare module "use-intl/core" {
   interface AppConfig {
-    Locale: Language;
     Messages: Messages;
   }
 }
 
+type AnyText<T> = { readonly [K in keyof T]: T[K] extends string ? string : AnyText<T[K]> };
+
+// The texts of any language, with the keys of English.
+export type Texts = AnyText<Messages>;
+
 export interface Catalog {
-  readonly language: Language;
-  readonly direction: "ltr" | "rtl";
-  readonly messages: Messages;
+  readonly language: string;
+  readonly messages: Texts;
 }
 
-const DEFAULT_LANGUAGE: Language = "en";
-
 // Fills in the script and region that a short code leaves out: zh-TW becomes zh-Hant-TW.
-const complete = (code: string): Intl.Locale | null => {
+const localeOf = (code: string) => {
   try {
-    return new Intl.Locale(code).maximize();
+    const { baseName, language, region } = new Intl.Locale(code);
+    const { script, region: fullRegion } = new Intl.Locale(baseName).maximize();
+    const { region: likelyRegion } = new Intl.Locale(`${language}-${script}`).maximize();
+
+    return { baseName, region, fullRegion, likelyRegion, readable: `${language}-${script}` };
   } catch {
     return null;
   }
 };
 
-const closestTo = (code: string): Language | undefined => {
-  const wanted = complete(code);
+// The first wanted language that is there: the same one, then one with no region, then the region
+// where most of its readers are, then the first by name. Never another script.
+export const closestLanguage = <L extends string>(
+  offered: ReadonlyArray<L>,
+  wanted: ReadonlyArray<string>,
+): L | undefined => {
+  const byName = offered.toSorted().map((name) => ({ name, locale: localeOf(name) }));
 
-  const readable = languages.filter((language) => {
-    const offered = complete(language);
+  return wanted
+    .map(localeOf)
+    .flatMap((want) => {
+      const readable = byName.filter(({ locale }) => want && locale?.readable === want.readable);
 
-    return offered?.language === wanted?.language && offered?.script === wanted?.script;
-  });
-
-  return readable.find((language) => complete(language)?.region === wanted?.region) ?? readable[0];
+      return [
+        readable.find(({ locale }) => locale?.baseName === want?.baseName),
+        readable.find(({ locale }) => locale?.region === undefined),
+        readable.find(({ locale }) => locale?.region === want?.fullRegion),
+        readable.find(({ locale }) => locale?.region === want?.likelyRegion),
+        readable[0],
+      ];
+    })
+    .find((found) => found !== undefined)?.name;
 };
 
-// The first wanted language that the app has, or English. A region that is missing falls back to
-// the same language, never to another script.
 export const pickLanguage = (wanted: ReadonlyArray<string>): Language =>
-  wanted.map(closestTo).find((language) => language !== undefined) ?? DEFAULT_LANGUAGE;
+  closestLanguage(languages, wanted) ?? "en";
 
 export const loadCatalog = async (language: Language): Promise<Catalog> => {
-  const { direction, load } = catalogs[language];
-  const { default: messages } = await load();
+  const { default: messages } = await catalogs[language]();
 
-  return { language, direction, messages };
+  return { language, messages };
 };
+
+// A call learns the placeholders of a message from the English text in its type. The check of the
+// message files gives every language the same ones.
+export function typedTexts(texts: Texts): Messages;
+export function typedTexts(texts: Texts): Texts {
+  return texts;
+}
 
 // Give each request, email or page its own translator. There is no current language to share.
 export const translatorFor = ({ language, messages }: Catalog) =>
-  createTranslator({ locale: language, messages });
+  createTranslator({ locale: language, messages: typedTexts(messages) });

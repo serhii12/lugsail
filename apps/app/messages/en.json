@@ -12,7 +12,7 @@
   },
   "home": {
     "title": "Home",
-    "signedInAs": "Signed in as <user>{name}</user>"
+    "signedInAs": "Signed in as {name}"
   },
   "notFound": {
     "title": "Page not found",
@@ -21,7 +21,7 @@
   "error": {
     "title": "Something went wrong",
     "tryAgain": "Try again",
-    "reference": "Reference: <code>{id}</code>"
+    "reference": "Reference: {id}"
   },
   "problem": {
     "unknown": "That did not work. Please try again.",
@@ -42,7 +42,6 @@
     "internal": "Something broke on our side. Please try again."
   },
   "field": {
-    "unknown": "This is not right.",
     "required": "Fill this in.",
     "unexpected": "This is not accepted here.",
     "invalid": "This is not right.",

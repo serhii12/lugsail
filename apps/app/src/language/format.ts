@@ -22,8 +22,9 @@ export const formatFor = (language: string, timeZone = "UTC"): Format => ({
   money: (amount, currency) =>
     new Intl.NumberFormat(language, { style: "currency", currency }).format(amount),
   date: (value, options = { dateStyle: "long" }) =>
-    new Intl.DateTimeFormat(language, { timeZone: knownTimeZone(timeZone), ...options }).format(
-      value,
-    ),
+    new Intl.DateTimeFormat(language, {
+      ...options,
+      timeZone: knownTimeZone(options.timeZone ?? timeZone),
+    }).format(value),
   list: (items) => new Intl.ListFormat(language).format(items),
 });
