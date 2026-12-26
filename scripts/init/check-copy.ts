@@ -6,7 +6,22 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const TEMPLATE = join(import.meta.dirname, "../..");
-const { db } = parseArgs({ options: { db: { type: "string", default: "postgres" } } }).values;
+
+const { db, only, shard } = parseArgs({
+  options: {
+    db: { type: "string", default: "postgres" },
+    only: { type: "string", default: "all" },
+    shard: { type: "string" },
+  },
+}).values;
+
+if (only !== "all" && only !== "check" && only !== "e2e") {
+  throw new Error(`Unknown --only value "${only}". Use all, check or e2e.`);
+}
+
+if (shard !== undefined && shard !== "" && !/^\d+\/\d+$/u.test(shard)) {
+  throw new Error(`Invalid --shard value "${shard}". Use index/total, such as 1/2.`);
+}
 
 // New for each run, so the cleanup reaches nothing else, and as long as the script allows.
 const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-x`;
@@ -17,6 +32,28 @@ const compose = `docker compose --project-name ${name}`;
 const run = (command: string, cwd = project): void => {
   console.log(`\n$ ${command}`);
   execSync(command, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+};
+
+const runChecks = (): void => {
+  if (shard === undefined || shard === "") {
+    run("pnpm exec vp run check");
+
+    return;
+  }
+
+  run("pnpm exec vp run -r types");
+
+  if (shard.startsWith("1/")) {
+    run("pnpm exec vp check");
+    run("pnpm exec vp run -r typecheck");
+    run("pnpm exec vp run -r effect");
+    run("pnpm exec vp run -r doctor");
+    run("pnpm exec knip");
+    run("node apps/app/scripts/messages.ts --check");
+    run("node apps/app/scripts/check-migrations.ts");
+  }
+
+  run(`cd apps/app && pnpm exec vp test run --shard=${shard}`);
 };
 
 try {
@@ -42,9 +79,15 @@ try {
     run(`${compose} up -d --wait`);
   }
 
-  run("pnpm exec vp run check");
-  // With CI set, Playwright starts its own server and never uses one that is already there.
-  run("cd apps/app && CI=true pnpm exec vp run e2e");
+  if (only !== "e2e") {
+    runChecks();
+  }
+
+  if (only !== "check") {
+    // With CI set, Playwright starts its own server and never uses one that is already there.
+    run("cd apps/app && CI=true pnpm exec vp run e2e");
+  }
+
   console.log(`\nA new project with ${db} passes.`);
 } finally {
   if (globSync("compose.yaml", { cwd: project }).length > 0) {
