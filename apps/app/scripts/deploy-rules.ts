@@ -1,3 +1,12 @@
+import {
+  isBlank,
+  isHostname,
+  mailAddressProblem,
+  SIGN_IN_NAMES,
+  settingsProblems,
+  signInProblems,
+} from "../src/server/app/settings-rules.ts";
+
 interface Binding {
   readonly type: string;
   readonly value?: string;
@@ -27,49 +36,57 @@ interface ProductionSettings {
 // Split, so that renaming the project does not change what this check looks for.
 export const PLACEHOLDERS = [["example", "com"].join("."), ["lug", "sail"].join("")];
 
-const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
+const ADDRESSES: ReadonlyArray<string> = ["AUTH_ISSUER", "AUTH_JWKS_URL"];
 
-const isHostname = (value: string): boolean =>
-  URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
+// The rules of the running app, and two that only the config can answer.
+const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, string]> => {
+  const { AUTH_CLIENT_SECRET: secret } = env;
 
-// The fake provider of the local modes lives on a .e2e host.
-const isPublicHttps = (value = ""): boolean =>
-  URL.canParse(value) &&
-  new URL(value).protocol === "https:" &&
-  !new URL(value).hostname.endsWith(".e2e");
+  const values = Object.fromEntries(
+    ["APP_ORIGIN", ...SIGN_IN_NAMES].map((name) => [
+      name,
+      env[name]?.type === "secret" ? "set later" : env[name]?.value,
+    ]),
+  );
 
-type Rule = (binding: Binding | undefined, env: Bindings) => string;
+  // The fake provider of the local modes lives on a .e2e host.
+  const fake = ADDRESSES.filter(
+    (name) =>
+      URL.canParse(env[name]?.value ?? "") &&
+      new URL(env[name]?.value ?? "").hostname.endsWith(".e2e"),
+  );
 
-const mustBeHttps: Rule = (binding) =>
-  isPublicHttps(binding?.value) ? "" : "must be a real https address";
+  return [
+    ...signInProblems(values),
+    ...fake.map((name) => [name, "must be a real https address"] as const),
+    ...(secret === undefined || secret.type === "secret"
+      ? []
+      : [["AUTH_CLIENT_SECRET", "must be a secret, with no value in Git"] as const]),
+  ];
+};
 
-// What is wrong with a value that is there. A blank or missing one is empty for every setting.
-const SIGN_IN_RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
-  ["AUTH_ISSUER", mustBeHttps],
-  ["AUTH_JWKS_URL", mustBeHttps],
-  ["AUTH_CLIENT_ID", () => ""],
-  ["AUTH_ID_TOKEN_ALG", () => ""],
-  [
-    "AUTH_AUDIENCE",
-    (binding, env) =>
-      binding?.value === env["AUTH_CLIENT_ID"]?.value ? "must differ from AUTH_CLIENT_ID" : "",
-  ],
-  [
-    "AUTH_CLIENT_SECRET",
-    (binding) => (binding?.type === "secret" ? "" : "must be a secret, with no value in Git"),
-  ],
-]);
+// The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
+const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
+  const origin = env["APP_ORIGIN"]?.value;
+
+  const wrong = settingsProblems(
+    { APP_ORIGIN: origin },
+    { signIn: false, botCheck: false, email: false },
+  );
+
+  const isOurs = domains.some((domain) => origin === `https://${domain}`);
+
+  return (
+    wrong.get("APP_ORIGIN") ??
+    (isOurs ? "" : "must be https:// and the domain, with nothing after it")
+  );
+};
 
 const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  const isOurs = domains.some((domain) => env["APP_ORIGIN"]?.value === `https://${domain}`);
-
   // All of the provider or none of it: a part that is left out would fail at the first sign-in.
-  const signIn = [...SIGN_IN_RULES.keys()].some((name) => name in env) ? [...SIGN_IN_RULES] : [];
+  const signIn = SIGN_IN_NAMES.some((name) => name in env) ? signInBindingProblems(env) : [];
 
-  return new Map([
-    ["APP_ORIGIN", isOurs ? "" : "must be https:// and the domain, with nothing after it"],
-    ...signIn.map(([name, rule]) => [name, rule(env[name], env)] as const),
-  ]);
+  return new Map([...signIn, ["APP_ORIGIN", originProblem(env, domains)]]);
 };
 
 const exportProblem = ({ destinations, persist }: Export = {}): string => {
@@ -170,13 +187,11 @@ export const missingValues = (
   );
 
 const addressProblems = (setting: string, address: string): ReadonlyArray<string> => {
-  const host = /^[^\s@,;:<>"]+@([^\s@,;:<>"]+)$/u.exec(address)?.[1] ?? "";
+  const wrong = mailAddressProblem(address);
 
-  return host.includes(".") && isHostname(host)
+  return wrong === undefined
     ? placeholderProblems({ [setting]: address })
-    : [
-        `${setting} in settings.ts must be one address and no name, such as hello@mail.harbor.example.`,
-      ];
+    : [`${setting} in settings.ts ${wrong}.`];
 };
 
 interface Addresses {
@@ -198,3 +213,24 @@ export const emailProblems = (
     : addressProblems("EMAIL.replyTo", email.replyTo)),
   ...(support === null ? [] : addressProblems("SUPPORT_EMAIL", support)),
 ];
+
+interface Feature {
+  readonly actions: ReadonlyArray<{
+    readonly name: string;
+    readonly allowed: string | ReadonlyArray<string>;
+    readonly costs?: boolean;
+  }>;
+}
+
+// Only a public action: the gate asks for the check against bots nowhere else.
+export const costProblems = (
+  features: ReadonlyArray<Feature>,
+  botCheck: boolean,
+): ReadonlyArray<string> =>
+  features.flatMap(({ actions }) =>
+    actions.flatMap(({ name, allowed, costs }) =>
+      allowed === "anyone" && costs === true && !botCheck
+        ? [`The public action ${name} costs money, and BOT_CHECK in settings.ts is off.`]
+        : [],
+    ),
+  );

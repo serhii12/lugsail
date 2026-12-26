@@ -138,7 +138,8 @@ describe("an idempotency key at the request deadline, with a store that takes ti
       expect((await retry()).status).toBe(409);
       expect(runs.rename).toBe(1);
 
-      await goTo(CLAIM_LAPSE_MS + 1_000);
+      // From now, not from the start: on a slow machine the claim is made later than that.
+      await vi.advanceTimersByTimeAsync(CLAIM_LAPSE_MS);
       expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
       expect(await (await retry()).json()).toEqual({ name: "New", run: 2 });
       expect(runs.rename).toBe(2);

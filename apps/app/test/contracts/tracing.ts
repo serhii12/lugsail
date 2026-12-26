@@ -7,7 +7,7 @@ import type { ServicesFactory } from "../../src/server/app/services.ts";
 import { testEnv } from "../support/server.ts";
 import { tracedApp } from "../support/traced-app.ts";
 
-const record = () => {
+export const recordSpans = () => {
   const spans: Tracer.NativeSpan[] = [];
 
   const tracer = Tracer.make({
@@ -27,7 +27,7 @@ const hasFailed = ({ status }: Tracer.NativeSpan): boolean =>
   "exit" in status && Exit.isFailure(status.exit);
 
 const start = (services: ServicesFactory) => {
-  const { spans, tracing } = record();
+  const { spans, tracing } = recordSpans();
 
   const app = tracedApp({
     services,

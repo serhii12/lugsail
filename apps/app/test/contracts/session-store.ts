@@ -11,6 +11,8 @@ const attempt = (state: string, expiresAt: number) => ({
   expiresAt,
 });
 
+const NEW_BROWSER = { sessionHash: null, idHashes: [] };
+
 const runWith =
   (services: () => Layer.Layer<SessionStore>) =>
   <A, E>(program: Effect.Effect<A, E, SessionStore>): Promise<A> =>
@@ -87,21 +89,42 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       expect(Option.getOrNull(kept)).toEqual(attempt("twice", 60_000));
     });
 
-    it("removes only the session that a new one replaces", async () => {
+    it("removes only the other sessions of the browser that signs in or out", async () => {
       const left = await withSessions(
         Effect.gen(function* () {
           const store = yield* SessionStore;
           const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
 
-          yield* store.insert({ idHash: "old", ...times }, null);
-          yield* store.insert({ idHash: "phone", ...times }, null);
-          yield* store.insert({ idHash: "new", ...times }, "old");
+          const kept = Effect.map(
+            Effect.all(["from-before", "lost", "phone", "new"].map(store.find)),
+            (found) => found.map(Option.isSome),
+          );
 
-          return yield* Effect.all(["old", "phone", "new"].map(store.find));
+          const laptop = { sessionHash: "from-before", idHashes: ["laptop", "laptop-2"] };
+
+          yield* store.insert({ idHash: "from-before", ...times }, NEW_BROWSER);
+          yield* store.insert(
+            { idHash: "lost", ...times },
+            { sessionHash: null, idHashes: ["laptop-2"] },
+          );
+          yield* store.insert(
+            { idHash: "phone", ...times },
+            { sessionHash: null, idHashes: ["phone"] },
+          );
+          yield* store.insert({ idHash: "new", ...times }, laptop);
+
+          const signedIn = yield* kept;
+
+          yield* store.removeAll({ sessionHash: null, idHashes: ["laptop"] });
+
+          return { signedIn, signedOut: yield* kept };
         }),
       );
 
-      expect(left.map(Option.isSome)).toEqual([false, true, true]);
+      expect(left).toEqual({
+        signedIn: [false, false, true, true],
+        signedOut: [false, false, true, false],
+      });
     });
 
     it("stores, touches and removes a session", async () => {
@@ -116,12 +139,12 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
             lastSeenAt: 1,
           };
 
-          yield* store.insert(session, null);
+          yield* store.insert(session, NEW_BROWSER);
           yield* store.touch("hash-1", 5);
 
           const touched = yield* store.find("hash-1");
 
-          yield* store.remove("hash-1");
+          yield* store.removeAll({ sessionHash: "hash-1", idHashes: [] });
 
           return { touched, removed: yield* store.find("hash-1") };
         }),
@@ -142,22 +165,70 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
           const store = yield* SessionStore;
           const userId = UserId.make("ana");
 
-          yield* store.insert({ idHash: "idle", userId, createdAt: 50, lastSeenAt: 100 }, null);
-          yield* store.insert({ idHash: "old", userId, createdAt: 10, lastSeenAt: 200 }, null);
-          yield* store.insert({ idHash: "used", userId, createdAt: 11, lastSeenAt: 101 }, null);
-          yield* store.saveAttempt(attempt("left", 100), 0);
-          yield* store.saveAttempt(attempt("open", 101), 0);
+          yield* store.insert(
+            { idHash: "purge-idle", userId, createdAt: 50, lastSeenAt: 100 },
+            NEW_BROWSER,
+          );
+          yield* store.insert(
+            { idHash: "purge-old", userId, createdAt: 10, lastSeenAt: 200 },
+            NEW_BROWSER,
+          );
+          yield* store.insert(
+            { idHash: "purge-used", userId, createdAt: 11, lastSeenAt: 101 },
+            NEW_BROWSER,
+          );
+          yield* store.saveAttempt(attempt("purge-left", 100), 0);
+          yield* store.saveAttempt(attempt("purge-open", 101), 0);
 
           yield* store.purgeSessions(100, 10);
           yield* store.purgeAttempts(101);
 
-          const sessions = yield* Effect.all(["idle", "old", "used"].map(store.find));
-          const attempts = yield* Effect.all(["left", "open"].map(store.takeAttempt));
+          const sessions = yield* Effect.all(
+            ["purge-idle", "purge-old", "purge-used"].map(store.find),
+          );
+
+          const attempts = yield* Effect.all(["purge-left", "purge-open"].map(store.takeAttempt));
 
           return [...sessions.map(Option.isSome), ...attempts.map(Option.isSome)];
         }),
       );
 
       expect(left).toEqual([false, false, true, false, true]);
+    });
+
+    it("keeps the later of two uses, in any order", async () => {
+      const seen = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
+
+          yield* store.insert({ idHash: "busy", ...times }, NEW_BROWSER);
+          yield* store.touch("busy", 602_000);
+          yield* store.touch("busy", 601_000);
+
+          return yield* store.find("busy");
+        }),
+      );
+
+      expect(Option.getOrNull(seen)?.lastSeenAt).toBe(602_000);
+    });
+
+    it("cleans up a session only when nobody used it since", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 5 };
+
+          yield* store.insert({ idHash: "idle", ...times }, NEW_BROWSER);
+          yield* store.insert({ idHash: "used", ...times }, NEW_BROWSER);
+          yield* store.touch("used", 6);
+          yield* store.removeUnused("idle", 5);
+          yield* store.removeUnused("used", 5);
+
+          return yield* Effect.all(["idle", "used"].map(store.find));
+        }),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, true]);
     });
   });

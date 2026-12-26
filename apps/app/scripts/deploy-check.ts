@@ -1,29 +1,27 @@
-import { globSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
-import { EMAIL, SUPPORT_EMAIL } from "../settings.ts";
+import { BOT_CHECK, EMAIL, SUPPORT_EMAIL } from "../settings.ts";
 import { declaredEmails } from "../src/server/business/email/email.ts";
 import { checkHostname } from "./deploy-hostname.ts";
-import { emailProblems, missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
+import {
+  costProblems,
+  emailProblems,
+  missingValues,
+  secretNames,
+  settingProblems,
+} from "./deploy-rules.ts";
+import { BUSINESS, readFeatures } from "./system-map.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
-const business = join(import.meta.dirname, "../src/server/business");
-
-// Each feature declares its mails when it loads.
-await Promise.all(
-  globSync("*/*.ts", { cwd: business }).map(
-    (path) => import(pathToFileURL(join(business, path)).href),
-  ),
-);
+// Reading them also declares their mails.
+const features = await readFeatures(BUSINESS);
 
 const problems = [
   ...settingProblems(worker),
   ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
+  ...costProblems(features, BOT_CHECK),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

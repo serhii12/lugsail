@@ -2,7 +2,7 @@ import { Layer } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
 import { liveServices } from "../../database/d1/composition.ts";
-import { applyMigrations } from "../../database/d1/migrations.ts";
+import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { onceActions } from "../contracts/once-actions.ts";
 import { type FindKey, onceContract } from "../contracts/once.ts";
 import { ordersContract } from "../contracts/orders.ts";
@@ -13,7 +13,10 @@ let database: Awaited<ReturnType<typeof createD1>>;
 
 beforeAll(async () => {
   database = await createD1();
-  await applyMigrations(database.db, { "9999_orders.sql": ORDERS_TABLE });
+  await applyMigrations(database.db, [
+    ...migrationFiles(),
+    { name: "9999_orders.sql", sql: ORDERS_TABLE },
+  ]);
 }, 30_000);
 
 afterAll(async () => {

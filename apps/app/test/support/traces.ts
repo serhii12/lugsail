@@ -41,6 +41,8 @@ const bundle = async (composition: string) => {
     configFile: false,
     root: APP_DIR,
     logLevel: "error",
+    // The tracing tests read spans and no answer of the readiness check, so any name does.
+    define: { NEWEST_MIGRATION: JSON.stringify("0001_init.sql") },
     plugins: [
       {
         name: "traced-entry",

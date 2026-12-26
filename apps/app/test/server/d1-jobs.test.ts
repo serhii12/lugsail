@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { applyMigrations } from "../../database/d1/migrations.ts";
+import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import type { JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import { jobStoreContract } from "../contracts/job-store.ts";
@@ -13,7 +13,10 @@ let database: Awaited<ReturnType<typeof createD1>>;
 
 beforeAll(async () => {
   database = await createD1();
-  await applyMigrations(database.db, { "9001_reports.sql": REPORTS_TABLES });
+  await applyMigrations(database.db, [
+    ...migrationFiles(),
+    { name: "9001_reports.sql", sql: REPORTS_TABLES },
+  ]);
 }, 30_000);
 
 afterAll(async () => {

@@ -68,7 +68,7 @@ To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/pack
 
 The setup script removes the database that you do not keep.
 
-In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
+In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the database does not have the newest migration, when a setting is empty, or when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
 
 ## Languages
 

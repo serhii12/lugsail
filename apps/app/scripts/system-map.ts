@@ -49,6 +49,8 @@ interface Feature {
   readonly emails?: ReadonlyArray<ListedEmail>;
 }
 
+export const BUSINESS = join(import.meta.dirname, "../src/server/business");
+
 const code = (value: string): string => `\`${value}\``;
 
 const KEY_REFUSALS = [
@@ -185,7 +187,7 @@ const readFile = async (business: string, path: string) => {
   };
 };
 
-const readFeatures = async (business: string): Promise<ReadonlyArray<Feature>> => {
+export const readFeatures = async (business: string): Promise<ReadonlyArray<Feature>> => {
   const paths = globSync("**/*.ts", { cwd: business }).toSorted();
   const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
@@ -214,10 +216,7 @@ const main = async (): Promise<void> => {
   const { values } = parseArgs({
     options: {
       check: { type: "boolean", default: false },
-      business: {
-        type: "string",
-        default: join(import.meta.dirname, "../src/server/business"),
-      },
+      business: { type: "string", default: BUSINESS },
       page: { type: "string", default: join(import.meta.dirname, "../../../docs/system.md") },
     },
   });

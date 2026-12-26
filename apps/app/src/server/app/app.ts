@@ -28,16 +28,16 @@ export type { AppDependencies };
 const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = ({ signIn }: AppDependencies) =>
+const createApi = (dependencies: AppDependencies) =>
   new Hono<AppEnv>()
-    .route("/health", healthRoutes)
+    .route("/health", healthRoutes(dependencies))
     .route("/events", eventRoutes)
     .route("/public", publicArea().route("/jobs", jobRoutes))
     .route(
       "/v1",
-      signedInArea(signIn)
+      signedInArea(dependencies.signIn)
         .route("/me", meRoutes)
-        .route("/tenants", signIn === null ? noTenants : tenantRoutes),
+        .route("/tenants", dependencies.signIn === null ? noTenants : tenantRoutes),
     );
 
 // Responses that come from middleware, notFound and onError. Hono cannot infer these

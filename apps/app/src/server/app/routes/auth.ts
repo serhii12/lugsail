@@ -7,17 +7,20 @@
 // /auth/logout    -> same-origin POST only, ends the session
 import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { deleteCookie, setCookie } from "hono/cookie";
 
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import { TenantStore } from "../../business/tenants/tenants.ts";
 import {
+  bindLogin,
+  browserOf,
   cookieOptions,
   isPageOf,
   isSameOriginRequest,
-  LOGIN_COOKIE,
+  rememberBrowser,
   safeReturnTo,
   SESSION_COOKIE,
+  takeLogin,
 } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import type { IdentityProvider } from "../oidc.ts";
@@ -45,11 +48,12 @@ const signOut = async (c: Context<AppEnv>) => {
     return problems.forbidden(c);
   }
 
-  const token = getCookie(c, SESSION_COOKIE, "host");
+  const browser = browserOf(c);
+  const { sessionToken } = browser;
 
-  if (token !== undefined) {
+  if (sessionToken !== undefined) {
     const { "page-user": pageUser } = await c.req.parseBody();
-    const principal = await withAuth(c, (auth) => auth.resolveSession(token));
+    const principal = await withAuth(c, (auth) => auth.resolveSession(sessionToken));
 
     if (
       Option.isSome(principal) &&
@@ -57,13 +61,13 @@ const signOut = async (c: Context<AppEnv>) => {
     ) {
       return c.redirect(SIGN_IN_PATH, 303);
     }
-
-    await withAuth(c, (auth) => auth.endSession(token));
   }
 
+  await withAuth(c, (auth) => auth.endSessions(browser));
+
   deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
-  // Also drops cached API data in this browser.
-  c.header("Clear-Site-Data", '"cookies", "storage"');
+  // Not "cookies": that would end a sign-in that is open in another tab.
+  c.header("Clear-Site-Data", '"storage"');
 
   return c.redirect(SIGN_IN_PATH, 303);
 };
@@ -71,15 +75,22 @@ const signOut = async (c: Context<AppEnv>) => {
 export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
   new Hono<AppEnv>()
     .get("/login", async (c) => {
+      // A picture or a frame on another site could push out the sign-ins that are open here. Old
+      // browsers do not send this header.
+      if ((c.req.header("sec-fetch-dest") ?? "document") !== "document") {
+        c.var.event.set("auth_error", "not_a_page");
+
+        return problems.forbidden(c);
+      }
+
       const attempt = await withAuth(c, (auth) =>
         auth.beginLogin(safeReturnTo(c.req.query("returnTo"))),
       );
 
       const url = await identityProvider(c.env).authorizationUrl(attempt);
 
-      // Binds the login to this browser. Without it, an attacker could finish a login of
-      // their own in the victim's browser (login CSRF).
-      setCookie(c, LOGIN_COOKIE, attempt.state, cookieOptions(seconds(SESSION_POLICY.attemptTtl)));
+      rememberBrowser(c);
+      bindLogin(c, attempt.state, Date.now(), seconds(SESSION_POLICY.attemptTtl));
       c.var.event.set("auth_step", "login");
 
       return c.redirect(url.href, 302);
@@ -87,12 +98,12 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
 
     .get("/callback", async (c) => {
       const state = c.req.query("state");
-      const boundState = getCookie(c, LOGIN_COOKIE, "host");
+      const browser = browserOf(c);
 
-      deleteCookie(c, LOGIN_COOKIE, cookieOptions(0));
       c.var.event.set("auth_step", "callback");
 
-      if (state === undefined || boundState !== state) {
+      // Without an ID, sign-out could miss the new session.
+      if (state === undefined || !takeLogin(c, state) || browser.ids.length === 0) {
         return signInFailed(c, "state");
       }
 
@@ -125,9 +136,7 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
         TenantStore.use((store) => store.openPersonal(userId)),
       );
 
-      const token = await withAuth(c, (auth) =>
-        auth.startSession(outcome.principal, getCookie(c, SESSION_COOKIE, "host")),
-      );
+      const token = await withAuth(c, (auth) => auth.startSession(outcome.principal, browser));
 
       setCookie(c, SESSION_COOKIE, token, cookieOptions(seconds(SESSION_POLICY.absoluteTimeout)));
       c.var.event.set("user_id", userId);

@@ -2,6 +2,7 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import {
+  type BrowserHashes,
   LoginAttempt,
   SessionRecord,
   SessionStore,
@@ -62,20 +63,34 @@ const loginAttempts = (
     ).pipe(Effect.asVoid, Effect.withSpan("d1.login_attempts.purge")),
 });
 
+const removeAll = (db: D1Database, { sessionHash, idHashes }: BrowserHashes) =>
+  db
+    .prepare(
+      `DELETE FROM sessions
+       WHERE id_hash = ?1 OR browser_hash IN (SELECT value FROM json_each(?2))`,
+    )
+    .bind(sessionHash, JSON.stringify(idHashes));
+
 // Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
-): Pick<SessionStoreContract, "insert" | "find" | "touch" | "remove" | "purgeSessions"> => ({
-  insert: (session, replacesIdHash) =>
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "removeAll"> => ({
+  insert: (session, browser) =>
     Effect.promise(() =>
       db.batch([
-        db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(replacesIdHash),
+        removeAll(db, browser),
         db
           .prepare(
-            `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
-             VALUES (?1, ?2, ?3, ?4)`,
+            `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, browser_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5)`,
           )
-          .bind(session.idHash, session.userId, session.createdAt, session.lastSeenAt),
+          .bind(
+            session.idHash,
+            session.userId,
+            session.createdAt,
+            session.lastSeenAt,
+            browser.idHashes[0] ?? null,
+          ),
       ]),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.insert")),
 
@@ -93,15 +108,28 @@ const sessions = (
   touch: (idHash, lastSeenAt) =>
     Effect.promise(() =>
       db
-        .prepare("UPDATE sessions SET last_seen_at = ?2 WHERE id_hash = ?1")
+        .prepare("UPDATE sessions SET last_seen_at = ?2 WHERE id_hash = ?1 AND last_seen_at < ?2")
         .bind(idHash, lastSeenAt)
         .run(),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.touch")),
 
-  remove: (idHash) =>
+  removeAll: (browser) =>
+    Effect.promise(() => removeAll(db, browser).run()).pipe(
+      Effect.asVoid,
+      Effect.withSpan("d1.sessions.remove_all"),
+    ),
+});
+
+const endedSessions = (
+  db: D1Database,
+): Pick<SessionStoreContract, "removeUnused" | "purgeSessions"> => ({
+  removeUnused: (idHash, lastSeenAt) =>
     Effect.promise(() =>
-      db.prepare("DELETE FROM sessions WHERE id_hash = ?1").bind(idHash).run(),
-    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove")),
+      db
+        .prepare("DELETE FROM sessions WHERE id_hash = ?1 AND last_seen_at <= ?2")
+        .bind(idHash, lastSeenAt)
+        .run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove_unused")),
 
   purgeSessions: (usedUntil, madeUntil) =>
     Effect.promise(() =>
@@ -113,4 +141,4 @@ const sessions = (
 });
 
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
-  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db) });
+  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db), ...endedSessions(db) });

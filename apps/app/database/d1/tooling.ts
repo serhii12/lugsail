@@ -40,6 +40,9 @@ export const tooling: DatabaseTooling = {
       throw new Error(problem);
     }
 
+    // Throws on a file that `cf` would leave out in silence.
+    migrationFiles();
+
     const { status } = spawnSync(
       "cf",
       ["d1", "migrations", "apply", productionId, "--mode", "production", "--dir", MIGRATIONS_DIR],

@@ -7,6 +7,8 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
+import { newestMigration } from "#database/migrations";
+
 import { localStatePath } from "./database/adapter.ts";
 import { cronPlugin } from "./scripts/cron-plugin.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
@@ -32,6 +34,45 @@ const clientPlugins = (mode: string): PluginOption[] => [
 const SERVER_TESTS = "test/{server,lint}/**/*.test.ts";
 const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 
+// A change to any of these can affect every test. With --changed, they rerun everything.
+// File globs, in the form the Vitest docs use. A trailing /** would match only paths
+// inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
+const EVERY_TEST_TRIGGERS = [
+  "**/package.json",
+  "**/pnpm-lock.yaml",
+  "**/pnpm-workspace.yaml",
+  "**/vitest.config.*",
+  "**/vite.config.*",
+  "**/cloudflare.config.ts",
+  "**/tsconfig*.json",
+  "**/tsr.config.json",
+  "**/knip.json",
+  "**/mise.toml",
+  "**/.node-version",
+  "**/.github/workflows/**",
+  // only: postgres
+  "**/compose.yaml",
+  "**/local-roles.sql",
+  // end
+  "**/adapter.json",
+  "**/migrations/**",
+  // Tests reach these through a child process, which the import graph does not show.
+  "**/database/**",
+  "**/messages/**",
+  "**/docs/**",
+  "**/README.md",
+  "**/AGENTS.md",
+  "**/scripts/**",
+  "**/tools/**",
+  "**/src/client/styles/tokens.stylex.ts",
+  "**/src/server/business/*/*.ts",
+  "**/src/server/e2e/**",
+  "**/src/server/foundation/cloudflare-tracing.ts",
+  "**/test/support/traced-worker.ts",
+  "**/public/**",
+  "**/index.html",
+];
+
 export default defineConfig(({ command, mode }) => {
   if (command === "build" && mode === "dev") {
     throw new Error("The dev mode signs anyone in, so it is never built. Use production or e2e.");
@@ -49,49 +90,13 @@ export default defineConfig(({ command, mode }) => {
         ? []
         : [cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } })]),
     ],
+    define: { NEWEST_MIGRATION: JSON.stringify(newestMigration()) },
     build: {
       // The bundle budget script reads this manifest.
       manifest: true,
     },
     test: {
-      // A change to any of these can affect every test. With --changed, they rerun everything.
-      // File globs, in the form the Vitest docs use. A trailing /** would match only paths
-      // inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
-      forceRerunTriggers: [
-        "**/package.json",
-        "**/pnpm-lock.yaml",
-        "**/pnpm-workspace.yaml",
-        "**/vitest.config.*",
-        "**/vite.config.*",
-        "**/cloudflare.config.ts",
-        "**/tsconfig*.json",
-        "**/tsr.config.json",
-        "**/knip.json",
-        "**/mise.toml",
-        "**/.node-version",
-        "**/.github/workflows/**",
-        // only: postgres
-        "**/compose.yaml",
-        "**/local-roles.sql",
-        // end
-        "**/adapter.json",
-        "**/migrations/**",
-        // Tests reach these through a child process, which the import graph does not show.
-        "**/database/**",
-        "**/messages/**",
-        "**/docs/**",
-        "**/README.md",
-        "**/AGENTS.md",
-        "**/scripts/**",
-        "**/tools/**",
-        "**/src/client/styles/tokens.stylex.ts",
-        "**/src/server/business/*/*.ts",
-        "**/src/server/e2e/**",
-        "**/src/server/foundation/cloudflare-tracing.ts",
-        "**/test/support/traced-worker.ts",
-        "**/public/**",
-        "**/index.html",
-      ],
+      forceRerunTriggers: EVERY_TEST_TRIGGERS,
       projects: [
         { extends: true, test: { name: "server", include: [SERVER_TESTS], environment: "node" } },
         {

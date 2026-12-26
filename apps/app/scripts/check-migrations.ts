@@ -1,26 +1,38 @@
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { listMigrations, MIGRATIONS } from "../database/migration-files.ts";
 import { transactionProblems } from "../database/transaction-rules.ts";
-import { destructiveStatements } from "./migration-rules.ts";
+import { compareWithBase } from "./migration-history.ts";
+import { migrationProblems } from "./migration-rules.ts";
 
-const files = globSync(join(import.meta.dirname, "../migrations/**/*.sql"));
+const problemsIn = (path: string): ReadonlyArray<string> => {
+  const sql = readFileSync(join(MIGRATIONS, path), "utf8");
 
-const problems = files.flatMap((file) => {
-  const sql = readFileSync(file, "utf8");
+  return [...transactionProblems(sql), ...migrationProblems(sql)].map(
+    (problem) => `${path}: ${problem}`,
+  );
+};
 
-  return [
-    ...transactionProblems(sql),
-    ...destructiveStatements(sql).map(
-      (statement) =>
-        `${statement}: migrations only add. Drop or rename in a later release, after no code uses the old name, and put \`-- allow: <reason>\` above the statement.`,
-    ),
-  ].map((problem) => `${file}: ${problem}`);
-});
+const { paths, problems: misplaced } = listMigrations(MIGRATIONS);
 
-if (files.length === 0 || problems.length > 0) {
-  console.error(files.length === 0 ? "No migrations found." : problems.join("\n"));
+// A misplaced entry can be a folder or a broken link, so nothing reads the files before that is right.
+const { base, problems } =
+  misplaced.length > 0
+    ? { base: null, problems: misplaced }
+    : compareWithBase(MIGRATIONS, paths, process.env);
+
+const all = misplaced.length > 0 ? misplaced : [...paths.flatMap(problemsIn), ...problems];
+
+if (paths.length === 0 || all.length > 0) {
+  console.error(all.length === 0 ? "No migrations found." : all.join("\n"));
   process.exitCode = 1;
 } else {
-  console.log(`${files.length} migration files only add, in one transaction.`);
+  console.log(
+    `${paths.length} migration files are safe for the running release, in one transaction. ${
+      base === null
+        ? "Git has no base branch to compare them with."
+        : `The ones of ${base.slice(0, 12)} are unchanged, and new ones come last.`
+    }`,
+  );
 }

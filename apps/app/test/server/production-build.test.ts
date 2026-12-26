@@ -1,11 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  globSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { SIGN_IN } from "../../settings.ts";
+import { activeDatabase } from "../support/adapter.ts";
 
 // Real builds: about 3 seconds here, and many times that on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -30,6 +39,7 @@ const FILES = [
   "database",
   "hosting",
   "messages",
+  "migrations",
   "scripts",
   "e2e/content",
   "app-shell.html",
@@ -40,6 +50,11 @@ const FILES = [
   "cloudflare.config.ts",
   "settings.ts",
 ];
+
+// Read here, so that a mistake in how the app finds it cannot hide itself.
+const NEWEST = readdirSync(join(APP_DIR, "migrations", activeDatabase))
+  .toSorted((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
+  .at(-1);
 
 let copy: string;
 
@@ -143,6 +158,7 @@ describe("a production build", () => {
     expect({ status, output }).toMatchObject({ status: 0 });
     expect([...MARKERS, "planted-secret"].filter(found)).toEqual([]);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
+    expect(found(NEWEST ?? "no migration")).toBe(true);
     expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
   });
 });

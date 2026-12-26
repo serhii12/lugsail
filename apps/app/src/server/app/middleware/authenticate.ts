@@ -144,7 +144,13 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
       return problems.unauthenticated(c);
     }
 
-    if (!isSafeMethod(c) && !isPageOf(principal.value.userId, c.req.header("x-page-user"))) {
+    const pageUser = c.req.header("x-page-user");
+
+    // A read may leave it out: a page asks who is signed in before it knows.
+    if (
+      !(isSafeMethod(c) && pageUser === undefined) &&
+      !isPageOf(principal.value.userId, pageUser)
+    ) {
       return refuse(c, "session-changed");
     }
 
