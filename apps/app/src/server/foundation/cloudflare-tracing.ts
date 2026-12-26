@@ -4,12 +4,24 @@ import { Exit, Option, Predicate, Tracer } from "effect";
 import { attempt, doInside } from "./guard.ts";
 import type { HostTracing } from "./tracing.ts";
 
-type Platform = Pick<Tracing, "startSpan" | "withActiveSpan" | "getActiveSpan">;
+interface PlatformSpan {
+  readonly setAttribute: (key: string, value: string | number | boolean) => void;
+  readonly setStatus: (status: TracingSpanStatus) => void;
+  readonly end: () => void;
+  readonly spanContext: () => Pick<TracingSpanContext, "traceId">;
+}
+
+// The part of Cloudflare's tracing, an open beta, that this adapter depends on.
+interface Platform {
+  startSpan(name: string): PlatformSpan;
+  getActiveSpan(): PlatformSpan | undefined;
+  withActiveSpan<A>(span: PlatformSpan, work: () => A): A;
+}
 
 class CloudflareSpan extends Tracer.NativeSpan {
-  readonly platform: Span;
+  readonly platform: PlatformSpan;
 
-  constructor(options: ConstructorParameters<typeof Tracer.NativeSpan>[0], span: Span) {
+  constructor(options: ConstructorParameters<typeof Tracer.NativeSpan>[0], span: PlatformSpan) {
     super(options);
     this.platform = span;
   }
@@ -43,10 +55,10 @@ class CloudflareSpan extends Tracer.NativeSpan {
   }
 }
 
-const platformOf = (span: Tracer.AnySpan | undefined): Span | undefined =>
+const platformOf = (span: Tracer.AnySpan | undefined): PlatformSpan | undefined =>
   span instanceof CloudflareSpan ? span.platform : undefined;
 
-const under = <A>(platform: Platform, span: Span, work: () => A): A =>
+const under = <A>(platform: Platform, span: PlatformSpan, work: () => A): A =>
   doInside((run) => platform.withActiveSpan(span, run), work);
 
 export const cloudflareTracing = (platform: Platform): HostTracing => ({

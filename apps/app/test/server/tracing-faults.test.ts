@@ -191,44 +191,21 @@ describe("a host that works", () => {
   });
 });
 
-class PlatformSpan implements Span {
-  readonly calls: string[] = [];
-  readonly isTraced = true;
-
-  spanContext = () => ({ traceId: "trace", spanId: "span", traceFlags: 1 });
-  recordException = () => undefined;
-  setAttributes = () => this;
-  updateName = () => this;
-  addLink = () => this;
-  addLinks = () => this;
-
-  setAttribute(key: string): this {
-    this.calls.push(key);
-
-    return this;
-  }
-
-  setStatus({ code }: TracingSpanStatus): this {
-    this.calls.push(code);
-
-    return this;
-  }
-
-  end(): void {
-    this.calls.push("end");
-  }
-}
-
 type Platform = Parameters<typeof cloudflareTracing>[0];
 
 const platformWith = (withActiveSpan: Platform["withActiveSpan"]) => {
-  const span = new PlatformSpan();
+  const calls: string[] = [];
 
-  return {
-    span,
-    tracer: cloudflareTracing({ startSpan: () => span, getActiveSpan: () => span, withActiveSpan })
-      .tracer,
+  const span = {
+    setAttribute: (key: string) => void calls.push(key),
+    setStatus: ({ code }: TracingSpanStatus) => void calls.push(code),
+    end: () => void calls.push("end"),
+    spanContext: () => ({ traceId: "of-the-platform" }),
   };
+
+  const platform = { startSpan: () => span, getActiveSpan: () => span, withActiveSpan };
+
+  return { calls, tracer: cloudflareTracing(platform).tracer };
 };
 
 const refuse = (): never => {
@@ -239,8 +216,8 @@ const PLATFORMS: ReadonlyArray<readonly [string, Platform["withActiveSpan"]]> = 
   ["throws before the work", refuse],
   [
     "throws after the work",
-    (_span, work, ...args) => {
-      work(...args);
+    (_span, work) => {
+      work();
 
       return refuse();
     },
@@ -249,8 +226,8 @@ const PLATFORMS: ReadonlyArray<readonly [string, Platform["withActiveSpan"]]> = 
   ["drops the work", () => JSON.parse("null")],
   [
     "does the work late",
-    (_span, work, ...args) => {
-      queueMicrotask(() => void work(...args));
+    (_span, work) => {
+      queueMicrotask(() => void work());
 
       return JSON.parse("null");
     },
@@ -279,7 +256,7 @@ describe("Cloudflare's tracing", () => {
   });
 
   it("leaves a span alone after its end", async () => {
-    const { span: platform, tracer } = platformWith((_span, work, ...args) => work(...args));
+    const { calls, tracer } = platformWith((_span, work) => work());
 
     const span = await Effect.runPromise(
       Effect.makeSpan("work").pipe(Effect.provideService(Tracer.Tracer, tracer)),
@@ -290,6 +267,6 @@ describe("Cloudflare's tracing", () => {
     span.attribute("after", 1);
     span.end(2n, Exit.die("late"));
 
-    expect(platform.calls).toEqual(["before", "end"]);
+    expect(calls).toEqual(["before", "end"]);
   });
 });
