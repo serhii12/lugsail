@@ -33,6 +33,12 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 | `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.        | owner                | yes            | `not-found`, `forbidden`, `last-owner`, `personal-workspace`                                                               | `member.removed` |
 | `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | `not-found`, `forbidden`                                                                                                   | `member.left`    |
 
+## Orders
+
+| Action       | What it does                   | Who may    | Needs a person | Can refuse with | Records |
+| ------------ | ------------------------------ | ---------- | -------------- | --------------- | ------- |
+| `read_order` | Show whether an order is paid. | **anyone** | no             | `not-found`     | nothing |
+
 ## Tenants
 
 | Action          | What it does                                                                      | Who may              | Needs a person | Can refuse with                                                                | Records          |

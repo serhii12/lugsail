@@ -98,6 +98,24 @@ const signIn = (c: Context<AppEnv>, { userId }: Principal, signedInWith: SignIn)
   c.var.event.set("user_id", userId);
 };
 
+// For a public action, where a good token only spares the caller the check against bots.
+export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
+  middleware(async (c, next) => {
+    const header = c.req.header("authorization");
+
+    if (header !== undefined) {
+      const result = await fromBearer(signInEnv(c.env), header, resolveKey);
+
+      if (result.ok) {
+        signIn(c, result.principal, "token");
+      } else {
+        c.var.event.set("auth_error", result.reason);
+      }
+    }
+
+    return next();
+  });
+
 export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
     const env = signInEnv(c.env);

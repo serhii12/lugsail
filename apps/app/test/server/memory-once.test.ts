@@ -2,8 +2,8 @@ import { Layer } from "effect";
 
 import { onceActions } from "../contracts/once-actions.ts";
 import { onceContract } from "../contracts/once.ts";
-import { ordersContract } from "../contracts/orders.ts";
-import { memoryOrderStore } from "../support/orders.ts";
+import { postersContract } from "../contracts/posters.ts";
+import { memoryPosterStore } from "../support/posters.ts";
 import { memoryServices } from "../support/server.ts";
 
 const live = memoryServices();
@@ -12,6 +12,6 @@ onceActions.forEach((action) => {
   onceContract(action, live, null);
 });
 
-const orders = memoryOrderStore();
+const posters = memoryPosterStore();
 
-ordersContract(() => Layer.merge(live(), orders), null);
+postersContract(() => Layer.merge(live(), posters), null);

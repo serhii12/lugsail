@@ -21,7 +21,7 @@ describe("an ID in the path", () => {
         ? serve(ready.readResult, { path: { id: "id" }, respond })
         : serveJson(ready.readResult, { path: { id: "id" }, respond });
 
-    expect(() => publicArea().post("/things/:id", handler())).toThrow(
+    expect(() => publicArea(null).post("/things/:id", handler())).toThrow(
       'read_result: anyone may call it, and the PublicId "id" is all that it takes. The traces keep a path, so take it from the query string: query: { id: String }.',
     );
   });
