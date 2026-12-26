@@ -15,6 +15,30 @@ const GENERATED = [
   "tools/oxlint/anti-slop/**",
 ];
 
+const BASE_UI_IMPORT = {
+  group: ["@base-ui/*", "@base-ui/*/**"],
+  message: "Only client/ui/ wraps Base UI. Fix: import the part from client/ui/.",
+};
+
+// The browser bundle may take types from the server, never server code.
+const CLIENT_IMPORTS = {
+  paths: [
+    { name: "effect", message: "Effect stays on the server. Fix: import the type only." },
+    { name: "jose", message: "Tokens never reach the browser." },
+  ],
+  patterns: [
+    {
+      group: ["**/server/**"],
+      allowTypeImports: true,
+      message: "The client may import server types only. Fix: use `import type`.",
+    },
+    {
+      group: ["@cloudflare/*", "cloudflare:*"],
+      message: "Workers APIs do not run in the browser.",
+    },
+  ],
+};
+
 const BROWSER_GLOBAL = "Browser global. The server runs in a Worker.";
 
 export default defineConfig({
@@ -54,6 +78,7 @@ export default defineConfig({
       "eslint/no-console": "error",
 
       "layers/imports": "error",
+      "eslint/no-restricted-imports": ["error", { patterns: [BASE_UI_IMPORT] }],
 
       "oxc/no-accumulating-spread": "error",
       "anti-slop/no-array-filter-map": "error",
@@ -101,33 +126,17 @@ export default defineConfig({
         },
       },
       {
-        // The browser bundle may take types from the server, never server code.
         files: ["**/src/client/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
-            {
-              paths: [
-                {
-                  name: "effect",
-                  message: "Effect stays on the server. Fix: import the type only.",
-                },
-                { name: "jose", message: "Tokens never reach the browser." },
-              ],
-              patterns: [
-                {
-                  group: ["**/server/**"],
-                  allowTypeImports: true,
-                  message: "The client may import server types only. Fix: use `import type`.",
-                },
-                {
-                  group: ["@cloudflare/*", "cloudflare:*"],
-                  message: "Workers APIs do not run in the browser.",
-                },
-              ],
-            },
+            { ...CLIENT_IMPORTS, patterns: [...CLIENT_IMPORTS.patterns, BASE_UI_IMPORT] },
           ],
         },
+      },
+      {
+        files: ["**/src/client/ui/**"],
+        rules: { "eslint/no-restricted-imports": ["error", CLIENT_IMPORTS] },
       },
       {
         // Test suites, helpers and fakes (an in-process IdP) are long by nature.

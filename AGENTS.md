@@ -38,6 +38,8 @@ These rules apply to every change in this repository. Read them before you write
 5. Write styles with StyleX and the tokens in `styles/tokens.stylex.ts`. Do not add inline styles or new CSS files.
 6. Export only components from `.tsx` files.
 7. Do not write `useMemo` or `useCallback` for speed. The React Compiler does this.
+8. Add a component in `client/ui/`: Base UI (`@base-ui/react`) for behavior, StyleX through `className` for looks. `Button` is the example. Pages import from `client/ui/`, never from Base UI. Lint holds this.
+9. Before you use Base UI's Select, ScrollArea or PasswordField, wrap the app in `<CSPProvider disableStyleElements>`. The CSP blocks their `<style>` tags. Prefer a native `<select>`: Base UI's costs about 55 kB gzip.
 
 ## Input and output
 
