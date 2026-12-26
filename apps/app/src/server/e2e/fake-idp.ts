@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { FetchInit } from "../app/oidc.ts";
-import { sha256Base64Url } from "../foundation/encoding.ts";
+import { sha256Base64Url } from "../foundation/crypto.ts";
 
 export interface FakeIdpOptions {
   readonly issuer: string;
@@ -83,10 +83,8 @@ export const createFakeIdp = (options: FakeIdpOptions) => {
 
       return c.json({ keys: [{ ...jwk, kid: KEY_ID, alg: "ES256", use: "sig" }] });
     })
-    // The sign-in page. It approves at once, as the user in login_hint.
-    .get("/authorize", (c) =>
-      c.redirect(approve(new URL(c.req.url), c.req.query("login_hint") ?? "e2e-user").href, 302),
-    )
+    // The sign-in page. It approves at once.
+    .get("/authorize", (c) => c.redirect(approve(new URL(c.req.url), "e2e-user").href, 302))
     .post("/token", async (c) => {
       if (!isClient(c.req.header("authorization"))) {
         return c.json({ error: "invalid_client" }, 401);
