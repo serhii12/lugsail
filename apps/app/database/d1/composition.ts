@@ -14,5 +14,5 @@ export const liveServices: DatabaseAdapter<D1Database>["liveServices"] = (env) =
     d1IdempotencyStore(env.DB),
     d1MemberStore(env.DB),
     d1TenantStore(env.DB),
-    d1Probe(env.DB),
+    d1Probe(env.DB, NEWEST_MIGRATION),
   );

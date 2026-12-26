@@ -1,4 +1,6 @@
 export const SESSION = "__Host-lugsail_session";
+
+// Each sign-in has its own cookie, with its state after this name.
 export const LOGIN = "__Host-lugsail_login";
 
 // A minimal cookie jar: what a browser would send back on the next request.
@@ -6,8 +8,12 @@ export const cookieJar = () => {
   const values = new Map<string, string>();
 
   return {
-    // Reads every Set-Cookie header. An expired cookie (Max-Age=0) is removed.
+    // Reads Clear-Site-Data and every Set-Cookie header. An expired cookie (Max-Age=0) is removed.
     store: (response: Response) => {
+      if (/"(?:cookies|\*)"/u.test(response.headers.get("clear-site-data") ?? "")) {
+        values.clear();
+      }
+
       for (const header of response.headers.getSetCookie()) {
         const [pair = ""] = header.split(";");
         const separator = pair.indexOf("=");
@@ -26,4 +32,4 @@ export const cookieJar = () => {
 };
 
 export const setCookieFor = (response: Response, name: string): string =>
-  response.headers.getSetCookie().find((header) => header.startsWith(`${name}=`)) ?? "";
+  response.headers.getSetCookie().find((header) => header.startsWith(name)) ?? "";

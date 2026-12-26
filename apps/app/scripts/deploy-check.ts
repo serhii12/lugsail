@@ -1,13 +1,16 @@
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
+import { BOT_CHECK } from "../settings.ts";
 import { checkHostname } from "./deploy-hostname.ts";
-import { missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
+import { costProblems, missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
+import { BUSINESS, readFeatures } from "./system-map.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
 const problems = [
   ...settingProblems(worker),
+  ...costProblems(await readFeatures(BUSINESS), BOT_CHECK),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

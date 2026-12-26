@@ -37,11 +37,12 @@ These rules apply to every change in this repository. Read them before you write
 
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
 2. Add a store change to every adapter, and cover it in `test/contracts`.
-3. Never edit or delete a migration that was applied. A new file may only add. `check:migrations` holds this.
+3. Never edit or delete a migration that is on the base branch. A new file takes the next free number, and must not break the release that still runs during the deploy. `check:migrations` accepts only what is on its list of safe statements, such as a new table, or a new column that may be null or has a constant default. For anything else that is safe, put `-- allow: <reason>` on the line directly above it: it covers that one statement, and only one that does one thing. A constraint with `NOT VALID` still holds for new rows, so the running release must already fit it (review only).
 4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
 5. Write the `audit_events` row in the same step as the change, and only when the change took effect. For an action with `once`, save its key in that row, so that a second run finds it. `test/contracts/tenants-api.ts` holds this for tenants and members.
 6. Let the database refuse a state that must not exist, with a constraint, a trigger or a missing right (review only).
-7. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+7. A release is ready only when its newest migration ran and its settings are whole. Put the rule for a new setting in `app/settings-rules.ts`, which `deploy:check` shares. `test/server/sign-in-off.test.ts` holds this for the settings of today.
+8. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
 
 <!-- only: postgres -->
 
@@ -108,7 +109,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 2. Return 404 when the caller may not see an object.
 3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
 4. Do not store a session token. Store its hash.
-5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both. A read that names another user is refused too, so an old page never shows the new user. `test/server/session-changed.test.ts` holds this.
 6. Every redirect target from a request must pass `safeReturnTo`.
 
 ## Telemetry

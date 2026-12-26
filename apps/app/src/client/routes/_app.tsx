@@ -1,7 +1,9 @@
 import * as stylex from "@stylexjs/stylex";
 // client: the signed-in area. beforeLoad asks the server who we are. A 401 sends the user
 // to sign-in and brings them back here after.
+import { focusManager, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound, Outlet, redirect } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 
 import { isApiError } from "../api.ts";
@@ -24,7 +26,20 @@ const styles = stylex.create({
 
 const AppLayout = () => {
   const t = useTranslations("app");
-  const { me, pageUser } = Route.useRouteContext();
+  const { api, pageUser, queryClient } = Route.useRouteContext();
+  const { data: me } = useSuspenseQuery(meQuery(api));
+
+  // Someone may have signed in or out in another tab. Not refetchOnWindowFocus: that waits for a
+  // question that is already on its way, and its answer can be from before.
+  useEffect(
+    () =>
+      focusManager.subscribe((isFocused) => {
+        if (isFocused) {
+          void queryClient.invalidateQueries(meQuery(api));
+        }
+      }),
+    [api, queryClient],
+  );
 
   return (
     <>
