@@ -25,9 +25,15 @@ const decodeProblem = Schema.decodeUnknownOption(
 // 401 and 403 are about the key, the domain of the sender or the request, never about one mail. The owner
 // can fix those while the job still waits.
 const mayPass = (status: number, name: string | null): boolean =>
+  status < 400 ||
   [401, 403, 429].includes(status) ||
   status >= 500 ||
   (status === 409 && name === "concurrent_idempotent_requests");
+
+// The ID is the only proof that Resend took the mail.
+const decodeSent = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)) })),
+);
 
 interface Refusal {
   readonly status: number;
@@ -95,7 +101,7 @@ export const sendMail = (
 
     const refusal = { status, name, retryAfter: headers.get("retry-after") };
 
-    return yield* ok
+    return yield* ok && Option.isSome(decodeSent(text))
       ? Effect.void
       : Effect.fail(failureFrom(refusal, yield* Clock.currentTimeMillis));
   }).pipe(Effect.withSpan("resend.emails.send"));

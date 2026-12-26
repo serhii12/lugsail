@@ -193,6 +193,21 @@ describe("Resend", () => {
       async () => new Response("error code: 1010", { status: 403 }),
       { outcome: "retry", code: "mail-403" },
     ],
+    [
+      "says yes with no ID of a mail",
+      async () => Response.json({}),
+      { outcome: "retry", code: "mail-200" },
+    ],
+    [
+      "says yes with no JSON",
+      async () => new Response("OK"),
+      { outcome: "retry", code: "mail-200" },
+    ],
+    [
+      "says yes with an ID that is no text",
+      async () => Response.json({ id: 7 }),
+      { outcome: "retry", code: "mail-200" },
+    ],
     ["refuses the mail", async () => problem(422, "validation_error"), { outcome: "give-up" }],
   ])("%s", async (_name, answer, expected) => {
     const failure = await Effect.runPromise(

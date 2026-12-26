@@ -124,6 +124,7 @@ A mail that Resend refuses is tried 8 times in 23 hours. The log line of each tr
 - `mail-401-...`, `mail-403-restricted-api-key` or `mail-403-suspended-api-key`: the key is wrong or was turned off.
 - `mail-403-validation-error`: Resend did not verify the domain of `from`.
 - `mail-403` with no name: the request was blocked before Resend read the key.
+- `mail-200`: Resend said yes with no ID, so nothing proves that it took the mail. The app sends it again with the same key.
 
 ### Jobs
 
