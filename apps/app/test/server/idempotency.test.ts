@@ -1,7 +1,7 @@
 // Idempotency-Key over HTTP, on a small app with one POST route. A retry must never run the
 // handler twice for one saved answer.
 import { Hono } from "hono";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { idempotent } from "../../src/server/app/middleware/idempotency.ts";
@@ -43,6 +43,10 @@ const setup = (handler: Handler) => {
 };
 
 const KEY = "retry-key-0001";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("Idempotency-Key", () => {
   it.each([null, "short", "has a space in it"])("refuses the key %j", async (key) => {
@@ -177,5 +181,37 @@ describe("Idempotency-Key", () => {
     expect(first.status).toBe(500);
     expect(await first.text()).not.toContain("hunter2");
     expect(await (await send(KEY)).json()).toEqual({ call: 2 });
+  });
+
+  it("lets a retry take over after 30 seconds, and ignores the late first answer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<Response>();
+
+    const { calls, send } = setup((call) => {
+      if (call > 1) {
+        return Response.json({ call }, { status: 201 });
+      }
+
+      entered.resolve();
+
+      return gate.promise;
+    });
+
+    const first = send(KEY);
+
+    await entered.promise;
+    vi.setSystemTime(29_999);
+    expect((await send(KEY)).status).toBe(409);
+
+    vi.setSystemTime(30_000);
+    expect(await (await send(KEY)).json()).toEqual({ call: 2 });
+
+    // The first request finishes at last. Its caller gets its answer. Retries do not.
+    gate.resolve(Response.json({ call: 1 }));
+    expect(await (await first).json()).toEqual({ call: 1 });
+    expect(await (await send(KEY)).json()).toEqual({ call: 2 });
+    expect(calls.count).toBe(2);
   });
 });

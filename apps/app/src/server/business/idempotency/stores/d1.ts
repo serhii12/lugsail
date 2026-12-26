@@ -1,8 +1,10 @@
 // business/storage: IdempotencyStore on Cloudflare D1. Parameterized SQL only.
 import { Effect, Layer, Schema } from "effect";
 
+import { randomToken } from "../../../foundation/crypto.ts";
 import {
   type Claim,
+  CLAIM_LAPSE_MS,
   IDEMPOTENCY_TTL_MS,
   type IdempotencyContract,
   IdempotencyStore,
@@ -10,6 +12,7 @@ import {
 
 const SavedKey = Schema.Struct({
   fingerprint: Schema.String,
+  claimId: Schema.String,
   status: Schema.NullOr(Schema.Finite),
   body: Schema.NullOr(Schema.String),
   contentType: Schema.NullOr(Schema.String),
@@ -19,7 +22,15 @@ const SavedKey = Schema.Struct({
 
 const decodeSavedKey = Schema.decodeUnknownEffect(SavedKey);
 
-const toClaim = (saved: typeof SavedKey.Type, fingerprint: string): Claim => {
+const COLUMNS =
+  "fingerprint, claim_id AS claimId, status, body, content_type AS contentType, location, etag";
+
+// `saved` is the row after this request tried to claim it with `claimId`.
+const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: string): Claim => {
+  if (saved.claimId === claimId) {
+    return { state: "claimed", claimId };
+  }
+
   if (saved.fingerprint !== fingerprint) {
     return { state: "mismatch" };
   }
@@ -31,60 +42,58 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string): Claim => {
     : { state: "replay", response: { status, body, contentType, location, etag } };
 };
 
-// INSERT ... ON CONFLICT DO NOTHING is one statement. Only one request inserts the row.
+// One batch is one transaction: drop old keys, claim, read the row back. The claim is one
+// statement, so only one request gets a free key, and only one takes over a lapsed one.
 const claimKey =
   (db: D1Database): IdempotencyContract["claim"] =>
-  (userId, key, fingerprint, now) =>
-    Effect.promise(() =>
+  (userId, key, fingerprint, now) => {
+    const claimId = randomToken();
+
+    return Effect.promise(() =>
       db.batch([
         db
-          .prepare("DELETE FROM idempotency_keys WHERE created_at < ?1")
+          .prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1")
           .bind(now - IDEMPOTENCY_TTL_MS),
         db
           .prepare(
-            `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, created_at)
-               VALUES (?1, ?2, ?3, ?4)
-               ON CONFLICT (user_id, request_key) DO NOTHING
-               RETURNING user_id`,
+            `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, claim_id, claimed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (user_id, request_key) DO UPDATE
+             SET claim_id = excluded.claim_id, claimed_at = excluded.claimed_at
+             WHERE status IS NULL AND fingerprint = excluded.fingerprint AND claimed_at <= ?6`,
           )
-          .bind(userId, key, fingerprint, now),
+          .bind(userId, key, fingerprint, claimId, now, now - CLAIM_LAPSE_MS),
+        db
+          .prepare(
+            `SELECT ${COLUMNS} FROM idempotency_keys WHERE user_id = ?1 AND request_key = ?2`,
+          )
+          .bind(userId, key),
       ]),
     ).pipe(
-      Effect.flatMap(([, inserted]) =>
-        (inserted?.results.length ?? 0) > 0
-          ? Effect.succeed<Claim>({ state: "claimed" })
-          : Effect.promise(() =>
-              db
-                .prepare(
-                  `SELECT fingerprint, status, body, content_type AS contentType, location, etag
-                     FROM idempotency_keys
-                     WHERE user_id = ?1 AND request_key = ?2`,
-                )
-                .bind(userId, key)
-                .first(),
-            ).pipe(
-              Effect.flatMap(decodeSavedKey),
-              Effect.map((saved) => toClaim(saved, fingerprint)),
-            ),
-      ),
+      Effect.flatMap((results) => decodeSavedKey(results[2]?.results[0])),
+      Effect.map((saved) => toClaim(saved, fingerprint, claimId)),
       Effect.orDie,
       Effect.withSpan("d1.idempotency_keys.claim"),
     );
+  };
 
+// Both writes name the claim, so a request that lost its claim changes nothing.
 export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore> =>
   Layer.succeed(IdempotencyStore)({
     claim: claimKey(db),
 
-    complete: (userId, key, response) =>
+    complete: (userId, key, claimId, response) =>
       Effect.promise(() =>
         db
           .prepare(
-            `UPDATE idempotency_keys SET status = ?3, body = ?4, content_type = ?5, location = ?6, etag = ?7
-             WHERE user_id = ?1 AND request_key = ?2`,
+            `UPDATE idempotency_keys
+             SET status = ?4, body = ?5, content_type = ?6, location = ?7, etag = ?8
+             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND status IS NULL`,
           )
           .bind(
             userId,
             key,
+            claimId,
             response.status,
             response.body,
             response.contentType,
@@ -94,11 +103,14 @@ export const d1IdempotencyStore = (db: D1Database): Layer.Layer<IdempotencyStore
           .run(),
       ).pipe(Effect.asVoid, Effect.withSpan("d1.idempotency_keys.complete")),
 
-    release: (userId, key) =>
+    release: (userId, key, claimId) =>
       Effect.promise(() =>
         db
-          .prepare("DELETE FROM idempotency_keys WHERE user_id = ?1 AND request_key = ?2")
-          .bind(userId, key)
+          .prepare(
+            `DELETE FROM idempotency_keys
+             WHERE user_id = ?1 AND request_key = ?2 AND claim_id = ?3 AND status IS NULL`,
+          )
+          .bind(userId, key, claimId)
           .run(),
       ).pipe(Effect.asVoid, Effect.withSpan("d1.idempotency_keys.release")),
   });

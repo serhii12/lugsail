@@ -24,20 +24,22 @@ CREATE TABLE login_attempts ( -- allow: a sign-in in progress has no user yet. R
 CREATE INDEX login_attempts_expires ON login_attempts (expires_at);
 
 -- Idempotency keys. A retried request with the same key gets the saved response.
--- status is NULL while the first request still runs. Only a success (2xx) is saved, with the
+-- status is NULL while the first request still runs. claim_id names the request that holds
+-- the key: a claim with no answer lapses, and a retry takes it over with a new claim_id. Only a success (2xx) is saved, with the
 -- headers a retry needs. Rows expire after 24 hours.
 CREATE TABLE idempotency_keys (
   user_id TEXT NOT NULL,
   request_key TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
+  claim_id TEXT NOT NULL,
+  claimed_at INTEGER NOT NULL,
   status INTEGER,
   body TEXT,
   content_type TEXT,
   location TEXT,
   etag TEXT,
-  created_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, request_key)
 ) STRICT, WITHOUT ROWID;
 
 -- Each claim removes expired keys. Without this index that DELETE scans the table.
-CREATE INDEX idempotency_keys_created ON idempotency_keys (created_at);
+CREATE INDEX idempotency_keys_claimed ON idempotency_keys (claimed_at);

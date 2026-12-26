@@ -4,6 +4,7 @@
 // key and the same request gets the saved response and runs nothing. A retry while the
 // first request still runs gets 409. The same key with a different request gets 422.
 // Only a success (2xx) is saved. Any other answer frees the key, so a retry runs again.
+// A request that never answers holds the key for 30 seconds. Then a retry can take it over.
 import { Effect } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 
@@ -115,9 +116,9 @@ export const idempotent =
       IdempotencyStore.use((store) =>
         succeeded
           ? Effect.promise(() => saveable(c.res)).pipe(
-              Effect.flatMap((response) => store.complete(userId, key, response)),
+              Effect.flatMap((response) => store.complete(userId, key, claim.claimId, response)),
             )
-          : store.release(userId, key),
+          : store.release(userId, key, claim.claimId),
       ),
     );
   };
