@@ -7,4 +7,22 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 - **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with `invalid-input`. One that is not for anyone refuses a caller who is not signed in with `unauthenticated`. One with roles refuses someone outside the tenant with `not-found`, and another role with `forbidden`. A call that brings an idempotency key can also get one of `idempotency-key-required`, `idempotency-key-in-use`, `idempotency-key-reused`, the first when the key is malformed.
 - **Records**: the event that the change leaves in the audit log.
 
-There are no features yet.
+## Members
+
+| Action          | What it does                                                                             | Who may              | Needs a person | Can refuse with                                                                                               | Records          |
+| --------------- | ---------------------------------------------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `list_members`  | List who belongs to the tenant, a page at a time.                                        | owner, admin, member | no             | nothing more                                                                                                  | nothing          |
+| `add_member`    | Add someone to the tenant as an admin or a member.                                       | owner, admin         | no             | `not-found`, `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
+| `add_owner`     | Add someone to the tenant as an owner, which only an owner may do.                       | owner                | yes            | `not-found`, `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
+| `remove_member` | Remove an admin or a member from the tenant, but never an owner.                         | owner, admin         | no             | `not-found`, `is-owner`                                                                                       | `member.removed` |
+| `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.     | owner                | yes            | `not-found`, `last-owner`, `personal-workspace`                                                               | `member.removed` |
+| `leave_tenant`  | Leave the tenant, unless the caller is its last owner or it is their personal workspace. | owner, admin, member | no             | `not-found`, `last-owner`, `personal-workspace`                                                               | `member.left`    |
+
+## Tenants
+
+| Action          | What it does                                                                      | Who may              | Needs a person | Can refuse with                                                                | Records          |
+| --------------- | --------------------------------------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------ | ---------------- |
+| `list_tenants`  | List the tenants that the caller belongs to, a page at a time.                    | anyone signed in     | no             | nothing more                                                                   | nothing          |
+| `create_tenant` | Make a tenant, with the caller as its owner.                                      | anyone signed in     | no             | `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `tenant.created` |
+| `read_tenant`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | `not-found`                                                                    | nothing          |
+| `rename_tenant` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `not-found`, `version-conflict`                                                | `tenant.renamed` |

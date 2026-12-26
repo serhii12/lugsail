@@ -39,6 +39,11 @@
     "needs-confirmation": "Une personne doit faire cela dans l’application.",
     "bot-check-failed": "Nous n’avons pas pu vérifier que vous êtes une personne. Rechargez la page et réessayez.",
     "session-changed": "Une autre personne s’est connectée dans ce navigateur. Rechargez la page.",
+    "version-conflict": "Quelqu’un a modifié ceci entre-temps. Rechargez la page et réessayez.",
+    "already-member": "Cette personne est déjà ici.",
+    "is-owner": "Cette personne est propriétaire. Seul un propriétaire peut la retirer.",
+    "last-owner": "Il faut au moins un propriétaire. Ajoutez-en d’abord un autre.",
+    "personal-workspace": "Personne ne peut quitter son propre espace personnel.",
     "internal": "Un problème est survenu de notre côté. Veuillez réessayer."
   },
   "field": {

@@ -59,9 +59,11 @@ const whoMay = ({ allowed }: Listed): string => {
 };
 
 const refusalsOf = ({ allowed, refuses, once, costs }: Listed): ReadonlyArray<string> => [
-  ...refuses,
-  ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
-  ...(once === true ? KEY_REFUSALS : []),
+  ...new Set([
+    ...refuses,
+    ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
+    ...(once === true ? KEY_REFUSALS : []),
+  ]),
 ];
 
 const COLUMNS: ReadonlyArray<readonly [title: string, cell: (action: Listed) => string]> = [
