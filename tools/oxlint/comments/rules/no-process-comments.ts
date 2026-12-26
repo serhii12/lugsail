@@ -5,7 +5,7 @@ import { commentUnits } from "../../anti-slop/shared/comments.ts";
 const PROCESS = [
   /\b(?:acceptance (?:checks?|criteria)|review findings?|fix rounds?|the reviewers?|the review (?:said|found|asked))\b/iu,
   /\b(?:findings?|tickets?)\s+[A-Z]?\d+[a-z]?\b/iu,
-  // The IDs of review findings. The third S is left out, because it is a storage service.
+  // IDs from a code review. The third S is left out, because it is a storage service.
   /(?<![\w/.-])(?:S[124-9]|P[1-9])(?![\w-]|\.\w)/u,
   // The numbers of tickets: two digits and a letter.
   /(?<![\w/.:-])0\d[a-d](?![\w-]|\.\w)/u,
