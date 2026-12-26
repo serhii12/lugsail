@@ -144,7 +144,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
-          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           AUTH_CLIENT_SECRET: ${{ secrets.AUTH_CLIENT_SECRET }}
 
       # Migrations are additive (expand and contract), so old and new code both work
@@ -155,15 +154,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # Postgres reads the first, D1 the second.
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
-          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
 
       # Builds the client and the Worker, then uploads one version tagged with the commit.
       # The secrets go with it, because a Worker that does not exist yet cannot hold any.
       - name: Deploy
         working-directory: apps/app
         run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/secrets.json"' EXIT
           jq -n '$ENV | {AUTH_CLIENT_SECRET}' > "$RUNNER_TEMP/secrets.json"
           pnpm exec vp exec cf deploy --mode production --tag "${GITHUB_SHA}" --message "${GITHUB_SHA}" --secrets-file "$RUNNER_TEMP/secrets.json"
         env:
