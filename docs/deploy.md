@@ -103,7 +103,7 @@ It stands in front of public actions that cost money (`costs: true`). It stops s
 
 1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`, and add the secret key as `TURNSTILE_SECRET_KEY` in step 5.
-3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `public/_headers`.
+3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `hosting/headers.ts`.
 
 A token counts only for the host of `APP_ORIGIN` and for that action. The check is off in the local modes, because Cloudflare's test keys name neither.
 
