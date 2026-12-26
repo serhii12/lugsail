@@ -17,7 +17,11 @@ interface ProductionSettings {
   readonly workersDev: boolean;
   readonly previewUrls: boolean;
   readonly env: Bindings;
-  readonly observability?: { readonly traces?: Export; readonly logs?: Export };
+  readonly observability?: {
+    readonly redactQueryString?: boolean;
+    readonly traces?: Export;
+    readonly logs?: Export;
+  };
 }
 
 // Split, so that renaming the project does not change what this check looks for.
@@ -82,6 +86,11 @@ const exportProblem = ({ destinations, persist }: Export = {}): string => {
     : "";
 };
 
+const queryProblem = (observability: ProductionSettings["observability"]): string =>
+  observability?.redactQueryString === true
+    ? ""
+    : "must be true, or the ID of a shared page stays in the traces and logs";
+
 const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<string> => {
   const { name, domains, entrypoint, workersDev, previewUrls, observability } = worker;
   const wrongEnv = envProblems(env, domains);
@@ -102,6 +111,7 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
     ["entrypoint", entrypoint === "./src/server/index.ts" ? "" : "must be ./src/server/index.ts"],
     ["workersDev", workersDev ? "must be false, so only the domain serves the app" : ""],
     ["previewUrls", previewUrls ? "must be false, so only the domain serves the app" : ""],
+    ["observability.redactQueryString", queryProblem(observability)],
     ["observability.traces.destinations", exportProblem(observability?.traces)],
     ["observability.logs.destinations", exportProblem(observability?.logs)],
     ...settings,

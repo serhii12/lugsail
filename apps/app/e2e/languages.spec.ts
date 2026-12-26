@@ -3,13 +3,18 @@ import { join, parse } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { SIGN_IN } from "../settings.ts";
+
 const MESSAGES = join(import.meta.dirname, "../messages");
 
 const codes = globSync("*.json", { cwd: MESSAGES }).map((file) => parse(file).name);
 
-// On the sign-in page, and different in every language.
-const titleIn = (language: string): string =>
-  JSON.parse(readFileSync(join(MESSAGES, `${language}.json`), "utf8")).signIn.title;
+// At /signin, and different in every language. With sign-in off, there is no page.
+const titleIn = (language: string): string => {
+  const texts = JSON.parse(readFileSync(join(MESSAGES, `${language}.json`), "utf8"));
+
+  return (SIGN_IN === null ? texts.notFound : texts.signIn).title;
+};
 
 // German has long words, and Japanese has no spaces to break a line at.
 for (const language of ["de", "ja"]) {

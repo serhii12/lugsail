@@ -1,7 +1,17 @@
 {
   "app": {
     "name": "Lugsail",
-    "signOut": "ログアウト"
+    "signOut": "ログアウト",
+    "languages": "言語"
+  },
+  "landing": {
+    "title": "Lugsail：新しいウェブアプリ",
+    "description": "Lugsailの最初のページです。このアプリでできることと、誰のためのものかをここに書きます。",
+    "openApp": "アプリを開く"
+  },
+  "blog": {
+    "title": "ブログ",
+    "description": "Lugsailのお知らせとガイドです。"
   },
   "signIn": {
     "title": "ログイン",

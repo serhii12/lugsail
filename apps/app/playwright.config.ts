@@ -1,4 +1,4 @@
-// Browser tests against the built Worker in e2e mode: real assets, real _headers (CSP),
+// Browser tests against the built Worker in e2e mode: real assets, real headers (CSP),
 // real cookies and database, a fake IdP. One Chromium, so CI stays fast.
 import { defineConfig, devices } from "@playwright/test";
 

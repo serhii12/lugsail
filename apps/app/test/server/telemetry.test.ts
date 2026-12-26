@@ -38,6 +38,16 @@ describe("the route field of the wide event", () => {
     expect(await eventOf("/nothing-here")).toMatchObject({ route: null, status: 404 });
   });
 
+  it("has the event and the page of a report, each in its own field", async () => {
+    const event = await eventOf("/api/events/named", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "app_opened", page: "/_app/home" }),
+    });
+
+    expect(event).toMatchObject({ event_name: "app_opened", event_page: "/_app/home" });
+  });
+
   it("never carries the raw path, which can hold a token or an email", async () => {
     const event = await eventOf("/api/reset/secret-token-123?email=ana@example.com");
 

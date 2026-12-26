@@ -9,16 +9,10 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from "./routes/__root";
-import { Route as IndexRouteImport } from "./routes/index";
 import { Route as AppRouteImport } from "./routes/_app";
 import { Route as SigninRouteImport } from "./routes/signin";
 import { Route as AppHomeRouteImport } from "./routes/_app/home";
 
-const IndexRoute = IndexRouteImport.update({
-  id: "/",
-  path: "/",
-  getParentRoute: () => rootRouteImport,
-} as any);
 const AppRoute = AppRouteImport.update({
   id: "/_app",
   getParentRoute: () => rootRouteImport,
@@ -35,18 +29,17 @@ const AppHomeRoute = AppHomeRouteImport.update({
 } as any);
 
 export interface FileRoutesByFullPath {
-  "/": typeof IndexRoute;
+  "/": typeof AppRouteWithChildren;
   "/signin": typeof SigninRoute;
   "/home": typeof AppHomeRoute;
 }
 export interface FileRoutesByTo {
-  "/": typeof IndexRoute;
+  "/": typeof AppRouteWithChildren;
   "/signin": typeof SigninRoute;
   "/home": typeof AppHomeRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
-  "/": typeof IndexRoute;
   "/_app": typeof AppRouteWithChildren;
   "/signin": typeof SigninRoute;
   "/_app/home": typeof AppHomeRoute;
@@ -56,24 +49,16 @@ export interface FileRouteTypes {
   fullPaths: "/" | "/signin" | "/home";
   fileRoutesByTo: FileRoutesByTo;
   to: "/" | "/signin" | "/home";
-  id: "__root__" | "/" | "/_app" | "/signin" | "/_app/home";
+  id: "__root__" | "/_app" | "/signin" | "/_app/home";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute;
   AppRoute: typeof AppRouteWithChildren;
   SigninRoute: typeof SigninRoute;
 }
 
 declare module "@tanstack/react-router" {
   interface FileRoutesByPath {
-    "/": {
-      id: "/";
-      path: "/";
-      fullPath: "/";
-      preLoaderRoute: typeof IndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
     "/_app": {
       id: "/_app";
       path: "";
@@ -109,7 +94,6 @@ const AppRouteChildren: AppRouteChildren = {
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren);
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   SigninRoute: SigninRoute,
 };

@@ -66,7 +66,13 @@ describe("authentication", () => {
   });
 });
 
-const VITAL = { name: "LCP", value: 1_200, rating: "good", navigationType: "navigate", route: "/" };
+const VITAL = {
+  name: "LCP",
+  value: 1_200,
+  rating: "good",
+  navigationType: "navigate",
+  route: "/signin",
+};
 
 const sendEvent = (body: string, contentType = "application/json") =>
   request("/api/events", { method: "POST", headers: { "content-type": contentType }, body });
@@ -94,6 +100,21 @@ describe("JSON bodies", () => {
 
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ errors: [{ field, code: "invalid" }] });
+  });
+
+  it.each([
+    [{ name: "page_viewed", page: "/" }, 204],
+    [{ name: "page_viewed", page: "/_app/home" }, 204],
+    [{ name: "page_viewed", page: "/r/secret-id" }, 422],
+    [{ name: "ana@example.com", page: "/" }, 422],
+  ])("takes only the events and pages that the app names: %j", async (event, status) => {
+    const response = await request("/api/events/named", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(event),
+    });
+
+    expect(response.status).toBe(status);
   });
 
   it("answers 400 for a body that is not JSON and 415 for another media type", async () => {
@@ -135,6 +156,12 @@ describe("rate limits", () => {
 
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("60");
+  });
+
+  it("limits named events", async () => {
+    const init = { method: "POST", body: "{}" };
+
+    expect((await request("/api/events/named", init, { API_LIMITER: deny })).status).toBe(429);
   });
 
   it("limits sign-in starts per IP", async () => {

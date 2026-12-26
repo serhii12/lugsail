@@ -52,11 +52,10 @@ describe("signed out", () => {
 });
 
 describe("signed in", () => {
-  it("goes from / to the home page, which shows the user ID", async () => {
-    const { container, router } = await open("/", "ana");
+  it("shows the user ID on the home page", async () => {
+    const { container } = await open("/home", "ana");
 
     await eventually(() => expect(container.querySelector("h1")?.textContent).toBe("Home"));
-    expect(router.state.location.pathname).toBe("/home");
     expect(container.querySelector("main")?.textContent).toContain("Signed in as ana");
   });
 
@@ -93,13 +92,6 @@ describe("sign-in turned off", () => {
 
     await eventually(() => expect(container.textContent).toContain("Page not found"));
     expect(container.querySelector('a[href^="/auth"]')).toBeNull();
-  });
-
-  it("opens / with no question about who is there", async () => {
-    const { container, router } = await openWithout("/");
-
-    await eventually(() => expect(container.querySelector("h1")).not.toBeNull());
-    expect(router.state.location.pathname).toBe("/");
   });
 });
 
