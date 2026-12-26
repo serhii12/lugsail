@@ -1,7 +1,8 @@
 // Actions: everything a caller can do in the product, and the one gate that every call passes.
 import { type Effect, Schema } from "effect";
 
-import type { UserId } from "../auth/auth.ts";
+import type { TenantId, UserId } from "../../foundation/ids.ts";
+import type { IdempotencyStore } from "../idempotency/idempotency.ts";
 import { bind, type Implemented, type Ready, type Runs, start } from "./internal/bind.ts";
 import { declare, type OnlyKnown } from "./internal/declare.ts";
 import type { Approval } from "./internal/gate.ts";
@@ -9,26 +10,48 @@ import type { Refused } from "./internal/refused.ts";
 
 export type Role = "owner" | "admin" | "member";
 
+// Who may run an action: anyone, with no account; anyone signed in; or these roles in a tenant.
+export type Allowed = "anyone" | "signed-in" | ReadonlyArray<Role>;
+
 // How a call came in: a person in the app, an agent, or a command line.
 export type Door = "http" | "mcp" | "cli";
 
 // A session is a person in a browser. A token is software, whoever owns it.
 export type SignIn = "session" | "token";
 
-export interface Caller {
+export interface User {
   readonly userId: UserId;
-  readonly tenantId: string;
-  readonly role: Role;
-  readonly door: Door;
   readonly signedInWith: SignIn;
 }
 
+export interface Membership {
+  readonly tenantId: TenantId;
+  readonly role: Role;
+}
+
+// Who calls, as far as the door knows. Null means nobody signed in, or no place in the tenant.
+export interface Caller {
+  readonly door: Door;
+  readonly user: User | null;
+  readonly membership: Membership | null;
+}
+
+// What a run function learns about its caller. It depends on `allowed`, and is never null.
+export type Anyone = Pick<Caller, "door">;
+
+export type SignedIn = Anyone & { readonly user: User };
+
+export type Member = SignedIn & { readonly membership: Membership };
+
+// What a door hands to the gate.
 export interface Call {
   readonly caller: Caller;
   // A person's yes that the server checked before this call. Nothing can make one yet.
   readonly approval: Approval | null;
-  // Reaches the run function as it is. The gate does not replay an earlier answer.
+  // A retry with the same key gets the first answer, and nothing runs again.
   readonly idempotencyKey: string | null;
+  // Asked only for a public action that costs money.
+  readonly passesBotCheck: Effect.Effect<boolean>;
 }
 
 export interface Action {
@@ -36,12 +59,17 @@ export interface Action {
   readonly name: string;
   // One plain sentence for a reader who does not know the code.
   readonly does: string;
-  readonly allowed: ReadonlyArray<Role>;
+  readonly allowed: Allowed;
   // Set when only a person may do this. Software needs an approval.
   readonly confirm?: true;
+  // Set when doing it twice is harmful. Every call then needs an idempotency key.
+  readonly once?: true;
+  // Set when each run costs money. A public call then passes the check against bots, if it is on.
+  readonly costs?: true;
   // A struct with named fields, where every text and list has a maximum.
   readonly input: Schema.ConstraintDecoder<object>;
-  readonly output: Schema.Constraint;
+  // Only the fields named here reach the caller. Use Schema.Null when there is nothing to say.
+  readonly output: Schema.ConstraintEncoder<unknown>;
   // The reasons this action itself can say no. The gate adds its own.
   readonly refuses: ReadonlyArray<string>;
   // The audit event that the change writes.
@@ -53,12 +81,23 @@ export const noInput = Schema.Record(Schema.String, Schema.Never);
 
 // Every reason the gate can say no, before the action runs.
 export type GateCode =
+  // Nobody is signed in, and the action needs it.
+  | "unauthenticated"
+  // The caller has no place in this tenant, which looks the same as a tenant that does not exist.
+  | "not-found"
   // The input has a wrong, missing or unknown field.
   | "invalid-input"
   // The caller's role is not on the action's list.
   | "forbidden"
   // Only a person in a signed-in browser may do this, and the caller is software.
-  | "needs-confirmation";
+  | "needs-confirmation"
+  | "bot-check-failed"
+  // The key is missing or too weak. A public call needs 128 random bits, because no user guards it.
+  | "idempotency-key-required"
+  // The first call with this key still runs.
+  | "idempotency-key-in-use"
+  // The key was used for another action, tenant or input.
+  | "idempotency-key-reused";
 
 // One bad field of an invalid input.
 export interface Issue {
@@ -75,6 +114,9 @@ export const action = <const A extends Action>(declared: A & OnlyKnown<A>): A =>
 // Every action declared so far. The system map compares it with what the features list.
 export { declaredActions } from "./internal/declare.ts";
 
+// An action with its run function, ready for a door.
+export type { Ready } from "./internal/bind.ts";
+
 // Joins the actions of a feature to the functions that run them. It does not compile when one is
 // missing, returns the wrong output or refuses with an undeclared code.
 export const implement = <As extends Readonly<Record<string, Action>>, Rs extends Runs<As>>(
@@ -82,11 +124,14 @@ export const implement = <As extends Readonly<Record<string, Action>>, Rs extend
   runs: Rs,
 ): Implemented<As, Rs> => bind(actions, runs);
 
-// Runs an action, and is the only way to. It checks the input, then the role, then that a person
-// decided.
+// Runs an action, and is the only way to. It checks who calls, the input, the role, then that a
+// person decided. The answer is in its JSON form.
 export const execute = <A extends Action, R>(
   ready: Ready<A, R>,
   call: Call,
   input: Schema.Json,
-): Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number] | GateCode>, R> =>
-  start(ready, call, input);
+): Effect.Effect<
+  A["output"]["Encoded"],
+  Refused<A["refuses"][number] | GateCode>,
+  R | IdempotencyStore
+> => start(ready, call, input);

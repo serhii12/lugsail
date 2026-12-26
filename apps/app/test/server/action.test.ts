@@ -4,15 +4,15 @@ import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 import {
   action,
   type Call,
-  type Door,
   execute,
+  type GateCode,
   implement,
   noInput,
   Refused,
-  type Role,
-  type SignIn,
 } from "../../src/server/business/action/action.ts";
-import { UserId } from "../../src/server/business/auth/auth.ts";
+import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { callFrom } from "../support/calls.ts";
 
 const Board = Schema.Struct({ name: Schema.String, version: Schema.Int });
 
@@ -62,18 +62,14 @@ const ready = implement(boards, {
     ),
   delete: (call) =>
     BoardStore.use((store) =>
-      Effect.as(store.write(`delete by ${call.caller.userId}`), { deleted: true }),
+      Effect.as(store.write(`delete by ${call.caller.user.userId}`), { deleted: true }),
     ),
 });
 
-const callFrom = (door: Door, signedInWith: SignIn, role: Role): Call => ({
-  caller: { userId: UserId.make("ana"), tenantId: "t1", role, door, signedInWith },
-  approval: null,
-  idempotencyKey: "key-12345",
-});
-
 // Runs against a board at version 1. Returns the answer and every change that was written.
-const attempt = <A, Code extends string>(program: Effect.Effect<A, Refused<Code>, BoardStore>) => {
+const attempt = <A, Code extends string>(
+  program: Effect.Effect<A, Refused<Code>, BoardStore | IdempotencyStore>,
+) => {
   const changes: string[] = [];
 
   const store = Layer.succeed(BoardStore)({
@@ -84,15 +80,15 @@ const attempt = <A, Code extends string>(program: Effect.Effect<A, Refused<Code>
       }),
   });
 
-  const answer = Effect.runSync(
+  const answer = Effect.runPromise(
     program.pipe(
       Effect.map((output) => ({ output })),
       Effect.catchTag("Refused", ({ code, issues }) => Effect.succeed({ code, issues })),
-      Effect.provide(store),
+      Effect.provide(Layer.merge(store, memoryIdempotencyStore())),
     ),
   );
 
-  return { answer, changes };
+  return answer.then((given) => ({ answer: given, changes }));
 };
 
 const rename = (call: Call, input: Schema.Json = { name: "New", version: 1 }) =>
@@ -100,7 +96,10 @@ const rename = (call: Call, input: Schema.Json = { name: "New", version: 1 }) =>
 
 const remove = (call: Call, input: Schema.Json = {}) => attempt(execute(ready.delete, call, input));
 
-const outcome = ({ answer, changes }: ReturnType<typeof rename> | ReturnType<typeof remove>) =>
+const outcome = ({
+  answer,
+  changes,
+}: Awaited<ReturnType<typeof rename>> | Awaited<ReturnType<typeof remove>>) =>
   "code" in answer ? `${answer.code}, ${changes.length} changes` : `ran, ${changes.length} changes`;
 
 const RAN = "ran, 1 changes";
@@ -128,10 +127,13 @@ describe("who gets through the gate", () => {
     ["cli", "token", "owner", RAN, ASK],
     ["cli", "token", "admin", RAN, FORBIDDEN],
     ["cli", "token", "member", FORBIDDEN, FORBIDDEN],
-  ] as const)("%s with a %s as %s", (door, signedInWith, role, ...[renamed, deleted]) => {
+  ] as const)("%s with a %s as %s", async (door, signedInWith, role, ...[renamed, deleted]) => {
     const call = callFrom(door, signedInWith, role);
 
-    expect({ renamed: outcome(rename(call)), deleted: outcome(remove(call)) }).toEqual({
+    expect({
+      renamed: outcome(await rename(call)),
+      deleted: outcome(await remove(call)),
+    }).toEqual({
       renamed,
       deleted,
     });
@@ -141,8 +143,8 @@ describe("who gets through the gate", () => {
 describe("what the gate does with the input", () => {
   const owner = callFrom("http", "session", "owner");
 
-  it("refuses unknown and bad fields together, and names each one", () => {
-    expect(rename(owner, { name: "x".repeat(21), version: 1, role: "owner" })).toEqual({
+  it("refuses unknown and bad fields together, and names each one", async () => {
+    expect(await rename(owner, { name: "x".repeat(21), version: 1, role: "owner" })).toEqual({
       answer: {
         code: "invalid-input",
         issues: [
@@ -154,19 +156,19 @@ describe("what the gate does with the input", () => {
     });
   });
 
-  it("refuses an unknown field when the action takes no input", () => {
-    expect(remove(owner, { force: true })).toEqual({
+  it("refuses an unknown field when the action takes no input", async () => {
+    expect(await remove(owner, { force: true })).toEqual({
       answer: { code: "invalid-input", issues: [{ field: "force", message: "Expected never" }] },
       changes: [],
     });
   });
 
-  it.each([[[]], ["text"], [null]])("refuses %j where an object belongs", (input) => {
-    expect(outcome(remove(owner, input))).toBe("invalid-input, 0 changes");
+  it.each([[[]], ["text"], [null]])("refuses %j where an object belongs", async (input) => {
+    expect(outcome(await remove(owner, input))).toBe("invalid-input, 0 changes");
   });
 
-  it("checks the input before the role", () => {
-    expect(outcome(rename(callFrom("http", "session", "member"), {}))).toBe(
+  it("checks the input before the role", async () => {
+    expect(outcome(await rename(callFrom("http", "session", "member"), {}))).toBe(
       "invalid-input, 0 changes",
     );
   });
@@ -179,8 +181,8 @@ describe("deep input", () => {
     ["as the whole input", deep],
     ["in a known field", { name: deep, version: 1 }],
     ["in an unknown field", { name: "New", version: 1, more: deep }],
-  ])("is refused, not a crash, %s", (_case, input) => {
-    expect(outcome(rename(callFrom("http", "session", "owner"), input))).toBe(
+  ])("is refused, not a crash, %s", async (_case, input) => {
+    expect(outcome(await rename(callFrom("http", "session", "owner"), input))).toBe(
       "invalid-input, 0 changes",
     );
   });
@@ -189,32 +191,36 @@ describe("deep input", () => {
 const nest = (levels: number): Schema.Json =>
   JSON.parse(`${"[".repeat(levels)}${"]".repeat(levels)}`);
 
-const issuesOf = (input: Schema.Json) => {
-  const { answer } = remove(callFrom("http", "session", "owner"), input);
+const issuesOf = async (input: Schema.Json) => {
+  const { answer } = await remove(callFrom("http", "session", "owner"), input);
 
   return "code" in answer ? answer.issues : [];
 };
 
 describe("the depth of an input", () => {
-  it("is at most 32 levels, whatever the schema says", () => {
+  it("is at most 32 levels, whatever the schema says", async () => {
     const tooDeep = [{ field: "", message: "Nested deeper than 32 levels" }];
 
-    expect(issuesOf({ more: nest(31) })).toEqual([{ field: "more", message: "Expected never" }]);
-    expect(issuesOf({ more: nest(32) })).toEqual(tooDeep);
-    expect(issuesOf({ more: nest(100_000) })).toEqual(tooDeep);
+    expect(await issuesOf({ more: nest(31) })).toEqual([
+      { field: "more", message: "Expected never" },
+    ]);
+    expect(await issuesOf({ more: nest(32) })).toEqual(tooDeep);
+    expect(await issuesOf({ more: nest(100_000) })).toEqual(tooDeep);
   });
 });
 
 describe("what the run function gets and gives", () => {
-  it("gets the decoded input and the idempotency key, and its output comes back", () => {
-    expect(rename(callFrom("mcp", "token", "admin"))).toEqual({
+  it("gets the decoded input and the idempotency key, and its output comes back", async () => {
+    expect(await rename(callFrom("mcp", "token", "admin"))).toEqual({
       answer: { output: { name: "New", version: 2 } },
       changes: ["rename New key-12345"],
     });
   });
 
-  it("can refuse with a code that the action declares", () => {
-    expect(rename(callFrom("http", "session", "owner"), { name: "Late", version: 0 })).toEqual({
+  it("can refuse with a code that the action declares", async () => {
+    expect(
+      await rename(callFrom("http", "session", "owner"), { name: "Late", version: 0 }),
+    ).toEqual({
       answer: { code: "version-conflict", issues: [] },
       changes: [],
     });
@@ -225,19 +231,19 @@ describe("what does not compile", () => {
   const { rename: declared } = boards;
   const only = { rename: declared };
 
-  it("a missing run function, which start-up catches too", () => {
+  it("a missing run function, which start-up catches too", async () => {
     // @ts-expect-error `rename` has no run function.
     expect(() => implement(only, {})).toThrow("rename_board has no run function");
   });
 
-  it("a run function with the wrong output", () => {
+  it("a run function with the wrong output", async () => {
     const wrong = { rename: () => Effect.succeed({ name: "New" }) };
 
     // @ts-expect-error The output has no version.
     expect(implement(only, wrong)).toHaveProperty("rename");
   });
 
-  it("a refusal that the action does not declare", () => {
+  it("a refusal that the action does not declare", async () => {
     type Fails<Code extends string> = () => Effect.Effect<never, Refused<Code>>;
 
     type Rename<Code extends string> = (
@@ -256,24 +262,24 @@ describe("what does not compile", () => {
     expectTypeOf(implement).not.toExtend<Delete<"not-found">>();
   });
 
-  it("a property that no action has", () => {
+  it("a property that no action has", async () => {
     // @ts-expect-error The property is `refuses`.
     expect(action({ ...boards.rename, refuse: ["not-found"] })).toHaveProperty("name");
   });
 
-  it("a yes that a door makes up from client input", () => {
+  it("a yes that a door makes up from client input", async () => {
     // @ts-expect-error Only the server can make an approval.
     const forged: Call = { ...callFrom("mcp", "token", "owner"), approval: true };
 
-    expect(outcome(remove(forged))).toBe(ASK);
+    expect(outcome(await remove(forged))).toBe(ASK);
   });
 
-  it("carries the declared codes, the gate's codes and the services to the caller", () => {
+  it("carries the declared codes, the gate's codes and the services to the caller", async () => {
     expectTypeOf(execute(ready.rename, callFrom("http", "session", "owner"), {})).toEqualTypeOf<
       Effect.Effect<
         typeof Board.Type,
-        Refused<"version-conflict" | "invalid-input" | "forbidden" | "needs-confirmation">,
-        BoardStore
+        Refused<"version-conflict" | GateCode>,
+        BoardStore | IdempotencyStore
       >
     >();
   });

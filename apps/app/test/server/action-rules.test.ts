@@ -7,6 +7,7 @@ import {
   implement,
   noInput,
 } from "../../src/server/business/action/action.ts";
+import { PublicId } from "../../src/server/foundation/ids.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(80));
 
@@ -249,6 +250,64 @@ describe("a declaration that stops the start-up", () => {
     expect(start(action({ ...good, name: "invite", does: "Invite", input }))).toThrow(
       /^invite: name must .*\ninvite: does must .*\ninvite: input\.a .*\ninvite: input\.b .*$/u,
     );
+  });
+});
+
+const withOutput = (output: Action["output"]) => start(action({ ...good, output }));
+
+describe("an output that stops the start-up", () => {
+  const OPEN = "must name each of its fields";
+
+  it.each([
+    ["an empty struct, which lets every field through", Schema.Struct({}), "output"],
+    ["nothing at all", Schema.Void, "output"],
+    ["unknown JSON", Schema.Unknown, "output"],
+    ["an unknown field", Schema.Struct({ row: Schema.Unknown }), "output.row"],
+    ["any field", Schema.Struct({ row: Schema.NullOr(Schema.Any) }), "output.row"],
+    ["a list of empty structs", Schema.Array(Schema.Struct({})), "output[]"],
+    ["a record of anything", Schema.Record(Schema.String, Schema.Unknown), "output.*"],
+    ["anything behind a recursion", Schema.suspend(() => Schema.Struct({})), "output"],
+  ])("%s", (_case, output, path) => {
+    expect(withOutput(output)).toThrow(`${path} ${OPEN}`);
+  });
+
+  it.each([
+    ["null", Schema.Null],
+    ["a list", Schema.Array(Schema.Struct({ id: Text }))],
+    ["an optional field", Schema.Struct({ note: Schema.optional(Text) })],
+    ["recursion", DeepNode],
+  ])("but not %s", (_case, output) => {
+    expect(withOutput(output)).not.toThrow();
+  });
+});
+
+const forAnyone = (changes: Partial<Action>) =>
+  start(action({ ...good, allowed: "anyone", output: Schema.Null, ...changes }));
+
+describe("an action for anyone", () => {
+  it.each([
+    ["id", Schema.Struct({ id: Schema.String })],
+    ["resultId", Schema.Struct({ resultId: Schema.NullOr(Text) })],
+    ["id", Schema.Struct({ results: Schema.Array(Schema.Struct({ id: Text })) })],
+    ["id", Schema.Struct({ id: Schema.Int })],
+  ])("may not answer with a guessable %s", (name, output) => {
+    expect(forAnyone({ output })).toThrow(`${name} must be a PublicId`);
+  });
+
+  it("may not take a guessable ID", () => {
+    expect(forAnyone({ input: Schema.Struct({ id: Text }) })).toThrow(
+      "input.id must be a PublicId",
+    );
+  });
+
+  it("may use IDs that nobody can guess", () => {
+    const ids = Schema.Struct({ id: PublicId, parentId: Schema.NullOr(PublicId) });
+
+    expect(forAnyone({ input: ids, output: ids })).not.toThrow();
+  });
+
+  it("may not ask for a person's yes, because nobody is signed in", () => {
+    expect(forAnyone({ confirm: true })).toThrow("confirm needs someone signed in");
   });
 });
 

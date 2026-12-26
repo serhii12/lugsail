@@ -1,14 +1,21 @@
-import { Effect, type Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import type { IdempotencyStore } from "../../idempotency/idempotency.ts";
 import type { Action, Call, GateCode } from "../action.ts";
-import { admit } from "./gate.ts";
+import { admit, type Admitted, type CallerFor, checkBots } from "./gate.ts";
+import { once } from "./once.ts";
 import type { Refused } from "./refused.ts";
 import { checkRules } from "./rules.ts";
 
 type Actions = Readonly<Record<string, Action>>;
 
+interface Admission<A extends Action> {
+  readonly caller: CallerFor<A["allowed"]>;
+  readonly idempotencyKey: string | null;
+}
+
 type Run<A extends Action, R> = (
-  call: Call,
+  call: Admission<A>,
   input: A["input"]["Type"],
 ) => Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number]>, R>;
 
@@ -21,7 +28,11 @@ export interface Ready<A extends Action, R> {
   readonly [START]: (
     call: Call,
     input: Schema.Json,
-  ) => Effect.Effect<A["output"]["Type"], Refused<A["refuses"][number] | GateCode>, R>;
+  ) => Effect.Effect<
+    A["output"]["Encoded"],
+    Refused<A["refuses"][number] | GateCode>,
+    R | IdempotencyStore
+  >;
 }
 
 type Services<F> = F extends (...args: never) => Effect.Effect<unknown, unknown, infer R>
@@ -40,17 +51,27 @@ class UndeclaredRefusal extends Error {
   }
 }
 
-const bindOne = <A extends Action, R>(action: A, run: Run<A, R>): Ready<A, R> => ({
+// Encoding keeps only the fields of the schema, so a column that a store returned too much stops here.
+const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, input }: Admitted) =>
+  run({ caller, idempotencyKey: call.idempotencyKey }, input).pipe(
+    Effect.catchIf(
+      ({ code }) => !action.refuses.includes(code),
+      ({ code }) => Effect.die(new UndeclaredRefusal(code)),
+    ),
+    Effect.flatMap((output) => Effect.orDie(Schema.encodeUnknownEffect(action.output)(output))),
+    Effect.map((encoded) => JSON.stringify(encoded)),
+  );
+
+const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
   action,
   [START]: (call, input) =>
-    Effect.flatMap(admit(action, call, input), (decoded) =>
-      run(call, decoded).pipe(
-        Effect.catchIf(
-          ({ code }) => !action.refuses.includes(code),
-          ({ code }) => Effect.die(new UndeclaredRefusal(code)),
-        ),
-      ),
-    ),
+    Effect.gen(function* () {
+      const admitted = yield* admit(action, call, input);
+
+      const work = Effect.andThen(checkBots(action, call), answer(action, run, call, admitted));
+
+      return JSON.parse(yield* once(action, call, admitted, work));
+    }),
 });
 
 export const start = <A extends Action, R>(ready: Ready<A, R>, call: Call, input: Schema.Json) =>

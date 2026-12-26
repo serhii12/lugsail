@@ -68,6 +68,14 @@ const runMap = (...args: ReadonlyArray<string>) => {
 
 const PASSED = { status: 0, stderr: "" };
 
+const rowFor = (allowed: "anyone" | "signed-in") =>
+  systemMap([
+    {
+      title: "Boards",
+      actions: [{ name: "show_board", does: "Show it.", allowed, refuses: [], once: true }],
+    },
+  ]);
+
 describe("the system map", () => {
   let folder = "";
 
@@ -211,11 +219,17 @@ describe("the system map", () => {
       does: "Show open | closed cards.",
       allowed: ["member"],
       refuses: [],
-    };
+    } as const;
 
     expect(systemMap([{ title: "Boards", actions: [show] }])).toContain(
       String.raw`| Show open \| closed cards. |`,
     );
+  });
+
+  it("makes an action for anyone stand out from one that needs an account", () => {
+    expect(rowFor("anyone")).toContain("| Show it.     | **anyone** |");
+    expect(rowFor("signed-in")).toContain("| Show it.     | anyone signed in |");
+    expect(rowFor("anyone")).toContain("`idempotency-key-required`");
   });
 
   it("matches docs/system.md in this repo", () => {

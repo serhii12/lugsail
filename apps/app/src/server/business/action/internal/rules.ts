@@ -2,6 +2,7 @@ import { Result, Schema, SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
+import { outputProblems, publicIdProblems } from "./output-rules.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
 const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
@@ -123,11 +124,22 @@ const jsonProblems = (side: string, schema: Schema.Constraint): ReadonlyArray<st
     { onSuccess: () => [], onFailure: (error) => [`${side} has no JSON Schema. ${String(error)}`] },
   );
 
+const publicProblems = ({ allowed, confirm, input, output }: Action): ReadonlyArray<string> =>
+  allowed === "anyone"
+    ? [
+        ...(confirm === true ? ["confirm needs someone signed in, so nobody could run this."] : []),
+        ...publicIdProblems("input", input),
+        ...publicIdProblems("output", output),
+      ]
+    : [];
+
 const problemsOf = (action: Action): ReadonlyArray<string> => [
   ...(declaredActions().has(action) ? [] : ["declare it with action()."]),
   ...(NAME.test(action.name) ? [] : ["name must be verb_noun, such as rename_tenant."]),
   ...(SENTENCE.test(action.does) ? [] : ["does must be one sentence, at most 200 characters."]),
   ...inputProblems(action.input),
+  ...outputProblems(action.output),
+  ...publicProblems(action),
   ...(["input", "output"] as const).flatMap((side) => jsonProblems(side, action[side])),
 ];
 

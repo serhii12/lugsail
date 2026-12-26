@@ -1,6 +1,16 @@
 import { Effect, Predicate, Schema, SchemaIssue } from "effect";
 
-import type { Action, Call, Caller, GateCode, Issue } from "../action.ts";
+import type {
+  Action,
+  Allowed,
+  Anyone,
+  Call,
+  Caller,
+  GateCode,
+  Issue,
+  Member,
+  SignedIn,
+} from "../action.ts";
 import { Refused } from "./refused.ts";
 
 declare const APPROVED: unique symbol;
@@ -10,16 +20,39 @@ export interface Approval {
   readonly [APPROVED]: true;
 }
 
-const isPerson = ({ door, signedInWith }: Caller): boolean =>
-  door === "http" && signedInWith === "session";
+export type CallerFor<A extends Allowed> = A extends "anyone"
+  ? Anyone
+  : A extends "signed-in"
+    ? SignedIn
+    : Member;
 
-const refusalOf = (action: Action, caller: Caller): GateCode | null => {
-  if (!action.allowed.includes(caller.role)) {
-    return "forbidden";
+const deny = (code: GateCode) => Effect.fail(new Refused(code, [], true));
+
+// Passes on only what `allowed` needs, so a public action cannot even see that someone signed in.
+const identify = (
+  allowed: Allowed,
+  { door, user, membership }: Caller,
+): Effect.Effect<CallerFor<Allowed>, Refused<GateCode>> => {
+  if (allowed === "anyone") {
+    return Effect.succeed({ door });
   }
 
-  return action.confirm === true && !isPerson(caller) ? "needs-confirmation" : null;
+  if (user === null) {
+    return deny("unauthenticated");
+  }
+
+  if (allowed === "signed-in") {
+    return Effect.succeed({ door, user });
+  }
+
+  return membership === null ? deny("not-found") : Effect.succeed({ door, user, membership });
 };
+
+const hasRole = (allowed: Allowed, { membership }: Caller): boolean =>
+  Predicate.isString(allowed) || (membership !== null && allowed.includes(membership.role));
+
+const isPerson = ({ door, user }: Caller): boolean =>
+  door === "http" && user?.signedInWith === "session";
 
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
@@ -46,10 +79,10 @@ const isTooDeep = (input: Schema.Json): boolean => {
   return level.some(Predicate.isObjectKeyword);
 };
 
-const decode = <A extends Action>(
-  { input: schema }: A,
+const decode = (
+  { input: schema }: Action,
   input: Schema.Json,
-): Effect.Effect<A["input"]["Type"], Refused<GateCode>> =>
+): Effect.Effect<object, Refused<GateCode>> =>
   isTooDeep(input)
     ? Effect.fail(
         new Refused("invalid-input", [
@@ -60,13 +93,36 @@ const decode = <A extends Action>(
         Effect.mapError((error) => new Refused("invalid-input", issuesOf(error))),
       );
 
-export const admit = <A extends Action>(
-  action: A,
-  call: Call,
-  input: Schema.Json,
-): Effect.Effect<A["input"]["Type"], Refused<GateCode>> =>
-  Effect.flatMap(decode(action, input), (decoded) => {
-    const code = refusalOf(action, call.caller);
+export interface Admitted {
+  readonly caller: CallerFor<Allowed>;
+  readonly input: object;
+}
 
-    return code === null ? Effect.succeed(decoded) : Effect.fail(new Refused(code));
+export const admit = (
+  action: Action,
+  { caller }: Call,
+  input: Schema.Json,
+): Effect.Effect<Admitted, Refused<GateCode>> =>
+  Effect.gen(function* () {
+    // First, so an outsider learns nothing about the tenant or the input.
+    const known = yield* identify(action.allowed, caller);
+    const decoded = yield* decode(action, input);
+
+    if (!hasRole(action.allowed, caller)) {
+      return yield* deny("forbidden");
+    }
+
+    if (action.confirm === true && !isPerson(caller)) {
+      return yield* deny("needs-confirmation");
+    }
+
+    return { caller: known, input: decoded };
   });
+
+export const checkBots = (
+  { allowed, costs }: Action,
+  { passesBotCheck }: Call,
+): Effect.Effect<void, Refused<GateCode>> =>
+  allowed === "anyone" && costs === true
+    ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
+    : Effect.void;

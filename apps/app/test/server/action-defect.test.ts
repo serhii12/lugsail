@@ -9,8 +9,10 @@ import {
   noInput,
   Refused,
 } from "../../src/server/business/action/action.ts";
-import { SessionStore, UserId } from "../../src/server/business/auth/auth.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { callFrom } from "../support/calls.ts";
 import { SESSION } from "../support/cookies.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
@@ -20,7 +22,7 @@ const actions = {
     does: "Close the board.",
     allowed: ["owner"],
     input: noInput,
-    output: Schema.Struct({}),
+    output: Schema.Null,
     refuses: ["already-closed"],
   }),
 };
@@ -31,22 +33,8 @@ const undeclared: "already-closed" = JSON.parse('"not-found"');
 const ready = implement(actions, { close: () => Effect.fail(new Refused(undeclared)) });
 
 const close = Effect.orDie(
-  execute(
-    ready.close,
-    {
-      caller: {
-        userId: UserId.make("ana"),
-        tenantId: "t1",
-        role: "owner",
-        door: "http",
-        signedInWith: "session",
-      },
-      approval: null,
-      idempotencyKey: null,
-    },
-    {},
-  ),
-);
+  execute(ready.close, { ...callFrom("http", "session", "owner"), idempotencyKey: null }, {}),
+).pipe(Effect.provide(memoryIdempotencyStore()));
 
 describe("a refusal that the action does not declare", () => {
   afterEach(() => {

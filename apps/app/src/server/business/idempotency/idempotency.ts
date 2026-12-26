@@ -19,6 +19,12 @@ export interface SavedResponse {
   readonly etag: string | null;
 }
 
+// A call with no account has no owner. The empty text can never be a user ID, which has at least one
+// character.
+export const NO_OWNER = "";
+
+export type KeyOwner = UserId | typeof NO_OWNER;
+
 export type Claim =
   | { readonly state: "claimed"; readonly claimId: string }
   | { readonly state: "replay"; readonly response: SavedResponse }
@@ -29,24 +35,24 @@ export type Claim =
 // once, one runs. A run may repeat in two cases: it failed or took too long, or it outlived its claim. So a change
 // that must never happen twice also needs a guard of its own, such as a unique key.
 export interface IdempotencyContract {
-  // Claims the key for this user. Removes keys older than the TTL in the same step.
+  // Claims the key for this owner. Removes keys older than the TTL in the same step.
   // Of two requests at once, only one gets "claimed".
   readonly claim: (
-    userId: UserId,
+    owner: KeyOwner,
     key: string,
     fingerprint: string,
     now: number,
   ) => Effect.Effect<Claim>;
   // Saves the response that every later retry will get. Does nothing if another request took over.
   readonly complete: (
-    userId: UserId,
+    owner: KeyOwner,
     key: string,
     claimId: string,
     response: SavedResponse,
   ) => Effect.Effect<void>;
   // Frees the key after any other answer, so a retry runs the request again.
   // Does nothing if another request took over.
-  readonly release: (userId: UserId, key: string, claimId: string) => Effect.Effect<void>;
+  readonly release: (owner: KeyOwner, key: string, claimId: string) => Effect.Effect<void>;
 }
 
 export class IdempotencyStore extends Context.Service<IdempotencyStore, IdempotencyContract>()(
