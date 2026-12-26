@@ -1,4 +1,4 @@
-// Lets a client retry a request safely: the same key never runs the same request twice.
+// Lets a client retry a request, and gives it the saved answer of the first run.
 import { Context, type Effect } from "effect";
 
 import type { UserId } from "../auth/auth.ts";
@@ -6,7 +6,7 @@ import type { UserId } from "../auth/auth.ts";
 // A saved response is kept for 24 hours. A retry after that runs the request again.
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 
-// A claim with no answer lapses after 30 seconds.
+// A claim with no answer lapses after 30 seconds, and a retry may then run the request again.
 export const CLAIM_LAPSE_MS = 30 * 1_000;
 
 // What a retry gets back. Only a success (2xx) is saved. The headers are the ones a client
@@ -25,16 +25,19 @@ export type Claim =
   | { readonly state: "in-progress" }
   | { readonly state: "mismatch" };
 
+// A saved answer is given again for as long as it is kept, and nothing runs. Of two requests at
+// once, one runs. A run may repeat in two cases: it failed, or it outlived its claim. So a change
+// that must never happen twice also needs a guard of its own, such as a unique key.
 export interface IdempotencyContract {
   // Claims the key for this user. Removes keys older than the TTL in the same step.
-  // Two requests at once never both get "claimed".
+  // Of two requests at once, only one gets "claimed".
   readonly claim: (
     userId: UserId,
     key: string,
     fingerprint: string,
     now: number,
   ) => Effect.Effect<Claim>;
-  // Saves the response that a retry will get. Does nothing if another request took over.
+  // Saves the response that every later retry will get. Does nothing if another request took over.
   readonly complete: (
     userId: UserId,
     key: string,
