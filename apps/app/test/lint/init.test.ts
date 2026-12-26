@@ -65,8 +65,8 @@ const deadPaths = (files: Texts): ReadonlyArray<string> => {
   const hasPart = (named: string) => paths.some((path) => `/${path}/`.includes(`/${named}/`));
 
   return [...files].flatMap(([doc, text]) => {
-    // Vendored docs name files of the project that they come from.
-    if (!doc.endsWith(".md") || doc.includes("/vendor/")) {
+    // Vendored docs name files of the project that they come from, and a post links to addresses.
+    if (!doc.endsWith(".md") || /\/(?:vendor|content)\//u.test(doc)) {
       return [];
     }
 

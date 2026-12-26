@@ -6,7 +6,7 @@ A landing page, a blog, and pages made from data. A reader, a search engine, a l
 
 ## Add a page
 
-1. Write a component in `src/site/`, such as `pricing.tsx`. Use the parts of `client/ui/`. It runs only in the build, so it has no state, no effects and no click handlers.
+1. Write a component in `src/site/`, as `landing.tsx` is. Use the parts of `client/ui/`. It runs only in the build, so it has no state, no effects and no click handlers.
 2. Add a group with `title` and `description` to every file in `messages/`.
 3. Add the page to `src/site/pages.ts`. It is built in every language.
 
@@ -29,7 +29,7 @@ The text. Start headings at ##, because the title is the #.
 
 - Only a post with `draft: false` is published. A draft is in no page, no list and no address.
 - A translation is one more file in the same folder. A language without one has no page and no link.
-- HTML shows as text. For a picture, put a PNG, JPEG or WebP in `public/` and write `![what it shows](/picture.png)`. The build adds its size.
+- HTML shows as text. For a picture, put a PNG, JPEG or WebP in the folder "public" of `apps/app`, and add it as Markdown does: a text that says what it shows, and an address that starts with a slash. The build adds its size.
 
 With no `content/blog`, nothing about a blog is built.
 
@@ -60,7 +60,7 @@ Do not make many pages to catch searches. Google calls it [scaled content abuse]
 
 ## What the build makes
 
-For each page: HTML, a Markdown copy at the same address with `.md`, a canonical address, links between its languages and tags for link previews. For the site: `sitemap.xml`, `robots.txt`, `llms.txt` for agents, a `404.html` for each language, and a feed for each language with posts.
+For each page: HTML, a Markdown copy at the same address with `.md`, a canonical address, links between its languages and tags for link previews. For the site: `sitemap.xml`, `robots.txt`, `llms.txt` for agents, a 404 page for each language, and a feed for each language with posts.
 
 `hosting/host.ts` says what a host has to do with these files. `hosting/headers.ts` has their headers, and `hosting/cloudflare.ts` tells Cloudflare.
 
@@ -73,7 +73,7 @@ For each page: HTML, a Markdown copy at the same address with `.md`, a canonical
 | A post with a wrong header, day or language, or without `draft`         | The build                                  |
 | A picture with no size or no text, or a first picture that loads late   | The build                                  |
 | A public page at an address of the app                                  | The build                                  |
-| More than 1 kB of script on a public page                               | `vp run @lugsail/app#budget`               |
+| More than 1 kB of script on a public page                               | `scripts/bundle-budget.ts`                 |
 | A name of an event that is not on the list                              | Types, and the server                      |
 | A field that is not public, or an ID, in a page made from data          | `test/server/pages.test.ts` and the action |
 | A page that breaks the CSP or needs JavaScript                          | `e2e/site.spec.ts`                         |
