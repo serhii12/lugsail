@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/postgres/composition.ts";
-import { cloudflareTracingContract, spansOfRequest } from "../contracts/cloudflare-tracing.ts";
+import { cloudflareTracingContract } from "../contracts/cloudflare-tracing.ts";
 import { tracingContract } from "../contracts/tracing.ts";
 import { asSuperuser, createPostgres } from "../support/postgres.ts";
-import { startTraced, type Traced } from "../support/traces.ts";
+import { spansOfRequest, startTraced, type Traced } from "../support/traces.ts";
 
 const openDatabase = async () => {
   const database = await createPostgres();

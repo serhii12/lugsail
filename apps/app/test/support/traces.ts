@@ -5,6 +5,7 @@ import { bindings } from "cf/config";
 import { Schema } from "effect";
 import { Miniflare, type MiniflareOptions, Response as LocalResponse } from "miniflare";
 import { build } from "vite-plus";
+import { expect, vi } from "vite-plus/test";
 
 const APP_DIR = join(import.meta.dirname, "../..");
 const ENTRY = "virtual:traced";
@@ -156,3 +157,17 @@ export const startTraced = async (composition: string, database: Binding) => {
 };
 
 export type Traced = Awaited<ReturnType<typeof startTraced>>;
+
+const WAIT = { timeout: 20_000, interval: 100 };
+
+// The runtime exports spans after the answer, so this waits for the request itself, the last one.
+export const spansOfRequest = async (traced: Traced, requestId: string) =>
+  vi.waitFor(async () => {
+    const [log] = await traced.logsOf(requestId);
+    const trace = log?.trace ?? "";
+    const spans = await traced.spansOf(trace);
+
+    expect(spans.map(({ name }) => name)).toEqual(expect.arrayContaining(["POST", "ask_around"]));
+
+    return { spans, trace, log: log?.message ?? "" };
+  }, WAIT);

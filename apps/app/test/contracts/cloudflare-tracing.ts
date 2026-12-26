@@ -1,11 +1,9 @@
 // What Cloudflare adds: its own spans and ours in one tree. It runs in the real Workers runtime.
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import type { Traced } from "../support/traces.ts";
+import { spansOfRequest, type Traced } from "../support/traces.ts";
 
 type Spans = Awaited<ReturnType<Traced["spansOf"]>>;
-
-const WAIT = { timeout: 20_000, interval: 100 };
 
 const ACTION = "ask_around";
 
@@ -15,18 +13,6 @@ const pathOf = (spans: Spans, id: string | null): ReadonlyArray<string> => {
 
   return span === undefined ? [] : [span.name, ...pathOf(spans, span.parent)];
 };
-
-// The runtime exports spans after the answer, so this waits for the request itself, the last one.
-export const spansOfRequest = async (traced: Traced, requestId: string) =>
-  vi.waitFor(async () => {
-    const [log] = await traced.logsOf(requestId);
-    const trace = log?.trace ?? "";
-    const spans = await traced.spansOf(trace);
-
-    expect(spans.map(({ name }) => name)).toEqual(expect.arrayContaining(["POST", ACTION]));
-
-    return { spans, trace, log: log?.message ?? "" };
-  }, WAIT);
 
 const errorAfter = async (traced: Traced, text: string) => {
   const { requestId } = await traced.ask(text);
