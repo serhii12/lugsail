@@ -75,6 +75,31 @@ describe("the production settings", () => {
   });
 });
 
+describe("a blank setting", () => {
+  const names = Object.keys(ENV).filter((name) => name !== "AUTH_CLIENT_SECRET");
+
+  it.each(names)("%s is wrong when it is empty or only spaces", (name) => {
+    const { [name]: _gone, ...rest }: Record<string, { type: string; value?: string }> = ENV;
+
+    for (const env of [
+      { ...rest, [name]: text("") },
+      { ...rest, [name]: text(" \n") },
+    ]) {
+      expect(settingProblems({ ...FINISHED, env })).toContain(
+        `The production setting env.${name} is empty.`,
+      );
+    }
+  });
+
+  it("counts a missing audience as blank", () => {
+    const { AUTH_AUDIENCE: _gone, ...env } = ENV;
+
+    expect(settingProblems({ ...FINISHED, env })).toEqual([
+      "The production setting env.AUTH_AUDIENCE is empty.",
+    ]);
+  });
+});
+
 describe("placeholders", () => {
   it("are found in every setting and in any letter case", () => {
     const problems = settingProblems({

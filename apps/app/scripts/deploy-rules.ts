@@ -45,11 +45,14 @@ const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
 
 const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<string> => {
   const { name, domains, entrypoint, workersDev, previewUrls } = worker;
-  const wrongEnv = envProblems(env, domains);
+  const wrongEnv = new Map(Object.entries(envProblems(env, domains)));
 
-  const blank = Object.entries(env).flatMap(([key, { type, value }]) =>
-    type === "text" && isBlank(value) && !(key in wrongEnv) ? [[key, "is empty"] as const] : [],
-  );
+  const settings = [...new Set([...wrongEnv.keys(), ...Object.keys(env)])].map((key) => {
+    const { type, value } = env[key] ?? { type: "text" };
+    const wrong = type === "text" && isBlank(value) ? "is empty" : wrongEnv.get(key);
+
+    return [`env.${key}`, wrong ?? ""] as const;
+  });
 
   const checks = [
     ["name", isBlank(name) ? "is empty" : ""],
@@ -60,9 +63,7 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
     ["entrypoint", entrypoint === "./src/server/index.ts" ? "" : "must be ./src/server/index.ts"],
     ["workersDev", workersDev ? "must be false, so only the domain serves the app" : ""],
     ["previewUrls", previewUrls ? "must be false, so only the domain serves the app" : ""],
-    ...[...Object.entries(wrongEnv), ...blank].map(
-      ([key, wrong]) => [`env.${key}`, wrong] as const,
-    ),
+    ...settings,
   ] as const;
 
   return checks.flatMap(([setting, wrong]) =>
