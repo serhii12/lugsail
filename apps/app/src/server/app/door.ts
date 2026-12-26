@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import type { Context, TypedResponse } from "hono";
 import type { RouterRoute } from "hono/types";
 import { findTargetHandler } from "hono/utils/handler";
@@ -11,7 +11,7 @@ import {
   type Ready,
 } from "../business/action/action.ts";
 import { isSafeMethod } from "./browser.ts";
-import { validJson } from "./decode.ts";
+import { queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
 import { refuse } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
@@ -56,6 +56,28 @@ type Encoded<A extends Action> = A["input"]["Encoded"];
 
 // For each input field that comes from the address, its name there.
 type Path<A extends Action> = { readonly [Field in keyof Encoded<A>]?: string };
+
+// The input fields that nothing in the address gives. An action with no input has none.
+type Rest<A extends Action, P> = string extends keyof Encoded<A>
+  ? never
+  : Exclude<keyof Encoded<A>, keyof P>;
+
+// How to read each field of the query string, where every value is text: String or Number. A route
+// without a body names every field that is left, or it does not compile.
+type Query<A extends Action, P> = {
+  readonly [Field in Rest<A, P>]: NonNullable<Encoded<A>[Field]> extends number
+    ? NumberConstructor
+    : StringConstructor;
+};
+
+type NeedsQuery<A extends Action, P> = [Rest<A, P>] extends [never]
+  ? { readonly query?: never }
+  : { readonly query: Query<A, P> };
+
+// What the typed client asks for.
+type QueryInput<A extends Action, P> = [Rest<A, P>] extends [never]
+  ? {}
+  : { in: { query: { [Field in keyof Pick<Encoded<A>, Rest<A, P>>]: string } } };
 
 // How a route uses an action. The input is the JSON body, and over it the fields that `path` takes
 // from the address, so a body never replaces them.
@@ -106,7 +128,16 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
   );
 };
 
-const NO_BODY: JsonObject = {};
+type Readers = Readonly<Record<string, StringConstructor | NumberConstructor>>;
+
+// A name that the route does not declare goes on as it is, and the gate refuses it.
+const readQuery = (c: Context<AppEnv>, readers: Readers): JsonObject =>
+  Object.fromEntries(
+    Object.entries(queryValues(c)).map(([field, value]) => [
+      field,
+      Predicate.isString(value) && readers[field] === Number ? Number(value) : value,
+    ]),
+  );
 
 // A route that runs an action and reads no body.
 export const serve = <
@@ -116,9 +147,12 @@ export const serve = <
   const P extends Path<A> = {},
 >(
   ready: Ready<A, R>,
-  use: Use<A, P, B>,
+  use: Use<A, P, B> & NeedsQuery<A, P>,
 ) => {
-  const handler = async (c: Context<AppEnv>) => answer(c, ready, use, NO_BODY);
+  const readers: Readers | undefined = use.query;
+
+  const handler = async (c: Context<AppEnv, string, QueryInput<A, P>>) =>
+    answer(c, ready, use, readers === undefined ? {} : readQuery(c, readers));
 
   served.set(handler, {
     action: ready.action,

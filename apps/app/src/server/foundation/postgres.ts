@@ -6,15 +6,10 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { Statement } from "effect/sql/Statement";
 
 import { DatabaseProbe } from "./database-probe.ts";
-import type { TenantId, UserId } from "./ids.ts";
+import type { TenantId, TenantScope, UserId } from "./ids.ts";
 
 const CONNECT_TIMEOUT = "5 seconds";
 const STATEMENT_TIMEOUT = "5s";
-
-export interface TenantScope {
-  readonly tenantId: TenantId;
-  readonly userId: UserId;
-}
 
 // One connection, for one request.
 export const postgresClient = (connectionString: string): Layer.Layer<SqlClient, SqlError> =>
@@ -42,14 +37,11 @@ export const oneStep = (
     ])
     .pipe(Effect.map(([, ...results]) => results));
 
-// Runs the program in one transaction that can see only this tenant's rows. After the
-// transaction the setting is an empty string, so a policy must compare with
-// nullif(current_setting('app.tenant_id', true), '').
-//
 // Never inside another transaction. There it would be a savepoint, and Postgres keeps these
-// settings when a savepoint ends, so the rest of the outer transaction would run as this tenant.
-export const inTenant = <A, E, R>(
-  scope: TenantScope,
+// settings when a savepoint ends, so the rest of the outer transaction would run in this scope.
+const inScope = <A, E, R>(
+  tenantId: TenantId | "",
+  userId: UserId,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> =>
   SqlClient.use((sql) =>
@@ -62,14 +54,28 @@ export const inTenant = <A, E, R>(
           )
         : sql.withTransaction(
             Effect.andThen(
-              sql`SELECT set_config('app.tenant_id', ${scope.tenantId}, true),
-                         set_config('app.user_id', ${scope.userId}, true),
+              sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+                         set_config('app.user_id', ${userId}, true),
                          set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
               program,
             ),
           ),
     ),
   );
+
+// Runs the program in one transaction that can see only this tenant's rows. After the
+// transaction the setting is an empty string, so a policy must compare with
+// nullif(current_setting('app.tenant_id', true), '').
+export const inTenant = <A, E, R>(
+  { tenantId, userId }: TenantScope,
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope(tenantId, userId, program);
+
+// The same with no tenant. It can only read, and only what a policy opens to this user.
+export const asUser = <A, E, R>(
+  userId: UserId,
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("", userId, program);
 
 const RoleRisks = Schema.Struct({
   // Skips row-level security.
