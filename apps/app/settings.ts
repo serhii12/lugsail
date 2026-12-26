@@ -23,6 +23,9 @@ export const SIGN_IN: SignInProvider | null = {
 // and its widget on the page that calls them.
 export const BOT_CHECK: boolean = false;
 
+// How many jobs may run at once, in all runs together. Each one may wait for a paid AI call.
+export const MAX_RUNNING_JOBS = 20;
+
 // Sends a copy to any tool that takes OpenTelemetry. Each name is a destination that you made in the
 // Cloudflare dashboard. Null sends nothing.
 export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<string> | null>> = {

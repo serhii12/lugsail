@@ -11,7 +11,9 @@ import { liveServices } from "#database/composition";
 
 import { SIGN_IN } from "../../../settings.ts";
 import { type AppDependencies, createApp } from "../app/app.ts";
+import { cloudflareJobs } from "../app/cloudflare-jobs.ts";
 import type { AppEnv } from "../app/env.ts";
+import { createJobRunner, readyJobs } from "../app/jobs.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { createShell } from "../app/shell.ts";
@@ -50,12 +52,16 @@ const fakeProvider = (env: SignInEnv) =>
     fakeIdpFor(env).fetcher,
   );
 
+const host = { services: liveServices, tracing: cloudflareTracing(tracing) };
+
+const jobs = cloudflareJobs(createJobRunner(host, readyJobs));
+
 const dependencies: AppDependencies = {
-  services: liveServices,
+  ...host,
   signIn:
     SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
   botCheck: null,
-  tracing: cloudflareTracing(tracing),
+  wakeJobs: jobs.wake,
 };
 
 const app = createApp(dependencies);
@@ -64,6 +70,7 @@ const pages = createShell(dependencies, new Hono<AppEnv>(), resultPages);
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
 // Checked in test/server/worker-types.test.ts instead.
 export default {
+  scheduled: jobs.scheduled,
   fetch: async (request: Request, env: Env, ctx: ExecutionContext): Promise<Response> => {
     const url = new URL(request.url);
 

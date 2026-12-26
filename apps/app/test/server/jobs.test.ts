@@ -2,6 +2,7 @@ import { Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
+import { noWake } from "../../src/server/app/jobs.ts";
 import { execute } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { job, runDueJobs, type StepEnd, StepFailed } from "../../src/server/business/jobs/jobs.ts";
@@ -44,7 +45,13 @@ const start = (answer: Answer) => {
   const tick = runDueJobs([reportJob], budget);
   const order = execute(orderReport, publicCall(), { city: "Rome" });
 
-  const services = Layer.mergeAll(memoryReports(), memoryIdempotencyStore(), ai, TestClock.layer());
+  const services = Layer.mergeAll(
+    memoryReports(),
+    memoryIdempotencyStore(),
+    ai,
+    noWake,
+    TestClock.layer(),
+  );
 
   return {
     asked,

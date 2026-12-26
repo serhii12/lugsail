@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 
 import { createApp } from "../../src/server/app/app.ts";
-import type { Services, ServicesFactory } from "../../src/server/app/services.ts";
+import type { AppServices, ServicesFactory } from "../../src/server/app/services.ts";
 import type { SignIn } from "../../src/server/business/action/action.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import type { Member, MemberStore } from "../../src/server/business/members/members.ts";
@@ -19,7 +19,7 @@ export interface Database {
 type More =
   | Layer.Layer<never>
   | Layer.Layer<IdempotencyStore>
-  | Layer.Layer<MemberStore, never, Services>;
+  | Layer.Layer<MemberStore, never, AppServices>;
 
 export const openApp = (database: Database, more: More = Layer.empty) => {
   const { dependencies, idp } = testApp();

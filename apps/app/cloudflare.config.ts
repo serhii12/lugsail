@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
 // One file holds every binding, trigger and limit, with types.
@@ -105,8 +105,11 @@ export default defineConfig(({ mode }) => {
       domains: settings.domains,
       workersDev: false,
       previewUrls: false,
-      // A ceiling on every invocation. A runaway request cannot burn CPU forever.
-      limits: { cpuMs: 1_000, subrequests: 50 },
+      // Runs the jobs that are due.
+      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      // A ceiling on every invocation. A runaway request cannot burn CPU forever. One cron run may take
+      // a hundred steps, and each makes several calls. Above 50, this needs Workers Paid.
+      limits: { cpuMs: 1_000, subrequests: 1_000 },
       observability: observabilityWith(TELEMETRY_EXPORT),
       env: {
         // The client build, for /assets/*.

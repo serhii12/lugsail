@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import type { Services } from "../../src/server/app/services.ts";
+import type { AppServices } from "../../src/server/app/services.ts";
 import type { Call, Membership, User } from "../../src/server/business/action/action.ts";
 import { MemberStore, type Role } from "../../src/server/business/members/members.ts";
 import { members } from "../../src/server/business/members/ready.ts";
@@ -27,7 +27,7 @@ const newTenant = ({ userId }: User) =>
     Effect.orDie,
   );
 
-const owner: OnceCase<Services>["call"] = (user, beside) => {
+const owner: OnceCase<AppServices>["call"] = (user, beside) => {
   const { user: by = null, membership = null } = beside?.caller ?? {};
 
   return by === null || membership === null
@@ -48,7 +48,7 @@ const formerOwner = (role: Role | null, input: Asked["input"]) =>
     return { call: callBy(user, membership), input };
   });
 
-const refusedToAdd = (input: Asked["input"]): OnceCase<Services>["refused"] => ({
+const refusedToAdd = (input: Asked["input"]): OnceCase<AppServices>["refused"] => ({
   "not-found": formerOwner(null, input),
   forbidden: formerOwner("member", input),
   "already-member": Effect.suspend(() => {
@@ -61,14 +61,14 @@ const refusedToAdd = (input: Asked["input"]): OnceCase<Services>["refused"] => (
   }),
 });
 
-const countTenants: OnceCase<Services>["effects"] = ({ caller: { user } }) =>
+const countTenants: OnceCase<AppServices>["effects"] = ({ caller: { user } }) =>
   user === null
     ? Effect.die("Nobody is signed in")
     : TenantStore.use((store) => store.list(user.userId, PAGE)).pipe(
         Effect.map((found) => found.length),
       );
 
-const countMembers: OnceCase<Services>["effects"] = ({ caller: { user, membership } }) =>
+const countMembers: OnceCase<AppServices>["effects"] = ({ caller: { user, membership } }) =>
   user === null || membership === null
     ? Effect.die("Nobody is in a tenant")
     : MemberStore.use((store) =>
@@ -79,7 +79,7 @@ const MEMBER = { userId: "bob", role: "member" };
 const OWNER = { userId: "bob" };
 
 // Every `once` action of the product. Each database runs all of them through the contract.
-export const onceActions: ReadonlyArray<OnceCase<Services>> = [
+export const onceActions: ReadonlyArray<OnceCase<AppServices>> = [
   {
     ready: tenants.createTenant,
     call: (user) => Effect.succeed(callBy(user, null)),

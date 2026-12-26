@@ -1,5 +1,5 @@
 // Jobs: work that runs after the answer, one step at a time, and survives a crash.
-import { type Effect, Schema } from "effect";
+import { Context, type Effect, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
 import { action } from "../action/action.ts";
@@ -98,6 +98,14 @@ export const newJob = <J extends Job>(
   input: J["input"]["Type"],
   start: { readonly cause: string; readonly now: number },
 ): NewJob => addable(declared, input, start);
+
+// The one part of jobs that a host owns. Ask for a run after a change that started a job, so that it does
+// not wait for the schedule. A call may get lost, and the schedule then finds the job.
+export interface JobWakeContract {
+  readonly soon: Effect.Effect<void>;
+}
+
+export class JobWake extends Context.Service<JobWake, JobWakeContract>()("JobWake") {}
 
 // How one step ended, for the log. Never its input or its output.
 export interface StepEnd {

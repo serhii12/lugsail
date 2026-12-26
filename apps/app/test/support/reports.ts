@@ -7,7 +7,13 @@ import {
   type JobRows,
   memoryJobStore,
 } from "../../src/server/business/jobs/internal/stores/memory.ts";
-import { implementJob, job, newJob, type StepFailed } from "../../src/server/business/jobs/jobs.ts";
+import {
+  implementJob,
+  job,
+  JobWake,
+  newJob,
+  type StepFailed,
+} from "../../src/server/business/jobs/jobs.ts";
 import { type JobStore, type NewJob } from "../../src/server/business/jobs/store.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
 
@@ -28,7 +34,7 @@ const actions = {
   }),
 };
 
-const makeReport = job({
+export const makeReport = job({
   name: "make_report",
   does: "Make a report about a city and keep it.",
   input: Schema.Struct({ reportId: PublicId, city: City }),
@@ -70,6 +76,7 @@ export const { orderReport } = implement(actions, {
       const added = newJob(makeReport, { reportId: id, city }, { cause: id, now });
 
       yield* store.order({ id, city, body: null }, added);
+      yield* JobWake.use((wake) => wake.soon);
 
       return { id, jobId: added.id };
     }),

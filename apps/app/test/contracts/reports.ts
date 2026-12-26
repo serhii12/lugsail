@@ -1,6 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { noWake } from "../../src/server/app/jobs.ts";
 import { execute } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { type Budget, runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
@@ -25,7 +26,7 @@ const order = (city: string) => execute(orderReport, publicCall(), { city });
 // Every database runs these, because each one adds a job in its own way.
 export const reportsContract = (services: () => Layer.Layer<JobStore | ReportStore>) =>
   describe("a change that starts a job", () => {
-    const run = runWith(() => Layer.mergeAll(services(), ai, memoryIdempotencyStore()));
+    const run = runWith(() => Layer.mergeAll(services(), ai, noWake, memoryIdempotencyStore()));
 
     const see = ({ id, jobId }: { readonly id: string; readonly jobId: string }) =>
       run(
