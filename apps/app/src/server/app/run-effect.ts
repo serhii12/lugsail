@@ -5,7 +5,7 @@ import { DeadlineExceeded } from "./deadline.ts";
 import type { AppEnv } from "./env.ts";
 import type { Services } from "./services.ts";
 
-export class UntrustedFailure extends Error {
+class UntrustedFailure extends Error {
   override readonly name = "UntrustedFailure";
 }
 

@@ -5,7 +5,7 @@ import type { AppEnv } from "./env.ts";
 import { problem, problems } from "./problem.ts";
 
 // Codes that only this door can answer with. A page of one user wrote with the cookie of another.
-export type DoorCode = "session-changed";
+type DoorCode = "session-changed";
 
 const STATUS = {
   "bot-check-failed": 403,
