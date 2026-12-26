@@ -53,6 +53,24 @@ const jumpAt = (path: string) => (called: string) => {
   return Promise.resolve();
 };
 
+// Workers can drop the calls of a request whose caller went away. Its promises then never settle.
+it("starts a sign-in while an earlier one waits for the provider for ever, and asks once more", async () => {
+  let asked = 0;
+
+  const { visit } = browser((path) => {
+    asked += path === "/.well-known/openid-configuration" ? 1 : 0;
+
+    return asked === 1 ? new Promise(() => {}) : Promise.resolve();
+  });
+
+  void visit("/auth/login");
+  await vi.waitFor(() => expect(asked).toBe(1));
+
+  expect((await visit("/auth/login")).status).toBe(302);
+  expect((await visit("/auth/login")).status).toBe(302);
+  expect(asked).toBe(2);
+}, 2_000);
+
 describe("the request deadline", () => {
   it("leaves time before another request may take over a claim", () => {
     expect(LONGEST_REQUEST_MS).toBeLessThan(CLAIM_LAPSE_MS);

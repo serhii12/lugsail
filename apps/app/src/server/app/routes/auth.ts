@@ -86,7 +86,7 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
         auth.beginLogin(safeReturnTo(c.req.query("returnTo"))),
       );
 
-      const url = await identityProvider(c.env).authorizationUrl(attempt);
+      const url = await identityProvider(c.env).authorizationUrl(attempt, c.var.signal);
 
       rememberBrowser(c);
       bindLogin(c, attempt.state, Date.now(), seconds(SESSION_POLICY.attemptTtl));
