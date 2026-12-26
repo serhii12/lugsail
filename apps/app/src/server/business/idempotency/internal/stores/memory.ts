@@ -1,14 +1,14 @@
 // business/storage: in-memory IdempotencyStore for tests. Same contract as D1.
 import { Effect, Layer } from "effect";
 
-import { randomToken } from "../../../foundation/crypto.ts";
+import { randomToken } from "../../../../foundation/crypto.ts";
 import {
   type Claim,
   CLAIM_LAPSE_MS,
   IDEMPOTENCY_TTL_MS,
   IdempotencyStore,
   type SavedResponse,
-} from "../store.ts";
+} from "../../idempotency.ts";
 
 interface SavedKey {
   readonly fingerprint: string;

@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { idempotent } from "../../src/server/app/middleware/idempotency.ts";
+import { requestServices } from "../../src/server/app/middleware/request-services.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
 import { problems } from "../../src/server/app/problem.ts";
-import { UserId } from "../../src/server/business/auth/principal.ts";
-import { memoryLayers, testEnv } from "../support/server.ts";
+import { UserId } from "../../src/server/business/auth/auth.ts";
+import { memoryServices, testEnv } from "../support/server.ts";
 
 type Handler = (call: number) => Response | Promise<Response>;
 
@@ -18,11 +19,12 @@ const setup = (handler: Handler) => {
 
   const app = new Hono<AppEnv>()
     .use(wideEvent())
+    .use(requestServices(memoryServices()))
     .use(async (c, next) => {
       c.set("principal", { userId: UserId.make(c.req.header("x-user") ?? "ana") });
       await next();
     })
-    .post("/things", idempotent(memoryLayers()), () => {
+    .post("/things", idempotent, () => {
       calls.count += 1;
 
       return handler(calls.count);

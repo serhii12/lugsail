@@ -10,12 +10,11 @@ import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 import { createRemoteJWKSet, errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from "jose";
 
-import { Principal } from "../../business/auth/principal.ts";
-import { resolveSession } from "../../business/auth/session.ts";
+import { Auth, Principal } from "../../business/auth/auth.ts";
 import { isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
-import { type LayerFactory, runEffect } from "../run-effect.ts";
+import { runEffect } from "../run-effect.ts";
 
 export type KeyResolver = (env: Env) => JWTVerifyGetKey;
 
@@ -89,7 +88,7 @@ const fromBearer = async (c: Context<AppEnv>, header: string, resolveKey: KeyRes
 };
 
 export const authenticate =
-  (resolveKey: KeyResolver, layers: LayerFactory): MiddlewareHandler<AppEnv> =>
+  (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     const header = c.req.header("authorization");
 
@@ -125,7 +124,10 @@ export const authenticate =
       return problems.forbidden(c);
     }
 
-    const principal = await runEffect(c, layers, resolveSession(token));
+    const principal = await runEffect(
+      c,
+      Auth.use((auth) => auth.resolveSession(token)),
+    );
 
     if (Option.isNone(principal)) {
       c.var.event.set("auth_error", "session");

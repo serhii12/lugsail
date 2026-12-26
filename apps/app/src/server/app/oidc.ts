@@ -6,8 +6,8 @@
 import { Option, Redacted, Schema } from "effect";
 import * as oauth from "oauth4webapi";
 
-import { Principal } from "../business/auth/principal.ts";
-import type { LoginAttempt } from "../business/auth/session-store.ts";
+import { Principal } from "../business/auth/auth.ts";
+import type { LoginAttempt } from "../business/auth/auth.ts";
 
 export interface OidcConfig {
   readonly issuer: URL;

@@ -1,7 +1,11 @@
+import { bindings, defineConfig } from "cf/config";
+
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
 // One file holds every binding, trigger and limit, with types.
 // Secrets are declared here and set with `cf workers secrets update`. Values never live in Git.
-import { bindings, defineConfig } from "cf/config";
+import { databaseFor } from "#database/binding";
+
+import type { Mode } from "./database/adapter.ts";
 
 // Paths that reach the Worker. Everything else is a static asset.
 // /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
@@ -13,19 +17,16 @@ const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
 const MODES = {
   production: {
     name: "lugsail",
-    database: "lugsail-db",
     domains: ["app.example.com"],
     origin: "https://app.example.com",
   },
   dev: {
     name: "lugsail-dev",
-    database: "lugsail-dev-db",
     domains: [],
     origin: "http://localhost:5173",
   },
   e2e: {
     name: "lugsail-e2e",
-    database: "lugsail-e2e-db",
     domains: [],
     origin: "http://localhost:4173",
   },
@@ -33,10 +34,13 @@ const MODES = {
 
 export default defineConfig(({ mode }) => {
   const e2e = mode === "e2e";
-  const settings = MODES[mode === "production" || mode === "e2e" ? mode : "dev"];
+  const target: Mode = mode === "production" || mode === "e2e" ? mode : "dev";
+  const settings = MODES[target];
+  const database = databaseFor(target);
 
   return {
     worker: {
+      ...database.worker,
       name: settings.name,
       compatibilityDate: "2026-12-17",
       // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
@@ -86,7 +90,7 @@ export default defineConfig(({ mode }) => {
         VERSION: bindings.versionMetadata(),
         // Data.
         // One database per mode. An e2e or dev Worker never shares sessions with production.
-        DB: bindings.d1({ name: settings.database }),
+        DB: database.binding,
         // Edge rate limits, counted by Cloudflare across every instance.
         API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: { limit: 120, period: 60 } }),
         // Per IP, before any auth check: invalid tokens and random cookies count too.

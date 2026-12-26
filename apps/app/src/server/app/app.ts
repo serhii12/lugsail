@@ -19,6 +19,7 @@ import { summarizeFailure } from "../foundation/failure.ts";
 import type { AppEnv } from "./env.ts";
 import { authenticate, type KeyResolver } from "./middleware/authenticate.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
+import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
 import { envIdentityProvider, type IdentityProvider } from "./oidc.ts";
 import { problem, type ProblemBody, problems } from "./problem.ts";
@@ -26,11 +27,11 @@ import { authRoutes } from "./routes/auth.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { meRoutes } from "./routes/me.ts";
-import { type LayerFactory, liveLayers } from "./run-effect.ts";
+import type { ServicesFactory } from "./services.ts";
 
 export interface AppDependencies {
   readonly resolveKey: KeyResolver;
-  readonly layers?: LayerFactory;
+  readonly services: ServicesFactory;
   readonly identityProvider?: (env: Env) => IdentityProvider;
 }
 
@@ -38,12 +39,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
 const createApi = (dependencies: AppDependencies) => {
-  const layers = dependencies.layers ?? liveLayers;
-
   const v1 = new Hono<AppEnv>()
     // First, per IP: a request with a bad token or cookie still costs a check, so it counts.
     .use(rateLimit("ip", (env) => env.IP_LIMITER))
-    .use(authenticate(dependencies.resolveKey, layers))
+    .use(authenticate(dependencies.resolveKey))
     .use(rateLimit("api", (env) => env.API_LIMITER))
     .route("/me", meRoutes);
 
@@ -73,6 +72,7 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent());
+  app.use(requestServices(dependencies.services));
 
   // The Worker answers with JSON only, never HTML, so its CSP allows nothing. The SPA's
   // policy lives in public/_headers.
@@ -121,13 +121,7 @@ export const createApp = (dependencies: AppDependencies): Hono<AppEnv> => {
     "/auth/*",
     rateLimit("auth", (env) => env.AUTH_LIMITER),
   );
-  app.route(
-    "/auth",
-    authRoutes(
-      dependencies.layers ?? liveLayers,
-      dependencies.identityProvider ?? envIdentityProvider,
-    ),
-  );
+  app.route("/auth", authRoutes(dependencies.identityProvider ?? envIdentityProvider));
 
   app.notFound((c) => problems.notFound(c));
   app.onError((error, c) => {

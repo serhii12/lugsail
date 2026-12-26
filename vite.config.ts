@@ -136,7 +136,7 @@ export default defineConfig({
       },
       {
         // Miniflare hands out the real D1 binding as a proxy, so nothing calls a constructor.
-        files: ["**/test/**"],
+        files: ["**/test/**", "**/database/d1/**"],
         rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
       },
       {

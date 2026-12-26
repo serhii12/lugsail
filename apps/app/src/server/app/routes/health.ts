@@ -1,19 +1,24 @@
-// app: liveness and readiness. Public, minimal, no config or dependency detail in the body.
+import { Effect } from "effect";
 import { Hono } from "hono";
 
+import { DatabaseProbe } from "../../foundation/database-probe.ts";
 import type { AppEnv } from "../env.ts";
+import { runEffect } from "../run-effect.ts";
 
+// Public, so an answer never says what is wrong. The log does.
 export const healthRoutes = new Hono<AppEnv>()
-  // Alive: the isolate answers. Checks nothing external.
   .get("/live", (c) => c.json({ status: "up" }, 200))
-  // Ready: the database answers. Failure means "send traffic elsewhere", not "restart".
   .get("/ready", async (c) => {
-    const ready = await c.env.DB.prepare("SELECT 1")
-      .first()
-      .then(
-        () => true,
-        () => false,
-      );
+    const state = await runEffect(
+      c,
+      DatabaseProbe.use((probe) => probe.check).pipe(
+        Effect.catchDefect(() => Effect.succeed("unreachable" as const)),
+      ),
+    );
 
-    return ready ? c.json({ status: "ready" }, 200) : c.json({ status: "not ready" }, 503);
+    c.var.event.set("database", state);
+
+    return state === "ready"
+      ? c.json({ status: "ready" }, 200)
+      : c.json({ status: "not ready" }, 503);
   });

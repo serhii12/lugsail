@@ -1,4 +1,4 @@
-import { statementsOf } from "../src/server/foundation/sql-statements.ts";
+import { statementsOf } from "../database/sql-statements.ts";
 
 const DESTRUCTIVE = [
   /\bdrop\b(?!\s+(?:not\s+null|default|identity|expression)\b)/iu,

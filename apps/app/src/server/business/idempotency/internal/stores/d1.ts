@@ -1,14 +1,14 @@
 // business/storage: IdempotencyStore on Cloudflare D1. Parameterized SQL only.
 import { Effect, Layer, Schema } from "effect";
 
-import { randomToken } from "../../../foundation/crypto.ts";
+import { randomToken } from "../../../../foundation/crypto.ts";
 import {
   type Claim,
   CLAIM_LAPSE_MS,
   IDEMPOTENCY_TTL_MS,
   type IdempotencyContract,
   IdempotencyStore,
-} from "../store.ts";
+} from "../../idempotency.ts";
 
 const SavedKey = Schema.Struct({
   fingerprint: Schema.String,

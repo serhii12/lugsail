@@ -21,7 +21,7 @@
         "overrides": [
           {
             // The Worker: config comes from bindings, and outside calls go through one place.
-            "include": ["src/server/**/*.ts"],
+            "include": ["src/server/**/*.ts", "database/*/composition.ts"],
             "options": {
               "diagnosticSeverity": {
                 "processEnv": "error",
@@ -52,5 +52,5 @@
       }
     ]
   },
-  "include": ["src", "test", "e2e", "*.ts", ".cloudflare/types", "scripts"]
+  "include": ["src", "database", "test", "e2e", "*.ts", ".cloudflare/types", "scripts"]
 }

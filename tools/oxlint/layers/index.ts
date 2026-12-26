@@ -9,10 +9,9 @@ const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
 const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 
 // Captures the feature folder that owns the private file.
-const PRIVATE = /^(.*\/src\/server\/business\/[^/]+)\/stores\//u;
+const PRIVATE = /^(.*\/src\/server\/business\/[^/]+)\/internal\//u;
 
-const MAY_USE_PRIVATE =
-  /\/(?:test\/|src\/server\/app\/run-effect\.ts$|src\/server\/e2e\/entry\.ts$)/u;
+const MAY_USE_PRIVATE = /\/(?:test\/|database\/[^/]+\/composition\.ts$)/u;
 
 interface Import {
   readonly importer: string;
@@ -56,7 +55,7 @@ const imports = defineRule({
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       private:
-        "Only the composition file and tests pick a store. Fix: use the feature's interface.",
+        "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
     },
   },
   createOnce(context) {

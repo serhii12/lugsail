@@ -1,14 +1,16 @@
 // Shared fixtures for HTTP tests: a real ES256 key pair, signed tokens, fake bindings.
 // Only storage is swapped, through Effect layers. Nothing is mocked.
-import { Layer, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { AppDependencies } from "../../src/server/app/app.ts";
 import { oidcProvider } from "../../src/server/app/oidc.ts";
-import type { LayerFactory } from "../../src/server/app/run-effect.ts";
-import type { SessionStore } from "../../src/server/business/auth/session-store.ts";
-import { memorySessionStore } from "../../src/server/business/auth/stores/memory.ts";
-import { memoryIdempotencyStore } from "../../src/server/business/idempotency/stores/memory.ts";
+import type { ServicesFactory } from "../../src/server/app/services.ts";
+import type { SessionStore } from "../../src/server/business/auth/auth.ts";
+import { authLayer } from "../../src/server/business/auth/internal/service.ts";
+import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { CLIENT_ID, CLIENT_SECRET, createFakeIdp, IDP_ISSUER } from "./idp.ts";
 
 const ISSUER = "https://auth.test/";
@@ -18,7 +20,6 @@ export const APP_ORIGIN = "http://localhost:5173";
 const allow: RateLimit = { limit: () => Promise.resolve({ success: true }) };
 export const deny: RateLimit = { limit: () => Promise.resolve({ success: false }) };
 
-// Every binding the routes read. D1 is replaced by layers.
 export const testEnv = () => ({
   AUTH_ISSUER: ISSUER,
   AUTH_AUDIENCE: AUDIENCE,
@@ -50,12 +51,16 @@ export const signToken = (
     .sign(keys.privateKey);
 
 // Fresh in-memory stores per call, so tests never share state.
-export const memoryLayers = (
+export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
-): LayerFactory => {
-  const stores = Layer.mergeAll(sessions, memoryIdempotencyStore());
+): ServicesFactory => {
+  const services = Layer.mergeAll(
+    authLayer.pipe(Layer.provide(sessions)),
+    memoryIdempotencyStore(),
+    Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
+  );
 
-  return () => stores;
+  return () => services;
 };
 
 // Fresh stores and a fresh IdP per call.
@@ -75,7 +80,7 @@ export const testApp = (sessions?: Layer.Layer<SessionStore>) => {
 
   const dependencies: AppDependencies = {
     resolveKey: () => createLocalJWKSet({ keys: [publicJwk] }),
-    layers: memoryLayers(sessions),
+    services: memoryServices(sessions),
     identityProvider: () => identityProvider,
   };
 

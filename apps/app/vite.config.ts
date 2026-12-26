@@ -7,6 +7,8 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
+import { localStatePath } from "./database/adapter.ts";
+
 const clientPlugins = (mode: string): PluginOption[] => [
   // Generates src/client/routeTree.gen.ts and splits each route into its own chunk.
   // Paths and code style come from tsr.config.json, which the plugin reads first.
@@ -29,10 +31,10 @@ const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 export default defineConfig(({ mode }) => ({
   plugins: [
     ...clientPlugins(mode),
-    // Tests run in Node and happy-dom. Effect layers swap D1.
-    // e2e keeps no local state: each run starts with an empty D1 and fresh rate limits,
-    // so a test never depends on data from an earlier run.
-    ...(mode === "test" ? [] : [cloudflare({ persistState: mode !== "e2e" })]),
+    // Tests run in Node and happy-dom, with no Worker.
+    ...(mode === "test"
+      ? []
+      : [cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } })]),
   ],
   build: {
     // The bundle budget script reads this manifest.

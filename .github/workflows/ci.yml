@@ -129,9 +129,9 @@ jobs:
 
       # Migrations are additive (expand and contract), so old and new code both work
       # while the deploy rolls out.
-      - name: Apply D1 migrations
+      - name: Apply migrations
         working-directory: apps/app
-        run: pnpm exec vp exec cf d1 migrations apply "$D1_DATABASE_ID" --mode production --dir migrations
+        run: pnpm exec vp run migrate
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

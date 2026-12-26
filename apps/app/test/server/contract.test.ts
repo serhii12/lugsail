@@ -9,7 +9,7 @@ import { Effect, Layer, Redacted } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
-import { SessionStore } from "../../src/server/business/auth/session-store.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
 // The only routes a caller may reach with no credentials. A new public route must be added

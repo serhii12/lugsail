@@ -1,14 +1,7 @@
-// business: idempotency keys. The contract only. D1 and in-memory stores implement it.
-//
-// A client sends the same Idempotency-Key when it retries a request. The first request
-// claims the key. A retry with the same request gets the saved response. A retry while the
-// first request still runs gets a conflict. The same key with a different request is refused.
-//
-// A request can die before it answers. Its claim then lapses, and a retry takes the key over.
-// Each claim has its own ID, so the first request changes nothing if it finishes after that.
+// Lets a client retry a request safely: the same key never runs the same request twice.
 import { Context, type Effect } from "effect";
 
-import type { UserId } from "../auth/principal.ts";
+import type { UserId } from "../auth/auth.ts";
 
 // A saved response is kept for 24 hours. A retry after that runs the request again.
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;

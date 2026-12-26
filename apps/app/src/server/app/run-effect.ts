@@ -1,36 +1,28 @@
-// app: run a business Effect for one request.
-//
-// Routes map every trusted error to a response with Effect.catchTags, so the error
-// channel reaching this function is `never`. What is left is untrusted: a defect or an
-// interruption. It is thrown, logged once by app.onError, and returned as a generic 500.
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import type { Context } from "hono";
 
-import type { SessionStore } from "../business/auth/session-store.ts";
-import { d1SessionStore } from "../business/auth/stores/d1.ts";
-import type { IdempotencyStore } from "../business/idempotency/store.ts";
-import { d1IdempotencyStore } from "../business/idempotency/stores/d1.ts";
 import type { AppEnv } from "./env.ts";
-
-export type Services = IdempotencyStore | SessionStore;
+import type { Services } from "./services.ts";
 
 export class UntrustedFailure extends Error {
   override readonly name = "UntrustedFailure";
 }
 
-// Layers are built per request from this request's bindings. Building them is cheap.
-export type LayerFactory = (c: Context<AppEnv>) => Layer.Layer<Services>;
+class DeadlineExceeded extends Error {
+  override readonly name = "DeadlineExceeded";
+}
 
-export const liveLayers: LayerFactory = (c) =>
-  Layer.mergeAll(d1SessionStore(c.env.DB), d1IdempotencyStore(c.env.DB));
-
-// Generic in the result, so typed JSON responses keep their body and status types.
+// The program has no typed error left, so what fails here is a defect. app.onError logs it.
 export const runEffect = async <A>(
   c: Context<AppEnv>,
-  layers: LayerFactory,
   program: Effect.Effect<A, never, Services>,
 ): Promise<A> => {
-  const exit = await Effect.runPromiseExit(Effect.provide(program, layers(c)));
+  const exit = await c.var.runtime.runPromiseExit(
+    Effect.timeoutOrElse(program, {
+      duration: Math.max(0, c.var.deadline - Date.now()),
+      orElse: () => Effect.die(new DeadlineExceeded("The request ran out of time")),
+    }),
+  );
 
   if (Exit.isSuccess(exit)) {
     return exit.value;

@@ -1,0 +1,100 @@
+import { Clock, Effect, Layer, Option } from "effect";
+
+import { randomToken, sha256Hex } from "../../../foundation/crypto.ts";
+import {
+  Auth,
+  type AuthContract,
+  LoginExpired,
+  type Principal,
+  SESSION_POLICY,
+  type SessionRecord,
+  SessionStore,
+  type SessionStoreContract,
+} from "../auth.ts";
+
+const hashOf = (token: string) => Effect.promise(() => sha256Hex(token));
+
+const isExpired = (session: SessionRecord, now: number): boolean =>
+  now - session.lastSeenAt >= SESSION_POLICY.idleTimeout ||
+  now - session.createdAt >= SESSION_POLICY.absoluteTimeout;
+
+const logins = (
+  store: SessionStoreContract,
+): Pick<AuthContract, "beginLogin" | "completeLogin"> => ({
+  beginLogin: Effect.fn("auth.beginLogin")(function* (returnTo) {
+    const now = yield* Clock.currentTimeMillis;
+
+    const attempt = {
+      state: randomToken(),
+      nonce: randomToken(),
+      codeVerifier: randomToken(),
+      returnTo,
+      expiresAt: now + SESSION_POLICY.attemptTtl,
+    };
+
+    yield* store.saveAttempt(attempt, now);
+
+    return attempt;
+  }),
+
+  completeLogin: Effect.fn("auth.completeLogin")(function* (state) {
+    const now = yield* Clock.currentTimeMillis;
+    const attempt = yield* store.takeAttempt(state);
+
+    if (Option.isNone(attempt) || attempt.value.expiresAt <= now) {
+      return yield* new LoginExpired();
+    }
+
+    return attempt.value;
+  }),
+});
+
+const sessions = (
+  store: SessionStoreContract,
+): Pick<AuthContract, "startSession" | "resolveSession" | "endSession"> => ({
+  startSession: Effect.fn("auth.startSession")(function* (principal, previousToken) {
+    const now = yield* Clock.currentTimeMillis;
+    const token = randomToken();
+
+    const session = {
+      idHash: yield* hashOf(token),
+      userId: principal.userId,
+      createdAt: now,
+      lastSeenAt: now,
+    };
+
+    yield* store.insert(session, previousToken === undefined ? null : yield* hashOf(previousToken));
+
+    return token;
+  }),
+
+  resolveSession: Effect.fn("auth.resolveSession")(function* (token) {
+    const now = yield* Clock.currentTimeMillis;
+    const idHash = yield* hashOf(token);
+    const found = yield* store.find(idHash);
+
+    if (Option.isNone(found)) {
+      return Option.none<Principal>();
+    }
+
+    if (isExpired(found.value, now)) {
+      yield* store.remove(idHash);
+
+      return Option.none<Principal>();
+    }
+
+    if (now - found.value.lastSeenAt >= SESSION_POLICY.touchInterval) {
+      yield* store.touch(idHash, now);
+    }
+
+    return Option.some<Principal>({ userId: found.value.userId });
+  }),
+
+  endSession: Effect.fn("auth.endSession")(function* (token) {
+    yield* store.remove(yield* hashOf(token));
+  }),
+});
+
+export const authLayer: Layer.Layer<Auth, never, SessionStore> = Layer.effect(Auth)(
+  SessionStore.use((store) => Effect.succeed({ ...logins(store), ...sessions(store) })),
+);

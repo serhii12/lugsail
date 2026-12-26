@@ -9,13 +9,7 @@ import { Effect, Option } from "effect";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
-import {
-  beginLogin,
-  completeLogin,
-  endSession,
-  SESSION_POLICY,
-  startSession,
-} from "../../business/auth/session.ts";
+import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import {
   cookieOptions,
   isSameOriginRequest,
@@ -26,7 +20,7 @@ import {
 import type { AppEnv } from "../env.ts";
 import type { IdentityProvider } from "../oidc.ts";
 import { problems } from "../problem.ts";
-import { type LayerFactory, runEffect } from "../run-effect.ts";
+import { runEffect } from "../run-effect.ts";
 
 const SIGN_IN_PATH = "/signin";
 
@@ -39,13 +33,16 @@ const signInFailed = (c: Context<AppEnv>, reason: string) => {
   return c.redirect(`${SIGN_IN_PATH}?error=${reason === "expired" ? "expired" : "failed"}`, 303);
 };
 
-export const authRoutes = (
-  layers: LayerFactory,
-  identityProvider: (env: Env) => IdentityProvider,
-) =>
+const withAuth = <A>(c: Context<AppEnv>, use: (auth: AuthContract) => Effect.Effect<A>) =>
+  runEffect(c, Auth.use(use));
+
+export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
   new Hono<AppEnv>()
     .get("/login", async (c) => {
-      const attempt = await runEffect(c, layers, beginLogin(safeReturnTo(c.req.query("returnTo"))));
+      const attempt = await withAuth(c, (auth) =>
+        auth.beginLogin(safeReturnTo(c.req.query("returnTo"))),
+      );
+
       const url = await identityProvider(c.env).authorizationUrl(attempt);
 
       // Binds the login to this browser. Without it, an attacker could finish a login of
@@ -67,10 +64,8 @@ export const authRoutes = (
         return signInFailed(c, "state");
       }
 
-      const attempt = await runEffect(
-        c,
-        layers,
-        completeLogin(state).pipe(
+      const attempt = await withAuth(c, (auth) =>
+        auth.completeLogin(state).pipe(
           Effect.map(Option.some),
           Effect.catchTag("LoginExpired", () => Effect.succeed(Option.none())),
         ),
@@ -89,10 +84,8 @@ export const authRoutes = (
         return signInFailed(c, outcome.reason);
       }
 
-      const token = await runEffect(
-        c,
-        layers,
-        startSession(outcome.principal, getCookie(c, SESSION_COOKIE, "host")),
+      const token = await withAuth(c, (auth) =>
+        auth.startSession(outcome.principal, getCookie(c, SESSION_COOKIE, "host")),
       );
 
       setCookie(c, SESSION_COOKIE, token, cookieOptions(seconds(SESSION_POLICY.absoluteTimeout)));
@@ -112,7 +105,7 @@ export const authRoutes = (
       const token = getCookie(c, SESSION_COOKIE, "host");
 
       if (token !== undefined) {
-        await runEffect(c, layers, endSession(token));
+        await withAuth(c, (auth) => auth.endSession(token));
       }
 
       deleteCookie(c, SESSION_COOKIE, cookieOptions(0));

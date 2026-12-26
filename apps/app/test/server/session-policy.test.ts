@@ -3,33 +3,35 @@ import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { LoginExpired } from "../../src/server/business/auth/errors.ts";
-import { type Principal, UserId } from "../../src/server/business/auth/principal.ts";
 import {
-  beginLogin,
-  completeLogin,
-  resolveSession,
+  Auth,
+  LoginExpired,
+  type Principal,
   SESSION_POLICY,
-  startSession,
-} from "../../src/server/business/auth/session.ts";
-import { memorySessionStore } from "../../src/server/business/auth/stores/memory.ts";
+  UserId,
+} from "../../src/server/business/auth/auth.ts";
+import { authLayer } from "../../src/server/business/auth/internal/service.ts";
+import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 
 const ana: Principal = { userId: UserId.make("ana") };
 
-const run = <A, E>(
-  program: Effect.Effect<A, E, Layer.Success<ReturnType<typeof memorySessionStore>>>,
-) =>
+const run = <A, E>(program: Effect.Effect<A, E, Auth>) =>
   Effect.runPromise(
-    program.pipe(Effect.provide(Layer.merge(memorySessionStore(), TestClock.layer()))),
+    program.pipe(
+      Effect.provide(
+        Layer.merge(authLayer.pipe(Layer.provide(memorySessionStore())), TestClock.layer()),
+      ),
+    ),
   );
 
-const isActive = (token: string) => resolveSession(token).pipe(Effect.map(Option.isSome));
+const isActive = (token: string) =>
+  Auth.use((auth) => auth.resolveSession(token)).pipe(Effect.map(Option.isSome));
 
 describe("session timeouts", () => {
   it("ends a session after the idle timeout", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* startSession(ana);
+        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
 
         yield* TestClock.adjust(SESSION_POLICY.idleTimeout);
 
@@ -43,7 +45,7 @@ describe("session timeouts", () => {
   it("keeps an active session alive past one idle window", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* startSession(ana);
+        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
 
         yield* TestClock.adjust(SESSION_POLICY.idleTimeout - SESSION_POLICY.touchInterval);
         yield* isActive(token);
@@ -59,7 +61,7 @@ describe("session timeouts", () => {
   it("ends even an active session at the absolute timeout", async () => {
     const active = await run(
       Effect.gen(function* () {
-        const token = yield* startSession(ana);
+        const token = yield* Auth.use((auth) => auth.startSession(ana, undefined));
         const step = SESSION_POLICY.idleTimeout / 2;
 
         for (let elapsed = 0; elapsed < SESSION_POLICY.absoluteTimeout; elapsed += step) {
@@ -79,11 +81,11 @@ describe("login attempts", () => {
   it("can be completed once", async () => {
     const outcome = await run(
       Effect.gen(function* () {
-        const attempt = yield* beginLogin("/");
+        const attempt = yield* Auth.use((auth) => auth.beginLogin("/"));
 
-        yield* completeLogin(attempt.state);
+        yield* Auth.use((auth) => auth.completeLogin(attempt.state));
 
-        return yield* Effect.flip(completeLogin(attempt.state));
+        return yield* Effect.flip(Auth.use((auth) => auth.completeLogin(attempt.state)));
       }),
     );
 
@@ -93,11 +95,11 @@ describe("login attempts", () => {
   it("expire after the attempt TTL", async () => {
     const outcome = await run(
       Effect.gen(function* () {
-        const attempt = yield* beginLogin("/");
+        const attempt = yield* Auth.use((auth) => auth.beginLogin("/"));
 
         yield* TestClock.adjust(SESSION_POLICY.attemptTtl);
 
-        return yield* Effect.flip(completeLogin(attempt.state));
+        return yield* Effect.flip(Auth.use((auth) => auth.completeLogin(attempt.state)));
       }),
     );
 

@@ -6,7 +6,7 @@ import {
   SessionRecord,
   SessionStore,
   type SessionStoreContract,
-} from "../session-store.ts";
+} from "../../auth.ts";
 
 const decodeSession = Schema.decodeUnknownEffect(SessionRecord);
 const decodeAttempt = Schema.decodeUnknownEffect(LoginAttempt);
