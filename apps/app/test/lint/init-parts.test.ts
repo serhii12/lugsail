@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { type Host, readAnswers, readFlags } from "../../../../scripts/init/answers.ts";
-import { editMixed } from "../../../../scripts/init/databases.ts";
-import { withoutUnits } from "../../../../scripts/init/markdown.ts";
+import { withoutPackages } from "../../../../scripts/init/lockfile.ts";
+import { keepParts } from "../../../../scripts/init/markers.ts";
 import { nextSteps } from "../../../../scripts/init/next-steps.ts";
-import { withoutEntries, withoutJob } from "../../../../scripts/init/yaml.ts";
-
-const isOld = (text: string): boolean => text.includes("OLD");
-const isOnlyOld = (text: string): boolean => isOld(text) && !text.includes("NEW");
 
 // Types these lines one after the other, and records what was asked.
 const person = (...lines: string[]) => {
@@ -53,26 +49,14 @@ describe("the questions", () => {
     expect(asked).toHaveLength(lines.length);
   });
 
-  it("leave out what a flag answered", async () => {
-    const { ask, asked } = person("d1");
+  it("leave out what a flag answered, and come again after a bad answer", async () => {
+    const { ask, asked } = person("mysql", "d1");
 
-    await readAnswers(readFlags(["acme"]), ask);
-
-    expect(asked).toEqual([expect.stringContaining("Database")]);
-  });
-
-  it("ask again after a bad answer", async () => {
-    const { ask, asked } = person("Acme Notes", "acme-notes", "d1");
-
-    expect(await readAnswers(readFlags([]), ask)).toMatchObject({ name: "acme-notes" });
-    expect(asked).toHaveLength(3);
-  });
-
-  it("do not start when a flag is wrong", async () => {
-    const { ask, asked } = person("acme");
-
-    await expect(readAnswers(readFlags(["--db", "mysql"]), ask)).rejects.toThrow("mysql");
-    expect(asked).toEqual([]);
+    expect(await readAnswers(readFlags(["acme"]), ask)).toMatchObject({ database: "d1" });
+    expect(asked).toEqual([
+      expect.stringContaining("Database"),
+      expect.stringContaining("Database"),
+    ]);
   });
 });
 
@@ -80,7 +64,7 @@ describe("the next steps", () => {
   const answers = { name: "acme", database: "postgres", host: "supabase" } as const;
 
   it("say what to install, and still fit on six lines", () => {
-    const steps = nextSteps(answers, { mise: false, docker: false, git: false });
+    const steps = nextSteps(answers, "/", () => false);
 
     expect(steps.length).toBeLessThanOrEqual(6);
     expect(steps.join("\n")).toMatch(/install mise[\s\S]*Install Docker[\s\S]*git init/u);
@@ -88,10 +72,7 @@ describe("the next steps", () => {
   });
 
   it("need no Docker for D1", () => {
-    const steps = nextSteps(
-      { name: "acme", database: "d1", host: "later" },
-      { mise: true, docker: false, git: true },
-    );
+    const steps = nextSteps({ ...answers, database: "d1" }, "/", () => false);
 
     expect(steps.join("\n")).not.toMatch(/docker/iu);
   });
@@ -101,120 +82,114 @@ describe("the next steps", () => {
     ["supabase", "Supabase"],
     ["neon", "Neon"],
   ])("name the host %s", (host, name) => {
-    const steps = nextSteps({ ...answers, host }, { mise: true, docker: true, git: true });
-
-    expect(steps.at(-1)).toContain(name);
+    expect(nextSteps({ ...answers, host }, "/", () => true).at(-1)).toContain(name);
   });
 });
 
-describe("a document", () => {
+describe("the markers", () => {
+  const PARTS = { postgres: false, d1: true };
+
   it.each([
-    ["a paragraph", "One.\n\nThe OLD\nway.\n\nTwo.\n", "One.\n\nTwo.\n"],
     [
-      "a section and what is below it",
-      "# A\n\nOne.\n\n## OLD\n\nx\n\n### y\n\nz\n\n## B\n\nTwo.\n",
-      "# A\n\nOne.\n\n## B\n\nTwo.\n",
+      "a.md",
+      "One.\n\n<!-- only: postgres -->\n\nTwo.\n\n```sh\npg_dump\n```\n\n<!-- end -->\n\n<!-- only: d1 -->\n\nThree.\n\n<!-- end -->\n\nFour.\n",
+      "One.\n\nThree.\n\nFour.\n",
     ],
-    ["a heading that has nothing left", "# A\n\nOne.\n\n## B\n\nOLD.\n", "# A\n\nOne.\n"],
-    ["a table row", "| a |\n| - |\n| OLD |\n| b |\n", "| a |\n| - |\n| b |\n"],
-    ["a code block", "One.\n\n```\nOLD\n\n# x\n```\n", "One.\n"],
-    ["a numbered item, and counts again", "1. a\n2. OLD\n   more\n3. c\n", "1. a\n2. c\n"],
-  ])("loses %s", (_case, text, expected) => {
-    expect(withoutUnits(text, isOld)).toBe(expected);
+    [
+      "a.yml",
+      "steps:\n  - run: a\n\n  # only: postgres\n  - run: b\n    env:\n      C: d\n  # end\n\n  - run: e\n",
+      "steps:\n  - run: a\n\n  - run: e\n",
+    ],
+    [
+      "a.ts",
+      "a(\n  // only: d1\n  b,\n  // end\n  // only: postgres\n  c,\n  // end\n);\n",
+      "a(\n  b,\n);\n",
+    ],
+    ["a.sql", "-- only: postgres\nSELECT 1;\n-- end\n", ""],
+    ["a.md", "One.\n\n<!-- only: postgres -->\n\nTwo.\n\n<!-- end -->\n", "One.\n"],
+    ["a.md", "# only: postgres\n\n\n# end\n", "# only: postgres\n\n\n# end\n"],
+  ])("keep one part of %s: %j", (path, text, expected) => {
+    expect(keepParts(path, text, PARTS)).toBe(expected);
   });
 
-  it("keeps the rest as it was written", () => {
-    const text = "# A\n\n1. a\n1. b\n\n```sh\n# not a heading\n\nrun\n```\n\n## Empty\n";
-
-    expect(withoutUnits(text, isOld)).toBe(text);
+  it.each([
+    ["not closed", "# only: d1\na: 1\n", "no partner"],
+    ["not opened", "a: 1\n# end\n", "no partner"],
+    ["nested", "# only: d1\n# only: postgres\na: 1\n# end\n# end\n", "inside another block"],
+    ["unknown", "# only: mysql\na: 1\n# end\n", "not one of postgres, d1"],
+    ["named like a built-in", "# only: toString\na: 1\n# end\n", "not one of"],
+  ])("stop the script when one is %s", (_case, text, message) => {
+    expect(() => keepParts("a.yml", text, PARTS)).toThrow(message);
   });
 });
 
-const WORKFLOW = `# About the jobs.
-#
-# OLD needs a server.
-jobs:
-  check:
-    steps:
-      - run: install
+const LOCKFILE = `---
+lockfileVersion: '9.0'
+---
+catalogs:
+  default:
+    '@x/driver':
+      specifier: 1.0.0
+      version: 1.0.0
+    app:
+      specifier: 1.0.0
+      version: 1.0.0
 
-      # Starts it.
-      - name: Start OLD
-        run: up
+importers:
 
-      - name: Migrate
-        run: migrate
-        env:
-          # NEW reads one, OLD the other.
-          OLD_URL: x
-          NEW_ID: y
+  apps/app:
+    dependencies:
+      '@x/driver':
+        specifier: 'catalog:'
+        version: 1.0.0(app@1.0.0)
+      app:
+        specifier: 'catalog:'
+        version: 1.0.0
 
-      - name: Report
-        run: report
-        env:
-          OLD_URL: x
+packages:
 
-  # Tries a copy.
-  template:
-    steps:
-      - run: try
+  '@x/driver@1.0.0':
+    resolution: {integrity: sha512-a}
+    peerDependencies:
+      app: 1.0.0
 
-  done:
-    needs: [check, template]
-    steps:
-      - run: finish
+  app@1.0.0:
+    resolution: {integrity: sha512-b}
+
+  only-driver@2.0.0:
+    resolution: {integrity: sha512-c}
+
+  shared@3.0.0:
+    resolution: {integrity: sha512-d}
+
+snapshots:
+
+  '@x/driver@1.0.0(app@1.0.0)':
+    dependencies:
+      app: 1.0.0
+      only-driver: 2.0.0
+
+  app@1.0.0:
+    dependencies:
+      shared: 3.0.0
+
+  only-driver@2.0.0:
+    dependencies:
+      shared: 3.0.0
+
+  shared@3.0.0: {}
 `;
 
-describe("a workflow", () => {
-  it("loses the steps, values and comments of the old part, and keeps shared steps", () => {
-    expect(withoutEntries(WORKFLOW, isOld)).toBe(`# About the jobs.
-#
-jobs:
-  check:
-    steps:
-      - run: install
+it("takes a package and what only it needs out of the lockfile", () => {
+  const without = withoutPackages(LOCKFILE, ["@x/driver"]);
 
-      - name: Migrate
-        run: migrate
-        env:
-          NEW_ID: y
-
-      - name: Report
-        run: report
-
-  # Tries a copy.
-  template:
-    steps:
-      - run: try
-
-  done:
-    needs: [check, template]
-    steps:
-      - run: finish
-`);
-  });
-
-  it("loses a whole step when only its command names the old part", () => {
-    const step = "steps:\n  - name: Boot\n    run: OLD up\n  - run: check\n";
-
-    expect(withoutEntries(step, isOld)).toBe("steps:\n  - run: check\n");
-  });
-
-  it("never leaves a step without its command", () => {
-    const step = "steps:\n  - name: Boot NEW\n    run: OLD up\n";
-    expect(withoutEntries(step, isOnlyOld)).toBe(step);
-  });
-
-  it("loses a job, and no other job waits for it", () => {
-    const text = withoutJob(WORKFLOW, "template");
-
-    expect(text).not.toMatch(/template|Tries a copy|run: try/u);
-    expect(text).toContain("  done:\n    needs: [check]\n");
-  });
-});
-
-it("fails when code that serves both databases changed its shape", () => {
-  expect(() => editMixed("vite.config.ts", "export default {};", "postgres")).toThrow(
-    "vite.config.ts changed",
-  );
+  expect(without).not.toMatch(/driver/u);
+  expect(without.match(/^ {2}\S+@.*:/gmu)).toEqual([
+    "  app@1.0.0:",
+    "  shared@3.0.0:",
+    "  app@1.0.0:",
+    "  shared@3.0.0:",
+  ]);
+  expect(without).toContain("    app:\n      specifier: 1.0.0\n      version: 1.0.0\n\nimporters:");
+  expect(withoutPackages(LOCKFILE, ["app"])).toContain("  app@1.0.0:\n    dependencies:");
 });

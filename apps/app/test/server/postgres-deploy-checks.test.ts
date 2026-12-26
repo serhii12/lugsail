@@ -6,6 +6,7 @@ import { roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 
 const APP_ROLE = "lugsail_app";
+const OWNER_ROLE = "lugsail_owner";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -61,7 +62,7 @@ describe("the app role", () => {
 
   it("fails as a superuser, and as the role that runs the migrations", async () => {
     expect((await roleProblems(database.owner, "postgres")).join()).toContain("can skip");
-    expect((await roleProblems(database.owner, "lugsail_owner")).join()).toContain("owns");
+    expect((await roleProblems(database.owner, OWNER_ROLE)).join()).toContain("owns");
   });
 
   it("fails when it does not exist", async () => {

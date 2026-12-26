@@ -1,4 +1,3 @@
-// business/storage: in-memory IdempotencyStore for tests. Same contract as D1.
 import { Effect, Layer } from "effect";
 
 import { randomToken } from "../../../../foundation/crypto.ts";

@@ -5,6 +5,7 @@ import { defineConfig } from "react-doctor/api";
 export default defineConfig({
   ignore: {
     files: [".cloudflare/**", "dist/**", "src/client/routeTree.gen.ts", "playwright-report/**"],
+    // only: postgres
     // Runs the migration files of this repo. Their text is SQL, so nothing can bind it.
     overrides: [
       {
@@ -12,6 +13,7 @@ export default defineConfig({
         rules: ["react-doctor/raw-sql-injection-risk"],
       },
     ],
+    // end
   },
   // Warnings in these areas fail CI too.
   categories: {

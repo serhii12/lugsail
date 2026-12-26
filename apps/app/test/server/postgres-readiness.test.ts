@@ -7,6 +7,7 @@ import { roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { ownerUrl } from "../../database/postgres/local.ts";
 import { createApp } from "../../src/server/app/app.ts";
+import { SESSION } from "../support/cookies.ts";
 import {
   asSuperuser,
   createPostgres,
@@ -199,7 +200,7 @@ describe("readiness", () => {
 describe("a database failure", () => {
   it("is a plain 500, and the log has the SQLSTATE but no SQL and no password", async () => {
     const url = urlAs(plain, "test");
-    const answer = await get(url, "/api/v1/me", { cookie: "__Host-app_session=any" });
+    const answer = await get(url, "/api/v1/me", { cookie: `${SESSION}=any` });
 
     expect(answer.status).toBe(500);
     expect(JSON.parse(answer.log)).toMatchObject({

@@ -1,3 +1,4 @@
+// only: template
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
@@ -8,3 +9,4 @@
   },
   "include": ["."]
 }
+// end

@@ -1,15 +1,11 @@
-import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
-import { type Ask, readAnswers, readFlags, USAGE } from "./init/answers.ts";
-import { applyPlan } from "./init/apply.ts";
-import { readFiles } from "./init/files.ts";
-import { hasGit, refuseUnfitFolder } from "./init/folder.ts";
-import { nextSteps, thisMachine } from "./init/next-steps.ts";
-import { describePlan, planFor } from "./init/plan.ts";
+import { type Answers, type Ask, readAnswers, readFlags, USAGE } from "./init/answers.ts";
+import { type Journal, stage, swapSteps, unfinishedRun } from "./init/apply.ts";
+import { projectFiles, refuseOtherFolder } from "./init/folder.ts";
+import { nextSteps } from "./init/next-steps.ts";
+import { type Plan, planFor } from "./init/plan.ts";
 import { Refusal } from "./init/refusal.ts";
-
-const ROOT = join(import.meta.dirname, "..");
 
 const openTerminal = () => {
   const lines = createInterface({ input: process.stdin, output: process.stdout });
@@ -29,35 +25,50 @@ const openTerminal = () => {
   return { ask, close: () => lines.close() };
 };
 
-const confirm = async (ask: Ask | undefined): Promise<void> => {
-  if (ask === undefined) {
-    throw new Refusal("Missing --yes. With no terminal, nobody can say yes to the plan.");
-  }
+type Flags = ReturnType<typeof readFlags>;
 
-  const typed = await ask("\nWrite this? [y/N]: ");
+const showPlan = ({ name, database }: Answers, plan: Plan, root: string): void => {
+  console.log(`\nPlan for ${name} with ${database}, in ${root}:`);
 
-  if (!/^\s*y(?:es)?\s*$/iu.test(typed)) {
-    throw new Refusal("Stopped. Nothing changed.");
+  for (const [path, text] of plan) {
+    console.log(`  ${text === undefined ? "delete" : "edit  "}  ${path}`);
   }
 };
 
-const run = async (ask: Ask | undefined): Promise<void> => {
-  const flags = readFlags(process.argv.slice(2));
+const confirm = async (ask: Ask | undefined): Promise<void> => {
+  const typed = (await ask?.("\nWrite this? [y/N]: ")) ?? "";
 
-  if (flags.help) {
-    console.log(USAGE);
+  if (!/^\s*y(?:es)?\s*$/iu.test(typed)) {
+    throw new Refusal("Nothing changed. Say yes, or pass --yes.");
+  }
+};
 
-    return;
+const refuseOtherAnswers = ({ name, database }: Journal, answers: Answers): void => {
+  if (name !== answers.name || database !== answers.database) {
+    throw new Refusal(
+      `An earlier run stopped in the middle. Finish it first: node scripts/init.ts ${name} --db ${database} --yes`,
+    );
+  }
+};
+
+const run = async (flags: Flags, ask: Ask | undefined): Promise<void> => {
+  const root = process.cwd();
+  const unfinished = unfinishedRun(root);
+
+  if (unfinished === undefined) {
+    refuseOtherFolder(root);
   }
 
-  refuseUnfitFolder(ROOT);
-
   const answers = await readAnswers(flags, ask);
-  const files = readFiles(ROOT);
-  const plan = planFor(files, answers);
+  const plan = unfinished === undefined ? planFor(projectFiles(root), answers) : undefined;
 
-  console.log(`\nPlan for ${answers.name} with ${answers.database}:`);
-  console.log(describePlan(files, plan).join("\n"));
+  if (unfinished !== undefined) {
+    refuseOtherAnswers(unfinished, answers);
+  }
+
+  if (plan !== undefined) {
+    showPlan(answers, plan, root);
+  }
 
   if (flags.dryRun) {
     console.log("\nDry run. Nothing changed.");
@@ -65,22 +76,34 @@ const run = async (ask: Ask | undefined): Promise<void> => {
     return;
   }
 
-  if (!flags.yes) {
-    await confirm(ask);
+  if (plan !== undefined) {
+    if (!flags.yes) {
+      await confirm(ask);
+    }
+
+    stage(root, answers, plan);
   }
 
-  applyPlan(ROOT, plan);
+  for (const step of swapSteps(root)) {
+    step();
+  }
 
-  const steps = nextSteps(answers, thisMachine(hasGit(ROOT)));
+  const steps = nextSteps(answers, root).map((step, index) => `  ${index + 1}. ${step}`);
 
-  console.log(`\n${answers.name} is ready. Next:`);
-  console.log(steps.map((step, index) => `  ${index + 1}. ${step}`).join("\n"));
+  console.log(`\n${answers.name} is ready. Next:\n${steps.join("\n")}`);
 };
 
-const terminal = process.stdin.isTTY && process.stdout.isTTY ? openTerminal() : undefined;
-
 try {
-  await run(terminal?.ask);
+  const flags = readFlags(process.argv.slice(2));
+
+  if (flags.help) {
+    console.log(USAGE);
+  } else {
+    const canAsk = process.stdin.isTTY && process.stdout.isTTY && !flags.yes;
+    const terminal = canAsk ? openTerminal() : undefined;
+
+    await run(flags, terminal?.ask).finally(() => terminal?.close());
+  }
 } catch (error) {
   if (!(error instanceof Refusal)) {
     throw error;
@@ -88,6 +111,4 @@ try {
 
   console.error(error.message);
   process.exitCode = 1;
-} finally {
-  terminal?.close();
 }

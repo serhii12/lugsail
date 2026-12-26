@@ -1,6 +1,6 @@
 // Everything a database adapter must give. The "#database/*" line in package.json picks one adapter
 // for the Worker config, the Worker itself, the scripts and the browser tests.
-import type { D1Binding, HyperdriveBinding, WorkerConfig } from "cf/config";
+import type { WorkerConfig } from "cf/config";
 import type { Layer } from "effect";
 
 import type { Services } from "../src/server/app/services.ts";
@@ -13,7 +13,7 @@ export type Mode = LocalMode | "production";
 export interface DatabaseAdapter<Binding> {
   // binding.ts: names the database of a mode, and the Worker settings that this database needs.
   readonly databaseFor: (mode: Mode) => {
-    readonly binding: D1Binding | HyperdriveBinding;
+    readonly binding: NonNullable<WorkerConfig["env"]>[string];
     readonly worker: Pick<WorkerConfig, "compatibilityFlags" | "placement">;
   };
   // composition.ts: gives one request its stores and its readiness check, all on this database.

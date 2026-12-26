@@ -24,11 +24,26 @@ These rules apply to every change in this repository. Read them before you write
 
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.
 2. Add a store change to every adapter, and cover it in `test/contracts`.
-3. Run a Postgres step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that.
-4. Do not wait for the network or a user inside a transaction. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
-5. Never edit or delete a migration that was applied. A new file may only add. All files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
-6. Use no SQL that needs Postgres 16 or newer.
-7. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
+3. Never edit or delete a migration that was applied. A new file may only add. `check:migrations` holds this.
+4. Give a new table a `tenant_id`, `owner_id` or `user_id` column, or say why not in its comment.
+5. Give a call to another service `c.var.signal`, so the request deadline ends it (review only).
+
+<!-- only: postgres -->
+
+On Postgres:
+
+1. Run a step with `oneStep`, or in `inTenant` for a tenant table. Do not rely on session state: the pool shares connections between requests. Never open `inTenant` inside another transaction. It refuses that.
+2. Do not wait for the network or a user inside a transaction.
+3. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
+4. Use no SQL that needs Postgres 16 or newer.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+On D1, write a step as one `batch`. It is the only transaction that D1 has.
+
+<!-- end -->
 
 ## Client
 
@@ -81,6 +96,8 @@ These rules apply to every change in this repository. Read them before you write
 2. Do not lower `minimumReleaseAge`. If a package is too new, use the previous release.
 3. Do not approve packages that want to install agent skills.
 
+<!-- only: template -->
+
 ## Starting a project from this template
 
 1. Ask the person for the app name, the database (Postgres or D1) and, for Postgres, the host: PlanetScale, Supabase, Neon, another one, or decide later.
@@ -88,4 +105,6 @@ These rules apply to every change in this repository. Read them before you write
 3. Run the next steps that it prints.
 4. Follow `docs/deploy.md`. Stop and ask for a yes before each step that costs money or needs an account.
 
-To change the template itself: name only one database in each paragraph, list item, table row and CI step, because the script removes the ones about the other database. `apps/app/test/lint/init.test.ts` fails when something is left.
+To change the template itself, keep what belongs to one database in a folder or file with its name, such as `database/d1/` or `d1.test.ts`. In a shared file, put it between two comments, `only: d1` and `end`. The database names are `postgres` and `d1`, and `template` marks what no project gets. List the packages of an adapter in its `adapter.json`. `apps/app/test/lint/init.test.ts` holds this.
+
+<!-- end -->

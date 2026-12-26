@@ -1,7 +1,7 @@
 // app: per-caller limits on Cloudflare's rate limiting binding.
 // Keyed by user, or IP when anonymous. Counters are per Cloudflare location, not global:
 // a caller who reaches many locations gets the limit in each. This stops bursts. A hard
-// cap per account needs a global count, for example in D1.
+// cap per account needs a global count, for example in the database.
 import type { MiddlewareHandler } from "hono";
 
 import type { AppEnv } from "../env.ts";

@@ -1,3 +1,6 @@
+export const SESSION = "__Host-lugsail_session";
+export const LOGIN = "__Host-lugsail_login";
+
 // A minimal cookie jar: what a browser would send back on the next request.
 export const cookieJar = () => {
   const values = new Map<string, string>();

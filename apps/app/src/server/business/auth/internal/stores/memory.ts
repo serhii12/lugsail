@@ -1,4 +1,3 @@
-// business/storage: in-memory SessionStore for tests. Same contract as D1.
 import { Effect, Layer, Option } from "effect";
 
 import { type LoginAttempt, type SessionRecord, SessionStore } from "../../auth.ts";

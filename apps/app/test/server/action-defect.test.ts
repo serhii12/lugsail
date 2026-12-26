@@ -11,6 +11,7 @@ import {
 } from "../../src/server/business/action/action.ts";
 import { SessionStore, UserId } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import { SESSION } from "../support/cookies.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
 const actions = {
@@ -70,7 +71,7 @@ describe("a refusal that the action does not declare", () => {
 
     const response = await createApp(testDependencies(crashing)).request(
       "/api/v1/me",
-      { headers: { cookie: "__Host-app_session=any" } },
+      { headers: { cookie: `${SESSION}=any` } },
       testEnv(),
     );
 

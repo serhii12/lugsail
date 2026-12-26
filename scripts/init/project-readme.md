@@ -4,33 +4,49 @@ A web app on Cloudflare. One Worker serves the API and the client on one origin.
 
 ## Start
 
-`mise.toml` pins Node.js, pnpm and `vp`. With [mise](https://mise.jdx.dev):
+`mise.toml` pins Node.js, pnpm and `vp`. With [mise](https://mise.jdx.dev), run `mise install` and then `vp install`. Without it, run `pnpm install`, and put `pnpm exec` in front of each `vp`.
 
-1. Run `mise install`, then `vp install`.
-2. Run `docker compose up -d --wait`. It starts the local Postgres. You need Docker.
-3. Run `vp run check`.
+<!-- only: postgres -->
 
-With no mise, run `pnpm install`, and put `pnpm exec` in front of each `vp`.
+Start the local Postgres. You need Docker:
+
+```sh
+docker compose up -d --wait
+```
+
+<!-- end -->
+
+Then run `vp run dev` and open http://localhost:5173. Sign-in uses a fake identity provider, so it needs no account.
 
 The browser tests need Chromium once: in `apps/app`, run `vp exec playwright install chromium`.
 
 ## Commands
 
-| Command                       | Does                                                           |
-| ----------------------------- | -------------------------------------------------------------- |
-| `vp run check`                | The full check: types, format, lint, tests, migrations, unused |
-| `vp check`                    | Only format, lint and types                                    |
-| `vp run lint:fix`             | Apply safe format and lint fixes                               |
-| `vp run @lugsail/app#dev`     | Local dev server                                               |
-| `vp run @lugsail/app#e2e`     | Build in e2e mode and run the browser tests                    |
-| `vp run @lugsail/app#migrate` | Apply new migrations to the production database                |
-| `vp run @lugsail/app#routes`  | Generate the route tree                                        |
+| Command               | Does                                                           |
+| --------------------- | -------------------------------------------------------------- |
+| `vp run dev`          | Local dev server                                               |
+| `vp run check`        | The full check: types, format, lint, tests, migrations, unused |
+| `vp check`            | Only format, lint and types                                    |
+| `vp run lint:fix`     | Apply safe format and lint fixes                               |
+| `vp run deploy:check` | Say what is missing for a production deploy                    |
+
+In `apps/app`, `vp run e2e` runs the browser tests, `vp run routes` generates the route tree, and `vp run migrate` applies new migrations to the production database.
+
+For the first deploy and for a rollback, follow `docs/deploy.md`.
 
 ## Database
 
+<!-- only: postgres -->
+
 Postgres, through Hyperdrive. Production needs two roles. The owner role runs the migrations, with its direct connection string in `DATABASE_OWNER_URL`. The app role is `lugsail_app`, owns nothing and has `NOBYPASSRLS`.
 
-D1. It has no row-level security, so the `WHERE` filter of each query and the tests keep tenants apart. It runs one query at a time and holds 10 GB at most. The migrations of the production database need its ID in `D1_DATABASE_ID`.
+<!-- end -->
+
+<!-- only: d1 -->
+
+D1. Only the `WHERE` filter of each query and the tests keep tenants apart, because the database itself does not. It runs one query at a time and holds 10 GB at most.
+
+<!-- end -->
 
 ## Layout
 

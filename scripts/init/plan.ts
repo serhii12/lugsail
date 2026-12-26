@@ -1,34 +1,34 @@
-import type { Answers } from "./answers.ts";
-import { belongsTo, editMixed, names, otherThan, unusedPackages } from "./databases.ts";
-import type { Files } from "./files.ts";
-import { withoutSections, withoutUnits } from "./markdown.ts";
-import { withoutEntries, withoutJob } from "./yaml.ts";
+import type { Answers, Database } from "./answers.ts";
+import type { Files } from "./folder.ts";
+import { withoutPackages } from "./lockfile.ts";
+import { keepParts } from "./markers.ts";
+import { Refusal } from "./refusal.ts";
 
-export interface Plan {
-  // The new text of each file that changes.
-  readonly edits: Files;
-  readonly deletions: ReadonlyArray<string>;
-}
+// The new text of each file that changes. A file with no text goes away.
+export type Plan = ReadonlyMap<string, string | undefined>;
 
-const PROJECT_README = "scripts/init/project-readme.md";
-const SCRIPTS_CONFIG = "scripts/tsconfig.json";
-const TEMPLATE_HEADING = /^#+ Starting a project from this template$/u;
-const TEMPLATE_JOB = "template";
-const WORKFLOW = /^\.github\/workflows\/.*\.ya?ml$/u;
+export const PROJECT_README = "scripts/init/project-readme.md";
 
 const isTemplateOnly = (path: string): boolean =>
-  /^scripts\/init(?:\.ts$|\/)/u.test(path) || /\/test\/lint\/init[.-][^/]*$/u.test(path);
+  /^scripts\/init(?:\.ts$|\/)|\/test\/lint\/init[.-]/u.test(path);
 
 // A license says who wrote the code, so its text never changes.
 const isLicense = (path: string): boolean => /(?:^|\/)(?:LICENSE|NOTICE)[^/]*$/u.test(path);
 
-const titleOf = (name: string): string =>
-  name
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+// In a folder with the name of the database, or in a file such as d1.test.ts or database-d1.md.
+export const belongsTo = (path: string, database: Database): boolean => {
+  const folders = path.split("/");
+  const file = folders.pop() ?? "";
 
-const renamed = (text: string, name: string): string =>
+  return folders.includes(database) || file.split(/[.-]/u).includes(database);
+};
+
+const titleOf = (name: string): string =>
+  name.replaceAll(/(?:^|-)(.)/gu, (match, first: string) =>
+    match.replace("-", " ").replace(first, first.toUpperCase()),
+  );
+
+const rename = (text: string, name: string): string =>
   text
     // Test databases and roles get a long random part, which leaves no room for the name.
     .replaceAll("lugsail_test_", "test_")
@@ -36,97 +36,71 @@ const renamed = (text: string, name: string): string =>
     .replaceAll("Lugsail", titleOf(name))
     .replaceAll("lugsail", name);
 
-// Removes the lines of these packages, and the scripts that start this one.
-const editManifest = (text: string, packages: ReadonlyArray<string>): string =>
+const isLineOf = (names: ReadonlyArray<string>) => (line: string) =>
+  names.some((name) => line.trim().replaceAll(/["']/gu, "").startsWith(`${name}: `));
+
+// JSON has no comments, so the lines of a manifest go by their name.
+const editManifest = (text: string, names: ReadonlyArray<string>, database: Database): string =>
   text
     .split("\n")
-    .filter((line) => !packages.some((name) => line.trim().startsWith(`"${name}": "`)))
-    .filter((line) => !/^\s*"[^"]+": "[^"]*\bscripts\/init\b/u.test(line))
+    .filter((line) => !isLineOf([...names, "init", "template:check"])(line))
     .join("\n")
-    .replaceAll(/,(?=\n\s*\})/gu, "");
+    .replaceAll(/,(?=\n\s*\})/gu, "")
+    .replace(/(?<="#database\/\*": "\.\/database\/)\w+/u, database);
 
-const edited = (
-  path: string,
-  text: string,
-  { database }: Answers,
-  packages: ReadonlyArray<string>,
-): string => {
-  const removed = otherThan(database);
-  const isForeign = (part: string) => names(part, removed) && !names(part, database);
+const packagesOf = (files: Files, database: Database): ReadonlyArray<string> => {
+  const path = `apps/app/database/${database}/adapter.json`;
+  const { packages } = Object(JSON.parse(files.get(path) ?? "null"));
 
-  if (path.endsWith(".md")) {
-    const project = withoutSections(text, (line) => TEMPLATE_HEADING.test(line));
-
-    return withoutUnits(project, isForeign);
+  if (!Array.isArray(packages)) {
+    throw new Refusal(`${path} must list the packages of the adapter.`);
   }
 
-  if (WORKFLOW.test(path)) {
-    // A comment about both databases explains nothing once one is gone.
-    return withoutEntries(
-      withoutJob(text, TEMPLATE_JOB),
-      (part) => isForeign(part) || (part.trimStart().startsWith("#") && names(part, removed)),
-    );
-  }
-
-  if (path === "pnpm-workspace.yaml") {
-    return withoutEntries(text, (line) => packages.some((name) => line.includes(name)));
-  }
-
-  const single = editMixed(path, text, database);
-
-  return path.endsWith("package.json") ? editManifest(single, packages) : single;
+  return packages;
 };
 
-export const planFor = (files: Files, answers: Answers): Plan => {
-  const removed = otherThan(answers.database);
-  const readme = files.get(PROJECT_README);
+export const planFor = (files: Files, { name, database }: Answers): Plan => {
+  const removed = database === "d1" ? "postgres" : "d1";
+  const packages = packagesOf(files, removed);
+  const parts = { postgres: database === "postgres", d1: database === "d1", template: false };
 
-  if (readme === undefined) {
-    throw new Error(`${PROJECT_README} is missing.`);
-  }
+  const editByKind = (path: string, text: string): string => {
+    if (path === "pnpm-lock.yaml") {
+      return withoutPackages(text, packages);
+    }
 
-  const foreign = new Map([...files].filter(([path]) => belongsTo(path, removed)));
-  const deletions = [...files.keys()].filter((path) => isTemplateOnly(path) || foreign.has(path));
+    if (path === "pnpm-workspace.yaml") {
+      const isGone = isLineOf(packages);
 
-  const scripts = [...files.keys()].filter((path) => path.startsWith("scripts/"));
+      return text
+        .split("\n")
+        .filter((line) => !isGone(line))
+        .join("\n");
+    }
 
-  if (scripts.every((path) => path === SCRIPTS_CONFIG || deletions.includes(path))) {
-    deletions.push(...scripts.filter((path) => path === SCRIPTS_CONFIG));
-  }
-
-  const kept = new Map([...files].filter(([path]) => !deletions.includes(path)));
-
-  kept.set("README.md", readme);
-
-  const packages = unusedPackages(foreign, kept);
-
-  const edits = [...kept].flatMap(([path, text]) => {
-    const next = isLicense(path)
-      ? text
-      : renamed(edited(path, text, answers, packages), answers.name);
-
-    return next === files.get(path) ? [] : [[path, next] as const];
-  });
-
-  return { edits: new Map(edits), deletions };
-};
-
-// One line for each change. A folder that goes as a whole is one line.
-export const describePlan = (files: Files, { edits, deletions }: Plan): ReadonlyArray<string> => {
-  const kept = [...files.keys()].filter((path) => !deletions.includes(path));
-
-  const highestGone = (path: string): string => {
-    const folders = path.split("/").slice(0, -1);
-
-    const gone = folders
-      .map((_folder, index) => `${folders.slice(0, index + 1).join("/")}/`)
-      .find((folder) => !kept.some((other) => other.startsWith(folder)));
-
-    return gone ?? path;
+    return path.endsWith("package.json") ? editManifest(text, packages, database) : text;
   };
 
-  return [
-    ...[...edits.keys()].map((path) => `  edit    ${path}`),
-    ...[...new Set(deletions.map(highestGone))].map((path) => `  delete  ${path}`),
-  ];
+  const next = (path: string, original: string): string | undefined => {
+    if (isTemplateOnly(path) || belongsTo(path, removed)) {
+      return undefined;
+    }
+
+    const source = path === "README.md" ? (files.get(PROJECT_README) ?? original) : original;
+    const text = keepParts(path, source, parts);
+
+    return text === "" && source !== "" ? undefined : rename(editByKind(path, text), name);
+  };
+
+  const plan = new Map<string, string | undefined>();
+
+  for (const [path, text] of files) {
+    const changed = isLicense(path) ? text : next(path, text);
+
+    if (changed !== text) {
+      plan.set(path, changed);
+    }
+  }
+
+  return plan;
 };

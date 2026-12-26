@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
-import { cookieJar, setCookieFor } from "../support/cookies.ts";
+import { cookieJar, setCookieFor, LOGIN, SESSION } from "../support/cookies.ts";
 import { APP_ORIGIN, testApp, testEnv } from "../support/server.ts";
 
 const HOUR = 60 * 60 * 1_000;
@@ -67,7 +67,7 @@ describe("sign-in redirect", () => {
 
   it("binds the login to this browser with a __Host- cookie", async () => {
     const { visit } = browser();
-    const cookie = setCookieFor(await visit("/auth/login"), "__Host-app_login");
+    const cookie = setCookieFor(await visit("/auth/login"), LOGIN);
 
     expect(cookie).toMatch(/HttpOnly/u);
     expect(cookie).toMatch(/Secure/u);
@@ -84,7 +84,7 @@ describe("callback", () => {
 
     expect(callback.status).toBe(303);
     expect(callback.headers.get("location")).toBe("/home");
-    expect(setCookieFor(callback, "__Host-app_session")).toMatch(/HttpOnly; Secure; SameSite=Lax/u);
+    expect(setCookieFor(callback, SESSION)).toMatch(/HttpOnly; Secure; SameSite=Lax/u);
 
     const me = await visit("/api/v1/me");
 
@@ -102,14 +102,14 @@ describe("callback", () => {
     const response = await victim.visit(`${back.pathname}${back.search}`);
 
     expect(response.headers.get("location")).toBe("/signin?error=failed");
-    expect(victim.jar.has("__Host-app_session")).toBe(false);
+    expect(victim.jar.has(SESSION)).toBe(false);
   });
 
   it("refuses a replayed callback", async () => {
     const { visit, idp } = browser();
     const login = await visit("/auth/login");
     const back = idp.approve(new URL(login.headers.get("location") ?? ""), "ana");
-    const loginCookie = setCookieFor(login, "__Host-app_login").split(";")[0] ?? "";
+    const loginCookie = setCookieFor(login, LOGIN).split(";")[0] ?? "";
 
     await visit(`${back.pathname}${back.search}`);
 

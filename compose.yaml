@@ -1,6 +1,7 @@
+# only: postgres
 # Postgres for local work and tests: docker compose up -d --wait
 # Passwords here are public. The ports and passwords must match database/postgres/local.ts.
-name: lugsail
+name: "lugsail"
 
 services:
   postgres:
@@ -45,3 +46,4 @@ services:
 volumes:
   postgres:
     name: lugsail-postgres-${POSTGRES_VERSION:-18}
+# end

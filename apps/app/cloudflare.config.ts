@@ -36,7 +36,7 @@ const MODES = {
 };
 
 // A typo such as "prod" must stop, or it would build the fake sign-in for production. `cf` gives
-// no mode when a command only reads the config, such as `cf hyperdrive get`.
+// no mode when a command only reads the config.
 const targetOf = (mode = "production"): Mode => {
   if (mode === "production" || mode === "dev" || mode === "e2e") {
     return mode;

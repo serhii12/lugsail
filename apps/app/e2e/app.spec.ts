@@ -2,6 +2,8 @@
 // so the strict CSP (no inline script or style, Trusted Types) is proven on every page.
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
+import { SESSION } from "../test/support/cookies.ts";
+
 const problems = new Map<Page, string[]>();
 
 // Chrome logs every failed response as a console error. This one is expected: the client asks
@@ -64,10 +66,10 @@ test("keeps the session in a __Host- cookie that scripts cannot read", async ({
 }) => {
   await signIn(page);
 
-  const session = (await context.cookies()).find((cookie) => cookie.name === "__Host-app_session");
+  const session = (await context.cookies()).find((cookie) => cookie.name === SESSION);
 
   expect(session).toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax", path: "/" });
-  expect(await page.evaluate(() => document.cookie)).not.toContain("app_session");
+  expect(await page.evaluate(() => document.cookie)).not.toContain("session");
 });
 
 test("reloads a deep link (SPA fallback)", async ({ page }) => {
@@ -85,12 +87,12 @@ test("signs out, and a copy of the old cookie stops working", async ({
 }) => {
   await signIn(page);
 
-  const session = (await context.cookies()).find((cookie) => cookie.name === "__Host-app_session");
+  const session = (await context.cookies()).find((cookie) => cookie.name === SESSION);
 
   // A separate client with only the copied cookie: the browser's own jar is not used.
   const replay = await playwright.request.newContext({
     baseURL: "http://localhost:4173",
-    extraHTTPHeaders: { cookie: `__Host-app_session=${session?.value ?? ""}` },
+    extraHTTPHeaders: { cookie: `${SESSION}=${session?.value ?? ""}` },
   });
 
   expect((await replay.get("/api/v1/me")).status()).toBe(200);

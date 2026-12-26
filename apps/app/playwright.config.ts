@@ -1,5 +1,5 @@
 // Browser tests against the built Worker in e2e mode: real assets, real _headers (CSP),
-// real cookies and D1, a fake IdP. One Chromium, so CI stays fast.
+// real cookies and database, a fake IdP. One Chromium, so CI stays fast.
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 4173;
@@ -9,7 +9,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: process.env["CI"] !== undefined,
   retries: process.env["CI"] === undefined ? 0 : 1,
-  // One worker in CI, as the Playwright CI guide recommends. All tests share one local D1,
+  // One worker in CI, as the Playwright CI guide recommends. All tests share one database,
   // and a small runner gains little from parallel browsers. Locally: the default, half the cores.
   workers: process.env["CI"] === undefined ? "50%" : 1,
   reporter: process.env["CI"] === undefined ? "list" : [["list"], ["html", { open: "never" }]],

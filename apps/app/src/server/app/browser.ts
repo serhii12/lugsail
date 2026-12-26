@@ -4,10 +4,11 @@ import type { CookieOptions } from "hono/utils/cookie";
 
 import type { AppEnv } from "./env.ts";
 
-// The "host" prefix names them __Host-app_*: Secure, Path=/, no Domain. A subdomain cannot
+// The project is in the name, because all ports of localhost share their cookies.
+// The "host" prefix names them __Host-*: Secure, Path=/, no Domain. A subdomain cannot
 // set or overwrite them.
-export const SESSION_COOKIE = "app_session";
-export const LOGIN_COOKIE = "app_login";
+export const SESSION_COOKIE = "lugsail_session";
+export const LOGIN_COOKIE = "lugsail_login";
 
 // HttpOnly: page scripts cannot read them. SameSite=Lax: sent on top-level navigation
 // (the IdP redirect back), never on cross-site subrequests.

@@ -13,49 +13,53 @@ export interface Answers {
   readonly host: Host;
 }
 
-export interface Flags {
-  readonly given: ReadonlyMap<string, string>;
-  readonly yes: boolean;
-  readonly dryRun: boolean;
-  readonly help: boolean;
-}
-
 export type Ask = (question: string) => Promise<string>;
 
 export const USAGE = `Usage: node scripts/init.ts [name] [options]
 
   --db postgres|d1   The database to keep
   --host <host>      planetscale, supabase, neon, other or later. Postgres only
-  --yes              Write without asking first
+  --yes              Ask nothing, and write
   --dry-run          Show the plan and change nothing
 
-In a terminal, it asks for what you leave out.`;
+In a terminal and without --yes, it asks for what you leave out.`;
 
-const DATABASES: ReadonlyArray<Database> = ["postgres", "d1"];
 const HOSTS: ReadonlyArray<Host> = ["planetscale", "supabase", "neon", "other", "later"];
 
 // Postgres cuts names at 63 characters, and the longest one adds 22 to this.
 const MAX_NAME = 40;
 
+// The name stands alone in YAML, and becomes an identifier in other tools.
+const RESERVED = new Set(
+  `true false null yes no on off y n undefined nan await break case catch class const continue
+  debugger default delete do else enum export extends finally for function if implements import in
+  instanceof interface let new package private protected public return static super switch this
+  throw try typeof var void while with yield`.split(/\s+/u),
+);
+
 const parseName = (text: string): string => {
+  const refuse = (reason: string) => new Refusal(`"${text}" cannot be the name. ${reason}`);
+
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(text)) {
-    throw new Refusal(
-      `"${text}" cannot be the name. Use small letters, digits and single dashes, and start with a letter. Example: acme-notes`,
+    throw refuse(
+      "Use small letters, digits and single dashes, and start with a letter. Example: acme-notes",
     );
   }
 
   if (text.length > MAX_NAME) {
-    throw new Refusal(`The name has ${text.length} characters. The limit is ${MAX_NAME}.`);
+    throw refuse(`It has ${text.length} characters, and the limit is ${MAX_NAME}.`);
+  }
+
+  if (RESERVED.has(text)) {
+    throw refuse("It is a reserved word in YAML or JavaScript.");
   }
 
   if (/^pg(?:-|$)/u.test(text)) {
-    throw new Refusal(
-      `"${text}" cannot be the name. Postgres keeps role names with pg_ for itself.`,
-    );
+    throw refuse("Postgres keeps role names with pg_ for itself.");
   }
 
-  if (/lugsail/u.test(text)) {
-    throw new Refusal(`"${text}" cannot be the name. It holds the name of the template.`);
+  if (text.includes("lugsail")) {
+    throw refuse("It holds the name of the template.");
   }
 
   return text;
@@ -73,35 +77,10 @@ const oneOf =
     return found;
   };
 
-interface Question<A> {
-  // As a person types it, for the message when nobody can be asked.
-  readonly flag: string;
-  readonly text: string;
-  readonly preset?: string;
-  readonly parse: (text: string) => A;
-}
+const parseDatabase = oneOf<Database>(["postgres", "d1"]);
+const parseHost = oneOf(HOSTS);
 
-const NAME: Question<string> = {
-  flag: "<name>",
-  text: "App name, for example acme-notes: ",
-  parse: parseName,
-};
-
-const DATABASE: Question<Database> = {
-  flag: "--db",
-  text: "Database, postgres or d1 [postgres]: ",
-  preset: "postgres",
-  parse: oneOf(DATABASES),
-};
-
-const HOST: Question<Host> = {
-  flag: "--host",
-  text: `Postgres host, ${HOSTS.join(", ")} [later]: `,
-  preset: "later",
-  parse: oneOf(HOSTS),
-};
-
-export const readFlags = (args: ReadonlyArray<string>): Flags => {
+export const readFlags = (args: ReadonlyArray<string>) => {
   try {
     const { positionals, values } = parseArgs({
       args: [...args],
@@ -115,20 +94,17 @@ export const readFlags = (args: ReadonlyArray<string>): Flags => {
       },
     });
 
-    if (positionals.length > 1) {
+    const [name, ...more] = positionals;
+
+    if (more.length > 0) {
       throw new Refusal(`Give one name, not ${positionals.length}: ${positionals.join(" ")}`);
     }
 
-    const given = [
-      [NAME.flag, positionals[0]],
-      [DATABASE.flag, values.db],
-      [HOST.flag, values.host],
-    ] as const;
-
+    // Read before the first question, so a wrong flag is refused at once.
     return {
-      given: new Map(
-        given.flatMap(([flag, value]) => (value === undefined ? [] : [[flag, value]])),
-      ),
+      name: name === undefined ? undefined : parseName(name),
+      database: values.db === undefined ? undefined : parseDatabase(values.db),
+      host: values.host === undefined ? undefined : parseHost(values.host),
       yes: values.yes,
       dryRun: values["dry-run"],
       help: values.help,
@@ -139,11 +115,15 @@ export const readFlags = (args: ReadonlyArray<string>): Flags => {
   }
 };
 
-const askUntilValid = async <A>(question: Question<A>, ask: Ask): Promise<A> => {
-  const typed = (await ask(question.text)).trim();
+const askUntilValid = async <A>(
+  ask: Ask,
+  question: string,
+  parse: (text: string) => A,
+): Promise<A> => {
+  const typed = (await ask(question)).trim();
 
   try {
-    return question.parse(typed === "" ? (question.preset ?? "") : typed);
+    return parse(typed);
   } catch (error) {
     if (!(error instanceof Refusal)) {
       throw error;
@@ -151,50 +131,44 @@ const askUntilValid = async <A>(question: Question<A>, ask: Ask): Promise<A> => 
 
     console.log(error.message);
 
-    return askUntilValid(question, ask);
+    return askUntilValid(ask, question, parse);
   }
 };
 
-const answer = <A>(question: Question<A>, flags: Flags, ask: Ask | undefined): A | Promise<A> => {
-  const given = flags.given.get(question.flag);
-
-  if (given !== undefined) {
-    return question.parse(given);
-  }
-
-  if (ask === undefined) {
-    throw new Refusal(
-      `Missing ${question.flag}. With no terminal, every answer is a flag.\n\n${USAGE}`,
-    );
-  }
-
-  return askUntilValid(question, ask);
-};
-
-// With no `ask`, a missing answer is refused.
-export const readAnswers = async (flags: Flags, ask: Ask | undefined): Promise<Answers> => {
-  // Bad flags are refused before the first question.
-  for (const question of [NAME, DATABASE, HOST]) {
-    const given = flags.given.get(question.flag);
-
-    if (given !== undefined) {
-      question.parse(given);
-    }
-  }
-
-  const name = await answer(NAME, flags, ask);
-  const database = await answer(DATABASE, flags, ask);
-
-  if (database === "d1") {
-    if (flags.given.has(HOST.flag)) {
-      throw new Refusal("--host goes with --db postgres only.");
+// With no `ask`, a missing name or database is refused, and a missing host means later.
+export const readAnswers = async (
+  flags: ReturnType<typeof readFlags>,
+  ask: Ask | undefined,
+): Promise<Answers> => {
+  const answer = <A>(flag: string, question: string, parse: (text: string) => A): Promise<A> => {
+    if (ask === undefined) {
+      throw new Refusal(`Missing ${flag}. Nobody can be asked, so give it as a flag.\n\n${USAGE}`);
     }
 
-    return { name, database, host: "later" };
+    return askUntilValid(ask, question, parse);
+  };
+
+  const name =
+    flags.name ?? (await answer("<name>", "App name, for example acme-notes: ", parseName));
+
+  const database =
+    flags.database ??
+    (await answer("--db", "Database, postgres or d1 [postgres]: ", (text) =>
+      parseDatabase(text || "postgres"),
+    ));
+
+  if (database === "d1" && flags.host !== undefined) {
+    throw new Refusal("--host goes with --db postgres only.");
   }
+
+  if (database === "d1" || ask === undefined) {
+    return { name, database, host: flags.host ?? "later" };
+  }
+
+  const question = `Postgres host, ${HOSTS.join(", ")} [later]: `;
 
   const host =
-    ask === undefined && !flags.given.has(HOST.flag) ? "later" : await answer(HOST, flags, ask);
+    flags.host ?? (await answer("--host", question, (text) => parseHost(text || "later")));
 
   return { name, database, host };
 };

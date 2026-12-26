@@ -1,35 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { readFiles } from "./files.ts";
+import { filesOnDisk } from "./folder.ts";
 
-const ROOT = join(import.meta.dirname, "../..");
+const TEMPLATE = join(import.meta.dirname, "../..");
+const { values } = parseArgs({ options: { db: { type: "string", default: "" } } });
 
-// As long as the script allows, so line breaks and Postgres name limits are tested too.
-const NAME = "the-longest-name-that-this-script-allows";
-
-// The name is spelled out, because the cleanup must never reach another project.
-const COMPOSE = `docker compose --project-name ${NAME}`;
-
-// Its own ports, so the template's containers and servers can stay up.
-const PORTS = {
-  postgres: { "15432": "15532", "16432": "16532", "4173": "4273" },
-  d1: { "4173": "4373" },
-};
-
-const { values } = parseArgs({ options: { db: { type: "string" }, keep: { type: "boolean" } } });
-const database = values.db === "d1" || values.db === "postgres" ? values.db : undefined;
-
-if (database === undefined) {
-  throw new Error("Usage: node scripts/init/check-copy.ts --db postgres|d1 [--keep]");
+if (!["d1", "postgres"].includes(values.db)) {
+  throw new Error("Usage: node scripts/init/check-copy.ts --db postgres|d1");
 }
 
+// New for each run, so the cleanup reaches nothing else. As long as the script allows, so the
+// limits of Postgres are tested too.
+const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-xx`;
+const copy = mkdtempSync(join(tmpdir(), `${name}-`));
 let startedContainers = false;
-
-const copy = mkdtempSync(join(tmpdir(), `template-${database}-`));
 
 const run = (command: string, env: NodeJS.ProcessEnv = {}): void => {
   console.log(`\n$ ${command}`);
@@ -38,53 +28,71 @@ const run = (command: string, env: NodeJS.ProcessEnv = {}): void => {
     cwd: copy,
     env: { ...process.env, ...env },
     shell: true,
-    stdio: "inherit",
+    stdio: ["ignore", "inherit", "inherit"],
   });
 
   if (status !== 0) {
-    throw new Error(`In ${copy}, this failed: ${command}`);
+    throw new Error(`This failed in a new project: ${command}`);
   }
 };
 
-const useOwnPorts = (): void => {
-  for (const [path, text] of readFiles(copy)) {
-    let moved = text;
+const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const server = createServer().once("error", reject);
 
-    for (const [from, to] of Object.entries(PORTS[database])) {
-      moved = path === "pnpm-lock.yaml" ? moved : moved.replaceAll(from, to);
-    }
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
 
-    if (moved !== text) {
-      writeFileSync(join(copy, path), moved);
+      server.close(() => resolve(Object(address).port));
+    });
+  });
+
+// The template's own containers and servers can stay up.
+const moveToFreePorts = async (): Promise<void> => {
+  const ports = await Promise.all(
+    ["15432", "16432", "4173"].map(async (port) => [port, String(await freePort())] as const),
+  );
+
+  for (const [path, text] of filesOnDisk(copy)) {
+    if (/\.(?:ts|yaml)$/u.test(path) && path !== "pnpm-lock.yaml") {
+      writeFileSync(
+        join(copy, path),
+        ports.reduce((moved, [from, to]) => moved.replaceAll(from, to), text),
+      );
     }
   }
 };
 
 try {
-  for (const path of readFiles(ROOT).keys()) {
-    cpSync(join(ROOT, path), join(copy, path));
+  for (const path of filesOnDisk(TEMPLATE).keys()) {
+    cpSync(join(TEMPLATE, path), join(copy, path));
   }
 
-  run(`node scripts/init.ts ${NAME} --db ${database} --yes`);
-  useOwnPorts();
-  // In CI, pnpm would refuse a lockfile that still lists the removed package.
-  run("git init --quiet && pnpm install --no-frozen-lockfile && pnpm exec vp run format");
+  run(`node scripts/init.ts ${name} --db ${values.db} --yes`);
+  await moveToFreePorts();
+  run("git init --quiet && pnpm install --frozen-lockfile");
 
-  if (database === "postgres") {
+  const lockfile = readFileSync(join(copy, "pnpm-lock.yaml"), "utf8");
+
+  run("pnpm install --lockfile-only --no-frozen-lockfile");
+
+  if (readFileSync(join(copy, "pnpm-lock.yaml"), "utf8") !== lockfile) {
+    throw new Error("pnpm writes another lockfile than scripts/init/lockfile.ts.");
+  }
+
+  if (values.db === "postgres") {
     startedContainers = true;
-    run(`${COMPOSE} up -d --wait`);
+    run(`docker compose --project-name ${name} up -d --wait`);
   }
 
   run("pnpm exec vp run check");
   // With CI set, Playwright starts its own server and never uses one that is already there.
   run("cd apps/app && pnpm exec vp run e2e", { CI: "true" });
-  console.log(`\nA new project with ${database} passes.`);
+  console.log(`\nA new project with ${values.db} passes.`);
 } finally {
-  if (values.keep !== true) {
-    if (startedContainers) {
-      run(`${COMPOSE} down --volumes`);
-    }
-
-    rmSync(copy, { recursive: true, force: true });
+  if (startedContainers) {
+    run(`docker compose --project-name ${name} down --volumes`);
   }
+
+  rmSync(copy, { recursive: true, force: true });
 }

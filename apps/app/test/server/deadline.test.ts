@@ -4,7 +4,7 @@ import { createApp } from "../../src/server/app/app.ts";
 import { LONGEST_REQUEST_MS } from "../../src/server/app/deadline.ts";
 import type { Fetcher as IdpFetcher } from "../../src/server/app/oidc.ts";
 import { CLAIM_LAPSE_MS } from "../../src/server/business/idempotency/idempotency.ts";
-import { cookieJar } from "../support/cookies.ts";
+import { cookieJar, SESSION } from "../support/cookies.ts";
 import { APP_ORIGIN, testApp, testDependencies, testEnv } from "../support/server.ts";
 
 afterEach(() => {
@@ -74,7 +74,7 @@ describe("the request deadline", () => {
       const { jar, visit, callbackPath } = browser(jumpAt(path));
 
       expect((await visit(await callbackPath())).status).toBe(500);
-      expect(jar.has("__Host-app_session")).toBe(false);
+      expect(jar.has(SESSION)).toBe(false);
     },
   );
 

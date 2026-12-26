@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import { SESSION } from "../support/cookies.ts";
 import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
 // The only routes a caller may reach with no credentials. A new public route must be added
@@ -131,11 +132,7 @@ describe("nothing secret reaches the logs or the client", () => {
     const cookie = "cookie-value-that-must-not-be-logged";
 
     await app.request("/api/v1/me", { headers: { authorization: `Bearer ${bearer}` } }, testEnv());
-    await app.request(
-      "/api/v1/me",
-      { headers: { cookie: `__Host-app_session=${cookie}` } },
-      testEnv(),
-    );
+    await app.request("/api/v1/me", { headers: { cookie: `${SESSION}=${cookie}` } }, testEnv());
 
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.filter((line) => line.includes(bearer) || line.includes(cookie))).toEqual([]);
@@ -155,7 +152,7 @@ describe("nothing secret reaches the logs or the client", () => {
 
     const response = await createApp(testDependencies(crashing)).request(
       "/api/v1/me",
-      { headers: { cookie: "__Host-app_session=any" } },
+      { headers: { cookie: `${SESSION}=any` } },
       testEnv(),
     );
 

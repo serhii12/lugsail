@@ -143,11 +143,13 @@ export default defineConfig({
         files: ["**/*.test.ts", "**/*.test.tsx", "**/test/**", "**/src/server/e2e/**"],
         rules: { "eslint/max-lines-per-function": "off", "eslint/max-nested-callbacks": "off" },
       },
+      // only: d1
       {
         // Miniflare hands out the real D1 binding as a proxy, so nothing calls a constructor.
         files: ["**/test/**", "**/database/d1/**"],
         rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
       },
+      // end
       {
         // Command-line scripts print their result. Playwright code logs inside the page.
         files: ["**/scripts/**", "**/database/*/tooling.ts", "**/e2e/*.spec.ts"],

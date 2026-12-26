@@ -21,7 +21,8 @@ export const tooling: DatabaseTooling = {
     }
 
     // The Cloudflare Vite plugin adds "v3" to the path it is given.
-    const { db, dispose } = await openLocalD1(`lugsail-${mode}-db`, join(state, "v3"));
+    const { id = "" } = databaseFor(mode).binding;
+    const { db, dispose } = await openLocalD1(id, join(state, "v3"));
 
     try {
       await applyMigrations(db, migrationFiles());

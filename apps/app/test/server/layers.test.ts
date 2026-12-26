@@ -28,12 +28,12 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from(FEATURE, 'import { a } from "../../../foundation/crypto.ts";'),
     from(FEATURE, 'import { a } from "./stores/memory.ts";'),
     from(
-      "database/d1/composition.ts",
-      'import { a } from "../../src/server/business/auth/internal/stores/d1.ts";',
+      "database/any/composition.ts",
+      'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
     from(
       "test/server/x.test.ts",
-      'import { a } from "../../src/server/business/auth/internal/stores/d1.ts";',
+      'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
   ],
   invalid: [
@@ -51,27 +51,27 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused(
       "private",
       "scripts/x.ts",
-      'import { a } from "../src/server/business/auth/internal/stores/d1.ts";',
+      'import { a } from "../src/server/business/auth/internal/stores/sql.ts";',
     ),
     refused(
       "private",
       "vite.config.ts",
-      'import { a } from "./src/server/business/auth/internal/stores/d1.ts";',
+      'import { a } from "./src/server/business/auth/internal/stores/sql.ts";',
     ),
     refused(
       "private",
       "src/client/x.ts",
-      'import type { A } from "../server/business/auth/internal/stores/d1.ts";',
+      'import type { A } from "../server/business/auth/internal/stores/sql.ts";',
     ),
     refused(
       "private",
       "src/server/app/routes/x.ts",
-      'const a = import("../../business/auth/internal/stores/d1.ts");',
+      'const a = import("../../business/auth/internal/stores/sql.ts");',
     ),
     refused(
       "private",
       "src/server/business/idempotency/x.ts",
-      'export { a } from "../auth/internal/stores/d1.ts";',
+      'export { a } from "../auth/internal/stores/sql.ts";',
     ),
   ],
 });

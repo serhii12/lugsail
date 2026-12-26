@@ -153,7 +153,7 @@ tester.run("no-file-header-comment", RULES.header, {
     bad("header", `${TEXT}\n\nconst a = b;`, `${SERVER}/foundation/deep/crypto.ts`),
     bad("header", above("// app: the HTTP application.", IMPORT)),
     bad("header", above("// client: the router.", IMPORT)),
-    bad("header", above("// business/storage: sessions in D1.", IMPORT)),
+    bad("header", above("// business/storage: sessions in KV.", IMPORT)),
     bad("header", above("// rename.ts changes the name of a tenant.", IMPORT)),
   ],
 });
@@ -197,7 +197,7 @@ tester.run("no-process-comments", RULES.process, {
   valid: [
     "// S3 answers 503 under load.",
     "// P256 keys are 64 bytes.",
-    "// R2 and D1 have no regions.",
+    "// R2 and KV have no regions.",
     "// The date 2026-01-02 is a Friday.",
     "// The user must review the change first.",
     "// See https://example.com/(S1) for the format.",
@@ -210,7 +210,7 @@ tester.run("no-process-comments", RULES.process, {
     "// The claim ID is new each time (S3).",
     "// Finding S3: the claim ID.",
     "// S3",
-    "// Ticket 01b adds Postgres.",
+    "// Ticket 01b adds a queue.",
     "// Holds acceptance check 3.",
     "// The reviewer asked for this.",
     "// Found in the review\n// findings of the base.",
