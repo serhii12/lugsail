@@ -1,0 +1,24 @@
+# One pull request a week for each group. The cooldown is longer than minimumReleaseAge in
+# pnpm-workspace.yaml, so an install never refuses what Dependabot picks.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      packages:
+        update-types: [minor, patch]
