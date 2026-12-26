@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join, matchesGlob } from "node:path";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 import { Refusal } from "./refusal.ts";
 
@@ -10,53 +11,6 @@ export type Files = ReadonlyMap<string, string>;
 const isPrivate = (path: string): boolean =>
   /^(?:\.env|\.dev\.vars)|\.(?:pem|key)$/u.test(basename(path));
 
-interface IgnoreRule {
-  readonly glob: string;
-  readonly folderOnly: boolean;
-  readonly ignores: boolean;
-}
-
-const ignoreRulesOf = (root: string, folder: string): ReadonlyArray<IgnoreRule> => {
-  const file = join(root, folder, ".gitignore");
-  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
-
-  return lines
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#"))
-    .map((line) => {
-      const pattern = line.replace(/^!/u, "").replace(/\/$/u, "");
-      const glob = pattern.includes("/") ? pattern.replace(/^\//u, "") : `**/${pattern}`;
-
-      return {
-        glob: folder + glob,
-        folderOnly: line.endsWith("/"),
-        ignores: !line.startsWith("!"),
-      };
-    });
-};
-
-const pathsOnDisk = (
-  root: string,
-  folder = "",
-  inherited: ReadonlyArray<IgnoreRule> = [],
-): ReadonlyArray<string> => {
-  const rules = [...inherited, ...ignoreRulesOf(root, folder)];
-
-  return readdirSync(join(root, folder), { withFileTypes: true }).flatMap((entry) => {
-    const path = folder + entry.name;
-
-    const rule = rules.findLast(
-      ({ glob, folderOnly }) => (!folderOnly || entry.isDirectory()) && matchesGlob(path, glob),
-    );
-
-    if (entry.name === ".git" || entry.name === "node_modules" || rule?.ignores === true) {
-      return [];
-    }
-
-    return entry.isDirectory() ? pathsOnDisk(root, `${path}/`, rules) : [path];
-  });
-};
-
 // A link can point out of the project, so it is never read or written.
 const isOwnFile = (path: string): boolean =>
   lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
@@ -64,32 +18,54 @@ const isOwnFile = (path: string): boolean =>
 const read = (root: string, paths: ReadonlyArray<string>): Files =>
   new Map(
     paths
-      .filter((path) => !isPrivate(path) && isOwnFile(join(root, path)))
+      .filter((path) => path !== "" && !isPrivate(path) && isOwnFile(join(root, path)))
       .toSorted()
       .map((path) => [path, readFileSync(join(root, path), "utf8")]),
   );
 
-// Everything that .gitignore does not name.
-export const filesOnDisk = (root: string): Files => read(root, pathsOnDisk(root));
+const git = (root: string, ...args: ReadonlyArray<string>) => {
+  const { status, stdout, stderr } = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    maxBuffer: 64 * 1024 * 1024,
+  });
 
-const git = (root: string, ...args: ReadonlyArray<string>) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  if (status === null) {
+    throw new Refusal("This script needs Git to list the files. Install it first.");
+  }
+
+  return { status, stdout, stderr };
+};
 
 export const isInGit = (root: string): boolean =>
   git(root, "rev-parse", "--is-inside-work-tree").stdout === "true\n";
 
+// Everything that .gitignore does not name. An empty repo elsewhere lets Git read those rules.
+export const filesOnDisk = (root: string): Files => {
+  const empty = mkdtempSync(join(tmpdir(), "init-git-"));
+
+  try {
+    git(empty, "init", "--quiet");
+
+    const where = [`--git-dir=${join(empty, ".git")}`, `--work-tree=${root}`];
+    const rules = ["--others", "--exclude-per-directory=.gitignore"];
+
+    return read(root, git(root, ...where, "ls-files", "-z", ...rules).stdout.split("\0"));
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+};
+
 // With Git, the tracked files. A folder that Git does not track yet counts as one without Git.
 export const projectFiles = (root: string): Files => {
-  const { stdout, stderr, status } = git(root, "ls-files", "-z");
+  const { status, stdout, stderr } = git(root, "ls-files", "-z");
 
-  // With no Git installed, stderr is null.
-  const hasNoGit = stderr === null || stderr.includes("not a git repository");
-
-  if (status !== 0 && (!hasNoGit || existsSync(join(root, ".git")))) {
-    throw new Refusal(`Git could not read this folder. ${stderr ?? "Is git installed?"}`.trim());
+  if (status !== 0 && (existsSync(join(root, ".git")) || !stderr.includes("not a git repo"))) {
+    throw new Refusal(`Git could not read this folder. ${stderr.trim()}`);
   }
 
-  if (status !== 0 || stdout === "") {
+  if (stdout === "") {
     return filesOnDisk(root);
   }
 
@@ -101,7 +77,7 @@ export const projectFiles = (root: string): Files => {
     );
   }
 
-  return read(root, stdout.split("\0").filter(Boolean));
+  return read(root, stdout.split("\0"));
 };
 
 export const refuseOtherFolder = (root: string): void => {
