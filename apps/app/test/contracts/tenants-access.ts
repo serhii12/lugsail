@@ -201,15 +201,4 @@ export const tenantsAccessContract = (database: () => Database) =>
       });
       expect(await stateOf(app, other.id)).toEqual(before);
     });
-
-    it("adds someone when the call has no key", async () => {
-      const keyless = withStore((store) => ({ add: (by, member) => store.add(by, member, null) }));
-      const { create, add, membersOf } = openApp(database(), keyless);
-      const { id } = await create(ana);
-
-      expect((await add(ana, id, bob, "member")).status).toBe(201);
-      expect((await add(ana, id, cleo, "member")).status).toBe(201);
-      expect(await codeOf(await add(ana, id, bob, "member"))).toBe("already-member");
-      expect(await membersOf(ana, id)).toHaveLength(3);
-    });
   });

@@ -56,7 +56,7 @@ const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) 
   );
 
 const createTenant = (sql: SqlClient) =>
-  Effect.fnUntraced(function* (userId: UserId, name: string, key: string | null) {
+  Effect.fnUntraced(function* (userId: UserId, name: string, key: string) {
     const id = TenantId.make(crypto.randomUUID());
 
     if (yield* insertTenant(sql, id, { userId, name, key })) {

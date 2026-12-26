@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -274,6 +274,14 @@ describe("a key of a signed-in user", () => {
     await expect(send(add(owner()))).rejects.toThrow("broken");
     expect(await send(add(owner()))).toEqual({ code: "idempotency-key-in-use" });
     expect(runs.count).toBe(2);
+  });
+
+  it("stays taken after a failure that gives no reason", async () => {
+    const { runs, send } = setup(() => Effect.failCause(Cause.empty));
+
+    await expect(send(add(owner()))).rejects.toThrow("Empty cause");
+    expect(await send(add(owner()))).toEqual({ code: "idempotency-key-in-use" });
+    expect(runs.count).toBe(1);
   });
 
   it("is in use while the first call runs", async () => {

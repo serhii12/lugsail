@@ -18,7 +18,8 @@ export type KeyOwner = UserId | typeof NO_OWNER;
 export type Claim =
   | { readonly state: "claimed"; readonly claimId: string }
   | { readonly state: "replay"; readonly answer: string }
-  | { readonly state: "in-progress" }
+  // `lapsesAt` is in Unix milliseconds.
+  | { readonly state: "in-progress"; readonly lapsesAt: number }
   | { readonly state: "mismatch" };
 
 // A saved answer is given again for as long as it is kept, and nothing runs. Of two requests at

@@ -42,7 +42,7 @@ const roleIn = (sql: SqlClient, { tenantId }: TenantScope, userId: UserId) =>
   sql`(SELECT role FROM members WHERE tenant_id = ${tenantId} AND user_id = ${userId})`;
 
 const addMember = (sql: SqlClient) =>
-  Effect.fnUntraced(function* (by: TenantScope, member: Member, key: string | null) {
+  Effect.fnUntraced(function* (by: TenantScope, member: Member, key: string) {
     const details = JSON.stringify(member);
     const rule = ruleToAdd(member.role);
 

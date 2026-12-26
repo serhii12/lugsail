@@ -9,13 +9,15 @@ import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
 import { Effect, Layer, Redacted } from "effect";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
 import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import type { MemberStoreContract } from "../../src/server/business/members/members.ts";
+import type { TenantStoreContract } from "../../src/server/business/tenants/tenants.ts";
 import { onceActions } from "../contracts/once-actions.ts";
 import { onceWithoutContract } from "../contracts/once.ts";
 import { SESSION } from "../support/cookies.ts";
@@ -132,6 +134,8 @@ describe("route inventory", () => {
     await loadFeatures();
 
     expect(onceWithoutContract(declaredActions(), onceActions)).toEqual([]);
+    expectTypeOf<Parameters<TenantStoreContract["create"]>[2]>().toEqualTypeOf<string>();
+    expectTypeOf<Parameters<MemberStoreContract["add"]>[2]>().toEqualTypeOf<string>();
   });
 
   // The codes of an action are plain strings, so no type asks for their text.

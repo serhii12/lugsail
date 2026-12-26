@@ -60,7 +60,7 @@ export interface Action {
   // again. So its store saves the key under a unique index, on a row of the same step as the change.
   // When the key is there, the store writes nothing. It gives the result of the first run, or refuses
   // with idempotency-key-reused if the input differs. Call another service only after that step, from
-  // the saved row and with a key saved in it.
+  // the saved row and with a key saved in it. Before a second try, ask that service what the first did.
   readonly once?: true;
   // Set when each run costs money. A public call then passes the check against bots, if it is on.
   readonly costs?: true;

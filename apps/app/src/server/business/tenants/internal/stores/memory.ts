@@ -86,9 +86,7 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
 
     create: (userId, name, key) =>
       Effect.suspend(() => {
-        const earlier = events.find(
-          (event) => key !== null && event.userId === userId && event.key === key,
-        );
+        const earlier = events.find((event) => event.userId === userId && event.key === key);
 
         if (earlier === undefined) {
           return Effect.succeed(make(rows, userId, name, key));

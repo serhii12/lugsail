@@ -36,8 +36,10 @@ interface Answers<E, R> {
   readonly again: (saved: string) => Effect.Effect<string>;
 }
 
-// A refusal promises that nothing was written. After any other failure the work may have written.
-const isRefusal = (cause: Cause.Cause<unknown>): boolean => cause.reasons.every(Cause.isFailReason);
+// A refusal promises that nothing was written. After any other failure, also one that gives no
+// reason, the work may have written.
+const isRefusal = ({ reasons }: Cause.Cause<unknown>): boolean =>
+  reasons.length > 0 && reasons.every(Cause.isFailReason);
 
 // Cannot be interrupted, so the key is saved, freed or left to lapse, also after the deadline. The
 // claim and the work have no such extra time.
@@ -59,7 +61,14 @@ const withClaim = <E, R>(
       }
 
       if (claim.state === "in-progress") {
-        return yield* Effect.fail(new Refused("idempotency-key-in-use"));
+        // The clock again, because the claim may have waited.
+        const wait = claim.lapsesAt - (yield* Clock.currentTimeMillis);
+
+        return yield* Effect.fail(
+          new Refused("idempotency-key-in-use", {
+            retryAfterSeconds: Math.max(1, Math.ceil(wait / 1_000)),
+          }),
+        );
       }
 
       if (claim.state === "mismatch") {

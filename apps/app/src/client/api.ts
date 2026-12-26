@@ -25,18 +25,33 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly problem: ProblemBody | null,
+    // When the server says that the same request may work. A write then needs the same idempotency key.
+    readonly retryAfterSeconds: number | undefined,
   ) {
     super(`Request failed with HTTP ${status}, ${problem?.code ?? "no code"}`);
   }
 }
 
+// A proxy may send a date in place of seconds, which counts as no answer.
+const secondsToWait = ({ headers }: Pick<Response, "headers">): number | undefined => {
+  const value = headers.get("retry-after") ?? "";
+
+  return /^\d+$/u.test(value) ? Number(value) : undefined;
+};
+
 // Resolves to the success body, typed per route. Any error status throws ApiError.
 export const call = async <R extends ClientResponse<unknown>>(pending: Promise<R>) => {
+  const response = await pending;
+
   try {
-    return await parseResponse(pending);
+    return await parseResponse(response);
   } catch (error) {
     if (error instanceof DetailedError) {
-      throw new ApiError(Number(error.statusCode), readProblem(error.detail?.data));
+      throw new ApiError(
+        Number(error.statusCode),
+        readProblem(error.detail?.data),
+        secondsToWait(response),
+      );
     }
 
     throw error;

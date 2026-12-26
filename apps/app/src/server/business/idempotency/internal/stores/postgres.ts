@@ -14,6 +14,7 @@ const SavedKeys = Schema.Tuple([
   Schema.Struct({
     fingerprint: Schema.String,
     claimId: Schema.String,
+    claimedAt: Schema.Number,
     answer: Schema.NullOr(Schema.String),
   }),
 ]);
@@ -33,7 +34,7 @@ const toClaim = (saved: SavedKey, fingerprint: string, claimId: string): Claim =
   }
 
   return saved.answer === null
-    ? { state: "in-progress" }
+    ? { state: "in-progress", lapsesAt: saved.claimedAt + CLAIM_LAPSE_MS }
     : { state: "replay", answer: saved.answer };
 };
 
@@ -61,7 +62,8 @@ const claimKey =
           WHERE saved.claimed_at < ${expired}
              OR (saved.body IS NULL AND saved.fingerprint = excluded.fingerprint
                  AND saved.claimed_at <= ${lapsed})`,
-        sql`SELECT fingerprint, claim_id AS "claimId", body AS answer
+        sql`SELECT fingerprint, claim_id AS "claimId", body AS answer,
+                 (extract(epoch FROM claimed_at) * 1000)::float8 AS "claimedAt"
           FROM idempotency_keys WHERE user_id = ${userId} AND request_key = ${key}`,
       ]).pipe(
         Effect.flatMap(([, , rows]) => decodeSavedKeys(rows)),
