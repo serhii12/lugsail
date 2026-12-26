@@ -16,6 +16,12 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 - After a 409 with `idempotency-key-in-use`, send the same call with the same key again after the number of seconds in `Retry-After`. The client in `src/client/api.ts` gives that number as `retryAfterSeconds`, and never retries a write on its own.
 - For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 
+## Auth
+
+| Action                | What it does                                                                                             | Who may          | Needs a person | Can refuse with | Records |
+| --------------------- | -------------------------------------------------------------------------------------------------------- | ---------------- | -------------- | --------------- | ------- |
+| `sign_out_everywhere` | End every browser session of the caller, this one too, while access tokens stay valid until they expire. | anyone signed in | no             | nothing more    | nothing |
+
 ## Members
 
 | Action          | What it does                                                                                | Who may              | Needs a person | Can refuse with                                                                                                            | Records          |

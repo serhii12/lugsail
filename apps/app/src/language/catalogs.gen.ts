@@ -30,7 +30,9 @@ export type Messages = {
     "hint": "Use your company account to continue.",
     "continue": "Continue to sign in",
     "expired": "Your sign-in took too long. Please try again.",
-    "failed": "We could not sign you in. Please try again."
+    "failed": "We could not sign you in. Please try again.",
+    "session-changed": "This browser is still signed in, because someone used another account here after you opened that page. Open the app and sign out there.",
+    "openApp": "Open the app"
   },
   "home": {
     "title": "Home",

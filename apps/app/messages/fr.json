@@ -18,7 +18,9 @@
     "hint": "Utilisez votre compte professionnel pour continuer.",
     "continue": "Continuer vers la connexion",
     "expired": "La connexion a pris trop de temps. Veuillez réessayer.",
-    "failed": "Nous n’avons pas pu vous connecter. Veuillez réessayer."
+    "failed": "Nous n’avons pas pu vous connecter. Veuillez réessayer.",
+    "session-changed": "Une session est encore ouverte dans ce navigateur, car quelqu’un s’y est connecté avec un autre compte après l’ouverture de cette page. Ouvrez l’application et déconnectez-vous.",
+    "openApp": "Ouvrir l’application"
   },
   "home": {
     "title": "Accueil",

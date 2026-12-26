@@ -1,7 +1,7 @@
 // Lets a client retry a request, and gives it the saved answer of the first run.
 import { Context, type Effect } from "effect";
 
-import type { UserId } from "../auth/auth.ts";
+import type { UserId } from "../../foundation/ids.ts";
 
 // A saved answer is kept for 24 hours. A retry after that runs the request again.
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;

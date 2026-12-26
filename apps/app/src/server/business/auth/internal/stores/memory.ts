@@ -5,23 +5,13 @@ import {
   type LoginAttempt,
   type SessionRecord,
   SessionStore,
+  type SessionStoreContract,
 } from "../../auth.ts";
 
-export const memorySessionStore = (): Layer.Layer<SessionStore> => {
+const loginAttempts = (): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => {
   const attempts = new Map<string, LoginAttempt>();
-  const sessions = new Map<string, SessionRecord>();
-  const sessionOf = new Map<string, string>();
 
-  const removeAll = ({ sessionHash, idHashes }: BrowserHashes): void => {
-    sessions.delete(sessionHash ?? "");
-
-    for (const hash of idHashes) {
-      sessions.delete(sessionOf.get(hash) ?? "");
-      sessionOf.delete(hash);
-    }
-  };
-
-  return Layer.succeed(SessionStore)({
+  return {
     saveAttempt: (attempt, now) =>
       Effect.sync(() => {
         for (const [state, saved] of attempts) {
@@ -45,6 +35,24 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
 
         return attempt;
       }),
+  };
+};
+
+export const memorySessionStore = (): Layer.Layer<SessionStore> => {
+  const sessions = new Map<string, SessionRecord>();
+  const sessionOf = new Map<string, string>();
+
+  const removeAll = ({ sessionHash, idHashes }: BrowserHashes): void => {
+    sessions.delete(sessionHash ?? "");
+
+    for (const hash of idHashes) {
+      sessions.delete(sessionOf.get(hash) ?? "");
+      sessionOf.delete(hash);
+    }
+  };
+
+  return Layer.succeed(SessionStore)({
+    ...loginAttempts(),
 
     insert: (session, browser) =>
       Effect.sync(() => {
@@ -68,6 +76,15 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
       }),
 
     removeAll: (browser) => Effect.sync(() => removeAll(browser)),
+
+    removeAllOf: (userId) =>
+      Effect.sync(() => {
+        for (const [idHash, session] of sessions) {
+          if (session.userId === userId) {
+            sessions.delete(idHash);
+          }
+        }
+      }),
 
     removeUnused: (idHash, lastSeenAt) =>
       Effect.sync(() => {
