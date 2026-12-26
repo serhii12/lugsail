@@ -125,7 +125,11 @@ export default defineConfig(({ mode }) => {
         // Per IP, before any auth check: invalid tokens and random cookies count too.
         IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: { limit: 600, period: 60 } }),
         // Per IP on /auth/*: each login start writes a row.
-        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: { limit: 20, period: 60 } }),
+        // The browser tests all come from one IP, and the count stays when they run again.
+        AUTH_LIMITER: bindings.rateLimit({
+          namespace: "1003",
+          simple: { limit: target === "e2e" ? 200 : 20, period: 60 },
+        }),
       },
     },
   };

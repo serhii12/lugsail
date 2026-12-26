@@ -46,6 +46,17 @@ describe("the production settings", () => {
     expect(settingProblems(worker).join("\n")).not.toContain("redactQueryString");
   });
 
+  // The browser tests get a higher limit. `cf` takes no Worker with a space in its name.
+  it("let one IP start 20 sign-ins a minute, and only a mode that nobody can deploy lets more", () => {
+    const [live, e2e] = (["production", "e2e"] as const).map(
+      (mode) => cloudflareConfig({ mode, isPreview: false }).worker,
+    );
+
+    expect(live?.env.AUTH_LIMITER.simple).toEqual({ limit: 20, period: 60 });
+    expect(e2e?.name).toContain(" ");
+    expect(e2e).toMatchObject({ domains: [], workersDev: false, previewUrls: false });
+  });
+
   it("pass when they are finished", () => {
     expect(settingProblems(FINISHED)).toEqual([]);
   });
