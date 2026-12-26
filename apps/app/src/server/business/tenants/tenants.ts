@@ -83,7 +83,7 @@ export interface TenantStoreContract {
   readonly create: (
     userId: UserId,
     name: string,
-    key: string | null,
+    key: string,
   ) => Effect.Effect<Tenant, Refused<"idempotency-key-reused">>;
   // Makes the personal workspace, or does nothing if the user has one. For every sign-in.
   readonly openPersonal: (userId: UserId) => Effect.Effect<void>;

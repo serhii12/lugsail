@@ -17,7 +17,7 @@ export type CallerFor<A extends Allowed> = A extends "anyone"
     ? SignedIn
     : Member;
 
-const deny = (code: GateCode) => Effect.fail(new Refused(code, [], true));
+const deny = (code: GateCode) => Effect.fail(new Refused(code, { denied: true }));
 
 // Passes on only what `allowed` needs, so a public action cannot even see that someone signed in.
 const identify = (
@@ -65,9 +65,11 @@ const decode = (
   input: Schema.Json,
 ): Effect.Effect<object, Refused<GateCode>> =>
   isTooDeep(input)
-    ? Effect.fail(new Refused("invalid-input", [{ field: "", code: "invalid" }]))
+    ? Effect.fail(new Refused("invalid-input", { issues: [{ field: "", code: "invalid" }] }))
     : Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
-        Effect.mapError((error) => new Refused("invalid-input", fieldIssues(error.issue))),
+        Effect.mapError(
+          (error) => new Refused("invalid-input", { issues: fieldIssues(error.issue) }),
+        ),
       );
 
 export interface Admitted {

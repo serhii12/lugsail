@@ -1,0 +1,30 @@
+import { Layer } from "effect";
+import { afterAll, beforeAll } from "vite-plus/test";
+
+import { liveServices } from "../../database/d1/composition.ts";
+import { applyMigrations } from "../../database/d1/migrations.ts";
+import { onceActions } from "../contracts/once-actions.ts";
+import { type FindKey, onceContract } from "../contracts/once.ts";
+import { ordersContract } from "../contracts/orders.ts";
+import { d1OrderStore, ORDERS_TABLE } from "../support/d1-orders.ts";
+import { createD1, findKeyIn } from "../support/d1.ts";
+
+let database: Awaited<ReturnType<typeof createD1>>;
+
+beforeAll(async () => {
+  database = await createD1();
+  await applyMigrations(database.db, { "9999_orders.sql": ORDERS_TABLE });
+}, 30_000);
+
+afterAll(async () => {
+  await database.dispose();
+});
+
+const live = () => liveServices({ DB: database.db });
+const findKey: FindKey = (key) => findKeyIn(database.db)(key);
+
+onceActions.forEach((action) => {
+  onceContract(action, live, findKey);
+});
+
+ordersContract(() => Layer.merge(live(), d1OrderStore(database.db)), findKey);

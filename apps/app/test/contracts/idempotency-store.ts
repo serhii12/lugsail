@@ -56,7 +56,7 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
       );
 
       expect(claims).toEqual([
-        { state: "in-progress" },
+        { state: "in-progress", lapsesAt: 31_000 },
         { state: "replay", answer: CREATED },
         { state: "mismatch" },
       ]);
@@ -110,7 +110,10 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
         }),
       );
 
-      expect(claims).toEqual([{ state: "replay", answer: CREATED }, { state: "in-progress" }]);
+      expect(claims).toEqual([
+        { state: "replay", answer: CREATED },
+        { state: "in-progress", lapsesAt: 31_000 },
+      ]);
     });
 
     it("frees a released key and drops keys older than the TTL", async () => {
@@ -184,6 +187,9 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
         }),
       );
 
-      expect(claims).toEqual([{ state: "in-progress" }, { state: "replay", answer: CREATED }]);
+      expect(claims).toEqual([
+        { state: "in-progress", lapsesAt: 70_000 },
+        { state: "replay", answer: CREATED },
+      ]);
     });
   });

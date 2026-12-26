@@ -183,13 +183,15 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
     c,
     execute(ready, call, input).pipe(
       Effect.map((output) => respond(c, output)),
-      Effect.catchTag("Refused", ({ code, issues, denied }) =>
+      Effect.catchTag("Refused", (refused) =>
         Effect.sync(() => {
-          if (denied) {
-            c.var.event.set("access_denied", code);
+          if (refused.denied) {
+            c.var.event.set("access_denied", refused.code);
           }
 
-          return isBadAddress(issues) ? refuse(c, "not-found") : refuse(c, code, issues);
+          return isBadAddress(refused.issues)
+            ? refuse(c, "not-found")
+            : refuse(c, refused.code, refused);
         }),
       ),
     ),

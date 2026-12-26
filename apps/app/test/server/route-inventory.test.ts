@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { type Action, action, noInput } from "../../src/server/business/action/action.ts";
+import { onceWithoutContract } from "../contracts/once.ts";
 import { actions, boardsApp, createBoards } from "../support/boards.ts";
 import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import { testDependencies } from "../support/server.ts";
@@ -96,4 +97,13 @@ it("finds an action code whose text is missing, a group or waits for a value", (
     "open",
     "constructor",
   ]);
+});
+
+it("finds a `once` action whose stores nothing tests", () => {
+  const { ready } = createBoards();
+
+  expect(onceWithoutContract(boards, [])).toEqual([
+    "make_result is not in test/contracts/once-actions.ts",
+  ]);
+  expect(onceWithoutContract(boards, [{ ready: ready.makeResult }])).toEqual([]);
 });

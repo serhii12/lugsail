@@ -5,7 +5,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { AppDependencies } from "../../src/server/app/app.ts";
 import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/oidc.ts";
-import type { ServicesFactory } from "../../src/server/app/services.ts";
+import type { Services } from "../../src/server/app/services.ts";
 import type { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
@@ -61,7 +61,7 @@ export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
   rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
-): ServicesFactory => {
+): ((env?: Env) => Layer.Layer<Services>) => {
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,

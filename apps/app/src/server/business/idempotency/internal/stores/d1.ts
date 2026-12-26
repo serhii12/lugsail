@@ -13,12 +13,13 @@ import {
 const SavedKey = Schema.Struct({
   fingerprint: Schema.String,
   claimId: Schema.String,
+  claimedAt: Schema.Number,
   answer: Schema.NullOr(Schema.String),
 });
 
 const decodeSavedKey = Schema.decodeUnknownEffect(SavedKey);
 
-const COLUMNS = "fingerprint, claim_id AS claimId, body AS answer";
+const COLUMNS = "fingerprint, claim_id AS claimId, claimed_at AS claimedAt, body AS answer";
 
 // `saved` is the row after this request tried to claim it with `claimId`.
 const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: string): Claim => {
@@ -31,7 +32,7 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: stri
   }
 
   return saved.answer === null
-    ? { state: "in-progress" }
+    ? { state: "in-progress", lapsesAt: saved.claimedAt + CLAIM_LAPSE_MS }
     : { state: "replay", answer: saved.answer };
 };
 

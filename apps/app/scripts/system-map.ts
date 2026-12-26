@@ -48,6 +48,15 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 - **Needs a person**: only a signed-in person in a browser can do it. An agent, a script or any other software is refused with \`needs-confirmation\`.
 - **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with \`invalid-input\`. One that is not for anyone refuses a caller who is not signed in with \`unauthenticated\`. One with roles refuses someone outside the tenant with \`not-found\`, and another role with \`forbidden\`. A call that brings an idempotency key can also get one of ${KEY_REFUSALS.map(code).join(", ")}, the first when the key is malformed.
 - **Records**: the event that the change leaves in the audit log.
+
+## The idempotency key
+
+Send it in the \`idempotency-key\` header of a write. A retry with the same key then does not do the work twice.
+
+- A key belongs to one call. Make a new one for each new call, and use it again only to retry that call.
+- For an action that **anyone** may run, the key must be a random UUID that the caller makes, such as from \`crypto.randomUUID()\`. Whoever has the key gets the answer, so keep it secret.
+- After a 409 with \`idempotency-key-in-use\`, send the same call with the same key again after the number of seconds in \`Retry-After\`. The client in \`src/client/api.ts\` gives that number as \`retryAfterSeconds\`, and never retries a write on its own.
+- For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 `;
 
 const whoMay = ({ allowed }: Listed): string => {

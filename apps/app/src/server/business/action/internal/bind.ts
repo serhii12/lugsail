@@ -12,7 +12,8 @@ type Actions = Readonly<Record<string, Action>>;
 
 interface Admission<A extends Action> {
   readonly caller: CallerFor<A["allowed"]>;
-  readonly idempotencyKey: string | null;
+  // Never null for a `once` action. Its store must save it, as `once` in action.ts says.
+  readonly idempotencyKey: A extends { readonly once: true } ? string : string | null;
 }
 
 type Run<A extends Action, R> = (
@@ -81,10 +82,12 @@ const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({
     Effect.gen(function* () {
       const admitted = yield* admit(action, call, input);
 
-      const work = Effect.andThen(checkBots(action, call), answer(action, run, call, admitted));
-
       return JSON.parse(
-        yield* once(action, call, admitted, { work, again: (saved) => again(action, saved) }),
+        yield* once(action, call, admitted, {
+          check: checkBots(action, call),
+          work: answer(action, run, call, admitted),
+          again: (saved) => again(action, saved),
+        }),
       );
     }),
 });
