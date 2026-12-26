@@ -39,7 +39,7 @@ export interface OnceCase<R> {
   readonly refused: Readonly<Record<string, Effect.Effect<Asked, never, R>>>;
 }
 
-export interface KeyTable {
+interface KeyTable {
   readonly table: string;
   readonly rows: number;
   // True when an index refuses a second row with the same key.

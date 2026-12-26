@@ -26,10 +26,10 @@ const statuses: ReadonlyMap<string, (typeof STATUS)[keyof typeof STATUS]> = new 
 export const refuse = (
   c: Context<AppEnv>,
   code: string,
-  { issues, retryAfterSeconds }: Pick<Refused, "issues" | "retryAfterSeconds"> = {
-    issues: [],
-    retryAfterSeconds: null,
-  },
+  {
+    issues = [],
+    retryAfterSeconds = null,
+  }: Partial<Pick<Refused, "issues" | "retryAfterSeconds">> = {},
 ) => {
   if (code === "unauthenticated") {
     return problems.unauthenticated(c);
