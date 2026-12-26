@@ -4,8 +4,9 @@ import { join, relative, sep } from "node:path";
 
 import { isRunnableDevEnvironment, type ViteDevServer } from "vite";
 
+import { fileAt, missingAt, type Place } from "../hosting/addresses.ts";
+import { isAppAddress, isServerAddress } from "../hosting/serving.ts";
 import type * as siteModule from "../src/site/site.ts";
-import { isAppAddress } from "./app-addresses.ts";
 import { APP_DIR, contentDir, isPublicFile, siteInput } from "./site-input.ts";
 
 export const DEV_ASSETS: siteModule.SiteAssets = {
@@ -20,8 +21,8 @@ const TYPES: ReadonlyMap<string | undefined, string> = new Map([
   ["xml", "application/xml"],
 ]);
 
-// What only the server or Vite answers.
-const NOT_A_PAGE = /^\/(?:api|auth|assets|src|node_modules|@|__|cdn-cgi)/u;
+// What only Vite answers.
+const NOT_A_PAGE = /^\/(?:src|node_modules|@|__|cdn-cgi)/u;
 
 export const siteInDev = async (server: ViteDevServer): Promise<siteModule.Site> => {
   const { site } = server.environments;
@@ -35,52 +36,12 @@ export const siteInDev = async (server: ViteDevServer): Promise<siteModule.Site>
   return buildSite(siteInput(server.config.mode, DEV_ASSETS));
 };
 
-interface Page {
-  readonly status: 200 | 404;
-  readonly name: string;
-  readonly text: string;
-}
+type Answer = Place & { readonly text: string };
 
-interface Redirect {
-  readonly status: 307;
-  readonly location: string;
-}
-
-type Answer = Page | Redirect;
-
-const pageFile = (address: string): string =>
-  `${address.slice(1)}${address.endsWith("/") ? "index" : ""}.html`;
-
-// As "auto-trailing-slash" in cloudflare.config.ts does: a page has one address, and the other ways
-// to write it lead there.
-export const fileAt = (files: siteModule.Site["files"], address: string): Answer | undefined => {
-  const name = address.slice(1);
-
-  if (!name.endsWith(".html") && files.has(name)) {
-    return { status: 200, name, text: files.get(name) ?? "" };
-  }
-
-  const plain = address.replace(/(?:\/index)?(?:\.html)?$/u, "").replace(/\/$/u, "");
-  const ways = address.endsWith("/") ? [`${plain}/`, plain] : [plain, `${plain}/`];
-  const location = ways.find((way) => files.has(pageFile(way)));
-
-  if (location === undefined) {
-    return undefined;
-  }
-
-  const file = pageFile(location);
-
-  return location === address
-    ? { status: 200, name: file, text: files.get(file) ?? "" }
-    : { status: 307, location };
-};
-
-const missingAt = ({ files }: siteModule.Site, address: string): Answer => {
-  const [, first = ""] = address.split("/");
-  const name = [`${first}/404.html`, "404.html"].find((file) => files.has(file)) ?? "404.html";
-
-  return { status: 404, name, text: files.get(name) ?? "" };
-};
+const withText = ({ files }: siteModule.Site, place: Place): Answer => ({
+  ...place,
+  text: place.status === 307 ? "" : (files.get(place.name) ?? ""),
+});
 
 const answerTo = async (
   server: ViteDevServer,
@@ -92,14 +53,22 @@ const answerTo = async (
     return { status: 200, name: shell, text: readFileSync(join(APP_DIR, shell), "utf8") };
   }
 
-  if (!/^(?:GET|HEAD)$/u.test(method ?? "") || NOT_A_PAGE.test(address) || isPublicFile(address)) {
+  if (
+    !/^(?:GET|HEAD)$/u.test(method ?? "") ||
+    isServerAddress(address) ||
+    NOT_A_PAGE.test(address) ||
+    isPublicFile(address)
+  ) {
     return undefined;
   }
 
   const site = await siteInDev(server);
   const isVisit = headers["sec-fetch-mode"] === "navigate";
 
-  return fileAt(site.files, address) ?? (isVisit ? missingAt(site, address) : undefined);
+  const place =
+    fileAt(site.files, address) ?? (isVisit ? missingAt(site.files, address) : undefined);
+
+  return place === undefined ? undefined : withText(site, place);
 };
 
 // Shows the public pages, the app and the 404 as the build does, made new for each request.

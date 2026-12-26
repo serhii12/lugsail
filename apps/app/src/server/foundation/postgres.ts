@@ -11,11 +11,22 @@ import type { TenantId, TenantScope, UserId } from "./ids.ts";
 const CONNECT_TIMEOUT = "5 seconds";
 const STATEMENT_TIMEOUT = "5s";
 
-// One connection, for one request.
-export const postgresClient = (connectionString: string): Layer.Layer<SqlClient, SqlError> =>
+interface ClientOptions {
+  readonly maxConnections?: number;
+  // The certificate of the server, or of who signed it, in PEM. The connection is then always
+  // encrypted and checked. Without it, the address decides.
+  readonly ca?: string | undefined;
+}
+
+// With no options: one connection, for one request.
+export const postgresClient = (
+  connectionString: string,
+  { maxConnections = 1, ca }: ClientOptions = {},
+): Layer.Layer<SqlClient, SqlError> =>
   PgClient.layer({
     url: Redacted.make(connectionString),
-    maxConnections: 1,
+    maxConnections,
+    ssl: ca === undefined ? undefined : { ca },
     connectTimeout: CONNECT_TIMEOUT,
     // Hyperdrive documents named prepared statements only for `pg` and postgres.js.
     prepare: false,

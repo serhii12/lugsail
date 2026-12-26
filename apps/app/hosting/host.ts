@@ -20,6 +20,8 @@ export interface Host {
   readonly pluginsFor: (mode: Mode) => PluginOption[];
   // Where the build puts the files for the browser, and the code of the server.
   readonly output: { readonly client: string; readonly server: string };
+  // The command that starts the build of the e2e mode, for the browser tests.
+  readonly startCommand: (port: number) => string;
 }
 
 // Counts calls for a key in a fixed time. Cloudflare counts at each of its locations, and the own
@@ -48,13 +50,13 @@ export interface HostEnv {
   readonly AUTH_LIMITER: RateLimiter;
   readonly ASSETS: StaticFiles;
   // Sign-in and the bot check: all of each or none, as settings.ts turns them on.
-  readonly AUTH_ISSUER?: string;
-  readonly AUTH_AUDIENCE?: string;
-  readonly AUTH_JWKS_URL?: string;
-  readonly AUTH_CLIENT_ID?: string;
-  readonly AUTH_CLIENT_SECRET?: string;
-  readonly AUTH_ID_TOKEN_ALG?: string;
-  readonly TURNSTILE_SECRET_KEY?: string;
+  readonly AUTH_ISSUER?: string | undefined;
+  readonly AUTH_AUDIENCE?: string | undefined;
+  readonly AUTH_JWKS_URL?: string | undefined;
+  readonly AUTH_CLIENT_ID?: string | undefined;
+  readonly AUTH_CLIENT_SECRET?: string | undefined;
+  readonly AUTH_ID_TOKEN_ALG?: string | undefined;
+  readonly TURNSTILE_SECRET_KEY?: string | undefined;
 }
 
 // Addresses that the server answers itself. Every other address is a file. Add the path of each page

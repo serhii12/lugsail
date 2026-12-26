@@ -36,4 +36,6 @@ export const host: Host = {
     client: ".cloudflare/output/v1/workers/default/assets",
     server: ".cloudflare/output/v1/workers/default/bundle",
   },
+
+  startCommand: (port) => `vp preview --mode e2e --port ${port} --strictPort`,
 };

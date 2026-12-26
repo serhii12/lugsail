@@ -2,8 +2,8 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
 import { modeOf, ORIGINS } from "../hosting/modes.ts";
+import { isAppAddress } from "../hosting/serving.ts";
 import type { SiteAssets, SiteInput } from "../src/site/site.ts";
-import { isAppAddress } from "./app-addresses.ts";
 import { imageSize } from "./image-size.ts";
 
 export const APP_DIR = join(import.meta.dirname, "..");

@@ -28,6 +28,7 @@
   "dependencies": {
     "@base-ui/react": "catalog:",
     "@effect/sql-pg": "catalog:",
+    "@hono/node-server": "catalog:",
     "@stylexjs/stylex": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",

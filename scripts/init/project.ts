@@ -46,9 +46,9 @@ export const readTemplate = (root: string): Files => {
 const isTemplateOnly = (path: string): boolean =>
   /^\.gitleaksignore$|^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(path);
 
-// In a folder with the name of the database, or in a file such as d1.test.ts or database-d1.md.
-export const belongsTo = (path: string, database: Database): boolean =>
-  new RegExp(`(?:^|/)${database}/|(?:^|[/.-])${database}[.-][^/]*$`, "u").test(path);
+// In a folder with the name of the part, or in a file such as d1.test.ts or database-d1.md.
+export const belongsTo = (path: string, part: Database | "own-server"): boolean =>
+  new RegExp(`(?:^|/)${part}/|(?:^|[/.-])${part}[.-][^/]*$`, "u").test(path);
 
 const rename = (text: string, name: string, title: string): string =>
   text
@@ -68,8 +68,12 @@ const withoutKeys = (text: string, keys: ReadonlyArray<string>): string =>
 
 export const projectFrom = (template: Files, { name, database }: Answers): Files => {
   const removed = database === "d1" ? "postgres" : "d1";
-  const list = template.get(`apps/app/database/${removed}/adapter.json`)?.bytes.toString();
-  const { packages } = JSON.parse(list ?? "{}");
+
+  const packages: ReadonlyArray<string> = [
+    `apps/app/database/${removed}/adapter.json`,
+    "apps/app/hosting/own-server/host.json",
+  ].flatMap((path) => JSON.parse(template.get(path)?.bytes.toString() ?? "{}").packages);
+
   const title = name.replaceAll(/(?:^|-)./gu, (start) => start.replace("-", " ").toUpperCase());
 
   const edit = (path: string, bytes: Buffer): Buffer | undefined => {
@@ -93,7 +97,10 @@ export const projectFrom = (template: Files, { name, database }: Answers): Files
 
   const entries = [...template].flatMap(([path, file]) => {
     const source = path === "README.md" ? "scripts/init/project-readme.md" : path;
-    const isGone = isTemplateOnly(path) || belongsTo(path, removed);
+
+    const isGone =
+      isTemplateOnly(path) || belongsTo(path, removed) || belongsTo(path, "own-server");
+
     const bytes = isGone ? undefined : edit(path, (template.get(source) ?? file).bytes);
 
     return bytes === undefined ? [] : [[path, { bytes, mode: file.mode }] as const];
