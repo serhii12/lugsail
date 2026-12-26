@@ -6,7 +6,7 @@
     "#database/*": "./database/postgres/*.ts"
   },
   "scripts": {
-    "dev": "node scripts/database.ts prepare dev && cf dev",
+    "dev": "node scripts/database.ts prepare dev && cf dev --strictPort",
     "migrate": "node scripts/database.ts migrate",
     "deploy": "cf deploy",
     "deploy:check": "node scripts/deploy-check.ts",
