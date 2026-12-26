@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { roleProblems } from "../../database/postgres/deploy-checks.ts";
-import { createPostgres, createUnsafeRoles } from "../support/postgres.ts";
+import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 
 const APP_ROLE = "lugsail_app";
 const OWNER_ROLE = "lugsail_owner";
@@ -53,6 +53,22 @@ describe("the app role", () => {
   it("fails as a superuser, and as the role that runs the migrations", async () => {
     expect((await roleProblems(database.owner, "postgres")).join()).toContain("can skip");
     expect((await roleProblems(database.owner, OWNER_ROLE)).join()).toContain("owns");
+  });
+
+  // The role `postgres` above also has BYPASSRLS, and a superuser counts as a member of every role.
+  it("fails as a member of a superuser that has no BYPASSRLS", async () => {
+    const [superuser, member] = [`${prefix}_super`, `${prefix}_super_member`];
+
+    await asSuperuser(database.superuser, [
+      `CREATE ROLE ${superuser} SUPERUSER NOBYPASSRLS`,
+      `CREATE ROLE ${member}`,
+      `GRANT ${superuser} TO ${member}`,
+    ]);
+
+    const problems = await roleProblems(database.owner, member);
+
+    await asSuperuser(database.superuser, [`DROP ROLE ${member}, ${superuser}`]);
+    expect(problems.join()).toContain("can skip");
   });
 
   it("fails when it does not exist", async () => {

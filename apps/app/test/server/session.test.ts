@@ -15,6 +15,13 @@ afterEach(() => {
 
 const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
 
+// The sign-out form of a page that was loaded for this user.
+const signOutFrom = (user?: string): RequestInit => ({
+  method: "POST",
+  headers: SAME_ORIGIN,
+  body: new URLSearchParams(user === undefined ? {} : { "page-user": user }),
+});
+
 const browser = () => {
   const { dependencies, idp } = testApp();
   const app = createApp(dependencies);
@@ -225,7 +232,7 @@ describe("session cookie on the API", () => {
     await signIn("ana");
 
     const cookieBeforeLogout = jar.header();
-    const logout = await visit("/auth/logout", { method: "POST", headers: SAME_ORIGIN });
+    const logout = await visit("/auth/logout", signOutFrom("ana"));
 
     expect(logout.status).toBe(303);
     expect(logout.headers.get("clear-site-data")).toBe('"cookies", "storage"');
@@ -234,6 +241,20 @@ describe("session cookie on the API", () => {
     const reuse = await visit("/api/v1/me", { headers: { cookie: cookieBeforeLogout } });
 
     expect(reuse.status).toBe(401);
+  });
+
+  it.each([["raj"], [undefined]])("leaves the session alone for a page of %s", async (user) => {
+    const { visit, signIn, jar } = browser();
+
+    await signIn("ana");
+
+    const before = jar.header();
+    const response = await visit("/auth/logout", signOutFrom(user));
+
+    expect(response.headers.get("location")).toBe("/signin");
+    expect(response.headers.get("clear-site-data")).toBeNull();
+    expect(jar.header()).toBe(before);
+    expect((await visit("/api/v1/me")).status).toBe(200);
   });
 
   it("refuses a cross-site logout", async () => {

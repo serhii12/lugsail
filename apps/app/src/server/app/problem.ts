@@ -26,7 +26,7 @@ export type ProblemCode =
 export interface ProblemBody {
   type: string;
   status: number;
-  // A ProblemCode, or a code of an action.
+  // A ProblemCode, or a code of an action, which needs a text with no placeholder.
   code: string;
   errors: FieldIssue[] | null;
   traceId: string;

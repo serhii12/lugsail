@@ -31,7 +31,7 @@ Fonts are the ones of the system, so no script needs a download.
 
 ## Errors from the API
 
-The API sends a `code`, never a sentence. `useProblemText` and `useFieldErrorText` turn it into text. For a new code, add it to `ProblemCode` in `app/problem.ts` or to `FieldIssue` in `foundation/field-issues.ts`, then add its text under `problem` or `field`. The code of an action needs only its text under `problem`. A code that the page does not know gets a general text.
+The API sends a `code`, never a sentence. `useProblemText` and `useFieldErrorText` turn it into text. For a new code, add it to `ProblemCode` in `app/problem.ts` or to `FieldIssue` in `foundation/field-issues.ts`, then add its text under `problem` or `field`. The code of an action needs only its text under `problem`, with no placeholder. A code that the page does not know gets a general text.
 
 ## English on purpose
 

@@ -24,7 +24,7 @@ const styles = stylex.create({
 
 const AppLayout = () => {
   const t = useTranslations("app");
-  const { me } = Route.useRouteContext();
+  const { me, pageUser } = Route.useRouteContext();
 
   return (
     <>
@@ -35,6 +35,7 @@ const AppLayout = () => {
             <span {...stylex.props(styles.user)}>{me.userId}</span>
             {/* A real form POST: the browser adds Origin and Sec-Fetch-Site for the CSRF check. */}
             <form method="post" action="/auth/logout">
+              <input type="hidden" name="page-user" value={pageUser.encoded()} />
               <Button type="submit" variant="quiet">
                 {t("signOut")}
               </Button>

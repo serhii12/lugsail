@@ -79,7 +79,7 @@ exit ${exitCode}
 };
 
 describe("the deploy step", () => {
-  it("deploys production, tagged with the commit, and sends every secret", () => {
+  it("deploys production, tagged with the commit, and sends only the declared secrets", () => {
     const { status, read } = runDeployStep(0);
 
     expect(status).toBe(0);
@@ -101,12 +101,6 @@ describe("the deploy step", () => {
     expect(JSON.parse(read("uploaded"))).toEqual(
       Object.fromEntries(declared.map((name) => [name, `value "of" $${name}`])),
     );
-  });
-
-  it("leaves out an old secret of a setting that is off", () => {
-    const { read } = runDeployStep(0);
-
-    expect(Object.keys(JSON.parse(read("uploaded")))).toEqual([...declared]);
   });
 
   it("deploys nothing when a secret has no value", () => {

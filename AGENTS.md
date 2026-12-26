@@ -24,7 +24,7 @@ These rules apply to every change in this repository. Read them before you write
 ## Actions
 
 1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/`. Start-up fails on a declaration that breaks a rule.
-2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Take a value of the address with `path`, never from the body. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name each part of the address in `path`, such as `{ id: "result" }` for `/results/:result`, so that no body can replace it. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
 3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
 4. A public action names what it makes with a `PublicId`. Start-up holds this.
 5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
@@ -93,7 +93,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 2. Return 404 when the caller may not see an object.
 3. Take the user from the verified principal. Do not take it from the request. A principal has no roles.
 4. Do not store a session token. Store its hash.
-5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name its user in `x-page-user`, or it gets a 409: `client/page-user.ts` sends it.
+5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both.
 6. Every redirect target from a request must pass `safeReturnTo`.
 
 ## Telemetry

@@ -238,6 +238,10 @@ describe("the system map", () => {
     );
   });
 
+  it("says that any action refuses a malformed idempotency key", () => {
+    expect(systemMap([])).toContain("`idempotency-key-required`");
+  });
+
   it("matches docs/system.md in this repo", () => {
     expect(runMap("--check")).toEqual(PASSED);
   });

@@ -70,7 +70,8 @@ const answer = <R>(action: Action, run: Run<Action, R>, call: Call, { caller, in
       ({ code }) => !action.refuses.includes(code),
       ({ code }) => Effect.die(new UndeclaredRefusal(code)),
     ),
-    Effect.flatMap((output) => toJson(action, output)),
+    // Apart from a failure of the run function: from here on, the action has run.
+    Effect.flatMap((output) => Effect.exit(toJson(action, output))),
   );
 
 const bindOne = <R>(action: Action, run: Run<Action, R>): Ready<Action, R> => ({

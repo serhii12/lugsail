@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import en from "../../messages/en.json" with { type: "json" };
+import { readProblem } from "../../src/client/problem.ts";
 import { eventually, type Outage, renderApp } from "./harness.tsx";
 
 let cleanup: (() => void) | undefined;
@@ -122,16 +123,33 @@ describe("errors", () => {
     await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
   });
 
-  // "constructor" is on every object, and the last one is what a proxy says.
+  const answer = { type: "a", status: 503, code: "not-found", errors: null, traceId: "t-1" };
+
+  it("shows the text of a code, and the reference that support asks for", async () => {
+    const { container } = await open("/home", "ana", { down: true, says: JSON.stringify(answer) });
+
+    await eventually(() =>
+      expect(container.querySelector("[role=alert]")?.textContent).toBe(en.problem["not-found"]),
+    );
+    expect(container.textContent).toContain("t-1");
+  });
+
+  it("reads no problem from a code with its own toString, and does not throw", () => {
+    expect(readProblem({ ...answer, code: { toString: 1 } })).toBeNull();
+  });
+
   it.each([
-    '{ "code": "constructor", "traceId": "t" }',
-    '{ "code": 5, "traceId": "t" }',
-    '{ "code": "not-found", "error": "no upstream" }',
-  ])("shows the general text for the answer %s", async (says) => {
+    ["a code that every object has", { code: "constructor" }, true],
+    ["the body of a proxy", { type: undefined, status: undefined, error: "no upstream" }, false],
+    ["a blank reference", { traceId: "  " }, false],
+    ["a field that is no text", { errors: [{ field: 123, code: "invalid" }] }, false],
+  ])("shows the general text for %s", async (_case, change, hasReference) => {
+    const says = JSON.stringify({ ...answer, ...change });
     const { container } = await open("/home", "ana", { down: true, says });
 
     await eventually(() =>
       expect(container.querySelector("[role=alert]")?.textContent).toBe(en.problem.unknown),
     );
+    expect(container.textContent.includes("Reference")).toBe(hasReference);
   });
 });

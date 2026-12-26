@@ -2,10 +2,11 @@ import { Schema } from "effect";
 import type { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
+import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { type Action, action, noInput } from "../../src/server/business/action/action.ts";
-import { actions, boardsApp } from "../support/boards.ts";
-import { routeProblems } from "../support/route-inventory.ts";
+import { actions, boardsApp, createBoards } from "../support/boards.ts";
+import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import { testDependencies } from "../support/server.ts";
 
 const PLAIN = new Set([
@@ -55,6 +56,19 @@ describe("the check that routes and actions match", () => {
     expect(problemsWith(add)).toEqual(["POST /api/v1/extra has a handler that runs no action"]);
   });
 
+  it.each([
+    ["no `path`", {}, "/results/:result/more", "does not use :result"],
+    ["a wrong name in `path`", { path: { id: "res" } } as const, "/results/more", "has no :res"],
+  ])("finds an address and an action that do not fit: %s", (_case, use, path, problem) => {
+    const { ready } = createBoards();
+    const { action: label } = ready.labelResult;
+
+    const add = (app: Hono<AppEnv>) =>
+      app.post(path, serveJson(ready.labelResult, { ...use, respond: (c) => c.body(null, 204) }));
+
+    expect(problemsWith(add, [...boards, label])).toEqual([`${path} ${problem}`]);
+  });
+
   it("finds an action with no route", () => {
     const lost = action({
       name: "lose_board",
@@ -73,4 +87,14 @@ describe("the check that routes and actions match", () => {
       problemsWith(nothing, boards, new Set([...PLAIN, "GET /old", "GET /api/v1/boards"])),
     ).toEqual(["GET /api/v1/boards runs an action, so it is not plain", "GET /old does not exist"]);
   });
+});
+
+it("finds an action code whose text is missing, a group or waits for a value", () => {
+  const texts = { fine: "Taken.", group: { a: "Taken." }, open: "{name} is taken." };
+
+  expect(codesWithoutText([{ refuses: ["fine", "group", "open", "constructor"] }], texts)).toEqual([
+    "group",
+    "open",
+    "constructor",
+  ]);
 });

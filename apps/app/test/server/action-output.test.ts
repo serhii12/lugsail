@@ -19,6 +19,16 @@ const DeepNode: Schema.Codec<DeepNode> = Schema.Struct({
   child: Schema.optionalKey(Schema.NullOr(Schema.suspend(() => DeepNode))),
 });
 
+interface Answer {
+  readonly id: string | Answer;
+}
+
+// Reaches the same schema again, but now as an ID.
+const Hidden: Schema.Codec<string | Answer> = Schema.Union([
+  Text,
+  Schema.Struct({ id: Schema.suspend(() => Hidden) }),
+]);
+
 let made = 0;
 
 const newAction = (changes: Partial<Action>): Action => {
@@ -63,7 +73,18 @@ describe("an output that stops the start-up", () => {
   });
 
   it.each([
+    ["a date that is not text yet", Schema.Struct({ at: Schema.Date })],
+    ["a whole number without a limit", Schema.Struct({ at: Schema.NullOr(Schema.BigInt) })],
+    ["a number that may be NaN", Schema.Struct({ at: Schema.Number })],
+    ["a field that must be there but has no value", Schema.Struct({ at: Schema.Undefined })],
+    ["a list with holes", Schema.Struct({ at: Schema.Array(Schema.UndefinedOr(Text)) })],
+  ])("%s, because JSON cannot carry it", (_case, output) => {
+    expect(withOutput(output)).toThrow("output.at");
+  });
+
+  it.each([
     ["null", Schema.Null],
+    ["a date as text", Schema.Struct({ at: Schema.OptionFromNullOr(Schema.DateFromString) })],
     ["a list", Schema.Array(Schema.Struct({ id: Text }))],
     ["an optional field", Schema.Struct({ note: Schema.optional(Text) })],
     ["recursion", DeepNode],
@@ -80,6 +101,8 @@ describe("an action for anyone", () => {
     ["resultId", Schema.Struct({ resultId: Schema.NullOr(Text) })],
     ["id", Schema.Struct({ results: Schema.Array(Schema.Struct({ id: Text })) })],
     ["id", Schema.Struct({ id: Schema.Int })],
+    ["id", Schema.Struct({ id: Schema.Literals(["1", "2"]) })],
+    ["id", Hidden],
     // Both orders: the walk must not skip a schema that it saw at another path.
     ["id", Schema.Struct({ id: Text, text: Text })],
     ["id", Schema.Struct({ text: Text, id: Text })],
