@@ -35,8 +35,10 @@ export const newFolder = (): string => {
 
 export const git = (folder: string, ...args: ReadonlyArray<string>): string => {
   const identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+  // Git would tidy up in the background and change files while a test compares them.
+  const quiet = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
 
-  const { status, stdout, stderr } = spawnSync("git", [...identity, ...args], {
+  const { status, stdout, stderr } = spawnSync("git", [...identity, ...quiet, ...args], {
     cwd: folder,
     encoding: "utf8",
   });

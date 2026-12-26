@@ -1,0 +1,13 @@
+# Idempotency keys of old tests, not secrets. Tests now make them at run time.
+0f02915bb7d9a23c3c19ac8d55d9839590d0a52c:apps/app/test/server/action-once.test.ts:generic-api-key:104
+0f02915bb7d9a23c3c19ac8d55d9839590d0a52c:apps/app/test/server/action-once.test.ts:generic-api-key:105
+0f02915bb7d9a23c3c19ac8d55d9839590d0a52c:apps/app/test/server/action-once.test.ts:generic-api-key:166
+206c3a7b35c058428ec3b3030ed3e70413f58551:apps/app/test/server/bot-check.test.ts:generic-api-key:10
+206c3a7b35c058428ec3b3030ed3e70413f58551:apps/app/test/server/door.test.ts:generic-api-key:12
+206c3a7b35c058428ec3b3030ed3e70413f58551:apps/app/test/server/sign-in-off.test.ts:generic-api-key:69
+4919412915726221c7dd68481fb85907fd3a8ff7:apps/app/test/server/bot-check.test.ts:generic-api-key:10
+4919412915726221c7dd68481fb85907fd3a8ff7:apps/app/test/server/door.test.ts:generic-api-key:13
+4919412915726221c7dd68481fb85907fd3a8ff7:apps/app/test/server/sign-in-off.test.ts:generic-api-key:69
+860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:104
+860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:105
+860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:166

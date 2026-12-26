@@ -44,7 +44,7 @@ export const readTemplate = (root: string): Files => {
 };
 
 const isTemplateOnly = (path: string): boolean =>
-  /^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(path);
+  /^\.gitleaksignore$|^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(path);
 
 // In a folder with the name of the database, or in a file such as d1.test.ts or database-d1.md.
 export const belongsTo = (path: string, database: Database): boolean =>
