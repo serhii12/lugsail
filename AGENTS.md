@@ -4,11 +4,12 @@ These rules apply to every change in this repository. Read them before you write
 
 ## Gate
 
-1. Run `vp run check` before you finish a task. The task is not complete until it passes. Plain `vp check` is only format, lint and types.
-2. If you change the client or the Worker entry, also run `vp run @lugsail/app#e2e`.
-3. Do not disable a lint rule to make the gate pass. Fix the code.
-4. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
-5. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
+1. After each code change, run `vp run test --since-last-run`. This command runs only the tests that the change affects.
+2. Before you say that the work is complete, run `vp run check` one time. It runs all tests and every other check, and all must pass. Plain `vp check` is only format, lint and types.
+3. If you change the client or the Worker entry, also run `vp run @lugsail/app#e2e`.
+4. Do not disable a lint rule to make the gate pass. Fix the code.
+5. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
+6. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
 
 ## Layers
 
