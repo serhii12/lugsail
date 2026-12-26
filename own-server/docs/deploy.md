@@ -1,0 +1,107 @@
+# First deploy
+
+The app runs as one container on your own server, next to a Postgres that you run there. [Slipway](https://github.com/serhii12/slipway) is the deploy kit: Docker, [Kamal](https://kamal-deploy.org), a shared Postgres and a shared OpenTelemetry collector, with Cloudflare in front. Its README has the steps for the server. This page has what is special about this app.
+
+Nothing deploys until step 5. `vp run deploy:check` says what is still missing in this repo.
+
+| Step                | Who                                                          |
+| ------------------- | ------------------------------------------------------------ |
+| 1. Server and app   | A person, with Slipway's README                              |
+| 2. Secrets          | A person types them                                          |
+| 3. Sign-in provider | A person registers the app. An agent edits                   |
+| 4. Settings         | An agent                                                     |
+| 5. Turn on deploys  | A person decides. The next push to `main` builds and deploys |
+| 6. Watch            | An agent                                                     |
+
+## 1. Server and app
+
+Follow "Set up the platform once" and then "Adopt Slipway in a new service" in Slipway's README. Skip the step that copies the template files: they are here already, and fit this app.
+
+- The name of the app in Slipway must be `lugsail`. The migrations give rights to the role `lugsail_app`, and Slipway makes that name from the name of the app.
+- Slipway's `app-database.sh` gives the app role all rights on every table, each time that it runs. The next migration run takes back the right to write to `schema_migrations`. So deploy one time after you run it.
+
+## 2. Secrets
+
+Add these to the project of the app in Infisical, with the ones that Slipway asks for:
+
+| Secret               | Value                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| `DATABASE_CA`        | The certificate of the database, all lines of it                                                 |
+| `AUTH_CLIENT_SECRET` | From the sign-in provider. With sign-in off, take it out of `config/deploy.yml` and leave it out |
+
+Read the certificate on the server. It is public, so it is no secret, but the app must get the right one:
+
+```sh
+docker exec platform-db cat /var/lib/postgresql/tls/server.crt
+```
+
+The app and the migrations check it on every connection. When you replace the server, its database gets a new certificate: change `DATABASE_CA` and deploy.
+
+## 3. Sign-in provider
+
+An app with only public actions needs none. Set `SIGN_IN` to `null` in `apps/app/settings.ts`, and take `AUTH_CLIENT_SECRET` out of `config/deploy.yml` and `.kamal/secrets`.
+
+Register a web app with a client secret at any OpenID Connect provider:
+
+- Redirect URI: `https://<domain>/auth/callback`
+- Flow: authorization code with PKCE
+- Client authentication: `client_secret_basic`
+
+In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
+
+### A check against bots (optional)
+
+It stands in front of public actions that cost money (`costs: true`). It stops scripts, so it also stops an agent with no account.
+
+1. In the Cloudflare dashboard, create a Turnstile widget that allows only your hostname.
+2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`. Add `TURNSTILE_SECRET_KEY` to `env.secret` in `config/deploy.yml`, to `.kamal/secrets` and to Infisical.
+3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `hosting/headers.ts`.
+
+## 4. Settings
+
+- `apps/app/settings.ts`: set `PRODUCTION_ORIGIN` to `https://` and the domain. The pages need it, so a change needs a new build.
+- `config/deploy.yml`: set `proxy.host` to the same domain, and replace every `<...>` value.
+- `deploy-workflows/`: set `app_url` to the same address in `deploy.yml` and `rollback.yml`.
+
+A test fails when the three addresses differ.
+
+## 5. Turn on deploys
+
+GitHub refuses a workflow that names no real commit of Slipway, so the three workflows start outside of `.github/workflows/`. In one commit:
+
+1. Move the files of `deploy-workflows/` to `.github/workflows/`.
+2. In `deploy.yml`, set `first_deploy: true`.
+3. In a clone of Slipway, run `scripts/pin-slipway.sh --write --repo <owner>/slipway <tag> <path of this repo>`. It writes the commit of Slipway and its backup image into the files.
+4. Run `vp run deploy:check`.
+
+After the first deploy, set `first_deploy` back to `false`. To stop deploys, turn off the workflow `deploy` on GitHub.
+
+## 6. Watch the deploy
+
+The workflow builds the image one time, starts it on an empty Postgres, pushes it, applies the migrations and moves the traffic when `/up` answers 200. It ends when `/version.json` shows the new commit.
+
+`/up` answers 503 when the app cannot use its database. The answer never says why, because anyone can read it. The log line of the request does, and `docker logs` on the server shows it:
+
+- `database`: `schema-behind` when the newest migration of this release did not run, `unsafe-role` when the role of the app can do too much, `unreachable` when there is no answer within 3 seconds.
+- `settings`: the name of each setting that is empty or wrong. `/up` stays 200 then, because the test of the image sets nothing but the database. `/api/health/ready` answers 503 for these too, so ask it after a deploy.
+
+To check the image on your machine as the workflow does:
+
+```sh
+node apps/app/hosting/own-server/check-image.ts
+```
+
+Then sign in once in a browser, if the app has sign-in. No tool here checks the real provider.
+
+# How it runs
+
+- **Limits on calls** are counted in the memory of the container. A deploy and a restart forget them. They stop bursts. They are not a cap on spending.
+- **The address of a visitor** comes from `X-Forwarded-For`, counted from its end: Cloudflare adds one, and kamal-proxy adds one. With no Cloudflare in front, change `PROXIES` in `hosting/own-server/caller-address.ts`, or a caller can choose its own address.
+- **Traces** go to `OTEL_EXPORTER_OTLP_ENDPOINT` in `config/deploy.yml`. Take the line out to send none.
+- **A stop** gives the requests that still run 18 seconds to end.
+
+# Roll back
+
+An agent may prepare this. A person decides. Run the workflow `rollback` on `main` with the last good commit. It refuses when a migration that ran since then can break the older code. Then revert the bad commit on `main`, or the next push deploys it again.
+
+A rollback does not undo migrations and data. The older code runs on the newer schema. That works because migrations only add. To change the schema back, write a new migration.
