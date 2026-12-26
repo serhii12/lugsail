@@ -138,7 +138,15 @@ After the first deploy, replace the Workers right with `Editor` on this one Work
 
 ## 5. GitHub environment
 
-First make the environment, and let only `main` use it:
+First protect `main`. After this, only a pull request that is up to date and passes every check can change it:
+
+```sh
+gh api --method POST repos/{owner}/{repo}/rulesets --input .github/rulesets/main.json
+```
+
+On a free plan GitHub applies this to public repos only.
+
+Then make the environment, and let only `main` use it:
 
 ```sh
 gh api --method PUT repos/{owner}/{repo}/environments/production -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
