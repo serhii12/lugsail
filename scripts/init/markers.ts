@@ -34,9 +34,10 @@ export const keepPart = (path: string, text: string, kept: string): string => {
   }
 
   // One blank line stays where lines between two of them went.
-  return result
-    .replaceAll(new RegExp(`[\\n${CUT}]*${CUT}[\\n${CUT}]*`, "gu"), (gap) =>
-      gap.replaceAll(CUT, "").length > 1 ? "\n\n" : "\n",
-    )
-    .replace(taken > 0 ? /^\n+|(?<=\n)\n+$/gu : /(?!)/u, "");
+  const joined = result.replaceAll(new RegExp(`[\\n${CUT}]*${CUT}[\\n${CUT}]*`, "gu"), (gap) =>
+    gap.replaceAll(CUT, "").length > 1 ? "\n\n" : "\n",
+  );
+
+  // A file with no marker stays as it is.
+  return taken > 0 ? joined.replaceAll(/^\n+|(?<=\n)\n+$/gu, "") : joined;
 };
