@@ -2,7 +2,13 @@ import { Effect, Layer, Option, Schema } from "effect";
 
 import { PublicId } from "../../../../foundation/ids.ts";
 import { JobView } from "../../jobs.ts";
-import { type Held, JobStore, type JobStoreContract, type NewJob } from "../../store.ts";
+import {
+  type Claim,
+  type Held,
+  JobStore,
+  type JobStoreContract,
+  type NewJob,
+} from "../../store.ts";
 import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 
 const HeldRow = Schema.Struct({
@@ -55,39 +61,46 @@ export const insertJob = (
     .bind(id, JSON.stringify(steps)),
 ];
 
+const takeDue = (
+  db: D1Database,
+  runner: string,
+  { names, fitsMs, maxRunning, now, anyDueBefore }: Claim,
+): D1PreparedStatement =>
+  db
+    .prepare(
+      `UPDATE jobs SET status = 'running', runner = ?1, lease_until = ?2 + ?3 + (
+         SELECT timeout_ms FROM job_steps WHERE job_id = jobs.id AND position = jobs.step)
+       WHERE id = (
+         SELECT due.id FROM jobs due
+         JOIN job_steps s ON s.job_id = due.id AND s.position = due.step
+         WHERE ((due.status = 'waiting' AND due.run_after <= ?2)
+             OR (due.status = 'running' AND due.lease_until <= ?2))
+           AND (due.name IN (SELECT value FROM json_each(?4)) OR due.run_after < ?7)
+           AND s.timeout_ms <= ?5
+           AND ?6 > (
+             SELECT count(*) FROM jobs WHERE status = 'running' AND lease_until > ?2)
+         ORDER BY due.run_after LIMIT 1)`,
+    )
+    .bind(runner, now, LEASE_MARGIN_MS, JSON.stringify(names), fitsMs, maxRunning, anyDueBefore);
+
 // D1 runs one batch at a time, so each statement sees what the ones before it wrote.
 const claimJob =
   (db: D1Database): JobStoreContract["claim"] =>
-  ({ names, fitsMs, maxRunning, now }) =>
+  (claim) =>
     // The ID is made when the effect runs, so running the same effect again is a new claim.
     Effect.suspend(() => {
       const runner = crypto.randomUUID();
 
       return Effect.promise(() =>
         db.batch([
-          db
-            .prepare(
-              `UPDATE jobs SET status = 'running', runner = ?1, lease_until = ?2 + ?3 + (
-                 SELECT timeout_ms FROM job_steps WHERE job_id = jobs.id AND position = jobs.step)
-               WHERE id = (
-                 SELECT due.id FROM jobs due
-                 JOIN job_steps s ON s.job_id = due.id AND s.position = due.step
-                 WHERE ((due.status = 'waiting' AND due.run_after <= ?2)
-                     OR (due.status = 'running' AND due.lease_until <= ?2))
-                   AND due.name IN (SELECT value FROM json_each(?4))
-                   AND s.timeout_ms <= ?5
-                   AND ?6 > (
-                     SELECT count(*) FROM jobs WHERE status = 'running' AND lease_until > ?2)
-                 ORDER BY due.run_after LIMIT 1)`,
-            )
-            .bind(runner, now, LEASE_MARGIN_MS, JSON.stringify(names), fitsMs, maxRunning),
+          takeDue(db, runner, claim),
           db
             .prepare(
               `UPDATE job_steps SET tries = min(tries + 1, 9),
                  first_tried_at = coalesce(first_tried_at, ?2)
                WHERE (job_id, position) = (SELECT id, step FROM jobs WHERE runner = ?1)`,
             )
-            .bind(runner, now),
+            .bind(runner, claim.now),
           db
             .prepare(
               `SELECT j.id, j.name, j.runner, j.input, s.name AS step, s.timeout_ms AS timeoutMs,

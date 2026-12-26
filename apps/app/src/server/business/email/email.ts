@@ -67,7 +67,7 @@ export interface EmailContract {
 
 export class Email extends Context.Service<Email, EmailContract>()("Email") {}
 
-// Null for an app that sends no mail. Then each mail that it tries to send fails.
+// Null for an app that sends no mail. Then a mail waits for a release that does, and fails after 23 hours.
 export const emailLayer = (settings: EmailSettings | null): Layer.Layer<Email> =>
   Layer.succeed(Email)(emailFrom(settings));
 

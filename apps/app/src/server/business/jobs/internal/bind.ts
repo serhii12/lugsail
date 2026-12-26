@@ -64,9 +64,9 @@ export function bindJob(job: Job, runs: StepRuns<Job>): ReadyJob<unknown> {
       Effect.gen(function* () {
         const [step, run] = [job.steps[held.step], runs[held.step]];
 
-        // The row is from another version of the app. That one may still run, and take it.
+        // The row is from another release. That one may still run, and take it.
         if (step === undefined || run === undefined) {
-          return yield* new StepFailed({ outcome: "retry", code: "unknown-step" });
+          return yield* new StepFailed({ outcome: "not-here", code: "unknown-step" });
         }
 
         const input = yield* Schema.decodeUnknownEffect(job.input)(JSON.parse(held.input)).pipe(

@@ -34,6 +34,7 @@ const claimOf = (name: string, change: Partial<Claim> = {}): Claim => ({
   fitsMs: 10 * MINUTE,
   maxRunning: 1_000,
   now: NOW,
+  anyDueBefore: 0,
   ...change,
 });
 
@@ -171,6 +172,26 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>, plain: P
         tries: 2,
         firstTriedAt: NOW,
       });
+    });
+
+    it("hands out a job that nobody knows only when it was due long ago", async () => {
+      // Before the jobs of all other tests.
+      const due = 1_000;
+      const added = job(crypto.randomUUID(), { now: due });
+
+      const [early, late] = await run((store) =>
+        Effect.gen(function* () {
+          yield* store.add([added]);
+
+          return [
+            yield* store.claim(claimOf("another_job", { anyDueBefore: due })),
+            yield* store.claim(claimOf("another_job", { anyDueBefore: due + 1 })),
+          ];
+        }),
+      );
+
+      expect(early).toEqual(Option.none());
+      expect(Option.getOrNull(late ?? Option.none())?.id).toBe(added.id);
     });
 
     it("takes a job back from a runner that did not start it, and counts no try", async () => {

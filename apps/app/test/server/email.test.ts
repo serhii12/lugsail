@@ -6,12 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import en from "../../messages/en.json" with { type: "json" };
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
-import type { FetchInit } from "../../src/server/app/oidc.ts";
 import {
   Email,
-  email,
   EmailAddress,
-  emailLayer,
   type Mail,
   newMailJob,
 } from "../../src/server/business/email/email.ts";
@@ -25,36 +22,8 @@ import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { createFakeResend } from "../../src/server/e2e/fake-resend.ts";
 import { BUDGET, runOnce } from "../support/jobs.ts";
 import { captureEvents } from "../support/logs.ts";
+import { ANA, emailThrough, mailTo, reportReady, type Send } from "../support/mails.ts";
 import { APP_ORIGIN, memoryServices } from "../support/server.ts";
-
-const reportReady = email({
-  name: "report_ready",
-  does: "Tell a reader that the report is there.",
-  values: ["name"],
-  subject: "home.signedInAs",
-  paragraphs: ["home.title", "home.signedInAs"],
-  link: "landing.openApp",
-});
-
-const ANA = EmailAddress.make("ana@reader.example");
-
-const mailTo = (change: Partial<Mail<typeof reportReady>> = {}): Mail<typeof reportReady> => ({
-  to: ANA,
-  values: { name: "Ana" },
-  path: "/r?id=secret-result",
-  ...change,
-});
-
-type Send = (url: string, init: FetchInit) => Promise<Response>;
-
-const emailThrough = (request: Send, replyTo: string | null = null) =>
-  emailLayer({
-    from: "hello@mail.harbor.example",
-    replyTo,
-    origin: APP_ORIGIN,
-    apiKey: "re_marked",
-    request,
-  });
 
 const problem = (status: number, name: string, headers: Record<string, string> = {}) =>
   Response.json({ name }, { status, headers });

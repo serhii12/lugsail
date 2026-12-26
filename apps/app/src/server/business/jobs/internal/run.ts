@@ -5,8 +5,10 @@ import type { Budget, Job } from "../jobs.ts";
 import type { Held, JobMove, JobStoreContract } from "../store.ts";
 import { type ReadyJob, runStep } from "./bind.ts";
 import { addable } from "./declare.ts";
-import { moveAfterFailure, safeCode, whyNotTry } from "./retries.ts";
+import { LAST_TRY_MS, moveAfterFailure, safeCode, whyNotTry } from "./retries.ts";
 import { StepFailed } from "./step-failed.ts";
+
+const unknownJob = new StepFailed({ outcome: "give-up", code: "unknown-job" });
 
 const timedOut = Effect.fail(new StepFailed({ outcome: "retry", code: "timed-out" }));
 
@@ -49,14 +51,21 @@ interface Run extends Budget {
 }
 
 // Cannot be stopped between the end of a step and its record, or a paid step would run again.
-const attempt = <R>(store: JobStoreContract, job: ReadyJob<R>, held: Held, { tell, endsAt }: Run) =>
+const attempt = <R>(
+  store: JobStoreContract,
+  job: ReadyJob<R> | undefined,
+  held: Held,
+  { tell, endsAt }: Run,
+) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
-      const refused = whyNotTry(held, { now: started, endsAt });
+      const refused = job === undefined ? unknownJob : whyNotTry(held, { now: started, endsAt });
 
       const exit = yield* Effect.exit(
-        refused === null ? restore(inLimit(job, held)) : Effect.fail(refused),
+        job === undefined || refused !== null
+          ? Effect.fail(refused ?? unknownJob)
+          : restore(inLimit(job, held)),
       );
 
       const now = yield* Clock.currentTimeMillis;
@@ -132,15 +141,22 @@ export const runDue = <R>(
         left -= 1;
 
         const now = yield* Clock.currentTimeMillis;
-        const claim = { names, fitsMs: endsAt - now, maxRunning: budget.maxRunning, now };
-        const held = Option.getOrNull(yield* store.claim(claim));
-        const job = jobs.get(held?.name ?? "");
 
-        if (held === null || job === undefined) {
+        const claimed = yield* store.claim({
+          names,
+          fitsMs: endsAt - now,
+          maxRunning: budget.maxRunning,
+          now,
+          anyDueBefore: now - LAST_TRY_MS,
+        });
+
+        if (Option.isNone(claimed)) {
           return;
         }
 
-        yield* attempt(store, job, held, { ...budget, endsAt });
+        const held = claimed.value;
+
+        yield* attempt(store, jobs.get(held.name), held, { ...budget, endsAt });
       }
     });
 

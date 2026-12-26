@@ -12,7 +12,7 @@ const WAITS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR,
 
 // Another service, such as Resend, forgets an idempotency key after 24 hours. A try after that could do
 // the work twice. So no try starts later than an hour before that.
-const LAST_TRY_MS = 23 * HOUR;
+export const LAST_TRY_MS = 23 * HOUR;
 
 const CODE = /^[a-z][a-z0-9-]{0,63}$/u;
 
@@ -30,8 +30,16 @@ export const whyNotTry = (
   }
 
   return now + timeoutMs > endsAt
-    ? new StepFailed({ outcome: "not-here", code: "no-time-left" })
+    ? new StepFailed({ outcome: "not-here", code: "no-time-left", afterMs: 0 })
     : null;
+};
+
+// Short during a deploy, and longer for a job that nobody can run. Short again near the stop, so that the
+// job ends there with the reason.
+const waitForAnother = (firstTriedAt: number, now: number): number => {
+  const [passed, left] = [now - firstTriedAt, firstTriedAt + LAST_TRY_MS - now];
+
+  return Math.max(MINUTE, Math.min(HOUR, passed, left / 2));
 };
 
 // A code that anyone may read, whatever the step wrote there.
@@ -46,7 +54,11 @@ export const moveAfterFailure = (
   const wait = WAITS[tries - 1];
 
   if (failed.outcome === "not-here") {
-    return { to: "back", at: now + (failed.afterMs ?? 0) };
+    const at = now + (failed.afterMs ?? waitForAnother(firstTriedAt, now));
+
+    return at > firstTriedAt + LAST_TRY_MS
+      ? { to: "failed", failure: safeCode(failed) }
+      : { to: "back", at: Math.ceil(at) };
   }
 
   if (failed.outcome === "give-up" || wait === undefined) {

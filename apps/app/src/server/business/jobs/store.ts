@@ -39,13 +39,15 @@ export type JobMove =
   | { readonly to: "failed"; readonly failure: string };
 
 export interface Claim {
-  // The jobs that this runner knows. An older version of the app leaves a new job alone.
+  // The jobs that this runner knows. An older release leaves a new job alone.
   readonly names: ReadonlyArray<string>;
   // Only a step whose limit is at most this.
   readonly fitsMs: number;
   // How many jobs may run at once, in all runners together.
   readonly maxRunning: number;
   readonly now: number;
+  // Also a job of any other name that was due before this time, so that none waits for ever.
+  readonly anyDueBefore: number;
 }
 
 // Where jobs are kept. Each method is one atomic step.

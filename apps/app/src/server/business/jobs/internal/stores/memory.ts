@@ -46,14 +46,17 @@ export const insertJob = (rows: JobRows, job: NewJob): void => {
 
 const limitOf = ({ steps, step }: Row): number => steps[step]?.timeoutMs ?? 0;
 
-const findDue = (rows: JobRows, { names, fitsMs, maxRunning, now }: Claim): Row | undefined => {
+const findDue = (
+  rows: JobRows,
+  { names, fitsMs, maxRunning, now, anyDueBefore }: Claim,
+): Row | undefined => {
   const running = [...rows.values()].filter(
     ({ status, leaseUntil }) => status === "running" && leaseUntil > now,
   );
 
   const due = [...rows.values()].filter(
     (row) =>
-      names.includes(row.name) &&
+      (names.includes(row.name) || row.runAfter < anyDueBefore) &&
       limitOf(row) <= fitsMs &&
       ((row.status === "waiting" && row.runAfter <= now) ||
         (row.status === "running" && row.leaseUntil <= now)),

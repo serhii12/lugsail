@@ -53,7 +53,7 @@ export const insertJob = (
 
 const claimJob =
   (sql: SqlClient): JobStoreContract["claim"] =>
-  ({ names, fitsMs, maxRunning, now }) =>
+  ({ names, fitsMs, maxRunning, now, anyDueBefore }) =>
     // The ID is made when the effect runs, so running the same effect again is a new claim.
     Effect.suspend(() => {
       const runner = crypto.randomUUID();
@@ -73,7 +73,8 @@ const claimJob =
               JOIN job_steps s ON s.job_id = due.id AND s.position = due.step
               WHERE ((due.status = 'waiting' AND due.run_after <= ${at})
                   OR (due.status = 'running' AND due.lease_until <= ${at}))
-                AND due.name = ANY (string_to_array(${names.join(" ")}, ' '))
+                AND (due.name = ANY (string_to_array(${names.join(" ")}, ' '))
+                  OR due.run_after < ${timestamp(anyDueBefore)})
                 AND s.timeout_ms <= ${fitsMs}
                 AND ${maxRunning} > (
                   SELECT count(*) FROM jobs WHERE status = 'running' AND lease_until > ${at})

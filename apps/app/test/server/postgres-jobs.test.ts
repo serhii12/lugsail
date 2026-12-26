@@ -109,7 +109,7 @@ describe("two claims at once on Postgres", () => {
     return {
       first,
       second,
-      claim: (): Claim => ({ names: [name], fitsMs: 1_000, maxRunning: 1, now }),
+      claim: (): Claim => ({ names: [name], fitsMs: 1_000, maxRunning: 1, now, anyDueBefore: 0 }),
     };
   };
 

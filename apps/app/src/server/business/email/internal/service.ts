@@ -17,7 +17,8 @@ export interface EmailSettings {
   readonly request: SendRequest;
 }
 
-const off = Effect.fail(new StepFailed({ outcome: "give-up", code: "mail-is-off" }));
+// During a deploy, the other release may have mail on.
+const off = Effect.fail(new StepFailed({ outcome: "not-here", code: "mail-is-off" }));
 
 export const emailFrom = (settings: EmailSettings | null): EmailContract =>
   settings === null

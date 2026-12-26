@@ -34,6 +34,7 @@ What holds for each step:
 - A step that breaks or takes too long runs again after 15 seconds, then after 1, 5 and 30 minutes, then after 2, 6 and 12 hours. After 8 tries, or 23 hours, the job is `failed`. Fail with `StepFailed` and `give-up` when a new try cannot help.
 - A step can be paid for twice only when it is cut off after the other service did the work.
 - The input and the outputs are deleted when the job is done. A failed job keeps them. Both are deleted 30 days after the end.
+- During a deploy, two releases take jobs. One that does not know a step, or has mail off, leaves the step to the other. If no release can run it, the job fails after 23 hours, with a code such as `unknown-step`, `unknown-job` or `mail-is-off`.
 - A job is found by its name. To change the steps of a job that is live, make a job with a new name, and keep the old one until its last row ended.
 
 A failed job has `job_failed: true` in its log line, with the code in `job_code` and the start of its ID in `job_ref`. To find the row, use `WHERE id LIKE '<job_ref>%'`. Nothing tries a failed job again by itself.
