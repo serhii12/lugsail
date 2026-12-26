@@ -17,7 +17,8 @@ These rules apply to every change in this repository. Read them before you write
 3. Give each feature one interface file, `business/<feature>/<feature>.ts`: its data types, what it offers and its store contract. Put logic and stores in `internal/`.
 4. Import `internal/` only from the same feature, `database/<adapter>/composition.ts` and tests. Lint holds this.
 5. `foundation/` imports nothing from the project. Lint holds this.
-6. Do not import from `src/server/e2e/` in production code. The dev and e2e modes load it by path. `test/server/production-build.test.ts` holds this.
+6. Write the path of an `import()` as a plain string, not in backticks. Lint holds this.
+7. Do not import from `src/server/e2e/` in production code. The dev and e2e modes load it by path. `test/server/production-build.test.ts` holds this.
 
 ## Database
 

@@ -54,6 +54,7 @@ const imports = defineRule({
     messages: {
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
+      backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
     },
@@ -80,6 +81,8 @@ const imports = defineRule({
       ImportExpression: ({ source }) => {
         if (source.type === "Literal") {
           check(source, String(source.value));
+        } else if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
+          context.report({ node: source, messageId: "backticks" });
         }
       },
     };

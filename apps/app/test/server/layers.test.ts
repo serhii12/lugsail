@@ -43,6 +43,9 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused("foundation", FOUNDATION, 'const a = import("./../app/app.ts");'),
     refused("foundation", FOUNDATION, 'type A = import("../app/env.ts").AppEnv;'),
     refused("foundation", FOUNDATION, 'import { a } from "#database/composition";'),
+    // Backticks hide the path from every import rule, also from the ones for the client.
+    refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
+    refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
     refused("http", FEATURE, 'import { Hono } from "hono";'),
     refused("http", FEATURE, 'import { a } from "./../../../app/problem.ts";'),
     refused(

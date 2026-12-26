@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Without this, the commit hook cannot check a lint rule on its own. Only the app installs
+    // the types of Node.
+    "types": ["node"],
+    "typeRoots": ["../../apps/app/node_modules/@types"]
+  }
+}
