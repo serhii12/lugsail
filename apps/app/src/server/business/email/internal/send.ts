@@ -76,16 +76,14 @@ export const sendMail = (
       catch: unreachable,
     });
 
-    if (!ok) {
-      const name = Option.match(decodeProblem(text), {
-        onNone: () => `status-${status}`,
-        onSome: (problem) => problem.name,
-      });
+    const name = Option.match(decodeProblem(text), {
+      onNone: () => `status-${status}`,
+      onSome: (problem) => problem.name,
+    });
 
-      const now = yield* Clock.currentTimeMillis;
+    const refusal = { status, name, retryAfter: headers.get("retry-after") };
 
-      yield* Effect.fail(
-        failureFrom({ status, name, retryAfter: headers.get("retry-after") }, now),
-      );
-    }
+    return yield* ok
+      ? Effect.void
+      : Effect.fail(failureFrom(refusal, yield* Clock.currentTimeMillis));
   }).pipe(Effect.withSpan("resend.emails.send"));

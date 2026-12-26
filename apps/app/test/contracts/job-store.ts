@@ -243,7 +243,7 @@ export const jobStoreContract = (
           return Exit.isSuccess(yield* Effect.exit(move(to)));
         });
 
-      // One after another, because the local D1 cannot answer several failures at once.
+      // One after another, because not every local database can answer several failures at once.
       const allowed = await Effect.runPromise(
         Effect.forEach(statuses, (from) =>
           Effect.map(
