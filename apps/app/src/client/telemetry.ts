@@ -20,12 +20,14 @@ export const traceHeaders = () => ({
 type Report = Readonly<Record<string, string | number>>;
 
 // Without the session cookie, so a report never says who made it. keepalive lets it finish while
-// the page unloads.
+// the page unloads. One that fails or takes too long is lost in silence: the person did not ask for
+// it, and nothing in the app depends on the answer.
 const report = (path: string, body: Report): void => {
   void fetch(path, {
     method: "POST",
     keepalive: true,
     credentials: "omit",
+    signal: AbortSignal.timeout(10_000),
     headers: { "content-type": "application/json", ...traceHeaders() },
     body: JSON.stringify(body),
   }).catch(() => undefined);
