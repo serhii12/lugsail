@@ -51,6 +51,7 @@ export default defineConfig({
     jsPlugins: [
       { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
       { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
+      { name: "languages", specifier: "./tools/oxlint/languages/index.ts" },
       { name: "layers", specifier: "./tools/oxlint/layers/index.ts" },
     ],
     rules: {
@@ -132,6 +133,14 @@ export default defineConfig({
             "error",
             { ...CLIENT_IMPORTS, patterns: [...CLIENT_IMPORTS.patterns, BASE_UI_IMPORT] },
           ],
+        },
+      },
+      {
+        // Whatever draws a page or an email. Server logs and action descriptions stay English.
+        files: ["**/src/client/**", "**/src/**/*.tsx"],
+        rules: {
+          "languages/no-literal-text": "error",
+          "languages/no-physical-direction": "error",
         },
       },
       {
