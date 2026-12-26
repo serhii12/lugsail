@@ -3,7 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { TenantId, type TenantScope } from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
 import { actions, Tenant, TenantStore, type TenantStoreContract } from "../../tenants.ts";
-import { RENAMERS, whyNotRenamed } from "../policy.ts";
+import { whyNotRenamed } from "../policy.ts";
 
 const Row = Schema.Struct({ ...Tenant.fields, personal: Schema.Literals([0, 1]) });
 
@@ -107,7 +107,13 @@ const renameTenant = (db: D1Database) =>
                AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2
                  AND role IN (SELECT value FROM json_each(?5)))`,
           )
-          .bind(by.tenantId, by.userId, name, version, JSON.stringify(RENAMERS)),
+          .bind(
+            by.tenantId,
+            by.userId,
+            name,
+            version,
+            JSON.stringify(actions.renameTenant.allowed),
+          ),
         db
           .prepare(
             `INSERT INTO audit_events (tenant_id, user_id, name, details)
