@@ -14,19 +14,15 @@ You need Node.js 26.15.1 or newer, pnpm, and Docker for the local Postgres.
 
 1. Run `pnpm install`. It switches to the pnpm version in `package.json`, installs `vp` (Vite+) in the project and adds the pre-commit hook.
 2. Run `docker compose up -d --wait`. It starts Postgres 18 on port 15432 and a pooler on 16432.
-3. Run `vp run check`.
-4. Run `vp run @lugsail/app#e2e`. The first time, install the browser: `cd apps/app`, then `vp exec playwright install chromium`.
+3. Run `vp run dev` and open http://localhost:5173. Sign-in uses a fake identity provider, so it needs no account.
+4. Run `vp run check`.
+5. Run `vp run @lugsail/app#e2e`. The first time, install the browser: `cd apps/app`, then `vp exec playwright install chromium`.
 
 `vp` is in `node_modules/.bin`. If your shell does not find it, put `pnpm exec` in front: `pnpm exec vp run check`.
 
-To sign in without an identity provider, use the e2e mode. It has a fake one:
+The fake provider is in the dev and e2e modes only. A test holds it out of production builds.
 
-```
-cd apps/app
-node scripts/database.ts prepare e2e
-vp run build:e2e
-vp preview --mode e2e --port 4173
-```
+For the first deploy and for a rollback, follow `docs/deploy.md`.
 
 ## Database
 
@@ -50,7 +46,8 @@ In production, Postgres needs two roles. The owner role runs `vp run @lugsail/ap
 | `vp check`                    | Only format, lint and types                                                                    |
 | `vp run lint:fix`             | Apply safe format and lint fixes                                                               |
 | `vp run @lugsail/app#migrate` | Apply new migrations to the production database                                                |
-| `vp run @lugsail/app#dev`     | Local dev server. Set your identity provider in `cloudflare.config.ts` first                   |
+| `vp run dev`                  | Local dev server, with a fake identity provider                                                |
+| `vp run deploy:check`         | Say what is missing for a production deploy                                                    |
 | `vp run @lugsail/app#e2e`     | Build in e2e mode and run Playwright                                                           |
 | `vp run @lugsail/app#routes`  | Generate the route tree                                                                        |
 
@@ -67,7 +64,7 @@ apps/app/
   src/server/business/    One folder for each feature. <feature>.ts says what it offers.
                           internal/ has the logic and the stores. No HTTP.
   src/server/foundation/  Plumbing that imports nothing from the project.
-  src/server/e2e/         e2e mode only: entry and fake identity provider.
+  src/server/e2e/         dev and e2e modes only: entry and fake identity provider.
   src/client/             Typed client, routes, styles and UI primitives.
   test/                   Server, store and UI tests.
   e2e/                    Playwright tests against the built Worker.

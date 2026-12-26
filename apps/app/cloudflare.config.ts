@@ -2,7 +2,7 @@ import { bindings, defineConfig } from "cf/config";
 
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
 // One file holds every binding, trigger and limit, with types.
-// Secrets are declared here and set with `cf workers secrets update`. Values never live in Git.
+// Secrets are declared here, and the deploy job in .github/workflows/ci.yml must send each one.
 import { databaseFor } from "#database/binding";
 
 import type { Mode } from "./database/adapter.ts";
