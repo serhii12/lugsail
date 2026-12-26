@@ -34,6 +34,7 @@ const FILES = [
 ];
 
 let copy: string;
+let image: string;
 let program: string;
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -65,8 +66,9 @@ beforeAll(async () => {
   }
 
   // Away from every node_modules, as in the image.
-  rmSync(join(copy, "node_modules"));
-  program = join(copy, "dist/app/main.js");
+  image = mkdtempSync(join(tmpdir(), "own-server-image-"));
+  cpSync(join(copy, "dist/app"), image, { recursive: true });
+  program = join(image, "main.js");
 });
 
 let running: ChildProcess | undefined;
@@ -78,6 +80,7 @@ afterEach(() => {
 
 afterAll(async () => {
   rmSync(copy, { recursive: true, force: true });
+  rmSync(image, { recursive: true, force: true });
   await database.dispose();
 });
 
@@ -116,6 +119,37 @@ const serve = async (url = database.app, env: Readonly<Record<string, string>> =
 
   return { ...server, port, ask: (path: string) => fetch(`http://127.0.0.1:${port}${path}`) };
 };
+
+describe("the dev server", () => {
+  it("runs the server beside the pages", async () => {
+    let output = "";
+
+    const child = spawn(
+      join(APP_DIR, "node_modules/.bin/vp"),
+      ["dev", "--mode", "dev", "--host", "127.0.0.1", "--port", "0"],
+      { cwd: copy, env: { ...process.env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "ignore"] },
+    );
+
+    running = child;
+    child.stdout.on("data", (chunk) => (output += String(chunk)));
+
+    const origin = await vi.waitFor(
+      () => {
+        const found = /http:\/\/127\.0\.0\.1:\d+/u.exec(output)?.[0];
+
+        expect(found).toBeDefined();
+
+        return found ?? "";
+      },
+      { timeout: 20_000 },
+    );
+
+    const [version, page] = await Promise.all([fetch(`${origin}/version.json`), fetch(origin)]);
+
+    expect(await version.json()).toEqual({ sha: "unknown" });
+    expect(page.status).toBe(200);
+  });
+});
 
 describe("the program of the own server", () => {
   it("answers a deploy kit, the API, the files and the pages", async () => {

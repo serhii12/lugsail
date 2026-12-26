@@ -40,8 +40,18 @@ const serveInDev = (server: ViteDevServer): void => {
     return running.opened;
   };
 
-  const listener = getRequestListener(async (request, { incoming }) =>
-    (await current()).answer(request, incoming.socket.remoteAddress),
+  const listener = getRequestListener(
+    async (request, { incoming }) =>
+      (await current()).answer(request, incoming.socket.remoteAddress),
+    {
+      errorHandler: (error) => {
+        server.config.logger.error(error instanceof Error ? (error.stack ?? "") : String(error));
+
+        return new Response("The server does not start. Its error is in the terminal.", {
+          status: 500,
+        });
+      },
+    },
   );
 
   server.middlewares.use((request, response, next) => {
@@ -55,13 +65,14 @@ const serveInDev = (server: ViteDevServer): void => {
 
 const serverPlugin = (mode: Mode): Plugin => ({
   name: "own-server",
-  config: () => ({
+  config: (_config, { command }) => ({
     environments: {
       client: { build: { outDir: `${OUTPUT}/client` } },
       server: {
         consumer: "server",
-        // One file with everything in it, so the image needs no node_modules.
-        resolve: { noExternal: true },
+        // The build is one file with everything in it, so the image needs no node_modules. In dev, Node
+        // loads the packages itself, because Vite cannot run those that are not ES modules.
+        resolve: { noExternal: command === "build" ? true : [] },
         dev: { createEnvironment: (name, config) => createRunnableDevEnvironment(name, config) },
         build: {
           outDir: OUTPUT,
