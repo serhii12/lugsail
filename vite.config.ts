@@ -147,6 +147,7 @@ export default defineConfig({
                 { name: "jose", message: "Tokens never reach the browser." },
               ],
               patterns: [
+                NO_STORES,
                 {
                   group: ["**/server/**"],
                   allowTypeImports: true,

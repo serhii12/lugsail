@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "pnpm types && pnpm run --aggregate-output \"/^check:/\"",
+    "check": "pnpm types && pnpm run --no-bail --aggregate-output \"/^check:/\"",
     "check:static": "vp check",
     "check:tsc": "pnpm -r run typecheck",
     "check:effect": "pnpm -r run effect",
