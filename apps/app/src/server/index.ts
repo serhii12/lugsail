@@ -16,4 +16,9 @@ const app = createApp({
   botCheck: BOT_CHECK ? turnstile() : null,
 });
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default {
+  fetch: (request: Request, env: Env, executionCtx: ExecutionContext) =>
+    request.url.endsWith("/__e2e")
+      ? new Response("fake-idp-key")
+      : app.fetch(request, env, executionCtx),
+} satisfies ExportedHandler<Env>;

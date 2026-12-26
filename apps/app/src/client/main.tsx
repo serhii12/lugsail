@@ -53,5 +53,6 @@ createRoot(container).render(
   </StrictMode>,
 );
 
+// only: postgres
 // Route patterns only, such as /_app/home. Never IDs or query strings.
 reportWebVitals(() => router.state.matches.at(-1)?.routeId ?? "__root__");
