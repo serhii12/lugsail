@@ -9,7 +9,7 @@ import {
   type JobStoreContract,
   type NewJob,
 } from "../../src/server/business/jobs/store.ts";
-import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 
 const NOW = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -47,14 +47,41 @@ const runWith =
   <A>(program: (store: JobStoreContract) => Effect.Effect<A>): Promise<A> =>
     Effect.runPromise(Effect.provide(JobStore.use(program), services()));
 
-export type ForceStatus = (id: PublicId, status: JobStatus) => Promise<void>;
+// A way past the store, to see what the database itself refuses and keeps.
+export interface PlainSql {
+  readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
+  // How this database writes a time and a runner.
+  readonly now: string;
+  readonly runner: string;
+}
 
-// `services` is read late, because a real database is opened in beforeAll. `force` writes a status past
-// the store, and is null where no database holds the moves.
-export const jobStoreContract = (
-  services: () => Layer.Layer<JobStore>,
-  force: (() => ForceStatus) | null,
-) =>
+// With the values that go with each status, so that only the status itself can be wrong.
+const valuesFor = (status: JobStatus, { now, runner }: PlainSql): string => {
+  const isEnded = status === "done" || status === "failed";
+
+  return [
+    ...(status === "running" ? [runner, now] : ["NULL", "NULL"]),
+    status === "failed" ? "'x'" : "NULL",
+    isEnded ? now : "NULL",
+  ].join(", ");
+};
+
+const takesNew = (plain: PlainSql, status: JobStatus): Promise<boolean> =>
+  plain
+    .run(
+      `INSERT INTO jobs (id, name, cause, input, run_after, created_at, status,
+         runner, lease_until, failure, finished_at)
+       VALUES ('${newPublicId()}', 'plain', '${status}', '{}', ${plain.now}, ${plain.now},
+         '${status}', ${valuesFor(status, plain)})`,
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+
+// `services` is read late, because a real database is opened in beforeAll. `plain` is null where no
+// database holds the moves.
+export const jobStoreContract = (services: () => Layer.Layer<JobStore>, plain: PlainSql | null) =>
   describe("job store", () => {
     const run = runWith(services);
 
@@ -246,8 +273,21 @@ export const jobStoreContract = (
       expect(seen).toEqual(["gone", undefined, undefined, null]);
     });
 
-    it.skipIf(force === null)("has a database that refuses every other move", async () => {
-      const forceStatus = force?.() ?? (() => Promise.resolve());
+    if (plain === null) {
+      return;
+    }
+
+    it("has a database that takes a new job only as waiting", async () => {
+      const allowed = await Effect.runPromise(
+        Effect.filter(JobStatus.literals, (status) =>
+          Effect.promise(() => takesNew(plain, status)),
+        ),
+      );
+
+      expect(allowed).toEqual(["waiting"]);
+    });
+
+    it("has a database that refuses every other move", async () => {
       const statuses = JobStatus.literals;
 
       // The shortest way to each status.
@@ -263,7 +303,12 @@ export const jobStoreContract = (
           const added = job(crypto.randomUUID());
 
           const move = (status: JobStatus) =>
-            Effect.tryPromise(() => forceStatus(added.id, status));
+            Effect.tryPromise(() =>
+              plain.run(
+                `UPDATE jobs SET status = '${status}', (runner, lease_until, failure, finished_at)
+                   = (${valuesFor(status, plain)}) WHERE id = '${added.id}'`,
+              ),
+            );
 
           yield* JobStore.use((store) => store.add([added]));
           yield* Effect.forEach(ways[from], move);
