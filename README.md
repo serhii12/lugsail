@@ -38,18 +38,23 @@ Remove the package from `apps/app/package.json` and from the catalog in `pnpm-wo
 
 In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
 
+## Languages
+
+The app ships in English and is ready for any language, right-to-left ones too. Add `apps/app/messages/es.json` and it also speaks Spanish. The check says what is missing. See `docs/rules/languages.md`.
+
 ## Commands
 
-| Command                       | Does                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| `vp run check`                | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, migrations, unused code |
-| `vp check`                    | Only format, lint and types                                                                    |
-| `vp run lint:fix`             | Apply safe format and lint fixes                                                               |
-| `vp run @lugsail/app#migrate` | Apply new migrations to the production database                                                |
-| `vp run dev`                  | Local dev server, with a fake identity provider                                                |
-| `vp run deploy:check`         | Say what is missing for a production deploy                                                    |
-| `vp run @lugsail/app#e2e`     | Build in e2e mode and run Playwright                                                           |
-| `vp run @lugsail/app#routes`  | Generate the route tree                                                                        |
+| Command                        | Does                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `vp run check`                 | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, messages, migrations, unused code |
+| `vp check`                     | Only format, lint and types                                                                              |
+| `vp run lint:fix`              | Apply safe format and lint fixes                                                                         |
+| `vp run @lugsail/app#migrate`  | Apply new migrations to the production database                                                          |
+| `vp run dev`                   | Local dev server, with a fake identity provider                                                          |
+| `vp run deploy:check`          | Say what is missing for a production deploy                                                              |
+| `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                                                                     |
+| `vp run @lugsail/app#routes`   | Generate the route tree                                                                                  |
+| `vp run @lugsail/app#messages` | Check the message files and list the languages                                                           |
 
 ## Layout
 
@@ -60,6 +65,8 @@ apps/app/
   cloudflare.config.ts    Worker, bindings, assets and limits. Modes: production, dev, e2e.
   database/               One folder for each database adapter. package.json picks one.
   migrations/             SQL for each database. Later files only add.
+  messages/               The text of the app, one file for each language.
+  src/language/           Picks the language, loads its text, writes numbers and dates.
   src/server/app/         HTTP: middleware, routes, error bodies, sign-in, cookies.
   src/server/business/    One folder for each feature. <feature>.ts says what it offers.
                           internal/ has the logic and the stores. No HTTP.

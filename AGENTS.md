@@ -66,6 +66,15 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 8. Add a component in `client/ui/`: Base UI (`@base-ui/react`) for behavior, StyleX through `className` for looks. `Button` is the example. Pages import from `client/ui/`, never from Base UI. Lint holds this.
 9. Before you use Base UI's Select, ScrollArea or PasswordField, wrap the app in `<CSPProvider disableStyleElements>`. The CSP blocks their `<style>` tags. Prefer a native `<select>`: Base UI's costs about 55 kB gzip.
 
+## Languages
+
+Read `docs/rules/languages.md` before you add a text or a language.
+
+1. Put every text that a person reads in `messages/*.json`. Never write it in a component, an email or a page. `languages/no-literal-text` holds this.
+2. Use start and end in styles, never left and right. `languages/no-physical-direction` holds this.
+3. Write numbers, money, dates and lists with `useFormat` or `formatFor` (review only).
+4. Make a translator for each request, email or page. Do not keep a current language in a module (review only).
+
 ## Input and output
 
 1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
@@ -77,7 +86,8 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has.
 
 1. Define each error that a client can see as a `Schema.TaggedError` in the domain. The exception is an action's `Refused`: its code differs per action, and the door turns it into a problem body, which has a schema.
 2. Map each of these errors to a Problem Details response with `Effect.catchTags`.
-3. Let all other failures become defects. The client gets a generic 500. The log gets the detail.
+3. Answer with a code, never with a sentence. Add a new code to `ProblemCode` and its text to `messages/*.json`. It does not compile without the text.
+4. Let all other failures become defects. The client gets a generic 500. The log gets the detail.
 
 ## Authorization and sessions
 
