@@ -7,7 +7,9 @@
     "deploy:check": "vp run @lugsail/app#deploy:check",
     "dev": "vp run @lugsail/app#dev",
     "format": "vp fmt .",
+    "init": "node scripts/init.ts",
     "lint:fix": "vp check --fix",
+    "template:check": "node scripts/init/check-copy.ts",
     "test": "vp run -r test",
     "prepare": "vp config",
     "types": "vp run -r types"

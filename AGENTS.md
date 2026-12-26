@@ -80,3 +80,12 @@ These rules apply to every change in this repository. Read them before you write
 1. Add a version only in the `catalog` in `pnpm-workspace.yaml`.
 2. Do not lower `minimumReleaseAge`. If a package is too new, use the previous release.
 3. Do not approve packages that want to install agent skills.
+
+## Starting a project from this template
+
+1. Ask the person for the app name, the database (Postgres or D1) and, for Postgres, the host: PlanetScale, Supabase, Neon, another one, or decide later.
+2. Run `node scripts/init.ts <name> --db postgres --host <host> --yes`, or `node scripts/init.ts <name> --db d1 --yes`. Add `--dry-run` to see only the plan.
+3. Run the next steps that it prints.
+4. Follow `docs/deploy.md`. Stop and ask for a yes before each step that costs money or needs an account.
+
+To change the template itself: name only one database in each paragraph, list item, table row and CI step, because the script removes the ones about the other database. `apps/app/test/lint/init.test.ts` fails when something is left.
