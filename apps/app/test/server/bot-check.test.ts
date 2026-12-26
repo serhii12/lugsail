@@ -9,13 +9,13 @@ import { testDependencies, testEnv } from "../support/server.ts";
 
 const KEY = crypto.randomUUID();
 
-const setup = (answer: () => Promise<Response>) => {
+const setup = (answer: (init: FetchInit) => Promise<Response>) => {
   const asked: Array<{ readonly url: string; readonly init: FetchInit }> = [];
 
   const botCheck = turnstile((url, init) => {
     asked.push({ url, init });
 
-    return answer();
+    return answer(init);
   });
 
   const { app, runs } = boardsApp({ ...testDependencies(), botCheck });
@@ -97,6 +97,12 @@ describe("the check against bots", () => {
       says({ ...PASSED, success: false, "error-codes": ["passed"] }),
       "refused",
     ],
+    [
+      "a pass that also names an error",
+      "a-token",
+      says({ ...PASSED, "error-codes": ["invalid-input-secret"] }),
+      "refused",
+    ],
     ["a pass in an answer that failed", "a-token", says(PASSED, 503), "unreadable"],
     [
       "a token of another site",
@@ -130,6 +136,26 @@ describe("the check against bots", () => {
     await make("a-token");
 
     expect(events.last()).toMatchObject({ bot_check_error: "invalid-input-secret" });
+  });
+
+  it("passes an answer with no list of errors", async () => {
+    const { "error-codes": _none, ...passed } = PASSED;
+
+    expect((await setup(says(passed)).make("a-token")).status).toBe(201);
+  });
+
+  it("gives up on Cloudflare before the request ends", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+
+    const { make, runs } = setup((init) =>
+      init.signal?.aborted === true ? Promise.reject(new Error("too late")) : says(PASSED)(),
+    );
+
+    const events = captureEvents();
+
+    expect((await make("a-token")).status).toBe(403);
+    expect(runs.make).toBe(0);
+    expect(events.last()).toMatchObject({ bot_check: "unreachable" });
   });
 
   it("is not asked for an action that costs nothing", async () => {

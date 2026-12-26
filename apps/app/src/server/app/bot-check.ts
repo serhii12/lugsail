@@ -23,7 +23,7 @@ const decodeAnswer = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       success: Schema.Boolean,
-      "error-codes": Schema.Array(Schema.String),
+      "error-codes": Schema.optionalKey(Schema.Array(Schema.String)),
       hostname: Schema.optionalKey(Schema.String),
       action: Schema.optionalKey(Schema.String),
     }),
@@ -49,13 +49,20 @@ export const turnstile =
     const verdictOf = async (response: Response): Promise<BotVerdict> => {
       const answer = Option.getOrNull(decodeAnswer(await response.text()));
 
-      if (answer?.success === false) {
-        c.var.event.set("bot_check_error", (answer["error-codes"][0] ?? "").slice(0, 64));
+      if (answer === null) {
+        return "unreadable";
+      }
+
+      const errors = answer["error-codes"] ?? [];
+
+      // An answer can say yes and name an error too. That is no yes.
+      if (!answer.success || errors.length > 0) {
+        c.var.event.set("bot_check_error", (errors[0] ?? "").slice(0, 64));
 
         return "refused";
       }
 
-      if (answer === null || !response.ok) {
+      if (!response.ok) {
         return "unreadable";
       }
 
