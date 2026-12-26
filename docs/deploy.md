@@ -107,6 +107,18 @@ It stands in front of public actions that cost money (`costs: true`). It stops s
 
 A token counts only for the host of `APP_ORIGIN` and for that action. The check is off in the local modes, because Cloudflare's test keys name neither.
 
+### Traces and logs in another tool (optional)
+
+Cloudflare keeps the logs and traces of every request. It can also send a copy to any tool that takes OpenTelemetry, such as Datadog, Grafana Cloud, Honeycomb, Sentry, Axiom or New Relic.
+
+1. In the Cloudflare dashboard, under **Observability > Destinations**, add one destination for traces and one for logs. [Cloudflare's list](https://developers.cloudflare.com/observability/export/opentelemetry/) has the address for each tool. The keys of the tool stay in the dashboard.
+2. In `apps/app/settings.ts`, put their names in `TELEMETRY_EXPORT`, such as `{ traces: ["my-traces"], logs: ["my-logs"] }`. Leave `null` where the tool takes only one of the two. More than one name sends a copy to each.
+3. After the deploy, the same dashboard page shows when each destination last got data.
+
+To change tools, change the destination or the name. To keep no copy at Cloudflare, set `persist` to `false` in `cloudflare.config.ts`.
+
+A log line has the ID of its trace in `cf_trace_id`. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
+
 ## 3. Domain and names
 
 The domain's zone must be active in the same Cloudflare account.

@@ -6,7 +6,7 @@ import { bindings, defineConfig } from "cf/config";
 import { databaseFor } from "#database/binding";
 
 import type { Mode } from "./database/adapter.ts";
-import { BOT_CHECK, SIGN_IN, type SignInProvider } from "./settings.ts";
+import { BOT_CHECK, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
 
 // Paths that reach the Worker. Everything else is a static asset.
 // /assets/* runs the Worker too, only to turn a missing hashed file into a 404 instead of
@@ -64,6 +64,12 @@ const signInBindings = (provider: SignInProvider | null, local: boolean) =>
 // Off in the local modes: the test keys of Turnstile answer with another hostname and no action.
 const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings.secret() } : {});
 
+const exportTo = (kind: keyof typeof TELEMETRY_EXPORT) => {
+  const names = TELEMETRY_EXPORT[kind];
+
+  return names === null ? {} : { destinations: [...names] };
+};
+
 export default defineConfig(({ mode }) => {
   const target = targetOf(mode);
   const local = target !== "production";
@@ -100,8 +106,8 @@ export default defineConfig(({ mode }) => {
       observability: {
         enabled: true,
         redactQueryString: true,
-        logs: { enabled: true, persist: true, invocationLogs: true },
-        traces: { enabled: true, headSamplingRate: 1 },
+        logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo("logs") },
+        traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo("traces") },
       },
       env: {
         // The client build, for the /assets/* 404 check.

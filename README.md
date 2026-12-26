@@ -30,7 +30,7 @@ Postgres is the default. D1 fits small, internal or single-tenant apps. It has n
 
 To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
 
-To remove D1, delete `database/d1`, `migrations/d1`, `src/server/foundation/d1.ts`, each `internal/stores/d1.ts`, and the `d1*.ts` files under `test`. Its package is `miniflare`.
+To remove D1, delete `database/d1`, `migrations/d1`, `src/server/foundation/d1.ts`, each `internal/stores/d1.ts`, and the `d1*.ts` files under `test`.
 
 To remove Postgres, switch to D1 first. Then delete `compose.yaml`, `database/postgres`, `migrations/postgres`, `src/server/foundation/postgres.ts`, each `internal/stores/postgres.ts`, and the `postgres*.ts` files under `test`. Its package is `@effect/sql-pg`.
 

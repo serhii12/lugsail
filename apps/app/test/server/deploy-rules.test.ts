@@ -134,6 +134,27 @@ describe("the sign-in provider", () => {
   });
 });
 
+const exporting = (traces?: ReadonlyArray<string>, logs?: ReadonlyArray<string>) =>
+  settingProblems({
+    ...FINISHED,
+    observability: { traces: { destinations: traces }, logs: { destinations: logs } },
+  });
+
+describe("the export of traces and logs", () => {
+  it("may be off, for both or for one, or on", () => {
+    expect([exporting(), exporting(["a"]), exporting(["a"], ["b", "c"])]).toEqual([[], [], []]);
+  });
+
+  it("fails when it is on with no destination, or with a blank one", () => {
+    const wrong = "must name its destinations, or be null to send nothing";
+
+    expect(exporting([], ["b", " "])).toEqual([
+      `The production setting observability.traces.destinations ${wrong}.`,
+      `The production setting observability.logs.destinations ${wrong}.`,
+    ]);
+  });
+});
+
 describe("placeholders", () => {
   it("are found in every setting and in any letter case", () => {
     const problems = settingProblems({
