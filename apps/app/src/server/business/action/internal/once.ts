@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit } from "effect";
+import { Cause, Clock, Effect, Exit } from "effect";
 
 import { sha256Hex } from "../../../foundation/crypto.ts";
 import { IdempotencyStore, type KeyOwner, NO_OWNER } from "../../idempotency/idempotency.ts";
@@ -28,17 +28,22 @@ interface Claimed {
 }
 
 interface Answers<E, R> {
+  // Runs before the work, and writes nothing.
+  readonly check: Effect.Effect<void, E, R>;
   // Fails when the action did not run to its end. Gives a failure when only its answer is broken.
   readonly work: Effect.Effect<Exit.Exit<string>, E, R>;
   // Makes the answer of today from the one that was saved.
   readonly again: (saved: string) => Effect.Effect<string>;
 }
 
-// Cannot be interrupted, so the key is always saved or freed, also after the deadline. The claim and
-// the work have no such extra time.
+// A refusal promises that nothing was written. After any other failure the work may have written.
+const isRefusal = (cause: Cause.Cause<unknown>): boolean => cause.reasons.every(Cause.isFailReason);
+
+// Cannot be interrupted, so the key is saved, freed or left to lapse, also after the deadline. The
+// claim and the work have no such extra time.
 const withClaim = <E, R>(
   { owner, key, fingerprint, deadline }: Claimed,
-  { work, again }: Answers<E, R>,
+  { check, work, again }: Answers<E, R>,
 ): Effect.Effect<string, E | Refused<GateCode>, R | IdempotencyStore> =>
   Effect.uninterruptible(
     Effect.gen(function* () {
@@ -61,8 +66,19 @@ const withClaim = <E, R>(
         return yield* Effect.fail(new Refused("idempotency-key-reused"));
       }
 
-      const ran = yield* inTime(deadline, work).pipe(
-        Effect.onError(() => store.release(owner, key, claim.claimId)),
+      let hasStarted = false;
+
+      const tracked = Effect.suspend(() => {
+        hasStarted = true;
+
+        return work;
+      });
+
+      // A key that is not freed lapses. Only the same input can take it over then.
+      const ran = yield* inTime(deadline, Effect.andThen(check, tracked)).pipe(
+        Effect.onError((cause) =>
+          hasStarted && !isRefusal(cause) ? Effect.void : store.release(owner, key, claim.claimId),
+        ),
       );
 
       const save = (answer: string) => store.complete(owner, key, claim.claimId, answer);
@@ -84,7 +100,7 @@ export const once = <E, R>(
   answers: Answers<E, R>,
 ): Effect.Effect<string, E | Refused<GateCode>, R | IdempotencyStore> => {
   if (key === null && isRequired !== true) {
-    return Effect.flatten(inTime(deadline, answers.work));
+    return Effect.flatten(inTime(deadline, Effect.andThen(answers.check, answers.work)));
   }
 
   const owner = "user" in caller ? caller.user.userId : NO_OWNER;

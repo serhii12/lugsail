@@ -38,7 +38,8 @@ export interface Caller {
 // What a door hands to the gate.
 export interface Call {
   readonly caller: Caller;
-  // For a day, a retry with the same key gets the first answer. A run that failed frees the key.
+  // For a day, a retry with the same key gets the first answer. A refusal frees the key. After any
+  // other failure the action may have written, so the key stays in use for 30 seconds.
   readonly idempotencyKey: string | null;
   // Asked only for a public action that costs money.
   readonly passesBotCheck: Effect.Effect<boolean>;
@@ -55,6 +56,11 @@ export interface Action {
   // Set when only a person in a browser may do this. Software is refused.
   readonly confirm?: true;
   // Set when doing it twice is harmful. Every call then needs an idempotency key.
+  // The gate forgets a key after a day, or 30 seconds after a run that broke, and then runs the action
+  // again. So its store saves the key under a unique index, on a row of the same step as the change.
+  // When the key is there, the store writes nothing. It gives the result of the first run, or refuses
+  // with idempotency-key-reused if the input differs. Call another service only after that step, from
+  // the saved row and with a key saved in it.
   readonly once?: true;
   // Set when each run costs money. A public call then passes the check against bots, if it is on.
   readonly costs?: true;

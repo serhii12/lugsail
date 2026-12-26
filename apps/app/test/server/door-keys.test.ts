@@ -57,15 +57,14 @@ describe("a retry over HTTP", () => {
     expect(runs.delete).toBe(1);
   });
 
-  it("runs again after a crash, whose reason stays hidden", async () => {
-    const { rename } = await owner({
-      renaming: (run) => (run === 1 ? Effect.die(new Error("hunter2")) : Effect.void),
-    });
+  it("does not run again right after a crash, whose reason stays hidden", async () => {
+    const { rename, runs } = await owner({ renaming: () => Effect.die(new Error("hunter2")) });
 
     const first = await rename();
 
     expect(first.status).toBe(500);
     expect(await first.text()).not.toContain("hunter2");
-    expect(await (await rename()).json()).toEqual({ name: "New", run: 2 });
+    expect((await rename()).status).toBe(409);
+    expect(runs.rename).toBe(1);
   });
 });

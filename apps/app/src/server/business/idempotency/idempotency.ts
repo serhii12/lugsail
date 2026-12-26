@@ -22,8 +22,8 @@ export type Claim =
   | { readonly state: "mismatch" };
 
 // A saved answer is given again for as long as it is kept, and nothing runs. Of two requests at
-// once, one runs. A run may repeat in two cases: it failed or took too long, or it outlived its claim. So a change
-// that must never happen twice also needs a guard of its own, such as a unique key.
+// once, one runs. A run may repeat after its claim lapsed or its key expired. So the store of a `once`
+// action also saves the key, under a unique index.
 export interface IdempotencyContract {
   // Claims the key for this owner. Removes keys older than the TTL in the same step.
   // Of two requests at once, only one gets "claimed".
@@ -40,7 +40,7 @@ export interface IdempotencyContract {
     claimId: string,
     answer: string,
   ) => Effect.Effect<void>;
-  // Frees the key after any other answer, so a retry runs the request again.
+  // Frees the key of a run that wrote nothing, so a retry runs the request again.
   // Does nothing if another request took over.
   readonly release: (owner: KeyOwner, key: string, claimId: string) => Effect.Effect<void>;
 }
