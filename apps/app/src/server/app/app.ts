@@ -1,8 +1,7 @@
 // app: the HTTP application.
 //
-// One Worker serves one origin. Static assets (the client build) are served by Cloudflare
-// before the Worker runs. The Worker only sees /api/*, /auth/* and /assets/*
-// (see cloudflare.config.ts).
+// One server serves one origin. The host serves the files of the build itself, so the app sees only
+// SERVER_PATHS of hosting/host.ts.
 //
 // /auth/* is browser sign-in (OIDC). /api/v1/* accepts a Bearer token or the session cookie.
 // /api/public/* needs no account and ignores both.
@@ -13,6 +12,7 @@
 import { Hono } from "hono";
 import type { ApplyGlobalResponse } from "hono/client";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
 import type { ProblemBody } from "./problem.ts";
@@ -58,5 +58,6 @@ type GlobalProblems = {
 // The client imports this type only (`import type`). No server code reaches the browser.
 export type AppType = ApplyGlobalResponse<ReturnType<typeof createApi>, GlobalProblems>;
 
-export const createApp = (dependencies: AppDependencies): Hono<AppEnv> =>
-  createShell(dependencies, createApi(dependencies));
+export const createApp = <E extends HostEnv = HostEnv>(
+  dependencies: AppDependencies<E>,
+): Hono<AppEnv> => createShell(dependencies, createApi(dependencies));

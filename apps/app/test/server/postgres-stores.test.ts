@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { postgresSessionStore } from "../../src/server/business/auth/internal/stores/postgres.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
@@ -24,6 +24,6 @@ const client = () => Layer.orDie(postgresClient(database.app));
 
 sessionStoreContract(() => postgresSessionStore.pipe(Layer.provide(client())));
 
-signInRaceContract(() => () => liveServices({ DB: { connectionString: database.app } }));
+signInRaceContract(() => () => servicesOn(postgresClient(database.app)));
 
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));

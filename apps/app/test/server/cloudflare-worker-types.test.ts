@@ -2,8 +2,8 @@
 // runtime, because the entries load Workers-only modules.
 import { describe, expectTypeOf, it } from "vite-plus/test";
 
-import type endToEnd from "../../src/server/e2e/entry.ts";
-import type production from "../../src/server/index.ts";
+import type endToEnd from "../../hosting/cloudflare/e2e-entry.ts";
+import type production from "../../hosting/cloudflare/entry.ts";
 
 describe("worker entries", () => {
   it("are ExportedHandlers for this Env", () => {

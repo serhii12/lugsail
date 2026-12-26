@@ -6,7 +6,7 @@ import { Schema } from "effect";
 
 import type { OwnerTarget } from "./owner-url.ts";
 
-const CF = join(import.meta.dirname, "../../node_modules/.bin/cf");
+const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
 // These hosts serve many databases and find yours by a suffix on the user name:
 // https://planetscale.com/docs/postgres/connecting/roles and
@@ -102,7 +102,7 @@ const userProblems = (
 export const emptyIdProblems = (id: string): ReadonlyArray<string> =>
   /^[0\s]*$/u.test(id)
     ? [
-        "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/binding.ts.",
+        "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/binding.ts.",
       ]
     : [];
 

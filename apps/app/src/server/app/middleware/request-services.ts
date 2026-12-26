@@ -8,7 +8,7 @@ import type { ServicesFactory } from "../services.ts";
 import { middleware } from "./known.ts";
 
 // One set of services for each request, built on first use, and closed at its deadline at the
-// latest. Workers cannot share a database socket between requests.
+// latest. What a host shares between requests, such as a pool, is not closed with them.
 export const requestServices = (
   services: ServicesFactory,
   tracing: HostTracing | null = null,

@@ -7,10 +7,11 @@ import { brotliCompressSync, constants } from "node:zlib";
 
 import { Schema } from "effect";
 
+import { host } from "#hosting/build";
+
 import { type BudgetRow, BUDGETS, Manifest, measure } from "./budget.ts";
 
-const DEFAULT_ASSETS = ".cloudflare/output/v1/workers/default/assets";
-const assets = process.argv[2] ?? DEFAULT_ASSETS;
+const assets = process.argv[2] ?? host.output.client;
 
 const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(assets, ".vite/manifest.json"), "utf8"),

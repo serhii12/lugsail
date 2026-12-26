@@ -36,7 +36,6 @@ export const turnstile =
   (fetcher: Fetcher = platformFetch): BotCheck =>
   async (c, action) => {
     const token = c.req.header("cf-turnstile-response") ?? "";
-    const ip = c.req.header("cf-connecting-ip");
 
     if (token === "" || token.length > MAX_TOKEN) {
       c.var.event.set("bot_check", "missing" satisfies BotVerdict);
@@ -76,7 +75,11 @@ export const turnstile =
     const verdict = await fetcher(VERIFY_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret: c.env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
+      body: JSON.stringify({
+        secret: c.env.TURNSTILE_SECRET_KEY,
+        response: token,
+        remoteip: c.var.callerAddress,
+      }),
       redirect: "manual",
       signal: AbortSignal.any([c.var.signal, AbortSignal.timeout(5_000)]),
     })

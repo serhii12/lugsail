@@ -5,12 +5,12 @@
     "apps/app": {
       "entry": [
         "src/client/main.tsx",
-        "src/server/index.ts",
-        "src/server/e2e/entry.ts",
+        "hosting/*/{build,entry,e2e-entry}.ts",
         "src/site/internal/{entry,view}.ts",
-        "database/*/{binding,composition,tooling}.ts",
+        "database/*/tooling.ts",
+        "database/*/cloudflare/{binding,composition,deploy}.ts",
         "test/**/*.test.{ts,tsx}",
-        "test/support/traced-worker.ts"
+        "test/support/cloudflare-traced-worker.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}",

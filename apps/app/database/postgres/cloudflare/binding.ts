@@ -1,7 +1,8 @@
 import { bindings } from "cf/config";
 
-import type { DatabaseAdapter, Mode } from "../adapter.ts";
-import { appUrl } from "./local.ts";
+import type { Mode } from "../../../hosting/modes.ts";
+import type { CloudflareDatabase } from "../../cloudflare.ts";
+import { appUrl } from "../local.ts";
 
 const localBinding = (mode: Mode) => {
   const name = `lugsail_${mode}`;
@@ -22,4 +23,4 @@ export const databaseFor = ((mode: Mode) => ({
     // Change this to the region of your database. A request makes several round trips to it.
     placement: { region: "aws:us-east-1" },
   },
-})) satisfies DatabaseAdapter<Hyperdrive>["databaseFor"];
+})) satisfies CloudflareDatabase<Hyperdrive>["databaseFor"];

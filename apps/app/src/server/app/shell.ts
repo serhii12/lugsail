@@ -1,9 +1,11 @@
+import type { Layer } from "effect";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { HonoBase } from "hono/hono-base";
 import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
@@ -16,7 +18,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { ServicesFactory } from "./services.ts";
+import type { Services } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -24,14 +26,19 @@ export interface SignInMethods {
   readonly identityProvider: (env: SignInEnv) => IdentityProvider;
 }
 
-export interface AppDependencies {
-  readonly services: ServicesFactory;
+// `E` is what this host gives the server. The two members that take it are methods, because the shell
+// calls them with the env of the request, which it knows only as a HostEnv.
+export interface AppDependencies<E extends HostEnv = HostEnv> {
+  services(this: void, env: E): Layer.Layer<Services>;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
   // Null when nothing collects traces.
   readonly tracing: HostTracing | null;
+  // The address of whoever sent a request, from what the host knows and never from what a caller can
+  // write. Undefined when the host does not know it.
+  callerAddress(this: void, request: Request, env: E): string | undefined;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -89,6 +96,13 @@ const assetOr404 = async (c: Context<AppEnv>) => {
   return response;
 };
 
+const limitBody = middleware(
+  bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
+  }),
+);
+
 const NO_CONTENT = "default-src 'none'; frame-ancestors 'none'";
 
 // The API answers with data only, so its policy allows nothing. A page made here sets its own.
@@ -102,11 +116,17 @@ const strictPolicy = middleware(async (c, next) => {
 
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
-export const createShell = <S extends Schema, P extends Schema, Path extends string>(
-  { services, signIn, botCheck, tracing }: AppDependencies,
+export const createShell = <
+  S extends Schema,
+  P extends Schema,
+  Path extends string,
+  E extends HostEnv = HostEnv,
+>(
+  dependencies: AppDependencies<E>,
   api: HonoBase<AppEnv, S>,
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
+  const { services, signIn, botCheck, tracing, callerAddress }: AppDependencies = dependencies;
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent(tracing));
@@ -125,18 +145,12 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   app.use(requestServices(services, tracing));
 
   app.get("/assets/*", assetOr404);
-  app.use(
-    middleware(
-      bodyLimit({
-        maxSize: MAX_BODY_BYTES,
-        onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
-      }),
-    ),
-  );
+  app.use(limitBody);
 
   app.use(
     middleware(async (c, next) => {
       c.set("botCheck", botCheck);
+      c.set("callerAddress", callerAddress(c.req.raw, c.env));
 
       return next();
     }),

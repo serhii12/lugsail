@@ -1,10 +1,11 @@
-import { tooling } from "#database/tooling";
+import { deploy } from "#database/cloudflare/deploy";
 
-import cloudflareConfig from "../cloudflare.config.ts";
-import { BOT_CHECK } from "../settings.ts";
+import cloudflareConfig from "../../cloudflare.config.ts";
+import { costProblems } from "../../scripts/cost-rules.ts";
+import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
+import { BOT_CHECK } from "../../settings.ts";
 import { checkHostname } from "./deploy-hostname.ts";
-import { costProblems, missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
-import { BUSINESS, readFeatures } from "./system-map.ts";
+import { missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -15,7 +16,7 @@ const problems = [
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,
   ),
-  ...(await tooling.deployProblems(process.env)),
+  ...(await deploy.deployProblems(process.env)),
 ];
 
 // Only for finished settings and a token: before that, there is no hostname to ask about.

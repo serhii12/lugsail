@@ -50,7 +50,7 @@ const bundle = async (composition: string) => {
         load: (source) =>
           source === ENTRY
             ? `import { liveServices } from ${importOf(composition)};
-               import { tracedWorker } from ${importOf("test/support/traced-worker.ts")};
+               import { tracedWorker } from ${importOf("test/support/cloudflare-traced-worker.ts")};
                export default tracedWorker(liveServices);`
             : null,
       },

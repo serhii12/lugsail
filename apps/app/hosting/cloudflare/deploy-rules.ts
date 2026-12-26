@@ -1,9 +1,10 @@
+import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import {
   isBlank,
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
-} from "../src/server/app/settings-rules.ts";
+} from "../../src/server/app/settings-rules.ts";
 
 interface Binding {
   readonly type: string;
@@ -31,11 +32,10 @@ interface ProductionSettings {
   };
 }
 
-// Split, so that renaming the project does not change what this check looks for.
-export const PLACEHOLDERS = [["example", "com"].join("."), ["lug", "sail"].join("")];
-
 const isHostname = (value: string): boolean =>
   URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
+
+const ENTRY = "./hosting/cloudflare/entry.ts";
 
 const ADDRESSES: ReadonlyArray<string> = ["AUTH_ISSUER", "AUTH_JWKS_URL"];
 
@@ -121,7 +121,7 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
       "domains",
       domains.length > 0 && domains.every(isHostname) ? "" : "must have at least one hostname",
     ],
-    ["entrypoint", entrypoint === "./src/server/index.ts" ? "" : "must be ./src/server/index.ts"],
+    ["entrypoint", entrypoint === ENTRY ? "" : `must be ${ENTRY}`],
     ["workersDev", workersDev ? "must be false, so only the domain serves the app" : ""],
     ["previewUrls", previewUrls ? "must be false, so only the domain serves the app" : ""],
     ["observability.redactQueryString", queryProblem(observability)],
@@ -134,19 +134,6 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
     wrong === "" ? [] : [`The production setting ${setting} ${wrong}.`],
   );
 };
-
-export const placeholderProblems = <Setting>(
-  settings: Readonly<Record<string, Setting>>,
-): ReadonlyArray<string> =>
-  Object.entries(settings).flatMap(([name, value]) => {
-    const found = JSON.stringify(value).toLowerCase();
-
-    return PLACEHOLDERS.flatMap((placeholder) =>
-      found.includes(placeholder)
-        ? [`The production setting ${name} still has the placeholder "${placeholder}".`]
-        : [],
-    );
-  });
 
 export const settingProblems = (settings: ProductionSettings): ReadonlyArray<string> => {
   const { env, ...worker } = settings;
@@ -172,6 +159,19 @@ export const secretValues = (
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(secretNames(env).map((name) => [name, values[name] ?? ""]));
 
+export const placeholderProblems = <Setting>(
+  settings: Readonly<Record<string, Setting>>,
+): ReadonlyArray<string> =>
+  Object.entries(settings).flatMap(([name, value]) => {
+    const found = JSON.stringify(value).toLowerCase();
+
+    return PLACEHOLDERS.flatMap((placeholder) =>
+      found.includes(placeholder)
+        ? [`The production setting ${name} still has the placeholder "${placeholder}".`]
+        : [],
+    );
+  });
+
 export const missingValues = (
   names: ReadonlyArray<string>,
   env: Readonly<Record<string, string | undefined>>,
@@ -180,25 +180,4 @@ export const missingValues = (
     isBlank(env[name])
       ? [`${name} has no value. Add it to the production environment on GitHub.`]
       : [],
-  );
-
-interface Feature {
-  readonly actions: ReadonlyArray<{
-    readonly name: string;
-    readonly allowed: string | ReadonlyArray<string>;
-    readonly costs?: boolean;
-  }>;
-}
-
-// Only a public action: the gate asks for the check against bots nowhere else.
-export const costProblems = (
-  features: ReadonlyArray<Feature>,
-  botCheck: boolean,
-): ReadonlyArray<string> =>
-  features.flatMap(({ actions }) =>
-    actions.flatMap(({ name, allowed, costs }) =>
-      allowed === "anyone" && costs === true && !botCheck
-        ? [`The public action ${name} costs money, and BOT_CHECK in settings.ts is off.`]
-        : [],
-    ),
   );

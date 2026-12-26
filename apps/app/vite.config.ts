@@ -1,6 +1,3 @@
-// Build, dev server and tests for the app: one Worker (API) and one client (SPA), one origin.
-// The Cloudflare plugin reads cloudflare.config.ts, so the Worker settings live in one place.
-import { cloudflare } from "@cloudflare/vite-plugin";
 import babel from "@rolldown/plugin-babel";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -8,10 +5,10 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
 import { newestMigration } from "#database/migrations";
+import { host } from "#hosting/build";
 
-import { localStatePath } from "./database/adapter.ts";
+import { modeOf } from "./hosting/modes.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
-import { settingsPlugin } from "./scripts/settings-plugin.ts";
 import { sitePlugin } from "./scripts/site-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
@@ -67,7 +64,8 @@ const EVERY_TEST_TRIGGERS = [
   "**/src/server/business/*/*.ts",
   "**/src/server/e2e/**",
   "**/src/server/foundation/cloudflare-tracing.ts",
-  "**/test/support/traced-worker.ts",
+  "**/test/support/cloudflare-traced-worker.ts",
+  "**/hosting/**",
   "**/public/**",
   "**/index.html",
 ];
@@ -81,14 +79,12 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
-      settingsPlugin(),
       sitePlugin(mode),
       ...clientPlugins(mode),
-      // Tests run in Node and happy-dom, with no Worker.
-      ...(mode === "test"
-        ? []
-        : [cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } })]),
+      // Tests run in Node and happy-dom, with no host.
+      ...(mode === "test" ? [] : host.pluginsFor(modeOf(mode))),
     ],
+    // For the readiness check: a release is ready only when this migration ran.
     define: { NEWEST_MIGRATION: JSON.stringify(newestMigration()) },
     build: {
       // The bundle budget script reads this manifest.

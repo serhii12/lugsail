@@ -2,12 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
-  costProblems,
   missingValues,
-  PLACEHOLDERS,
   secretNames,
   settingProblems,
-} from "../../scripts/deploy-rules.ts";
+} from "../../hosting/cloudflare/deploy-rules.ts";
+import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { BOT_CHECK, SIGN_IN } from "../../settings.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
@@ -27,7 +26,7 @@ const ENV = {
 const FINISHED = {
   name: "harbor",
   domains: ["harbor.example"],
-  entrypoint: "./src/server/index.ts",
+  entrypoint: "./hosting/cloudflare/entry.ts",
   workersDev: false,
   previewUrls: false,
   env: ENV,
@@ -78,7 +77,7 @@ describe("the production settings", () => {
     ],
     [
       "the entry of the local modes",
-      { ...FINISHED, entrypoint: "./src/server/e2e/entry.ts" },
+      { ...FINISHED, entrypoint: "./hosting/cloudflare/e2e-entry.ts" },
       "entrypoint",
     ],
     ["an http origin", withEnv({ APP_ORIGIN: text("http://harbor.example") }), "env.APP_ORIGIN"],
@@ -217,25 +216,6 @@ describe("where the traces and logs go", () => {
       "The production setting observability.traces.destinations must have a name, because persist is false.",
       "The production setting observability.logs.destinations must name each destination one time.",
     ]);
-  });
-});
-
-describe("a public action that costs money", () => {
-  const features = [
-    {
-      actions: [
-        { name: "make_result", allowed: "anyone", costs: true },
-        { name: "read_result", allowed: "anyone" },
-        { name: "make_report", allowed: "signed-in", costs: true },
-      ],
-    },
-  ];
-
-  it("may not go live with the check against bots off", () => {
-    expect(costProblems(features, false)).toEqual([
-      "The public action make_result costs money, and BOT_CHECK in settings.ts is off.",
-    ]);
-    expect(costProblems(features, true)).toEqual([]);
   });
 });
 

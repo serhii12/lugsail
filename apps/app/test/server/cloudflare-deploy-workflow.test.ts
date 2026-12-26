@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
-import { secretNames } from "../../scripts/deploy-rules.ts";
+import { secretNames } from "../../hosting/cloudflare/deploy-rules.ts";
 
 const WORKFLOW = readFileSync(
   join(import.meta.dirname, "../../../../.github/workflows/ci.yml"),

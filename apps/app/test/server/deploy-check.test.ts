@@ -18,6 +18,7 @@ const APP = join(import.meta.dirname, "../..");
 const PARTS = [
   "scripts",
   "database",
+  "hosting",
   "migrations",
   "src",
   "cloudflare.config.ts",
@@ -68,7 +69,10 @@ const check = (botCheck: boolean) => {
     settings.replace(/BOT_CHECK: boolean = \w+/u, `BOT_CHECK: boolean = ${botCheck}`),
   );
 
-  const { status, stderr } = spawnSync("node", ["scripts/deploy-check.ts"], {
+  const { scripts } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+  const [command, ...args] = String(scripts["deploy:check"]).split(" ");
+
+  const { status, stderr } = spawnSync(command ?? "", args, {
     cwd: app,
     encoding: "utf8",
     env: { PATH: process.env["PATH"] ?? "" },
@@ -88,6 +92,6 @@ it("refuses a public action that costs money, but only while the check against b
   const on = check(true);
 
   // Still not ready, for other reasons, so the check did run.
-  expect(on.stderr).toContain("TURNSTILE_SECRET_KEY has no value");
+  expect(on.stderr).toContain("Not ready to deploy");
   expect(on.stderr).not.toContain(problem);
 });

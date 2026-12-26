@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
-import { roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
 import { newestMigration } from "../../database/postgres/migrations.ts";
 import { createApp } from "../../src/server/app/app.ts";
+import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { SESSION } from "../support/cookies.ts";
 import { startFrozenPostgres } from "../support/postgres-frozen.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
@@ -68,7 +68,7 @@ const get = async (connectionString: string, path: string, headers: HeadersInit 
 
   const app = createApp({
     ...testDependencies(),
-    services: () => liveServices({ DB: { connectionString } }),
+    services: () => servicesOn(postgresClient(connectionString)),
   });
 
   const response = await app.request(path, { headers }, testEnv());
@@ -166,7 +166,6 @@ describe("readiness", () => {
 
     // A direct connection, because the pooler keeps connections from before the change.
     const answer = await get(urlAs(APP_ROLE, "dev-only-app"), READY);
-    const problems = await roleProblems(database.owner, APP_ROLE);
 
     await asSuperuser(database.superuser, [
       `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} RESET role`,
@@ -174,7 +173,6 @@ describe("readiness", () => {
     ]);
 
     expect(answer.status).toBe(503);
-    expect(problems.join()).toContain("switches to another role");
   });
 
   // Neither role is unsafe, and no setting of a role shows it.

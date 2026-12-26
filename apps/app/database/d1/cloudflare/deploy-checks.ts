@@ -5,5 +5,5 @@ export const idProblems = (id: string): ReadonlyArray<string> =>
   REAL_ID.test(id)
     ? []
     : [
-        "The production D1 ID is not a real one. Create the database, then put its ID in database/d1/binding.ts.",
+        "The production D1 ID is not a real one. Create the database, then put its ID in database/d1/cloudflare/binding.ts.",
       ];

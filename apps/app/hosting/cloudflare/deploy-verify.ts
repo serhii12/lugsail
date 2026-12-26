@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { Option, Schema } from "effect";
 
-import cloudflareConfig from "../cloudflare.config.ts";
+import { PRODUCTION_ORIGIN } from "../../settings.ts";
 
 // A first deploy also waits for the certificate of the new domain.
 const DEFAULT_LIMIT_SECONDS = 300;
@@ -20,10 +20,7 @@ const { positionals, values } = parseArgs({
 const [expected = ""] = positionals;
 const limit = Number(values["limit"] ?? DEFAULT_LIMIT_SECONDS);
 
-const origin = String(
-  values["origin"] ??
-    cloudflareConfig({ mode: "production", isPreview: false }).worker.env.APP_ORIGIN.value,
-);
+const origin = String(values["origin"] ?? PRODUCTION_ORIGIN);
 
 const decodeReady = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ status: Schema.Literal("ready"), version: Schema.String })),
@@ -106,7 +103,7 @@ if (isUsable) {
   }
 } else {
   console.error(
-    "Usage: node scripts/deploy-verify.ts <version> [--origin <https://...>] [--limit <seconds>]",
+    "Usage: node hosting/cloudflare/deploy-verify.ts <version> [--origin <https://...>] [--limit <seconds>]",
   );
   process.exitCode = 1;
 }

@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import type { SignIn } from "../../src/server/business/action/action.ts";
 import { cookieJar } from "./cookies.ts";
@@ -10,7 +11,7 @@ export interface Sent {
   readonly json?: object;
   readonly form?: string;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly env?: Partial<Env>;
+  readonly env?: Partial<HostEnv>;
 }
 
 export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["idp"]) => {

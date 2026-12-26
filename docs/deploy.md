@@ -71,7 +71,7 @@ The second command matters. Caching is on by default and serves reads up to a mi
 
 Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. If the host signs with its own authority, as Supabase does, upload that root certificate as the same page says, and add `--mtls-ca-certificate-id <id> --mtls-sslmode verify-full` to the first command.
 
-In `database/postgres/binding.ts`, set the ID, and set `placement` to the region of the database.
+In `database/postgres/cloudflare/binding.ts`, set the ID, and set `placement` to the region of the database.
 
 <!-- end -->
 
@@ -83,7 +83,7 @@ In `database/postgres/binding.ts`, set the ID, and set `placement` to the region
 vp exec cf d1 create --name <name>
 ```
 
-Put the ID that it prints in `database/d1/binding.ts`. The migrations and the Worker both use that ID.
+Put the ID that it prints in `database/d1/cloudflare/binding.ts`. The migrations and the Worker both use that ID.
 
 <!-- end -->
 
@@ -131,7 +131,7 @@ The domain's zone must be active in the same Cloudflare account.
 
 Choose a hostname that nothing uses. **A deploy takes the hostname over without asking.** Look at its DNS records in the dashboard first: there must be none, and no wildcard record that covers it.
 
-In `cloudflare.config.ts`, under `production`, set `name`, `domains` and `origin`. The first deploy creates the DNS record and the certificate.
+In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `apps/app/settings.ts`, set `PRODUCTION_ORIGIN` to `https://` and the domain. The first deploy creates the DNS record and the certificate.
 
 `deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you.
 

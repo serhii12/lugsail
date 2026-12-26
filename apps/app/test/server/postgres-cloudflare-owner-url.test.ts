@@ -20,11 +20,11 @@ const WITH_POSTGRES = `data:text/javascript,${encodeURIComponent(`
   });
 `)}`;
 
-const MIGRATE = ["--import", WITH_POSTGRES, "scripts/database.ts", "migrate"];
+const MIGRATE = ["--import", WITH_POSTGRES, "hosting/cloudflare/migrate.ts"];
 
 const COMMANDS = [
   ["migrate", MIGRATE],
-  ["deploy:check", ["--import", WITH_POSTGRES, "scripts/deploy-check.ts"]],
+  ["deploy:check", ["--import", WITH_POSTGRES, "hosting/cloudflare/deploy-check.ts"]],
 ] as const;
 
 const runCommand = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>

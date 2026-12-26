@@ -9,6 +9,7 @@ import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
 import { setCookie } from "hono/cookie";
 
+import type { HostEnv } from "../../../../hosting/host.ts";
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import { TenantStore } from "../../business/tenants/tenants.ts";
 import {
@@ -98,7 +99,7 @@ const signOut = async (c: Context<AppEnv>) => {
   return c.redirect(SIGN_IN_PATH, 303);
 };
 
-export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
+export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider) =>
   new Hono<AppEnv>()
     .get("/login", onlyAsPage, limitSignIn, async (c) => {
       const attempt = await withAuth(c, (auth) =>

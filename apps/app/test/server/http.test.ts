@@ -1,9 +1,10 @@
-// The full HTTP stack in process: middleware order, real signed tokens, validation and error
-// bodies. Only the storage is swapped, through layers.
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
+// The full HTTP stack in process: middleware order, real signed tokens, validation and error
+// bodies. Only the storage is swapped, through layers.
+import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -17,7 +18,7 @@ import {
   testEnv,
 } from "../support/server.ts";
 
-const request = (path: string, init: RequestInit = {}, env: Partial<Env> = {}) =>
+const request = (path: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   createApp(testDependencies()).request(path, init, { ...testEnv(), ...env });
 
 const bearer = (value: string): RequestInit => ({ headers: { authorization: `Bearer ${value}` } });
@@ -179,7 +180,7 @@ describe("rate limits", () => {
   ])("counts %s together or apart: %s and %s", async (_name, first, second, status) => {
     const seen = new Set<string>();
 
-    const oncePerKey: RateLimit = {
+    const oncePerKey: RateLimiter = {
       limit: ({ key }) => Promise.resolve({ success: seen.size < seen.add(key).size }),
     };
 
@@ -187,7 +188,7 @@ describe("rate limits", () => {
       (
         await request(
           "/api/v1/me",
-          { headers: { "cf-connecting-ip": address } },
+          { headers: { "x-test-address": address } },
           { IP_LIMITER: oncePerKey },
         )
       ).status;

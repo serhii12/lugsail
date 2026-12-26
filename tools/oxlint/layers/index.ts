@@ -12,10 +12,16 @@ const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 // Captures the folder that owns the private file: a feature, or the public pages.
 const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
-const MAY_USE_PRIVATE = /\/(?:test\/|database\/[^/]+\/composition\.ts$)/u;
+const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
 
 // The entries of the Worker hand the platform's tracing to its one adapter.
-const MAY_GIVE_TRACING = /\/(?:src\/server\/(?:index|e2e\/entry)\.ts$|test\/)/u;
+const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
+
+// The packages of one host, and starting a program, which not every host can.
+const HOST_PACKAGE =
+  /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?child_process$)/u;
+
+const HOST_CODE = /\/hosting\/[^/]+\//u;
 
 interface Import {
   readonly importer: string;
@@ -45,7 +51,11 @@ const reachesPrivateCode = ({ importer, target }: Import): boolean => {
   );
 };
 
+const knowsHost = ({ importer, source, target }: Import): boolean =>
+  importer.includes("/src/") && (HOST_PACKAGE.test(source) || HOST_CODE.test(target));
+
 const CHECKS = [
+  ["host", knowsHost],
   ["foundation", leavesFoundation],
   ["language", leavesLanguage],
   ["http", bringsHttpToBusiness],
@@ -68,6 +78,7 @@ const imports = defineRule({
     type: "problem",
     docs: { description: "Keep the server layers apart." },
     messages: {
+      host: "src/ runs on every host. Fix: ask for what you need through hosting/host.ts.",
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
@@ -85,13 +96,16 @@ const imports = defineRule({
       if (messageId !== undefined) {
         context.report({ node, messageId });
       }
+
+      return messageId !== undefined;
     };
 
     return {
       ImportDeclaration: ({ source, specifiers }) => {
-        check(source, source.value);
+        const isReported = check(source, source.value);
 
         if (
+          !isReported &&
           source.value === "cloudflare:workers" &&
           !MAY_GIVE_TRACING.test(context.filename.replaceAll("\\", "/")) &&
           specifiers.some(takesTracing)
@@ -99,8 +113,8 @@ const imports = defineRule({
           context.report({ node: source, messageId: "tracing" });
         }
       },
-      ExportAllDeclaration: ({ source }) => check(source, source.value),
-      TSImportType: ({ source }) => check(source, source.value),
+      ExportAllDeclaration: ({ source }) => void check(source, source.value),
+      TSImportType: ({ source }) => void check(source, source.value),
       ExportNamedDeclaration: ({ source }) => {
         if (source !== null) {
           check(source, source.value);

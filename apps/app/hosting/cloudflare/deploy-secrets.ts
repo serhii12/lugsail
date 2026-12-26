@@ -1,4 +1,4 @@
-import cloudflareConfig from "../cloudflare.config.ts";
+import cloudflareConfig from "../../cloudflare.config.ts";
 import { missingValues, secretNames, secretValues } from "./deploy-rules.ts";
 
 const { env } = cloudflareConfig({ mode: "production", isPreview: false }).worker;

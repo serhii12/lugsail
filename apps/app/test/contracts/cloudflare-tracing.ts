@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { spansOfRequest, type Traced } from "../support/traces.ts";
+import { spansOfRequest, type Traced } from "../support/cloudflare-traces.ts";
 
 type Spans = Awaited<ReturnType<Traced["spansOf"]>>;
 

@@ -4,14 +4,15 @@ import { pathToFileURL } from "node:url";
 import { createRunnableDevEnvironment, type ViteDevServer } from "vite";
 import type { Plugin, UserConfig } from "vite-plus";
 
-import { cloudflare } from "../hosting/cloudflare.ts";
+import { host } from "#hosting/build";
+
 import { FILE_HEADERS } from "../hosting/headers.ts";
 import type * as siteModule from "../src/site/site.ts";
 import { APP_PATTERNS } from "./app-addresses.ts";
 import { DEV_ASSETS, serveSiteInDev, siteInDev } from "./site-dev.ts";
 import { isPublicFile, siteInput } from "./site-input.ts";
 
-const OUT_DIR = ".cloudflare/site";
+const OUT_DIR = "dist/site";
 const SHELL = "app-shell.html";
 const MODULE = "virtual:site";
 const RESOLVED = `\0${MODULE}`;
@@ -49,7 +50,7 @@ const addressesOf = (files: Files, ending: string): ReadonlyArray<string> =>
   [...files.keys()].flatMap((name) => (name.endsWith(ending) ? [`/${name}`] : []));
 
 const hostFiles = () =>
-  cloudflare.filesFor({ shell: SHELL, appAddresses: APP_PATTERNS, headers: FILE_HEADERS });
+  host.filesFor({ shell: SHELL, appAddresses: APP_PATTERNS, headers: FILE_HEADERS });
 
 const moduleFor = (assets: siteModule.SiteAssets, addresses: ReadonlyArray<string>): string =>
   `export const assets = ${JSON.stringify(assets)};\nexport const addresses = ${JSON.stringify(addresses)};`;

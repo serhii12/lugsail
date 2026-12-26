@@ -1,4 +1,4 @@
 {
   "packages": [],
-  "inWorker": ["d1.sessions.find", "d1.idempotency_keys.claim", ".prepare("]
+  "inServer": ["d1.sessions.find", "d1.idempotency_keys.claim", ".prepare("]
 }

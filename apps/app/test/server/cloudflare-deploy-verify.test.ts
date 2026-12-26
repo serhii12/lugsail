@@ -12,7 +12,7 @@ import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { createCertificate } from "../support/certificate.ts";
 import { memoryServices, testDependencies, testEnv } from "../support/server.ts";
 
-const SCRIPT = join(import.meta.dirname, "../../scripts/deploy-verify.ts");
+const SCRIPT = join(import.meta.dirname, "../../hosting/cloudflare/deploy-verify.ts");
 
 let stop: (() => void) | undefined;
 

@@ -1,6 +1,7 @@
 import { hc, type InferRequestType } from "hono/client";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
+import type { RateLimiter } from "../../hosting/host.ts";
 import { codeOf, type Sent, setup } from "../support/boards-client.ts";
 import type { BoardsApi } from "../support/boards.ts";
 import { TENANT } from "../support/calls.ts";
@@ -249,7 +250,7 @@ describe("a public result", () => {
     const { send, signedIn } = setup();
     const keys: string[] = [];
 
-    const limiter: RateLimit = {
+    const limiter: RateLimiter = {
       limit: ({ key }) => {
         keys.push(key);
 
@@ -259,7 +260,7 @@ describe("a public result", () => {
 
     const response = await send("/api/public/results", {
       ...make(KEY),
-      headers: { ...(await signedIn("olga", "token")), "cf-connecting-ip": "192.0.2.7" },
+      headers: { ...(await signedIn("olga", "token")), "x-test-address": "192.0.2.7" },
       env: { API_LIMITER: limiter },
     });
 

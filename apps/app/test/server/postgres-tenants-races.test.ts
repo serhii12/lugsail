@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
 import type { Services } from "../../src/server/app/services.ts";
 import { Refused } from "../../src/server/business/action/action.ts";
@@ -82,7 +82,7 @@ describe.each(["repeatable read", "serializable"])("a role whose default is %s",
     await database.dispose();
   });
 
-  const services = () => liveServices({ DB: { connectionString: database.app } });
+  const services = () => servicesOn(postgresClient(database.app));
 
   tenantsApiContract(() => ({
     services,

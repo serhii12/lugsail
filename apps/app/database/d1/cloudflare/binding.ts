@@ -1,6 +1,7 @@
 import { bindings } from "cf/config";
 
-import type { DatabaseAdapter, Mode } from "../adapter.ts";
+import type { Mode } from "../../../hosting/modes.ts";
+import type { CloudflareDatabase } from "../../cloudflare.ts";
 
 const PRODUCTION_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -11,4 +12,4 @@ const localId = (mode: Mode) => `lugsail-${mode}-db`;
 export const databaseFor = ((mode: Mode) => ({
   binding: bindings.d1({ id: mode === "production" ? PRODUCTION_ID : localId(mode) }),
   worker: {},
-})) satisfies DatabaseAdapter<D1Database>["databaseFor"];
+})) satisfies CloudflareDatabase<D1Database>["databaseFor"];

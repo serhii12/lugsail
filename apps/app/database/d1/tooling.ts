@@ -1,16 +1,13 @@
-import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { type DatabaseTooling, localStatePath } from "../adapter.ts";
-import { databaseFor } from "./binding.ts";
-import { idProblems } from "./deploy-checks.ts";
+import { localStatePath } from "../../hosting/cloudflare/state.ts";
+import type { DatabaseTooling } from "../adapter.ts";
+import { databaseFor } from "./cloudflare/binding.ts";
 import { openLocalD1 } from "./local.ts";
-import { applyMigrations, MIGRATIONS_DIR, migrationFiles } from "./migrations.ts";
+import { applyMigrations, migrationFiles } from "./migrations.ts";
 
 const APP_DIR = join(import.meta.dirname, "../..");
-
-const productionId = databaseFor("production").binding.id ?? "";
 
 export const tooling: DatabaseTooling = {
   prepare: async (mode) => {
@@ -28,29 +25,6 @@ export const tooling: DatabaseTooling = {
       await applyMigrations(db, migrationFiles());
     } finally {
       await dispose();
-    }
-  },
-
-  deployProblems: () => Promise.resolve(idProblems(productionId)),
-
-  migrate: async () => {
-    const [problem] = idProblems(productionId);
-
-    if (problem !== undefined) {
-      throw new Error(problem);
-    }
-
-    // Throws on a file that `cf` would leave out in silence.
-    migrationFiles();
-
-    const { status } = spawnSync(
-      "cf",
-      ["d1", "migrations", "apply", productionId, "--mode", "production", "--dir", MIGRATIONS_DIR],
-      { cwd: APP_DIR, stdio: "inherit" },
-    );
-
-    if (status !== 0) {
-      throw new Error("cf could not apply the D1 migrations.");
     }
   },
 };

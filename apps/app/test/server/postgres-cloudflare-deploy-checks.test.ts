@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { roleProblems } from "../../database/postgres/deploy-checks.ts";
+import { roleProblems } from "../../database/postgres/cloudflare/deploy-checks.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
 
 const APP_ROLE = "lugsail_app";

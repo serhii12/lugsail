@@ -1,9 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { emptyIdProblems, hyperdriveProblems } from "../../database/postgres/hyperdrive-check.ts";
-import { readOwnerUrl } from "../../database/postgres/owner-url.ts";
-import { placeholderProblems, PLACEHOLDERS } from "../../scripts/deploy-rules.ts";
-import { type CloudflareApi, startCloudflareApi } from "../support/postgres-hyperdrive-api.ts";
+import {
+  emptyIdProblems,
+  hyperdriveProblems,
+} from "../../database/postgres/cloudflare/hyperdrive-check.ts";
+import { readOwnerUrl } from "../../database/postgres/cloudflare/owner-url.ts";
+import { placeholderProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
+import {
+  type CloudflareApi,
+  startCloudflareApi,
+} from "../support/postgres-cloudflare-hyperdrive-api.ts";
 
 const ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
 const ROLE = "lugsail_app";
@@ -180,7 +187,7 @@ describe("the Hyperdrive config", () => {
 
   it.each(["00000000000000000000000000000000"])("has no ID with %j", (id) => {
     expect(emptyIdProblems(id)).toEqual([
-      "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/binding.ts.",
+      "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/binding.ts.",
     ]);
   });
 

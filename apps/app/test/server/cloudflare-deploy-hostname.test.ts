@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { Schema } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { checkHostname } from "../../scripts/deploy-hostname.ts";
+import { checkHostname } from "../../hosting/cloudflare/deploy-hostname.ts";
 
 const Port = Schema.Struct({ port: Schema.Number });
 

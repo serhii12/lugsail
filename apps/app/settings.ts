@@ -1,4 +1,8 @@
-// What this app turns on. The Worker, its config, the pages and the deploy check all read it here.
+// Where this app lives and what it turns on. The server, its config, the pages and the deploy check
+// all read it here.
+
+// The address of the app in production. Session cookies and the links of public pages work only there.
+export const PRODUCTION_ORIGIN = "https://app.example.com";
 
 export interface SignInProvider {
   readonly issuer: string;
