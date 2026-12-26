@@ -77,7 +77,7 @@ export const actions = {
     allowed: ["admin", "member"],
     input: noInput,
     output: Schema.Null,
-    refuses: ["not-found", "is-owner"],
+    refuses: ["not-found", "forbidden"],
     records: "member.left",
   }),
 };
@@ -109,7 +109,7 @@ export interface MemberStoreContract {
     void,
     Refused<"not-found" | "forbidden" | "last-owner" | "personal-workspace">
   >;
-  readonly leave: (by: TenantScope) => Effect.Effect<void, Refused<"not-found" | "is-owner">>;
+  readonly leave: (by: TenantScope) => Effect.Effect<void, Refused<"not-found" | "forbidden">>;
 }
 
 export class MemberStore extends Context.Service<MemberStore, MemberStoreContract>()(

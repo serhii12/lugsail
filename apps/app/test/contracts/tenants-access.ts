@@ -90,7 +90,7 @@ export const tenantsAccessContract = (database: () => Database) =>
       expect(await stateOf(app, id)).toEqual(before);
     });
 
-    it.each(["a member", "nobody"])(
+    it.each(["an admin", "a member", "nobody"] as const)(
       "refuses each write of an owner who became %s after the first check",
       async (now) => {
         const app = openRacing(database());
@@ -99,13 +99,19 @@ export const tenantsAccessContract = (database: () => Database) =>
         // In this one Bob stays an owner, which must not help him in the others.
         await create(bob, "Other");
 
-        const writes = [
+        // What an admin may do too.
+        const shared = [
           ["", { method: "PATCH", json: { name: "Mine", version: 1 } }],
           ["/members", { method: "POST", json: { userId: zoe, role: "member" } }],
-          ["/owners", { method: "POST", json: { userId: zoe } }],
           [`/members/${cleo}`, { method: "DELETE" }],
+        ] as const;
+
+        const forOwners = [
+          ["/owners", { method: "POST", json: { userId: zoe } }],
           [`/owners/${ana}`, { method: "DELETE" }],
         ] as const;
+
+        const writes = now === "an admin" ? forOwners : [...shared, ...forOwners];
 
         const codes = await Promise.all(
           writes.map(async ([path, sent]) => {
@@ -119,8 +125,8 @@ export const tenantsAccessContract = (database: () => Database) =>
             during(id, async () => {
               await as(ana, `/${id}/owners/${bob}`, { method: "DELETE" });
 
-              if (now === "a member") {
-                await add(ana, id, bob, "member");
+              if (now !== "nobody") {
+                await add(ana, id, bob, now === "an admin" ? "admin" : "member");
               }
 
               before = await stateOf(app, id);
@@ -134,8 +140,10 @@ export const tenantsAccessContract = (database: () => Database) =>
           }),
         );
 
-        expect(codes).toEqual(writes.map(() => (now === "a member" ? "forbidden" : "not-found")));
+        expect(codes).toEqual(writes.map(() => (now === "nobody" ? "not-found" : "forbidden")));
       },
+      // Dozens of requests, which one database at a time answers slowly on a busy machine.
+      20_000,
     );
 
     it("lets an admin and a member leave, and never an owner", async () => {
@@ -155,7 +163,8 @@ export const tenantsAccessContract = (database: () => Database) =>
         await add(ana, id, zoe, "owner");
       });
 
-      expect(await codeOf(await as(zoe, `/${id}/leave`, leave))).toBe("is-owner");
+      // The store says no to the first one, and the gate to the second.
+      expect(await codeOf(await as(zoe, `/${id}/leave`, leave))).toBe("forbidden");
       expect(await codeOf(await as(zoe, `/${id}/leave`, leave))).toBe("forbidden");
       expect(await membersOf(ana, id)).toEqual([
         { userId: ana, role: "owner" },

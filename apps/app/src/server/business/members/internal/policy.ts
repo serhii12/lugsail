@@ -10,6 +10,7 @@ const ruleOf = ({ allowed, records }: Rule): Rule => ({ allowed, records });
 
 const REMOVES_MEMBER = ruleOf(actions.removeMember);
 const REMOVES_OWNER = ruleOf(actions.removeOwner);
+const LEAVES = ruleOf(actions.leaveTenant);
 
 interface Standing {
   // The role of the one who acts, and of the one who goes. Null when they are not in the tenant.
@@ -71,10 +72,10 @@ export const REMOVE_OWNER: Removal<
 };
 
 // The one who acts is the one who goes, so one role says both.
-export const LEAVE: Removal<"not-found" | "is-owner"> = {
-  rule: ruleOf(actions.leaveTenant),
-  takes: actions.leaveTenant.allowed,
-  whyNot: whyMemberStays,
+export const LEAVE: Removal<"not-found" | "forbidden"> = {
+  rule: LEAVES,
+  takes: LEAVES.allowed,
+  whyNot: ({ actor }) => whyNotActor(LEAVES, actor),
 };
 
 export const ruleToAdd = (role: Role): Rule =>

@@ -6,9 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { liveServices } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
-import { asUser, inTenant, postgresClient } from "../../src/server/foundation/postgres.ts";
+import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
-import { asSuperuser, createPostgres, tablesWithoutPolicy } from "../support/postgres.ts";
+import {
+  asSuperuser,
+  createPostgres,
+  tablesWithoutPolicy,
+  withSettings,
+} from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -41,8 +46,8 @@ const namesFrom = (exit: Exit.Exit<ReadonlyArray<object>, SqlError>) =>
 
 const sqlAs = (user: string, statement: string) =>
   run(
-    asUser(
-      UserId.make(user),
+    withSettings(
+      { tenantId: "", userId: UserId.make(user) },
       SqlClient.use((sql) => sql.unsafe(statement)),
     ),
   );
@@ -68,7 +73,7 @@ describe("what the database itself refuses, as the app role", () => {
 
   const sqlIn = (tenantId: TenantId, statement: string) =>
     run(
-      inTenant(
+      withSettings(
         { tenantId, userId: ana },
         SqlClient.use((sql) => sql.unsafe(statement)),
       ),

@@ -7,8 +7,14 @@ import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vite-pl
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { TenantId, type TenantScope, UserId } from "../../src/server/foundation/ids.ts";
-import { inTenant, oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
-import { createPostgres } from "../support/postgres.ts";
+import {
+  asUser,
+  inTenant,
+  inNewTenant,
+  oneStep,
+  postgresClient,
+} from "../../src/server/foundation/postgres.ts";
+import { createPostgres, withSettings } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -91,8 +97,8 @@ describe("tenant isolation, as the app role", () => {
 
   it("refuses to write a row of another tenant", async () => {
     const forged = await request(
-      as(
-        A,
+      withSettings(
+        { tenantId: A, userId: ANA },
         SqlClient.use((sql) => sql`INSERT INTO notes VALUES (${B}, 'forged')`),
       ),
     );
@@ -102,8 +108,8 @@ describe("tenant isolation, as the app role", () => {
   });
 
   it("keeps nothing of a transaction that fails", async () => {
-    const program = as(
-      A,
+    const program = inNewTenant(
+      { tenantId: A, userId: ANA },
       SqlClient.use((sql) =>
         Effect.andThen(sql`INSERT INTO notes VALUES (${A}, 'half')`, Effect.fail("stop")),
       ),
@@ -111,6 +117,14 @@ describe("tenant isolation, as the app role", () => {
 
     expect(await request(program)).toEqual(Exit.fail("stop"));
     expect(await request(as(A, allBodies))).toEqual(Exit.succeed(["a1", "a2"]));
+  });
+
+  it("refuses a write that does not go through the wrapper for writes", async () => {
+    const write = SqlClient.use((sql) => sql`INSERT INTO notes VALUES (${A}, 'unchecked')`);
+
+    // 25006 is read_only_sql_transaction.
+    expect(JSON.stringify(await request(as(A, write)))).toContain('"code":"25006"');
+    expect(JSON.stringify(await request(asUser(ANA, write)))).toContain('"code":"25006"');
   });
 
   it("cannot change the schema", async () => {
@@ -121,7 +135,7 @@ describe("tenant isolation, as the app role", () => {
 });
 
 describe("a tenant scope inside an open transaction", () => {
-  const REFUSED = "inTenant cannot run inside a transaction";
+  const REFUSED = "A tenant scope cannot run inside a transaction";
 
   it.each([
     [
@@ -154,9 +168,11 @@ describe("a tenant scope inside an open transaction", () => {
     expect(await request(as(A, Effect.andThen(caught, allBodies)))).toEqual(
       Exit.succeed(["a1", "a2"]),
     );
-    expect(JSON.stringify(await request(as(A, Effect.andThen(caught, forged))))).toContain(
-      "AuthorizationError",
-    );
+    expect(
+      JSON.stringify(
+        await request(withSettings({ tenantId: A, userId: ANA }, Effect.andThen(caught, forged))),
+      ),
+    ).toContain("AuthorizationError");
     expect(
       await request(SqlClient.use((sql) => sql.withTransaction(Effect.andThen(caught, allBodies)))),
     ).toEqual(Exit.succeed([]));

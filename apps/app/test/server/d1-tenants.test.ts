@@ -61,6 +61,21 @@ it("names the tenant in every statement on its tables, but for the lists of one 
   ).toEqual([]);
 });
 
+it("checks the role in every write on them, or that the write before it took effect", () => {
+  const writes = [...statements].filter((sql) =>
+    /\b(?:INTO|UPDATE|DELETE FROM)\s+(?:tenants|members|audit_events)\b/iu.test(sql),
+  );
+
+  const open = writes.filter(
+    (sql) => !/role IN \(SELECT value FROM json_each\(|changes\(\) = 1/u.test(sql),
+  );
+
+  expect(writes.length).toBeGreaterThan(8);
+  // The two ways to make a tenant, where nobody has a role yet.
+  expect(open).toHaveLength(2);
+  expect(open.filter((sql) => !/^\s*INSERT INTO tenants \(id,/u.test(sql))).toEqual([]);
+});
+
 describe("what the database itself refuses", () => {
   beforeAll(async () => {
     await database.db.batch([
