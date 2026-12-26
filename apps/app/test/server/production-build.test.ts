@@ -214,7 +214,7 @@ describe("a production build that sells something", () => {
             },
             env: {
               // Opened by nothing here: the answer comes before the action runs.
-              DB: bindings.json({ connectionString: "postgres://localhost/none" }),
+              DB: bindings.json({ connectionString: "none" }),
               API_LIMITER: limiter,
               VERSION: bindings.versionMetadata(),
             },
