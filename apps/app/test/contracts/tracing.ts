@@ -21,7 +21,7 @@ const record = () => {
     },
   });
 
-  return { spans, tracing: { tracer, logFields: () => ({}) } };
+  return { spans, tracing: { tracer, addTraceId: () => undefined } };
 };
 
 const hasFailed = ({ status }: Tracer.NativeSpan): boolean =>

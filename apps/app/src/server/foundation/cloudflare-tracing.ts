@@ -83,7 +83,7 @@ export const cloudflareTracing = (tracing: Tracing = platform): HostTracing => (
       return span === undefined ? run() : under(tracing, span, run);
     },
   }),
-  logFields: () => ({
-    cf_trace_id: attempt(() => tracing.getActiveSpan()?.spanContext().traceId) ?? null,
-  }),
+  addTraceId: (event) => {
+    event.set("cf_trace_id", attempt(() => tracing.getActiveSpan()?.spanContext().traceId) ?? null);
+  },
 });

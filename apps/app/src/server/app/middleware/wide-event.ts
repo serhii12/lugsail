@@ -30,9 +30,9 @@ export const wideEvent = (tracing: HostTracing | null = null): MiddlewareHandler
       method: c.req.method,
       version: c.env.VERSION.id,
       trace_id: traceIdOf(c.req.header("traceparent")),
-      ...tracing?.logFields(),
     });
 
+    tracing?.addTraceId(event);
     c.set("requestId", requestId);
     c.set("event", event);
 

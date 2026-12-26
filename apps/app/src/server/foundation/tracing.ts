@@ -2,14 +2,14 @@
 import { Cause, Exit, Layer, Tracer } from "effect";
 
 import { summarizeFailure } from "./failure.ts";
-import type { FieldValue } from "./telemetry.ts";
+import type { WideEvent } from "./telemetry.ts";
 
 // One adapter for each host.
 export interface HostTracing {
   // Receives every span of the app. It must never throw: a request does not depend on its trace.
   readonly tracer: Tracer.Tracer;
-  // Joins the log line of the current request to its trace.
-  readonly logFields: () => Readonly<Record<string, FieldValue>>;
+  // Writes the ID that the host gave to the trace of the current request on its log line.
+  readonly addTraceId: (event: WideEvent) => void;
 }
 
 class SpanFailure extends Error {
