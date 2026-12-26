@@ -3,13 +3,14 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { TenantId, type TenantScope, type UserId } from "../../../../foundation/ids.ts";
-import { asUser, inTenant } from "../../../../foundation/postgres.ts";
+import { asUser, inTenant, lockTenant } from "../../../../foundation/postgres.ts";
 import { Refused } from "../../../action/action.ts";
-import { Tenant, TenantStore } from "../../tenants.ts";
+import { actions, Tenant, TenantStore } from "../../tenants.ts";
+import { whyNotRenamed } from "../policy.ts";
 
 const decodeTenants = Schema.decodeUnknownEffect(Schema.Array(Tenant));
 
-const CREATED = "tenant.created";
+const CREATED = actions.createTenant.records;
 
 // What this user sees. Each query adds which tenants.
 const tenantsOf = (sql: SqlClient, userId: UserId) =>
@@ -41,7 +42,7 @@ const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) 
       yield* sql`INSERT INTO members (tenant_id, user_id, role) VALUES (${id}, ${userId}, 'owner')`;
 
       const events = yield* sql`INSERT INTO audit_events
-          (tenant_id, actor_id, name, details, request_key)
+          (tenant_id, user_id, name, details, request_key)
         VALUES (${id}, ${userId}, ${CREATED}, ${JSON.stringify({ name })}::text::jsonb, ${key})
         ON CONFLICT DO NOTHING RETURNING id`;
 
@@ -66,7 +67,7 @@ const createTenant = (sql: SqlClient) =>
       userId,
       sql`${tenantsOf(sql, userId)} AND t.id = (
             SELECT tenant_id FROM audit_events
-            WHERE actor_id = ${userId} AND request_key = ${key} AND name = ${CREATED}
+            WHERE user_id = ${userId} AND request_key = ${key} AND name = ${CREATED}
               AND details = ${JSON.stringify({ name })}::text::jsonb)`,
     ).pipe(Effect.flatMap(decodeTenants));
 
@@ -78,23 +79,23 @@ const renameTenant = (sql: SqlClient) =>
     return yield* inTenant(
       by,
       Effect.gen(function* () {
+        yield* lockTenant(by.tenantId);
+
         const [found] = yield* sql`${tenantsOf(sql, by.userId)} AND t.id = ${by.tenantId}`.pipe(
           Effect.flatMap(decodeTenants),
         );
 
-        if (found === undefined) {
-          return yield* Effect.fail(new Refused("not-found"));
+        const code = whyNotRenamed(found, version);
+
+        if (found === undefined || code !== null) {
+          return yield* Effect.fail(new Refused(code ?? "not-found"));
         }
 
-        const renamed = yield* sql`UPDATE tenants SET name = ${name}, version = version + 1
-          WHERE id = ${by.tenantId} AND version = ${version} RETURNING id`;
+        yield* sql`UPDATE tenants SET name = ${name}, version = version + 1
+          WHERE id = ${by.tenantId}`;
 
-        if (renamed.length === 0) {
-          return yield* Effect.fail(new Refused("version-conflict"));
-        }
-
-        yield* sql`INSERT INTO audit_events (tenant_id, actor_id, name, details)
-          VALUES (${by.tenantId}, ${by.userId}, 'tenant.renamed',
+        yield* sql`INSERT INTO audit_events (tenant_id, user_id, name, details)
+          VALUES (${by.tenantId}, ${by.userId}, ${actions.renameTenant.records},
                   ${JSON.stringify({ name })}::text::jsonb)`;
 
         return { ...found, name, version: version + 1 };
@@ -109,7 +110,7 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
     const create = createTenant(sql);
     const rename = renameTenant(sql);
 
-    const write = <A, Code extends string>(
+    const mayRefuse = <A, Code extends string>(
       name: string,
       step: Effect.Effect<A, Refused<Code> | SqlError | Schema.SchemaError, SqlClient>,
     ): Effect.Effect<A, Refused<Code>> =>
@@ -119,14 +120,14 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
         Effect.withSpan(`postgres.tenants.${name}`),
       );
 
-    const read = <A>(
+    const neverRefuses = <A>(
       name: string,
       step: Effect.Effect<A, SqlError | Schema.SchemaError, SqlClient>,
-    ): Effect.Effect<A> => Effect.orDie(write(name, step));
+    ): Effect.Effect<A> => Effect.orDie(mayRefuse(name, step));
 
     return {
       list: (userId, { after, limit }) =>
-        read(
+        neverRefuses(
           "list",
           asUser(
             userId,
@@ -136,10 +137,10 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
           ).pipe(Effect.flatMap(decodeTenants)),
         ),
 
-      create: (userId, name, key) => write("create", create(userId, name, key)),
+      create: (userId, name, key) => mayRefuse("create", create(userId, name, key)),
 
       openPersonal: (userId) =>
-        read(
+        neverRefuses(
           "openPersonal",
           Effect.suspend(() =>
             insertTenant(sql, TenantId.make(crypto.randomUUID()), {
@@ -151,7 +152,7 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
         ),
 
       read: (by) =>
-        write(
+        mayRefuse(
           "read",
           inTenant(by, sql`${tenantsOf(sql, by.userId)} AND t.id = ${by.tenantId}`).pipe(
             Effect.flatMap(decodeTenants),
@@ -161,7 +162,7 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
           ),
         ),
 
-      rename: (by, name, version) => write("rename", rename(by, name, version)),
+      rename: (by, name, version) => mayRefuse("rename", rename(by, name, version)),
     };
   }),
 );

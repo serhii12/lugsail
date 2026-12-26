@@ -3,10 +3,17 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { TenantScope, UserId } from "../../../../foundation/ids.ts";
-import { asUser, inTenant } from "../../../../foundation/postgres.ts";
+import { asUser, inTenant, lockTenant } from "../../../../foundation/postgres.ts";
 import { Refused } from "../../../action/action.ts";
 import { Member, MemberStore, Role } from "../../members.ts";
-import { LEAVE, type Removal, REMOVE_MEMBER, REMOVE_OWNER, whyNotAdded } from "../policy.ts";
+import {
+  LEAVE,
+  type Removal,
+  REMOVE_MEMBER,
+  REMOVE_OWNER,
+  ruleToAdd,
+  whyNotAdded,
+} from "../policy.ts";
 
 const decodeMembers = Schema.decodeUnknownEffect(Schema.Array(Member));
 
@@ -26,12 +33,10 @@ const decodeAttempt = Schema.decodeUnknownEffect(
     Schema.Struct({
       isSame: Schema.Boolean,
       isKeyUsed: Schema.Boolean,
-      isActorHere: Schema.Boolean,
+      actor: Schema.NullOr(Role),
     }),
   ]),
 );
-
-const ADDED = "member.added";
 
 const roleIn = (sql: SqlClient, { tenantId }: TenantScope, userId: UserId) =>
   sql`(SELECT role FROM members WHERE tenant_id = ${tenantId} AND user_id = ${userId})`;
@@ -39,14 +44,17 @@ const roleIn = (sql: SqlClient, { tenantId }: TenantScope, userId: UserId) =>
 const addMember = (sql: SqlClient) =>
   Effect.fnUntraced(function* (by: TenantScope, member: Member, key: string | null) {
     const details = JSON.stringify(member);
+    const rule = ruleToAdd(member.role);
 
     // False when it wrote nothing, and then the transaction is undone.
     const isAdded = yield* inTenant(
       by,
       Effect.gen(function* () {
+        yield* lockTenant(by.tenantId);
+
         const added = yield* sql`INSERT INTO members (tenant_id, user_id, role)
           SELECT ${by.tenantId}::uuid, ${member.userId}, ${member.role}
-          WHERE ${roleIn(sql, by, by.userId)} IS NOT NULL
+          WHERE ${roleIn(sql, by, by.userId)} IN ${sql.in(rule.allowed)}
           ON CONFLICT DO NOTHING RETURNING role`;
 
         if (added.length === 0) {
@@ -54,8 +62,8 @@ const addMember = (sql: SqlClient) =>
         }
 
         const events = yield* sql`INSERT INTO audit_events
-            (tenant_id, actor_id, name, details, request_key)
-          VALUES (${by.tenantId}, ${by.userId}, ${ADDED}, ${details}::text::jsonb, ${key})
+            (tenant_id, user_id, name, details, request_key)
+          VALUES (${by.tenantId}, ${by.userId}, ${rule.records}, ${details}::text::jsonb, ${key})
           ON CONFLICT DO NOTHING RETURNING id`;
 
         return events.length === 1 || (yield* Effect.fail("nothing-written" as const));
@@ -75,26 +83,25 @@ const addMember = (sql: SqlClient) =>
     const [attempt] = yield* asUser(
       by.userId,
       sql`SELECT
-            coalesce(bool_or(tenant_id = ${by.tenantId} AND name = ${ADDED}
+            coalesce(bool_or(tenant_id = ${by.tenantId} AND name = ${rule.records}
               AND details = ${details}::text::jsonb), false) AS "isSame",
             count(*) > 0 AS "isKeyUsed",
-            ${roleIn(sql, by, by.userId)} IS NOT NULL AS "isActorHere"
-          FROM audit_events WHERE actor_id = ${by.userId} AND request_key = ${key}`,
+            ${roleIn(sql, by, by.userId)} AS actor
+          FROM audit_events WHERE user_id = ${by.userId} AND request_key = ${key}`,
     ).pipe(Effect.flatMap(decodeAttempt));
 
-    const code = whyNotAdded(attempt);
+    const code = whyNotAdded(rule, attempt);
 
     return code === null ? undefined : yield* Effect.fail(new Refused(code));
   });
 
 const takeOut =
   (sql: SqlClient) =>
-  <Code extends string>(by: TenantScope, userId: UserId, { event, whyNot }: Removal<Code>) =>
+  <Code extends string>(by: TenantScope, userId: UserId, { rule, whyNot }: Removal<Code>) =>
     inTenant(
       by,
       Effect.gen(function* () {
-        // First and on its own, so the next statement sees what others did until now.
-        yield* sql`SELECT 1 FROM tenants WHERE id = ${by.tenantId} FOR NO KEY UPDATE`;
+        yield* lockTenant(by.tenantId);
 
         const [standing] = yield* sql`SELECT
             ${roleIn(sql, by, by.userId)} AS actor,
@@ -114,8 +121,8 @@ const takeOut =
 
         yield* sql`DELETE FROM members WHERE tenant_id = ${by.tenantId} AND user_id = ${userId}`;
 
-        return yield* sql`INSERT INTO audit_events (tenant_id, actor_id, name, details)
-          VALUES (${by.tenantId}, ${by.userId}, ${event},
+        return yield* sql`INSERT INTO audit_events (tenant_id, user_id, name, details)
+          VALUES (${by.tenantId}, ${by.userId}, ${rule.records},
                   ${JSON.stringify({ userId, role: standing.role })}::text::jsonb)`;
       }),
     ).pipe(Effect.asVoid);
@@ -127,7 +134,7 @@ export const postgresMemberStore: Layer.Layer<MemberStore, never, SqlClient> = L
     const add = addMember(sql);
     const remove = takeOut(sql);
 
-    const write = <A, Code extends string>(
+    const mayRefuse = <A, Code extends string>(
       name: string,
       step: Effect.Effect<A, Refused<Code> | SqlError | Schema.SchemaError, SqlClient>,
     ): Effect.Effect<A, Refused<Code>> =>
@@ -137,14 +144,14 @@ export const postgresMemberStore: Layer.Layer<MemberStore, never, SqlClient> = L
         Effect.withSpan(`postgres.members.${name}`),
       );
 
-    const read = <A>(
+    const neverRefuses = <A>(
       name: string,
       step: Effect.Effect<A, SqlError | Schema.SchemaError, SqlClient>,
-    ): Effect.Effect<A> => Effect.orDie(write(name, step));
+    ): Effect.Effect<A> => Effect.orDie(mayRefuse(name, step));
 
     return {
       roleOf: (userId, tenantId) =>
-        read(
+        neverRefuses(
           "roleOf",
           inTenant(
             { tenantId, userId },
@@ -157,7 +164,7 @@ export const postgresMemberStore: Layer.Layer<MemberStore, never, SqlClient> = L
         ),
 
       list: (by, { after, limit }) =>
-        read(
+        neverRefuses(
           "list",
           inTenant(
             by,
@@ -167,10 +174,10 @@ export const postgresMemberStore: Layer.Layer<MemberStore, never, SqlClient> = L
           ).pipe(Effect.flatMap(decodeMembers)),
         ),
 
-      add: (by, member, key) => write("add", add(by, member, key)),
-      remove: (by, userId) => write("remove", remove(by, userId, REMOVE_MEMBER)),
-      removeOwner: (by, userId) => write("removeOwner", remove(by, userId, REMOVE_OWNER)),
-      leave: (by) => write("leave", remove(by, by.userId, LEAVE)),
+      add: (by, member, key) => mayRefuse("add", add(by, member, key)),
+      remove: (by, userId) => mayRefuse("remove", remove(by, userId, REMOVE_MEMBER)),
+      removeOwner: (by, userId) => mayRefuse("removeOwner", remove(by, userId, REMOVE_OWNER)),
+      leave: (by) => mayRefuse("leave", remove(by, by.userId, LEAVE)),
     };
   }),
 );

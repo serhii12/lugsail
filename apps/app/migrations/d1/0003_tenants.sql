@@ -15,6 +15,8 @@ CREATE TABLE members (
 
 CREATE INDEX members_user ON members (user_id, tenant_id);
 
+-- Only when an owner goes. A tenant and its first owner are two rows, and a trigger runs before the
+-- second one exists, so the app adds both in one batch.
 CREATE TRIGGER members_owner BEFORE DELETE ON members
 WHEN OLD.role = 'owner' AND NOT EXISTS (
   SELECT 1 FROM members
@@ -46,14 +48,24 @@ END;
 CREATE TABLE audit_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id TEXT NOT NULL REFERENCES tenants (id),
-  actor_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
   name TEXT NOT NULL,
   details TEXT NOT NULL CHECK (json_valid(details)),
   request_key TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 ) STRICT;
 
+CREATE TRIGGER audit_events_final BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'An event never changes.');
+END;
+
+CREATE TRIGGER audit_events_stay BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'An event is never removed.');
+END;
+
 CREATE INDEX audit_events_cursor ON audit_events (tenant_id, id);
 
-CREATE UNIQUE INDEX audit_events_request ON audit_events (actor_id, request_key)
+CREATE UNIQUE INDEX audit_events_request ON audit_events (user_id, request_key)
   WHERE request_key IS NOT NULL;

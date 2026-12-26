@@ -3,7 +3,8 @@ import { Effect, Layer } from "effect";
 import { TenantId, type TenantScope, type UserId } from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
 import type { Role } from "../../../members/members.ts";
-import { type Tenant, TenantStore } from "../../tenants.ts";
+import { actions, type Tenant, TenantStore } from "../../tenants.ts";
+import { whyNotRenamed } from "../policy.ts";
 
 interface Row {
   readonly name: string | null;
@@ -17,7 +18,7 @@ export interface Rows {
   readonly members: Map<TenantId, Map<UserId, Role>>;
   readonly events: Array<{
     readonly tenantId: TenantId;
-    readonly actorId: UserId;
+    readonly userId: UserId;
     readonly name: string;
     readonly details: string;
     readonly key: string | null;
@@ -46,8 +47,8 @@ const make = (
   members.set(id, new Map([[userId, "owner"]]));
   events.push({
     tenantId: id,
-    actorId: userId,
-    name: "tenant.created",
+    userId,
+    name: actions.createTenant.records,
     details: JSON.stringify({ name }),
     key,
   });
@@ -62,8 +63,8 @@ const rename = ({ tenants, events }: Rows, { tenantId, userId }: TenantScope, na
     tenants.set(tenantId, { ...row, name, version: row.version + 1 });
     events.push({
       tenantId,
-      actorId: userId,
-      name: "tenant.renamed",
+      userId,
+      name: actions.renameTenant.records,
       details: JSON.stringify({ name }),
       key: null,
     });
@@ -86,7 +87,7 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
     create: (userId, name, key) =>
       Effect.suspend(() => {
         const earlier = events.find(
-          (event) => key !== null && event.actorId === userId && event.key === key,
+          (event) => key !== null && event.userId === userId && event.key === key,
         );
 
         if (earlier === undefined) {
@@ -94,7 +95,8 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
         }
 
         const isSame =
-          earlier.name === "tenant.created" && earlier.details === JSON.stringify({ name });
+          earlier.name === actions.createTenant.records &&
+          earlier.details === JSON.stringify({ name });
 
         const tenant = isSame ? seenBy(rows, userId, earlier.tenantId) : null;
 
@@ -118,14 +120,11 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
       }),
 
     rename: Effect.fnUntraced(function* (by, name, version) {
-      const tenant = seenBy(rows, by.userId, by.tenantId);
+      const tenant = seenBy(rows, by.userId, by.tenantId) ?? undefined;
+      const code = whyNotRenamed(tenant, version);
 
-      if (tenant === null) {
-        return yield* Effect.fail(new Refused("not-found"));
-      }
-
-      if (tenant.version !== version) {
-        return yield* Effect.fail(new Refused("version-conflict"));
+      if (tenant === undefined || code !== null) {
+        return yield* Effect.fail(new Refused(code ?? "not-found"));
       }
 
       rename(rows, by, name);

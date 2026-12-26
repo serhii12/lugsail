@@ -2,7 +2,8 @@ import { Effect, Layer, Schema } from "effect";
 
 import { TenantId, type TenantScope } from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
-import { Tenant, TenantStore, type TenantStoreContract } from "../../tenants.ts";
+import { actions, Tenant, TenantStore, type TenantStoreContract } from "../../tenants.ts";
+import { RENAMERS, whyNotRenamed } from "../policy.ts";
 
 const Row = Schema.Struct({ ...Tenant.fields, personal: Schema.Literals([0, 1]) });
 
@@ -14,7 +15,7 @@ const toTenants = (result: Pick<D1Result, "results"> | undefined) =>
     Effect.orDie,
   );
 
-const CREATED = "tenant.created";
+const CREATED = actions.createTenant.records;
 
 // What the user in ?1 sees. Each query adds which tenants.
 const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of IS ?1 AS personal, m.role
@@ -33,7 +34,7 @@ const createTenant =
           db
             .prepare(
               `INSERT INTO tenants (id, name) SELECT ?1, ?2 WHERE NOT EXISTS (
-                 SELECT 1 FROM audit_events WHERE actor_id = ?3 AND request_key = ?4)`,
+                 SELECT 1 FROM audit_events WHERE user_id = ?3 AND request_key = ?4)`,
             )
             .bind(id, name, userId, key),
           db
@@ -44,7 +45,7 @@ const createTenant =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, actor_id, name, details, request_key)
+              `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key)
                SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
             )
             .bind(id, userId, CREATED, details, key),
@@ -53,7 +54,7 @@ const createTenant =
             .prepare(
               `${TENANTS_OF} AND (t.id = ?5 OR t.id = (
                  SELECT tenant_id FROM audit_events
-                 WHERE actor_id = ?1 AND request_key = ?2 AND name = ?3 AND details = ?4))`,
+                 WHERE user_id = ?1 AND request_key = ?2 AND name = ?3 AND details = ?4))`,
             )
             .bind(userId, key, CREATED, details, id),
         ]),
@@ -87,7 +88,7 @@ const openPersonal =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, actor_id, name, details)
+              `INSERT INTO audit_events (tenant_id, user_id, name, details)
                SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
             )
             .bind(id, userId, CREATED, JSON.stringify({ name: null })),
@@ -103,28 +104,28 @@ const renameTenant = (db: D1Database) =>
           .prepare(
             `UPDATE tenants SET name = ?3, version = version + 1
              WHERE id = ?1 AND version = ?4
-               AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2)`,
+               AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2
+                 AND role IN (SELECT value FROM json_each(?5)))`,
           )
-          .bind(by.tenantId, by.userId, name, version),
+          .bind(by.tenantId, by.userId, name, version, JSON.stringify(RENAMERS)),
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, actor_id, name, details)
-             SELECT ?1, ?2, 'tenant.renamed', ?3 WHERE changes() = 1`,
+            `INSERT INTO audit_events (tenant_id, user_id, name, details)
+             SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
           )
-          .bind(by.tenantId, by.userId, JSON.stringify({ name })),
+          .bind(by.tenantId, by.userId, actions.renameTenant.records, JSON.stringify({ name })),
         db.prepare(`${TENANTS_OF} AND t.id = ?2`).bind(by.userId, by.tenantId),
       ]),
     );
 
+    // As it is after the update.
     const [tenant] = yield* toTenants(found);
 
-    if (tenant === undefined) {
-      return yield* Effect.fail(new Refused("not-found"));
+    if (tenant !== undefined && updated?.meta.changes === 1) {
+      return tenant;
     }
 
-    return updated?.meta.changes === 1
-      ? tenant
-      : yield* Effect.fail(new Refused("version-conflict"));
+    return yield* Effect.fail(new Refused(whyNotRenamed(tenant, version) ?? "version-conflict"));
   });
 
 export const d1TenantStore = (db: D1Database): Layer.Layer<TenantStore> =>

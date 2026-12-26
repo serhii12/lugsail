@@ -1,7 +1,7 @@
 // Runs short Postgres transactions with a time limit, and keeps tenants apart inside them.
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
-import { SqlClient } from "effect/sql/SqlClient";
+import { BeginTransaction, SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Statement } from "effect/sql/Statement";
 
@@ -37,6 +37,10 @@ export const oneStep = (
     ])
     .pipe(Effect.map(([, ...results]) => results));
 
+// Named, because a host can set another default. A statement that waited for a lock must see what the
+// other one wrote. At a higher level it would work with old rows, or fail with 40001.
+const BEGIN = "BEGIN ISOLATION LEVEL READ COMMITTED";
+
 // Never inside another transaction. There it would be a savepoint, and Postgres keeps these
 // settings when a savepoint ends, so the rest of the outer transaction would run in this scope.
 const inScope = <A, E, R>(
@@ -52,14 +56,16 @@ const inScope = <A, E, R>(
               "inTenant cannot run inside a transaction. Finish that transaction first, or do the work in the scope that is already open.",
             ),
           )
-        : sql.withTransaction(
-            Effect.andThen(
-              sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
-                         set_config('app.user_id', ${userId}, true),
-                         set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
-              program,
-            ),
-          ),
+        : sql
+            .withTransaction(
+              Effect.andThen(
+                sql`SELECT set_config('app.tenant_id', ${tenantId}, true),
+                           set_config('app.user_id', ${userId}, true),
+                           set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
+                program,
+              ),
+            )
+            .pipe(Effect.provideService(BeginTransaction, BEGIN)),
     ),
   );
 
@@ -71,7 +77,14 @@ export const inTenant = <A, E, R>(
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope(tenantId, userId, program);
 
-// The same with no tenant. It can only read, and only what a policy opens to this user.
+// Makes the changes of one tenant wait for each other. Run it first and on its own in `inTenant`: the
+// next statement then sees what the others did, such as who still has which role.
+export const lockTenant = (tenantId: TenantId): Effect.Effect<void, SqlError, SqlClient> =>
+  SqlClient.use((sql) =>
+    Effect.asVoid(sql`SELECT 1 FROM tenants WHERE id = ${tenantId} FOR NO KEY UPDATE`),
+  );
+
+// The same as `inTenant` with no tenant. It can only read, and only what a policy opens to this user.
 export const asUser = <A, E, R>(
   userId: UserId,
   program: Effect.Effect<A, E, R>,

@@ -70,6 +70,9 @@ describe("what the database itself refuses", () => {
       database.db.prepare(
         "INSERT INTO members VALUES ('t2', 'ana', 'owner'), ('t2', 'bob', 'owner')",
       ),
+      database.db.prepare(
+        "INSERT INTO audit_events (tenant_id, user_id, name, details) VALUES ('t1', 'ana', 'a', '{}')",
+      ),
     ]);
   });
 
@@ -83,6 +86,8 @@ describe("what the database itself refuses", () => {
     ["a change of role", "UPDATE members SET role = 'member'", "never changes"],
     ["another role", "INSERT INTO members VALUES ('t1', 'eve', 'root')", "CHECK"],
     ["a tenant to go", "DELETE FROM tenants WHERE id = 't1'", "never removed"],
+    ["a changed event", "UPDATE audit_events SET name = 'x'", "never changes"],
+    ["a deleted event", "DELETE FROM audit_events", "never removed"],
   ])("does not allow %s", async (_case, statement, reason) => {
     await expect(database.db.prepare(statement).run()).rejects.toThrow(reason);
   });

@@ -3,7 +3,14 @@ import { Effect, Layer, Schema } from "effect";
 import type { TenantScope, UserId } from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
 import { Member, MemberStore, type MemberStoreContract, Role } from "../../members.ts";
-import { LEAVE, type Removal, REMOVE_MEMBER, REMOVE_OWNER, whyNotAdded } from "../policy.ts";
+import {
+  LEAVE,
+  type Removal,
+  REMOVE_MEMBER,
+  REMOVE_OWNER,
+  ruleToAdd,
+  whyNotAdded,
+} from "../policy.ts";
 
 const decodeMembers = Schema.decodeUnknownEffect(Schema.Array(Member));
 
@@ -19,51 +26,61 @@ const decodeStanding = Schema.decodeUnknownEffect(
 );
 
 const decodeAttempt = Schema.decodeUnknownEffect(
-  Schema.Struct({ isSame: Flag, isKeyUsed: Flag, isActorHere: Flag }),
+  Schema.Struct({ isSame: Flag, isKeyUsed: Flag, actor: Schema.NullOr(Role) }),
 );
-
-const ADDED = "member.added";
 
 const addMember =
   (db: D1Database): MemberStoreContract["add"] =>
   (by, member, key) => {
     const details = JSON.stringify(member);
+    const rule = ruleToAdd(member.role);
 
     return Effect.promise(() =>
       db.batch([
         db
           .prepare(
             `INSERT INTO members (tenant_id, user_id, role) SELECT ?1, ?2, ?3
-             WHERE EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?4)
-               AND NOT EXISTS (SELECT 1 FROM audit_events WHERE actor_id = ?4 AND request_key = ?5)
+             WHERE EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?4
+                 AND role IN (SELECT value FROM json_each(?6)))
+               AND NOT EXISTS (SELECT 1 FROM audit_events WHERE user_id = ?4 AND request_key = ?5)
              ON CONFLICT DO NOTHING`,
           )
-          .bind(by.tenantId, member.userId, member.role, by.userId, key),
+          .bind(
+            by.tenantId,
+            member.userId,
+            member.role,
+            by.userId,
+            key,
+            JSON.stringify(rule.allowed),
+          ),
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, actor_id, name, details, request_key)
+            `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key)
              SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
           )
-          .bind(by.tenantId, by.userId, ADDED, details, key),
+          .bind(by.tenantId, by.userId, rule.records, details, key),
         db
           .prepare(
             `SELECT
-               EXISTS (SELECT 1 FROM audit_events WHERE tenant_id = ?1 AND actor_id = ?2
+               EXISTS (SELECT 1 FROM audit_events WHERE tenant_id = ?1 AND user_id = ?2
                  AND name = ?3 AND details = ?4 AND request_key = ?5) AS isSame,
                EXISTS (SELECT 1 FROM audit_events
-                 WHERE actor_id = ?2 AND request_key = ?5) AS isKeyUsed,
-               EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2) AS isActorHere`,
+                 WHERE user_id = ?2 AND request_key = ?5) AS isKeyUsed,
+               (SELECT role FROM members WHERE tenant_id = ?1 AND user_id = ?2) AS actor`,
           )
-          .bind(by.tenantId, by.userId, ADDED, details, key),
+          .bind(by.tenantId, by.userId, rule.records, details, key),
       ]),
     ).pipe(
-      Effect.flatMap((results) => Effect.orDie(decodeAttempt(results[2]?.results[0]))),
-      Effect.map((found) =>
-        whyNotAdded({
-          isSame: found.isSame === 1,
-          isKeyUsed: found.isKeyUsed === 1,
-          isActorHere: found.isActorHere === 1,
-        }),
+      Effect.flatMap(([added, , attempt]) =>
+        added?.meta.changes === 1
+          ? Effect.succeed(null)
+          : Effect.map(Effect.orDie(decodeAttempt(attempt?.results[0])), (found) =>
+              whyNotAdded(rule, {
+                isSame: found.isSame === 1,
+                isKeyUsed: found.isKeyUsed === 1,
+                actor: found.actor,
+              }),
+            ),
       ),
       Effect.flatMap((code) => (code === null ? Effect.void : Effect.fail(new Refused(code)))),
       Effect.withSpan("d1.members.add"),
@@ -75,7 +92,7 @@ const takeOut =
   <Code extends string>(
     by: TenantScope,
     userId: UserId,
-    { event, roles, whyNot }: Removal<Code>,
+    { rule, takes, whyNot }: Removal<Code>,
   ): Effect.Effect<void, Refused<Code>> =>
     Effect.promise(() =>
       db.batch([
@@ -94,16 +111,24 @@ const takeOut =
         // deletes that row only if the event was written.
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, actor_id, name, details)
+            `INSERT INTO audit_events (tenant_id, user_id, name, details)
              SELECT tenant_id, ?2, ?4, json_object('userId', user_id, 'role', role) FROM members
              WHERE tenant_id = ?1 AND user_id = ?3
                AND role IN (SELECT value FROM json_each(?5))
-               AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2)
+               AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2
+                 AND role IN (SELECT value FROM json_each(?6)))
                AND NOT EXISTS (SELECT 1 FROM tenants WHERE id = ?1 AND personal_of = ?3)
                AND (role <> 'owner' OR EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1
                  AND role = 'owner' AND user_id <> ?3))`,
           )
-          .bind(by.tenantId, by.userId, userId, event, JSON.stringify(roles)),
+          .bind(
+            by.tenantId,
+            by.userId,
+            userId,
+            rule.records,
+            JSON.stringify(takes),
+            JSON.stringify(rule.allowed),
+          ),
         db
           .prepare("DELETE FROM members WHERE tenant_id = ?1 AND user_id = ?2 AND changes() = 1")
           .bind(by.tenantId, userId),

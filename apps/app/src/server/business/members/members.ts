@@ -7,7 +7,8 @@ import { action, noInput, type Refused } from "../action/action.ts";
 
 // Someone is in a tenant with one role, or not in it. Only two moves exist: add and remove. A role
 // never changes in between, so to give another one, remove the person and add them again.
-// The database refuses any other role, a change of role, and a tenant with no owner.
+// The database refuses any other role, a change of role, and the removal of the last owner. Postgres
+// also refuses a new tenant with no owner. On D1 the app holds that, because it adds both at once.
 export const Role = Schema.Literals(["owner", "admin", "member"]);
 
 export type Role = typeof Role.Type;
@@ -37,7 +38,7 @@ export const actions = {
     once: true,
     input: Schema.Struct({ userId: UserId, role: Schema.Literals(["admin", "member"]) }),
     output: Member,
-    refuses: ["not-found", "already-member", "idempotency-key-reused"],
+    refuses: ["not-found", "forbidden", "already-member", "idempotency-key-reused"],
     records: "member.added",
   }),
   addOwner: action({
@@ -48,7 +49,7 @@ export const actions = {
     once: true,
     input: Schema.Struct({ userId: UserId }),
     output: Member,
-    refuses: ["not-found", "already-member", "idempotency-key-reused"],
+    refuses: ["not-found", "forbidden", "already-member", "idempotency-key-reused"],
     records: "member.added",
   }),
   removeMember: action({
@@ -57,7 +58,7 @@ export const actions = {
     allowed: ["owner", "admin"],
     input: Schema.Struct({ userId: UserId }),
     output: Schema.Null,
-    refuses: ["not-found", "is-owner"],
+    refuses: ["not-found", "forbidden", "is-owner"],
     records: "member.removed",
   }),
   removeOwner: action({
@@ -67,22 +68,23 @@ export const actions = {
     confirm: true,
     input: Schema.Struct({ userId: UserId }),
     output: Schema.Null,
-    refuses: ["not-found", "last-owner", "personal-workspace"],
+    refuses: ["not-found", "forbidden", "last-owner", "personal-workspace"],
     records: "member.removed",
   }),
   leaveTenant: action({
     name: "leave_tenant",
-    does: "Leave the tenant, unless the caller is its last owner or it is their personal workspace.",
-    allowed: ["owner", "admin", "member"],
+    does: "Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID.",
+    allowed: ["admin", "member"],
     input: noInput,
     output: Schema.Null,
-    refuses: ["not-found", "last-owner", "personal-workspace"],
+    refuses: ["not-found", "is-owner"],
     records: "member.left",
   }),
 };
 
-// Where members are kept. Each change is one atomic step with its audit event. It is refused with
-// not-found when the one who acts was removed a moment ago.
+// Where members are kept. Each change is one atomic step with its audit event. The step checks again
+// that the one who acts has a role that the action allows. It refuses with not-found when they are no
+// longer in the tenant, and with forbidden when their role is no longer enough.
 export interface MemberStoreContract {
   readonly roleOf: (userId: UserId, tenantId: TenantId) => Effect.Effect<Role | null>;
   // In the order of the user IDs.
@@ -92,18 +94,22 @@ export interface MemberStoreContract {
     by: TenantScope,
     member: Member,
     key: string | null,
-  ) => Effect.Effect<void, Refused<"not-found" | "already-member" | "idempotency-key-reused">>;
+  ) => Effect.Effect<
+    void,
+    Refused<"not-found" | "forbidden" | "already-member" | "idempotency-key-reused">
+  >;
   readonly remove: (
     by: TenantScope,
     userId: UserId,
-  ) => Effect.Effect<void, Refused<"not-found" | "is-owner">>;
+  ) => Effect.Effect<void, Refused<"not-found" | "forbidden" | "is-owner">>;
   readonly removeOwner: (
     by: TenantScope,
     userId: UserId,
-  ) => Effect.Effect<void, Refused<"not-found" | "last-owner" | "personal-workspace">>;
-  readonly leave: (
-    by: TenantScope,
-  ) => Effect.Effect<void, Refused<"not-found" | "last-owner" | "personal-workspace">>;
+  ) => Effect.Effect<
+    void,
+    Refused<"not-found" | "forbidden" | "last-owner" | "personal-workspace">
+  >;
+  readonly leave: (by: TenantScope) => Effect.Effect<void, Refused<"not-found" | "is-owner">>;
 }
 
 export class MemberStore extends Context.Service<MemberStore, MemberStoreContract>()(

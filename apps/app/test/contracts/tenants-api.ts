@@ -1,20 +1,10 @@
 import { Effect, Layer } from "effect";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createApp } from "../../src/server/app/app.ts";
-import type { ServicesFactory } from "../../src/server/app/services.ts";
-import type { SignIn } from "../../src/server/business/action/action.ts";
 import { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
-import type { Member } from "../../src/server/business/members/members.ts";
-import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
-import { codeOf, requestsTo, type Sent } from "../support/requests.ts";
-import { testApp } from "../support/server.ts";
-
-export interface Database {
-  readonly services: ServicesFactory;
-  // The names of the audit events of a tenant, oldest first.
-  readonly events: (tenantId: string) => Promise<ReadonlyArray<string>>;
-}
+import { codeOf } from "../support/requests.ts";
+import { type Database, openApp } from "../support/tenants-app.ts";
+import { tenantsAccessContract } from "./tenants-access.ts";
 
 // As if every claim had lapsed or expired, so each request runs, also a repeated one.
 const forgetsKeys = Layer.succeed(IdempotencyStore)({
@@ -26,55 +16,11 @@ const forgetsKeys = Layer.succeed(IdempotencyStore)({
 const statusesOf = (responses: ReadonlyArray<Response>) =>
   responses.map(({ status }) => status).toSorted((a, b) => a - b);
 
-const openApp = (
-  database: Database,
-  more: Layer.Layer<never> | Layer.Layer<IdempotencyStore> = Layer.empty,
-) => {
-  const { dependencies, idp } = testApp();
-  const services: ServicesFactory = (env) => Layer.merge(database.services(env), more);
-  const { send, signedIn } = requestsTo(createApp({ ...dependencies, services }), idp);
-
-  const signIns = new Map<string, ReturnType<typeof signedIn>>();
-
-  // One sign-in for each person, so that requests at once really start together.
-  const credentials = (user: string, how: SignIn) => {
-    const found = signIns.get(user + how) ?? signedIn(user, how);
-
-    signIns.set(user + how, found);
-
-    return found;
-  };
-
-  const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
-    send(`/api/v1/tenants${path}`, {
-      ...sent,
-      headers: {
-        "idempotency-key": crypto.randomUUID(),
-        ...sent.headers,
-        ...(await credentials(user, how)),
-      },
-    });
-
-  const create = async (user: string, name = "Acme"): Promise<Tenant> =>
-    (await as(user, "", { method: "POST", json: { name } }, "token")).json<Tenant>();
-
-  const add = (by: string, id: string, userId: string, role: Member["role"]) =>
-    role === "owner"
-      ? as(by, `/${id}/owners`, { method: "POST", json: { userId } })
-      : as(by, `/${id}/members`, { method: "POST", json: { userId, role } }, "token");
-
-  const membersOf = async (by: string, id: string) =>
-    (await (await as(by, `/${id}/members`)).json<{ members: ReadonlyArray<Member> }>()).members;
-
-  const tenantsOf = async (user: string) =>
-    (await (await as(user, "", {}, "token")).json<{ tenants: ReadonlyArray<Tenant> }>()).tenants;
-
-  return { as, create, add, credentials, membersOf, tenantsOf, signedIn };
-};
-
 // Real requests through the whole app. Every database gets the same ones. `database` is read late,
 // because a real one is opened in beforeAll.
-export const tenantsApiContract = (database: () => Database) =>
+export const tenantsApiContract = (database: () => Database) => {
+  tenantsAccessContract(database);
+
   describe("tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
 
@@ -147,7 +93,9 @@ export const tenantsApiContract = (database: () => Database) =>
       expect((await as(ana, `/${id}/members/${bob}`, { method: "DELETE" })).status).toBe(404);
       await add(ana, id, cleo, "member");
       await as(cleo, `/${id}/leave`, { method: "POST" });
-      expect(await codeOf(await as(ana, `/${id}/leave`, { method: "POST" }))).toBe("last-owner");
+      expect(await codeOf(await as(ana, `/${id}/owners/${ana}`, { method: "DELETE" }))).toBe(
+        "last-owner",
+      );
 
       expect(await (await as(ana, `/${id}`)).json()).toMatchObject({ name: "New", version: 2 });
       expect(await database().events(id)).toEqual([
@@ -175,15 +123,16 @@ export const tenantsApiContract = (database: () => Database) =>
       expect(await database().events(id)).toEqual(["tenant.created", "tenant.renamed"]);
     });
 
-    it("keeps an owner when the last two leave at once", async () => {
-      const { as, create, add, membersOf } = openApp(database());
+    it("keeps an owner when the last two go at once", async () => {
+      const { as, create, add, credentials, membersOf } = openApp(database());
       const { id } = await create(ana);
 
       await add(ana, id, bob, "owner");
       await add(ana, id, cleo, "member");
+      await credentials(bob, "session");
 
       const responses = await Promise.all(
-        [ana, bob].map((user) => as(user, `/${id}/leave`, { method: "POST" }, "token")),
+        [ana, bob].map((user) => as(user, `/${id}/owners/${user}`, { method: "DELETE" })),
       );
 
       expect(statusesOf(responses)).toEqual([204, 409]);
@@ -278,7 +227,7 @@ export const tenantsApiContract = (database: () => Database) =>
       await add(ana, id, bob, "owner");
 
       const responses = [
-        await as(ana, `/${id}/leave`, { method: "POST" }),
+        await as(ana, `/${id}/owners/${ana}`, { method: "DELETE" }),
         await as(bob, `/${id}/owners/${ana}`, { method: "DELETE" }),
       ];
 
@@ -342,3 +291,4 @@ export const tenantsApiContract = (database: () => Database) =>
       expect(await walk("")).toEqual([mine.slice(0, 2), mine.slice(2)]);
     });
   });
+};

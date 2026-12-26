@@ -109,9 +109,14 @@ export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>>
               SELECT 1 FROM pg_attribute a
               WHERE a.attrelid = c.oid AND NOT a.attisdropped AND a.attname = 'tenant_id'))
             AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND EXISTS (
+              -- For every command, and nothing but the comparison with the tenant.
               SELECT 1 FROM pg_policy p
-              WHERE p.polrelid = c.oid
-                AND pg_get_expr(p.polqual, p.polrelid) LIKE '%app.tenant_id%'))
+              WHERE p.polrelid = c.oid AND p.polcmd = '*' AND p.polpermissive
+                AND pg_get_expr(p.polqual, p.polrelid) = format(
+                  '(%s = (NULLIF(current_setting(''app.tenant_id''::text, true), ''''::text))::uuid)',
+                  CASE c.relname WHEN 'tenants' THEN 'id' ELSE 'tenant_id' END)
+                AND (p.polwithcheck IS NULL OR pg_get_expr(p.polwithcheck, p.polrelid)
+                  = pg_get_expr(p.polqual, p.polrelid))))
           ORDER BY c.relname`,
       (rows) => decodeNames(rows).map(({ name }) => name),
     ),

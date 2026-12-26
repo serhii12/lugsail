@@ -70,7 +70,7 @@ export const actions = {
     // The version that the caller read.
     input: Schema.Struct({ name: TenantName, version: Version }),
     output: Tenant,
-    refuses: ["not-found", "version-conflict"],
+    refuses: ["not-found", "forbidden", "version-conflict"],
     records: "tenant.renamed",
   }),
 };
@@ -88,11 +88,13 @@ export interface TenantStoreContract {
   // Makes the personal workspace, or does nothing if the user has one. For every sign-in.
   readonly openPersonal: (userId: UserId) => Effect.Effect<void>;
   readonly read: (by: TenantScope) => Effect.Effect<Tenant, Refused<"not-found">>;
+  // Checks the role again in the same step. It refuses with not-found when the one who acts is no longer
+  // in the tenant, and with forbidden when their role is no longer enough.
   readonly rename: (
     by: TenantScope,
     name: string,
     version: number,
-  ) => Effect.Effect<Tenant, Refused<"not-found" | "version-conflict">>;
+  ) => Effect.Effect<Tenant, Refused<"not-found" | "forbidden" | "version-conflict">>;
 }
 
 export class TenantStore extends Context.Service<TenantStore, TenantStoreContract>()(

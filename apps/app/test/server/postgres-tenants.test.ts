@@ -59,7 +59,7 @@ describe("what the database itself refuses, as the app role", () => {
     await asSuperuser(database.superuser, [
       `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${A}', 'A'), ('${B}', 'B') RETURNING id),
             joined AS (INSERT INTO members SELECT id, '${ana}', 'owner' FROM made)
-       INSERT INTO audit_events (tenant_id, actor_id, name, details)
+       INSERT INTO audit_events (tenant_id, user_id, name, details)
        SELECT id, '${ana}', 'tenant.created', '{}' FROM made`,
       `WITH made AS (INSERT INTO tenants (id, personal_of) VALUES ('${OWN}', '${ana}') RETURNING id)
        INSERT INTO members SELECT id, unnest(ARRAY['${ana}', 'bob']), 'owner' FROM made`,
@@ -161,7 +161,17 @@ it("has a forced policy on every table of a tenant", async () => {
     "CREATE POLICY tenant ON unforced USING (true)",
     "CREATE TABLE no_policy (tenant_id uuid)",
     "ALTER TABLE no_policy ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",
+    "CREATE TABLE only_mine (tenant_id uuid, user_id text)",
+    "ALTER TABLE only_mine ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",
+    `CREATE POLICY mine ON only_mine FOR SELECT USING (
+       nullif(current_setting('app.tenant_id', true), '') IS NULL
+       AND user_id = current_setting('app.user_id', true))`,
   ]);
 
-  expect(await tablesWithoutPolicy(database.owner)).toEqual(["bare", "no_policy", "unforced"]);
+  expect(await tablesWithoutPolicy(database.owner)).toEqual([
+    "bare",
+    "no_policy",
+    "only_mine",
+    "unforced",
+  ]);
 });
