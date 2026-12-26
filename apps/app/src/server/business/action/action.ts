@@ -94,7 +94,7 @@ export type GateCode =
   // Only a person in a signed-in browser may do this, and the caller is software.
   | "needs-confirmation"
   | "bot-check-failed"
-  // The key is missing or too weak. A public call needs 128 random bits, because no user guards it.
+  // The key is missing or too weak. A public call needs a random one, such as a version 4 UUID.
   | "idempotency-key-required"
   // The first call with this key still runs.
   | "idempotency-key-in-use"

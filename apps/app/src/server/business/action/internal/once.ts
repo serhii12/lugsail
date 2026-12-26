@@ -9,12 +9,21 @@ import { Refused } from "./refused.ts";
 
 const KEY = /^[!-~]{8,255}$/u;
 
-// 128 bits are 22 characters of base64url. A UUID is longer but has only 122 random bits.
+// 22 characters of base64url hold 132 bits. A random UUID holds 122, which is enough too.
 const STRONG_KEY = /^[\w-]{22,255}$/u;
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
+const RANDOM_UUID = /^.{14}4.{4}[89ab]/iu;
+
+// Of 3 million random UUIDs, none had fewer than 9 different characters.
+const MIN_DIFFERENT = 8;
+
+const looksRandom = (key: string): boolean =>
+  STRONG_KEY.test(key) &&
+  (!UUID.test(key) || RANDOM_UUID.test(key)) &&
+  new Set(key.toLowerCase()).size >= MIN_DIFFERENT;
 
 const isUsable = (key: string, owner: KeyOwner): boolean =>
-  owner === NO_OWNER ? STRONG_KEY.test(key) && !UUID.test(key) : KEY.test(key);
+  owner === NO_OWNER ? looksRandom(key) : KEY.test(key);
 
 interface Claimed {
   readonly owner: KeyOwner;

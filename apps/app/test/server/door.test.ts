@@ -145,7 +145,8 @@ describe("a public result", () => {
 
   it.each([
     [null, "hello", 400, "idempotency-key-required"],
-    [crypto.randomUUID(), "hello", 400, "idempotency-key-required"],
+    ["order-0000000000000000000001", "hello", 400, "idempotency-key-required"],
+    [crypto.randomUUID(), "hello", 201, null],
     [KEY, "other", 422, "idempotency-key-reused"],
   ] as const)("answers the key %s with the text %s with %i", async (key, text, status, code) => {
     const { send } = setup();
@@ -155,7 +156,7 @@ describe("a public result", () => {
     const response = await send("/api/public/results", make(key, text));
 
     expect(response.status).toBe(status);
-    expect(await codeOf(response)).toBe(code);
+    expect(code === null ? null : await codeOf(response)).toBe(code);
   });
 
   it("never sends a column that the action does not name", async () => {

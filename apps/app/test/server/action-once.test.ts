@@ -140,6 +140,16 @@ afterEach(() => {
 const make = (call: Call, text = "a") => execute(ready.make, call, { text });
 
 describe("a public action with a key", () => {
+  it("takes any random UUID, in small or capital letters", async () => {
+    const { runs, send } = setup();
+    const keys = Array.from({ length: 500 }, () => crypto.randomUUID());
+    const all = [...keys, ...keys.slice(0, 9).map((key) => key.toUpperCase())];
+    const answers = await Promise.all(all.map((key) => send(make(withKey(key)))));
+
+    expect(answers.filter((answer) => "code" in answer)).toEqual([]);
+    expect(runs.count).toBe(509);
+  });
+
   it("runs once for two calls with one key, and gives both the same answer", async () => {
     const { runs, send } = setup();
     const first = await send(make(withKey(KEY)));
@@ -182,8 +192,11 @@ describe("a public action with a key", () => {
   it.each([
     ["no key", null],
     ["a short key", "key-1234567890"],
-    ["21 characters, which hold less than 128 bits", "a".repeat(21)],
-    ["a UUID, which has 122 random bits", crypto.randomUUID()],
+    ["21 characters, which hold too few random bits", KEY.slice(0, 21)],
+    ["a long key of few characters", "abcabc".repeat(6)],
+    ["the nil UUID", "00000000-0000-0000-0000-000000000000"],
+    ["a UUID made from the time", "0198c1f2-7b3a-7cde-8f01-23456789abcd"],
+    ["a version 4 UUID with no random digits", "00000000-0000-4000-8000-000000000000"],
     ["a key with a space", `${KEY} ${KEY}`],
     ["a key that is too long", "a".repeat(256)],
   ])("refuses %s and runs nothing", async (_case, key) => {
