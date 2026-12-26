@@ -43,7 +43,10 @@ const runChecks = (): void => {
 
   run("pnpm exec vp run -r types");
 
-  if (shard.startsWith("1/")) {
+  const [index, total] = shard.split("/");
+
+  // Run static checks on the last shard, because alphabetical sharding puts more slow tests early.
+  if (index === total) {
     run("pnpm exec vp check");
     run("pnpm exec vp run -r typecheck");
     run("pnpm exec vp run -r effect");

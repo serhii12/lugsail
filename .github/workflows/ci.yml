@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,9 +113,9 @@ jobs:
       - name: Generate runtime types
         run: pnpm exec vp run -r types
 
-      - name: Tests (shard ${{ matrix.shard }}/2)
+      - name: Tests (shard ${{ matrix.shard }}/3)
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
 
   # only: postgres
   # Some hosts still run 15, so no SQL here may need a newer version.
@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,9 +146,9 @@ jobs:
       - name: Generate runtime types
         run: pnpm exec vp run -r types
 
-      - name: Tests on Postgres 15 (shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (shard ${{ matrix.shard }}/3)
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
   # end
 
   browser:
@@ -206,11 +206,15 @@ jobs:
       matrix:
         include:
           - db: postgres
-            shard: "1/2"
+            shard: "1/3"
           - db: postgres
-            shard: "2/2"
+            shard: "2/3"
+          - db: postgres
+            shard: "3/3"
           - db: d1
-            shard: ""
+            shard: "1/2"
+          - db: d1
+            shard: "2/2"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
