@@ -7,7 +7,8 @@
         "src/server/index.ts",
         "src/server/e2e/entry.ts",
         "database/*/{binding,composition,tooling}.ts",
-        "test/**/*.test.{ts,tsx}"
+        "test/**/*.test.{ts,tsx}",
+        "test/support/traced-worker.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}",
