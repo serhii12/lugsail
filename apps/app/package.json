@@ -9,6 +9,8 @@
     "dev": "node scripts/database.ts prepare dev && cf dev",
     "migrate": "node scripts/database.ts migrate",
     "deploy": "cf deploy",
+    "deploy:check": "node scripts/deploy-check.ts",
+    "deploy:verify": "node scripts/deploy-verify.ts",
     "types": "cf workers types",
     "typecheck": "tsc --noEmit",
     "effect": "effect-tsgo diagnostics --project tsconfig.json --severity error --format text",
