@@ -18,7 +18,9 @@
     "hint": "Usa tu cuenta de empresa para continuar.",
     "continue": "Continuar para iniciar sesión",
     "expired": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
-    "failed": "No pudimos iniciar tu sesión. Inténtalo de nuevo."
+    "failed": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
+    "session-changed": "La sesión sigue abierta en este navegador, porque alguien entró aquí con otra cuenta después de que abrieras esa página. Abre la aplicación y cierra la sesión allí.",
+    "openApp": "Abrir la aplicación"
   },
   "home": {
     "title": "Inicio",

@@ -49,6 +49,19 @@ describe("signed out", () => {
 
     await eventually(() => expect(container.textContent).toContain("took too long"));
   });
+
+  it("leads to the account that a sign-out from an old page left signed in", async () => {
+    const { container } = await open("/signin?error=session-changed", null);
+
+    await eventually(() =>
+      expect(container.querySelector("[role=alert]")?.textContent).toBe(
+        en.signIn["session-changed"],
+      ),
+    );
+    expect([...container.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "/home",
+    ]);
+  });
 });
 
 describe("signed in", () => {

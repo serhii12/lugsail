@@ -7,7 +7,9 @@ import { useTranslations } from "use-intl";
 import { layout } from "../ui/layout.ts";
 import { Alert, Card, Muted, Page, Title } from "../ui/primitives.tsx";
 
-type SignInError = "expired" | "failed";
+type SignInError = "expired" | "failed" | "session-changed";
+
+const ERRORS: ReadonlyArray<SignInError> = ["expired", "failed", "session-changed"];
 
 interface SignInSearch {
   error?: SignInError | undefined;
@@ -20,26 +22,27 @@ const SAFE_PATH = /^\/(?![/\\])[^\s\p{Cc}\\]*$/u;
 // The router merges this over the raw search, so a refused value must be set to undefined. A
 // key that is left out keeps its raw value.
 const parseSearch = (search: Readonly<Record<string, string | undefined>>): SignInSearch => ({
-  error:
-    search["error"] === "expired" || search["error"] === "failed" ? search["error"] : undefined,
+  error: ERRORS.find((error) => error === search["error"]),
   returnTo: SAFE_PATH.test(search["returnTo"] ?? "") ? search["returnTo"] : undefined,
 });
 
 const SignIn = () => {
   const t = useTranslations("signIn");
   const { error, returnTo = "/home" } = Route.useSearch();
+  // A sign-out from an old page ends nothing, because the session is of another account by now.
+  const isStillSignedIn = error === "session-changed";
 
   return (
     <Page>
       <Card>
         <Title>{t("title")}</Title>
-        <Muted>{t("hint")}</Muted>
+        {isStillSignedIn ? null : <Muted>{t("hint")}</Muted>}
         {error === undefined ? null : <Alert>{t(error)}</Alert>}
         <a
-          href={`/auth/login?returnTo=${encodeURIComponent(returnTo)}`}
+          href={isStillSignedIn ? "/home" : `/auth/login?returnTo=${encodeURIComponent(returnTo)}`}
           {...stylex.props(layout.link)}
         >
-          {t("continue")}
+          {t(isStillSignedIn ? "openApp" : "continue")}
         </a>
       </Card>
     </Page>
