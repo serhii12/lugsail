@@ -23,13 +23,30 @@ const Listed = Schema.Struct({
 
 type Listed = typeof Listed.Type;
 
+const ListedJob = Schema.Struct({
+  name: Schema.String,
+  does: Schema.String,
+  steps: Schema.Record(Schema.String, Schema.Struct({ timeoutMs: Schema.Int })),
+  everyMinutes: Schema.optionalKey(Schema.Int),
+});
+
+type ListedJob = typeof ListedJob.Type;
+
+const ListedEmail = Schema.Struct({ name: Schema.String, does: Schema.String });
+
+type ListedEmail = typeof ListedEmail.Type;
+
 const Interface = Schema.Struct({
+  jobs: Schema.optionalKey(Schema.Record(Schema.String, ListedJob)),
+  emails: Schema.optionalKey(Schema.Record(Schema.String, ListedEmail)),
   actions: Schema.optionalKey(Schema.Record(Schema.String, Listed)),
 });
 
 interface Feature {
   readonly title: string;
   readonly actions: ReadonlyArray<Listed>;
+  readonly jobs?: ReadonlyArray<ListedJob>;
+  readonly emails?: ReadonlyArray<ListedEmail>;
 }
 
 const code = (value: string): string => `\`${value}\``;
@@ -75,19 +92,48 @@ const refusalsOf = ({ allowed, refuses, once, costs }: Listed): ReadonlyArray<st
   ]),
 ];
 
-const COLUMNS: ReadonlyArray<readonly [title: string, cell: (action: Listed) => string]> = [
+type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => string]>;
+
+const sentence = ({ does }: { readonly does: string }): string =>
+  does.replaceAll("|", String.raw`\|`);
+
+const COLUMNS: Columns<Listed> = [
   ["Action", ({ name }) => code(name)],
-  ["What it does", ({ does }) => does.replaceAll("|", String.raw`\|`)],
+  ["What it does", sentence],
   ["Who may", whoMay],
   ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
   ["Can refuse with", (action) => refusalsOf(action).map(code).join(", ") || "nothing more"],
   ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
 
+const startOf = ({ everyMinutes }: ListedJob): string =>
+  everyMinutes === undefined ? "with a change" : `by itself, every ${everyMinutes} minutes`;
+
+const JOB_COLUMNS: Columns<ListedJob> = [
+  ["Job", ({ name }) => code(name)],
+  ["What it does", sentence],
+  [
+    "Steps, and the limit of each try",
+    ({ steps }) =>
+      Object.entries(steps)
+        .map(([step, { timeoutMs }]) => `${code(step)} ${timeoutMs / 1_000} s`)
+        .join(", "),
+  ],
+  ["Starts", startOf],
+];
+
+const EMAIL_COLUMNS: Columns<ListedEmail> = [
+  ["Mail", ({ name }) => code(name)],
+  ["What it is for", sentence],
+];
+
+const JOBS_INTRO =
+  "Work that runs after the answer, one step at a time. A step that fails runs again alone, at most 8 times in a day.";
+
 // Pads like the formatter, so `vp check --fix` never changes the page and makes it stale.
-const table = (actions: ReadonlyArray<Listed>): string => {
-  const columns = COLUMNS.map(([title, cell]) => {
-    const cells = [title, ...actions.map(cell)];
+const table = <T>(shown: Columns<T>, rows: ReadonlyArray<T>): string => {
+  const columns = shown.map(([title, cell]) => {
+    const cells = [title, ...rows.map(cell)];
     const width = Math.max(...cells.map(({ length }) => length));
 
     return [title, "-".repeat(width), ...cells.slice(1)].map((text) => text.padEnd(width));
@@ -95,15 +141,27 @@ const table = (actions: ReadonlyArray<Listed>): string => {
 
   const line = (row: number): string => `| ${columns.map((column) => column[row]).join(" | ")} |`;
 
-  return [line(0), line(1), ...actions.map((_action, index) => line(index + 2))].join("\n");
+  return [line(0), line(1), ...rows.map((_row, index) => line(index + 2))].join("\n");
 };
 
 export const systemMap = (features: ReadonlyArray<Feature>): string => {
-  const sections = features.map(({ title, actions }) => `## ${title}\n\n${table(actions)}\n`);
+  const jobs = features.flatMap((feature) => feature.jobs ?? []);
+  const emails = features.flatMap((feature) => feature.emails ?? []);
 
-  return [INTRO, ...(sections.length === 0 ? ["There are no features yet.\n"] : sections)].join(
-    "\n",
+  const sections = features.flatMap(({ title, actions }) =>
+    actions.length === 0 ? [] : [`## ${title}\n\n${table(COLUMNS, actions)}\n`],
   );
+
+  return [
+    INTRO,
+    ...(sections.length === 0 ? ["There are no features yet.\n"] : sections),
+    ...(jobs.length === 0
+      ? []
+      : [`# What runs in the background\n\n${JOBS_INTRO}\n\n${table(JOB_COLUMNS, jobs)}\n`]),
+    ...(emails.length === 0
+      ? []
+      : [`# The mails that it sends\n\n${table(EMAIL_COLUMNS, emails)}\n`]),
+  ].join("\n");
 };
 
 const titleOf = (folder: string): string =>
@@ -121,6 +179,8 @@ const readFile = async (business: string, path: string) => {
   return {
     title: titleOf(name),
     actions: dir === name ? Object.values(exported.actions ?? {}) : [],
+    jobs: Object.values(exported.jobs ?? {}),
+    emails: Object.values(exported.emails ?? {}),
     values: Object.values<unknown>(exported),
   };
 };
@@ -147,7 +207,7 @@ const readFeatures = async (business: string): Promise<ReadonlyArray<Feature>> =
     );
   }
 
-  return files.filter(({ actions }) => actions.length > 0);
+  return files;
 };
 
 const main = async (): Promise<void> => {

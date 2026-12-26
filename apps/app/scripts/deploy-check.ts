@@ -1,13 +1,29 @@
+import { globSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
+import { EMAIL } from "../settings.ts";
+import { declaredEmails } from "../src/server/business/email/email.ts";
 import { checkHostname } from "./deploy-hostname.ts";
-import { missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
+import { emailProblems, missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
+const business = join(import.meta.dirname, "../src/server/business");
+
+// Each feature declares its mails when it loads.
+await Promise.all(
+  globSync("*/*.ts", { cwd: business }).map(
+    (path) => import(pathToFileURL(join(business, path)).href),
+  ),
+);
+
 const problems = [
   ...settingProblems(worker),
+  ...emailProblems(EMAIL, [...declaredEmails().keys()]),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

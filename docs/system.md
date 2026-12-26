@@ -41,3 +41,15 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 | `create_tenant` | Make a tenant, with the caller as its owner.                                      | anyone signed in     | no             | `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `tenant.created` |
 | `read_tenant`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | `not-found`                                                                    | nothing          |
 | `rename_tenant` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `not-found`, `forbidden`, `version-conflict`                                   | `tenant.renamed` |
+
+# What runs in the background
+
+Work that runs after the answer, one step at a time. A step that fails runs again alone, at most 8 times in a day.
+
+| Job                      | What it does                                                               | Steps, and the limit of each try   | Starts                        |
+| ------------------------ | -------------------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
+| `purge_sessions`         | Delete the sessions that ended by themselves.                              | `purge` 10 s                       | by itself, every 1440 minutes |
+| `purge_sign_ins`         | Delete the sign-ins that nobody finished.                                  | `purge` 10 s                       | by itself, every 60 minutes   |
+| `purge_idempotency_keys` | Delete the idempotency keys that are older than a day, with their answers. | `purge` 10 s                       | by itself, every 60 minutes   |
+| `purge_jobs`             | Delete the jobs that ended more than 30 days ago.                          | `purge` 10 s                       | by itself, every 1440 minutes |
+| `send_email`             | Write one mail and send it.                                                | `write_mail` 5 s, `send_mail` 15 s | with a change                 |

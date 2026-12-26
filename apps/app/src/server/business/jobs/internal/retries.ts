@@ -38,9 +38,10 @@ export const moveAfterFailure = (
   { now, jitter }: { readonly now: number; readonly jitter: number },
 ): JobMove => {
   const wait = WAITS[tries - 1];
-  const at = now + Math.max(failed.afterMs ?? 0, (wait ?? 0) * (1 + jitter / 10));
+  const wanted = now + Math.max(failed.afterMs ?? 0, (wait ?? 0) * (1 + jitter / 10));
+  const at = Math.min(wanted, firstTriedAt + LAST_TRY_MS);
 
-  return failed.outcome === "retry" && wait !== undefined && at - firstTriedAt <= LAST_TRY_MS
+  return failed.outcome === "retry" && wait !== undefined && at > now
     ? { to: "retry", at: Math.ceil(at) }
     : { to: "failed", failure: safeCode(failed) };
 };

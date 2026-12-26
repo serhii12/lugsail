@@ -2,6 +2,8 @@ import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
 
 import { MAX_RUNNING_JOBS } from "../../../settings.ts";
 import { cleanup } from "../business/cleanup/ready.ts";
+import { type Email, emailLayer } from "../business/email/email.ts";
+import { sendEmail } from "../business/email/ready.ts";
 import {
   type Budget,
   declaredJobs,
@@ -15,10 +17,10 @@ import { summarizeFailure } from "../foundation/failure.ts";
 import { attempt } from "../foundation/guard.ts";
 import { createWideEvent, emit, type FieldValue } from "../foundation/telemetry.ts";
 import { type HostTracing, tracingLayer } from "../foundation/tracing.ts";
-import type { Services } from "./services.ts";
+import type { EmailFactory, Services } from "./services.ts";
 
 // Every job of the product. The start-up fails when one is missing here.
-export const readyJobs: ReadonlyArray<ReadyJob<Services>> = Object.values(cleanup);
+export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [...Object.values(cleanup), sendEmail];
 
 // Leaves it to the schedule.
 export const noWake: Layer.Layer<JobWake> = Layer.succeed(JobWake)({ soon: Effect.void });
@@ -42,13 +44,15 @@ const fieldsOf = (end: StepEnd) => ({
 
 interface JobDependencies<R> {
   readonly services: (env: Env) => Layer.Layer<R | JobStore>;
+  // Null for an app that sends no mail.
+  readonly email: EmailFactory | null;
   readonly tracing: HostTracing | null;
 }
 
 // Makes what a host calls, on a schedule and after a request, to run the jobs that are due.
 export const createJobRunner = <R>(
-  { services, tracing }: JobDependencies<R>,
-  jobs: ReadonlyArray<ReadyJob<R | JobStore | JobWake>>,
+  { services, email, tracing }: JobDependencies<R>,
+  jobs: ReadonlyArray<ReadyJob<R | Email | JobStore | JobWake>>,
 ): RunJobs => {
   const missing = declaredJobs().difference(new Set(jobs.map(({ job }) => job)));
 
@@ -68,7 +72,11 @@ export const createJobRunner = <R>(
         }),
       );
 
-    const live = Layer.merge(services(env), noWake);
+    const live = Layer.mergeAll(
+      services(env),
+      email === null ? emailLayer(null) : email(env),
+      noWake,
+    );
 
     const runtime = ManagedRuntime.make(
       tracing === null ? live : live.pipe(Layer.provideMerge(tracingLayer(tracing))),

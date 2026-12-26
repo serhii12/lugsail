@@ -17,7 +17,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { ServicesFactory } from "./services.ts";
+import type { EmailFactory, ServicesFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -34,6 +34,8 @@ export interface AppDependencies {
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
+  // Null for an app that sends no mail.
+  readonly email: EmailFactory | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs | null;
   // Null when nothing collects traces.
@@ -109,7 +111,7 @@ const strictPolicy = middleware(async (c, next) => {
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
 export const createShell = <S extends Schema, P extends Schema, Path extends string>(
-  { services, signIn, botCheck, wakeJobs, tracing }: AppDependencies,
+  { services, signIn, botCheck, email, wakeJobs, tracing }: AppDependencies,
   api: HonoBase<AppEnv, S>,
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
@@ -128,7 +130,7 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services, tracing, wakeJobs));
+  app.use(requestServices(services, { email, wakeJobs, tracing }));
 
   app.get("/assets/*", assetOr404);
   app.use(

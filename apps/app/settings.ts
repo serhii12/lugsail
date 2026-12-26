@@ -23,6 +23,10 @@ export const SIGN_IN: SignInProvider | null = {
 // and its widget on the page that calls them.
 export const BOT_CHECK: boolean = false;
 
+// Mail through Resend, from an address on a subdomain that Resend verified. It needs RESEND_API_KEY, a
+// key that can only send. Null for an app that sends no mail.
+export const EMAIL: { readonly from: string } | null = null;
+
 // How many jobs may run at once, in all runs together. Each one may wait for a paid AI call.
 export const MAX_RUNNING_JOBS = 20;
 

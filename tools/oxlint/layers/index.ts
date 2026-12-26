@@ -45,7 +45,21 @@ const reachesPrivateCode = ({ importer, target }: Import): boolean => {
   );
 };
 
+const START_JOB = /\/business\/jobs\/start\/([^/]+)\.ts$/u;
+
+// Only a store of the same database can add a job in the same step as its change.
+const startsJobElsewhere = ({ importer, target }: Import): boolean => {
+  const database = START_JOB.exec(target)?.[1];
+
+  return (
+    database !== undefined &&
+    !importer.endsWith(`/internal/stores/${database}.ts`) &&
+    !importer.includes("/test/")
+  );
+};
+
 const CHECKS = [
+  ["startJob", startsJobElsewhere],
   ["foundation", leavesFoundation],
   ["language", leavesLanguage],
   ["http", bringsHttpToBusiness],
@@ -70,6 +84,8 @@ const imports = defineRule({
     messages: {
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
+      startJob:
+        "Only a store of the same database adds a job. Fix: call it in the step that makes the change.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       tracing: "Only the Worker entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",

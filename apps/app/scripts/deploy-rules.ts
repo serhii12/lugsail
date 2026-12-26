@@ -168,3 +168,22 @@ export const missingValues = (
       ? [`${name} has no value. Add it to the production environment on GitHub.`]
       : [],
   );
+
+// An app that writes mail and cannot send it fails in the background, where nobody looks.
+export const emailProblems = (
+  email: { readonly from: string } | null,
+  mails: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  if (email === null) {
+    return mails.length === 0
+      ? []
+      : [`The app sends mail (${mails.join(", ")}), but EMAIL in settings.ts is null.`];
+  }
+
+  const domain = /^(?:[^<>]+<[^\s<>@]+@([^\s<>@]+)>|[^\s<>@]+@([^\s<>@]+))$/u.exec(email.from);
+  const host = domain?.[1] ?? domain?.[2] ?? "";
+
+  return host.includes(".") && isHostname(host)
+    ? placeholderProblems({ "EMAIL.from": email.from })
+    : ["EMAIL.from in settings.ts must be an address, such as Harbor <hello@mail.harbor.example>."];
+};

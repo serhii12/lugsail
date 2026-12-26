@@ -1,24 +1,31 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 
+import { emailLayer } from "../../business/email/email.ts";
 import { JobWake } from "../../business/jobs/jobs.ts";
 import { attempt } from "../../foundation/guard.ts";
 import { type HostTracing, tracingLayer } from "../../foundation/tracing.ts";
 import { withinDeadline } from "../deadline.ts";
 import type { AppEnv } from "../env.ts";
-import type { ServicesFactory } from "../services.ts";
+import type { EmailFactory, ServicesFactory } from "../services.ts";
 import { middleware } from "./known.ts";
+
+interface Host {
+  readonly email?: EmailFactory | null;
+  readonly wakeJobs?: ((c: Context<AppEnv>) => void) | null;
+  readonly tracing?: HostTracing | null;
+}
 
 // One set of services for each request, built on first use, and closed at its deadline at the
 // latest. Workers cannot share a database socket between requests.
 export const requestServices = (
   services: ServicesFactory,
-  tracing: HostTracing | null = null,
-  wakeJobs: ((c: Context<AppEnv>) => void) | null = null,
+  { email = null, wakeJobs = null, tracing = null }: Host = {},
 ): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const live = Layer.merge(
+    const live = Layer.mergeAll(
       services(c.env),
+      email === null ? emailLayer(null) : email(c.env),
       // The change is saved by now, so a host that cannot wake the jobs must not break the answer.
       Layer.succeed(JobWake)({ soon: Effect.sync(() => attempt(() => wakeJobs?.(c))) }),
     );

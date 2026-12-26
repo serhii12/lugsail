@@ -2,12 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
+  emailProblems,
   missingValues,
   PLACEHOLDERS,
   secretNames,
   settingProblems,
 } from "../../scripts/deploy-rules.ts";
-import { BOT_CHECK, SIGN_IN } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, SIGN_IN } from "../../settings.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
@@ -160,6 +161,24 @@ const exporting = (traces?: ReadonlyArray<string>, logs?: ReadonlyArray<string>)
     },
   });
 
+describe("the address of the mails", () => {
+  it.each([
+    ["is missing for an app that sends mail", null, ["report_ready"]],
+    ["still has the placeholder", { from: `Harbor <hello@mail.${DOMAIN}>` }, []],
+    ["has no domain", { from: "Harbor" }, ["report_ready"]],
+  ])("fails when it %s", (_name, email, mails) => {
+    expect(emailProblems(email, mails)).toHaveLength(1);
+  });
+
+  it("passes when it is finished, or when nothing sends mail", () => {
+    expect(emailProblems({ from: "Harbor <hello@mail.harbor.example>" }, ["report_ready"])).toEqual(
+      [],
+    );
+    expect(emailProblems({ from: "hello@mail.harbor.example" }, [])).toEqual([]);
+    expect(emailProblems(null, [])).toEqual([]);
+  });
+});
+
 describe("the export of traces and logs", () => {
   it("may be off, for both or for one, or on", () => {
     expect([exporting(), exporting(["a"]), exporting(["a"], ["b", "c"])]).toEqual([[], [], []]);
@@ -225,6 +244,7 @@ describe("secrets", () => {
     ).toEqual([
       ...(SIGN_IN === null ? [] : ["AUTH_CLIENT_SECRET"]),
       ...(BOT_CHECK ? ["TURNSTILE_SECRET_KEY"] : []),
+      ...(EMAIL === null ? [] : ["RESEND_API_KEY"]),
     ]);
   });
 

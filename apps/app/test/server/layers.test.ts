@@ -37,10 +37,24 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
+    from(
+      "src/server/business/orders/internal/stores/sql.ts",
+      'import { startJob } from "../../../jobs/start/sql.ts";',
+    ),
     from("src/server/index.ts", 'import { tracing } from "cloudflare:workers";'),
     from(FEATURE, 'import { env } from "cloudflare:workers";'),
   ],
   invalid: [
+    refused(
+      "startJob",
+      "src/server/business/orders/internal/ready.ts",
+      'import { startJob } from "../../jobs/start/sql.ts";',
+    ),
+    refused(
+      "startJob",
+      "src/server/business/orders/internal/stores/other.ts",
+      'import { startJob } from "../../../jobs/start/sql.ts";',
+    ),
     refused("tracing", FEATURE, 'import { tracing as t } from "cloudflare:workers";'),
     refused("tracing", FOUNDATION, 'import * as workers from "cloudflare:workers";'),
     refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),

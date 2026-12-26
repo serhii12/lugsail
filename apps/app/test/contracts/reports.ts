@@ -4,20 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { noWake } from "../../src/server/app/jobs.ts";
 import { execute } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { type Budget, runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
+import { runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 import { publicCall } from "../support/calls.ts";
+import { BUDGET } from "../support/jobs.ts";
 import { Ai, orderReport, reportJob, ReportStore } from "../support/reports.ts";
 import { runWith } from "./once.ts";
-
-export const BUDGET: Budget = {
-  forMs: 600_000,
-  atOnce: 3,
-  atMost: 100,
-  maxRunning: 100,
-  tell: () => {},
-};
 
 const ai = Layer.succeed(Ai)({ ask: ({ prompt }) => Effect.succeed(`After ${prompt}`) });
 

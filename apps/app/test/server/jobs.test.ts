@@ -8,8 +8,8 @@ import { memoryIdempotencyStore } from "../../src/server/business/idempotency/in
 import { job, runDueJobs, type StepEnd, StepFailed } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
-import { BUDGET } from "../contracts/reports.ts";
 import { publicCall } from "../support/calls.ts";
+import { BUDGET } from "../support/jobs.ts";
 import {
   Ai,
   type AskedAi,

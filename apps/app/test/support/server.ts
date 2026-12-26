@@ -100,6 +100,7 @@ export const testApp = (
       identityProvider: () => identityProvider,
     },
     botCheck: null,
+    email: null,
     wakeJobs: null,
     tracing: null,
   };

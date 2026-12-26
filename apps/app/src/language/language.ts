@@ -18,6 +18,13 @@ type AnyText<T> = { readonly [K in keyof T]: T[K] extends string ? string : AnyT
 // The texts of any language, with the keys of English.
 export type Texts = AnyText<Messages>;
 
+type KeyIn<T> = {
+  [K in keyof T & string]: T[K] extends string ? K : `${K}.${KeyIn<T[K]>}`;
+}[keyof T & string];
+
+// The address of one text in the message files, such as home.title.
+export type MessageKey = KeyIn<Messages>;
+
 export interface Catalog {
   readonly language: string;
   readonly messages: Texts;

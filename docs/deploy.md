@@ -107,6 +107,22 @@ It stands in front of public actions that cost money (`costs: true`). It stops s
 
 A token counts only for the host of `APP_ORIGIN` and for that action. The check is off in the local modes, because Cloudflare's test keys name neither.
 
+### Mail through Resend (optional)
+
+Only for an app that sends mail. `deploy:check` refuses an app that declares a mail while `EMAIL` is `null`.
+
+1. In [Resend](https://resend.com/docs/dashboard/domains/introduction), add a subdomain such as `mail.<your-domain>`, not the domain itself. A problem with mail then does not hurt the main domain. Add the DNS records that it shows. Each subdomain is added on its own.
+2. Create an API key with **Sending access** only, for that domain.
+3. In `apps/app/settings.ts`, set `EMAIL` to `{ from: "<Name> <hello@mail.<your-domain>>" }`, and add the key as `RESEND_API_KEY` in step 5.
+
+The free plan sends 100 mails a day and 3,000 a month. At that limit Resend refuses, and the app tries again after midnight UTC.
+
+### Jobs
+
+Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan.
+
+Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
+
 ### Traces and logs in another tool (optional)
 
 Cloudflare keeps the logs and traces of every request. It can also send a copy to any tool that takes OpenTelemetry, such as Datadog, Grafana Cloud, Honeycomb, Sentry, Axiom or New Relic.
@@ -176,7 +192,7 @@ gh secret set CLOUDFLARE_API_TOKEN --env production
 gh secret set AUTH_CLIENT_SECRET --env production
 ```
 
-Leave out `AUTH_CLIENT_SECRET` when sign-in is off.
+Leave out `AUTH_CLIENT_SECRET` when sign-in is off. Add `RESEND_API_KEY` in the same way when `EMAIL` is set.
 
 <!-- only: postgres -->
 
