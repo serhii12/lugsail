@@ -34,6 +34,14 @@ These rules apply to every change in this repository. Read them before you write
 9. Sell a thing with an action that has a `price`, and never call Stripe for money in a run function. Such an action has no run function: the gate asks for the money and answers 402 until Stripe says that it is paid. The price is in the code, never in the input. Start-up holds the rest, and `test/server/action-price.test.ts` holds the gate. Make and show what was paid for only from `Orders.readPaid`, which gives the input of a paid order and of no other (review only). `test/contracts/payments.ts` holds when an order is paid, on every database.
 10. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
 
+## Jobs and mails
+
+1. Work that takes more than a few seconds, or that calls a service after a change, is a job. `docs/modules.md` shows how to add one and how to send a mail.
+2. Declare a job in `jobs` of the interface file and a mail in `emails`. Add a job to `readyJobs` in `app/jobs.ts`. `test/server/contract.test.ts` holds that each one runs, and is in `docs/system.md`.
+3. Add a job with `startJob`, in the same step as the change that causes it. Lint lets only a store of the same database import it, and keeps `business/jobs/store.ts` from features.
+4. Give each call to another service its own step, and give it `key` and `signal` (review only).
+5. Do not put a text of the input in the code of a `StepFailed`: anyone with the ID of the job can read it. A code with other characters than small letters, digits and dashes is not shown. `test/server/jobs.test.ts` holds this.
+
 ## Database
 
 1. Write each store method as one atomic step. Do not put a transaction or a SQL type in a contract.

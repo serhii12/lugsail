@@ -1,5 +1,7 @@
 import {
   isBlank,
+  isHostname,
+  mailAddressProblem,
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
@@ -34,9 +36,6 @@ interface ProductionSettings {
 // Split, so that renaming the project does not change what this check looks for.
 export const PLACEHOLDERS = [["example", "com"].join("."), ["lug", "sail"].join("")];
 
-const isHostname = (value: string): boolean =>
-  URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
-
 const ADDRESSES: ReadonlyArray<string> = ["AUTH_ISSUER", "AUTH_JWKS_URL"];
 
 // The rules of the running app, and two that only the config can answer.
@@ -69,7 +68,12 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
 // The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
 const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
   const origin = env["APP_ORIGIN"]?.value;
-  const wrong = settingsProblems({ APP_ORIGIN: origin }, { signIn: false, botCheck: false });
+
+  const wrong = settingsProblems(
+    { APP_ORIGIN: origin },
+    { signIn: false, botCheck: false, email: false },
+  );
+
   const isOurs = domains.some((domain) => origin === `https://${domain}`);
 
   return (
@@ -181,6 +185,34 @@ export const missingValues = (
       ? [`${name} has no value. Add it to the production environment on GitHub.`]
       : [],
   );
+
+const addressProblems = (setting: string, address: string): ReadonlyArray<string> => {
+  const wrong = mailAddressProblem(address);
+
+  return wrong === undefined
+    ? placeholderProblems({ [setting]: address })
+    : [`${setting} in settings.ts ${wrong}.`];
+};
+
+interface Addresses {
+  readonly email: { readonly from: string; readonly replyTo: string | null } | null;
+  readonly support: string | null;
+}
+
+// An app that writes mail and cannot send it fails in the background, where nobody looks.
+export const emailProblems = (
+  { email, support }: Addresses,
+  mails: ReadonlyArray<string>,
+): ReadonlyArray<string> => [
+  ...(email === null && mails.length > 0
+    ? [`The app sends mail (${mails.join(", ")}), but EMAIL in settings.ts is null.`]
+    : []),
+  ...(email === null ? [] : addressProblems("EMAIL.from", email.from)),
+  ...(email === null || email.replyTo === null
+    ? []
+    : addressProblems("EMAIL.replyTo", email.replyTo)),
+  ...(support === null ? [] : addressProblems("SUPPORT_EMAIL", support)),
+];
 
 interface Feature {
   readonly actions: ReadonlyArray<{

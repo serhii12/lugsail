@@ -7,7 +7,7 @@ import { runEffect } from "../run-effect.ts";
 import { settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-type Needs = Pick<AppDependencies, "signIn" | "botCheck">;
+type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email">;
 
 // Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
 const PROBE_MS = 3_000;
@@ -64,7 +64,7 @@ const askSometimes = () => {
 };
 
 // Public, so an answer never says what is wrong. The log and the trace do.
-export const healthRoutes = ({ signIn, botCheck }: Needs) => {
+export const healthRoutes = ({ signIn, botCheck, email }: Needs) => {
   const databaseState = askSometimes();
 
   return new Hono<AppEnv>()
@@ -73,6 +73,7 @@ export const healthRoutes = ({ signIn, botCheck }: Needs) => {
       const wrong = settingsProblems(c.env, {
         signIn: signIn !== null,
         botCheck: botCheck !== null,
+        email: email !== null,
       });
 
       const settings = [...wrong].map((problem) => problem.join(" ")).join(", ") || "ready";

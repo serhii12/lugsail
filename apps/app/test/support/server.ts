@@ -5,12 +5,13 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { AppDependencies } from "../../src/server/app/app.ts";
 import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/oidc.ts";
-import type { Services } from "../../src/server/app/services.ts";
+import type { AppServices } from "../../src/server/app/services.ts";
 import type { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
+import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
 import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
 import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
@@ -63,10 +64,11 @@ export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
   rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
-): ((env?: Env) => Layer.Layer<Services>) => {
+): ((env?: Env) => Layer.Layer<AppServices>) => {
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
+    memoryJobStore(),
     memoryMemberStore(rows),
     memoryTenantStore(rows),
     ordersLayer(null).pipe(Layer.provide(memoryOrderStore())),
@@ -101,6 +103,8 @@ export const testApp = (
       identityProvider: () => identityProvider,
     },
     botCheck: null,
+    email: null,
+    wakeJobs: null,
     tracing: null,
   };
 

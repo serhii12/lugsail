@@ -44,6 +44,8 @@ export interface IdempotencyContract {
   // Frees the key of a run that wrote nothing, so a retry runs the request again.
   // Does nothing if another request took over.
   readonly release: (owner: KeyOwner, key: string, claimId: string) => Effect.Effect<void>;
+  // Removes keys older than the TTL, for an app that nobody writes to.
+  readonly purge: (now: number) => Effect.Effect<void>;
 }
 
 export class IdempotencyStore extends Context.Service<IdempotencyStore, IdempotencyContract>()(

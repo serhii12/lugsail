@@ -8,7 +8,10 @@ import {
   type SessionStoreContract,
 } from "../../auth.ts";
 
-const loginAttempts = (): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => {
+const loginAttempts = (): Pick<
+  SessionStoreContract,
+  "saveAttempt" | "takeAttempt" | "purgeAttempts"
+> => {
   const attempts = new Map<string, LoginAttempt>();
 
   return {
@@ -35,10 +38,22 @@ const loginAttempts = (): Pick<SessionStoreContract, "saveAttempt" | "takeAttemp
 
         return attempt;
       }),
+
+    purgeAttempts: (expiredBefore) =>
+      Effect.sync(() => {
+        for (const [state, { expiresAt }] of attempts) {
+          if (expiresAt < expiredBefore) {
+            attempts.delete(state);
+          }
+        }
+      }),
   };
 };
 
-export const memorySessionStore = (): Layer.Layer<SessionStore> => {
+const browserSessions = (): Omit<
+  SessionStoreContract,
+  "saveAttempt" | "takeAttempt" | "purgeAttempts"
+> => {
   const sessions = new Map<string, SessionRecord>();
   const sessionOf = new Map<string, string>();
 
@@ -51,9 +66,7 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
     }
   };
 
-  return Layer.succeed(SessionStore)({
-    ...loginAttempts(),
-
+  return {
     insert: (session, browser) =>
       Effect.sync(() => {
         removeAll(browser);
@@ -94,5 +107,17 @@ export const memorySessionStore = (): Layer.Layer<SessionStore> => {
           sessions.delete(idHash);
         }
       }),
-  });
+
+    purgeSessions: (usedUntil, madeUntil) =>
+      Effect.sync(() => {
+        for (const [idHash, { lastSeenAt, createdAt }] of sessions) {
+          if (lastSeenAt <= usedUntil || createdAt <= madeUntil) {
+            sessions.delete(idHash);
+          }
+        }
+      }),
+  };
 };
+
+export const memorySessionStore = (): Layer.Layer<SessionStore> =>
+  Layer.succeed(SessionStore)({ ...loginAttempts(), ...browserSessions() });

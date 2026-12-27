@@ -28,7 +28,7 @@ const isExpired = (session: SessionRecord, now: number): boolean =>
 
 const logins = (
   store: SessionStoreContract,
-): Pick<AuthContract, "beginLogin" | "completeLogin"> => ({
+): Pick<AuthContract, "beginLogin" | "completeLogin" | "purgeAttempts"> => ({
   beginLogin: Effect.fn("auth.beginLogin")(function* (returnTo) {
     const now = yield* Clock.currentTimeMillis;
 
@@ -55,11 +55,13 @@ const logins = (
 
     return attempt.value;
   }),
+
+  purgeAttempts: Effect.flatMap(Clock.currentTimeMillis, store.purgeAttempts),
 });
 
 const sessions = (
   store: SessionStoreContract,
-): Pick<AuthContract, "startSession" | "resolveSession" | "endSessions" | "endAllSessionsOf"> => ({
+): Omit<AuthContract, "beginLogin" | "completeLogin" | "purgeAttempts"> => ({
   startSession: Effect.fn("auth.startSession")(function* (principal, browser) {
     const now = yield* Clock.currentTimeMillis;
     const token = randomToken();
@@ -103,6 +105,10 @@ const sessions = (
   }),
 
   endAllSessionsOf: Effect.fn("auth.endAllSessionsOf")(store.removeAllOf),
+
+  purgeSessions: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    store.purgeSessions(now - SESSION_POLICY.idleTimeout, now - SESSION_POLICY.absoluteTimeout),
+  ),
 });
 
 export const authLayer: Layer.Layer<Auth, never, SessionStore> = Layer.effect(Auth)(

@@ -12,11 +12,12 @@ It is a foundation, not a product. It has no sample feature, no component set an
 - Actions: one gate decides who is allowed, asks a person to confirm, stops a second run with an idempotency key, and runs a bot check on public actions that cost money.
 - Postgres with row-level security, or D1.
 - Five languages.
+- Background jobs in steps, with retries, and mail through Resend. See `docs/modules.md`.
 - Health checks, and one log line for each request.
 - `docs/system.md`, a page made from the code that lists everything a caller can do.
 - A CI workflow with one required check, and a guide for the first deploy.
 
-It is not finished. Tenants and roles, payments, email, public pages and an MCP door are not in it yet.
+It is not finished. Tenants and roles, payments, public pages and an MCP door are not in it yet.
 
 ## Stack
 

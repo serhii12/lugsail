@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
-import type { Services } from "../../src/server/app/services.ts";
+import type { AppServices } from "../../src/server/app/services.ts";
 import { Refused } from "../../src/server/business/action/action.ts";
 import {
   CLAIM_LAPSE_MS,
@@ -30,7 +30,7 @@ const [ana, bob] = [UserId.make("ana"), UserId.make("bob")];
 
 const by = (tenantId: TenantId) => ({ tenantId, userId: bob });
 
-type Write = (id: TenantId) => Effect.Effect<void, Refused, Services | SqlClient>;
+type Write = (id: TenantId) => Effect.Effect<void, Refused, AppServices | SqlClient>;
 
 const writes: ReadonlyArray<readonly [string, Write]> = [
   [

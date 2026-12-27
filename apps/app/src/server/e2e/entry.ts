@@ -5,19 +5,25 @@ import { type ExecutionContext, Hono } from "hono";
 // The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
 // The differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
 // /__e2e/idp, which approves at once, /__e2e/text answers with text made in the Worker, /__e2e/r has a
-// page made from data, and the check against bots is off.
+// page made from data, mail goes to the fake Resend (fake-resend.ts), which shows it at /__e2e/mail,
+// /__e2e/api/public/reports starts a slow job, and the check against bots is off.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
 
-import { SIGN_IN } from "../../../settings.ts";
+import { EMAIL, SIGN_IN } from "../../../settings.ts";
 import { type AppDependencies, createApp } from "../app/app.ts";
+import { cloudflareJobs } from "../app/cloudflare-jobs.ts";
+import { resendEmail } from "../app/email.ts";
 import type { AppEnv } from "../app/env.ts";
+import { createJobRunner, readyJobs } from "../app/jobs.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { createShell } from "../app/shell.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
 import { cloudflareTracing } from "../foundation/cloudflare-tracing.ts";
 import { createFakeIdp } from "./fake-idp.ts";
+import { createFakeResend } from "./fake-resend.ts";
+import { localReport, reportApi, reportPages } from "./report.tsx";
 import { resultPages } from "./result-page.tsx";
 import { workerText } from "./text.ts";
 
@@ -50,20 +56,36 @@ const fakeProvider = (env: SignInEnv) =>
     fakeIdpFor(env).fetcher,
   );
 
-const dependencies: AppDependencies = {
+const resend = createFakeResend();
+
+const host = {
   services: liveServices,
-  signIn:
-    SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
-  botCheck: null,
+  email: resendEmail(EMAIL ?? { from: "hello@mail.example.com", replyTo: null }, resend.send),
   tracing: cloudflareTracing(tracing),
 };
 
+const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, localReport]));
+
+const dependencies: AppDependencies = {
+  ...host,
+  signIn:
+    SIGN_IN === null ? null : { resolveKey: remoteKeyResolver, identityProvider: fakeProvider },
+  botCheck: null,
+  wakeJobs: jobs.wake,
+};
+
 const app = createApp(dependencies);
-const pages = createShell(dependencies, new Hono<AppEnv>(), resultPages);
+
+const pages = createShell(
+  dependencies,
+  reportApi,
+  new Hono<AppEnv>().route("/", resultPages).route("/", reportPages),
+);
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
 // Checked in test/server/worker-types.test.ts instead.
 export default {
+  scheduled: jobs.scheduled,
   fetch: async (request: Request, env: Env, ctx: ExecutionContext): Promise<Response> => {
     const url = new URL(request.url);
 
@@ -84,8 +106,20 @@ export default {
       return workerText(url);
     }
 
-    if (url.pathname === "/__e2e/r") {
+    if (url.pathname === "/__e2e/r" || url.pathname === "/__e2e/report") {
       return pages.fetch(request, env, ctx);
+    }
+
+    if (url.pathname.startsWith("/__e2e/api/")) {
+      const inner = new URL(url.pathname.slice("/__e2e".length), url.origin);
+
+      return pages.fetch(new Request(inner, request), env, ctx);
+    }
+
+    if (url.pathname.startsWith("/__e2e/mail")) {
+      const inner = new URL(url.pathname.slice("/__e2e/mail".length) || "/", url.origin);
+
+      return resend.pages.fetch(new Request(inner, request));
     }
 
     return app.fetch(request, env, ctx);

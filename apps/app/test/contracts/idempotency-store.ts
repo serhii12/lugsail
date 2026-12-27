@@ -192,4 +192,27 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
         { state: "replay", answer: CREATED },
       ]);
     });
+
+    it("purges keys older than the TTL, and keeps the others", async () => {
+      const claims = await run((store) =>
+        Effect.gen(function* () {
+          const [old, young] = [
+            yield* claimed(store.claim(ana, KEY, "fp-1", 1_000)),
+            yield* claimed(store.claim(raj, KEY, "fp-1", 1_001)),
+          ];
+
+          yield* store.complete(ana, KEY, old, CREATED);
+          yield* store.complete(raj, KEY, young, CREATED);
+          yield* store.purge(1_001 + IDEMPOTENCY_TTL_MS);
+
+          // With an earlier time, so that the claim itself removes nothing.
+          return [
+            yield* store.claim(ana, KEY, "fp-1", 1_002),
+            yield* store.claim(raj, KEY, "fp-1", 1_002),
+          ];
+        }),
+      );
+
+      expect(claims.map(({ state }) => state)).toEqual(["claimed", "replay"]);
+    });
   });

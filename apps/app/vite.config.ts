@@ -10,6 +10,7 @@ import { defineConfig, type PluginOption } from "vite-plus";
 import { newestMigration } from "#database/migrations";
 
 import { localStatePath } from "./database/adapter.ts";
+import { cronPlugin } from "./scripts/cron-plugin.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
 import { settingsPlugin } from "./scripts/settings-plugin.ts";
 import { sitePlugin } from "./scripts/site-plugin.ts";
@@ -81,7 +82,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
-      settingsPlugin(),
+      [settingsPlugin(), cronPlugin(mode)],
       sitePlugin(mode),
       ...clientPlugins(mode),
       // Tests run in Node and happy-dom, with no Worker.

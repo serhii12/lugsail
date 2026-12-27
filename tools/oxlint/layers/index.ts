@@ -45,7 +45,32 @@ const reachesPrivateCode = ({ importer, target }: Import): boolean => {
   );
 };
 
+const START_JOB = /\/business\/jobs\/start\/([^/]+)\.ts$/u;
+
+// Only a store of the same database can add a job in the same step as its change.
+const startsJobElsewhere = ({ importer, target }: Import): boolean => {
+  const database = START_JOB.exec(target)?.[1];
+
+  return (
+    database !== undefined &&
+    !importer.endsWith(`/internal/stores/${database}.ts`) &&
+    !importer.includes("/test/")
+  );
+};
+
+const JOB_STORE = /\/business\/jobs\/store\.ts$/u;
+
+// The runner, what purges its jobs, what wires them, the local modes and tests.
+const MAY_USE_JOB_STORE =
+  /\/(?:business\/(?:jobs|cleanup)\/|src\/server\/app\/(?:jobs|services)\.ts$|src\/server\/e2e\/|database\/[^/]+\/composition\.ts$|test\/)/u;
+
+// With the store, a feature could add a job after its change was saved, and lose it in a crash.
+const takesJobStore = ({ importer, target }: Import): boolean =>
+  JOB_STORE.test(target) && !MAY_USE_JOB_STORE.test(importer);
+
 const CHECKS = [
+  ["jobStore", takesJobStore],
+  ["startJob", startsJobElsewhere],
   ["foundation", leavesFoundation],
   ["language", leavesLanguage],
   ["http", bringsHttpToBusiness],
@@ -70,6 +95,10 @@ const imports = defineRule({
     messages: {
       foundation: "foundation/ imports nothing from the project. Fix: pass the value in.",
       language: "language/ imports nothing from the client or the server. Fix: pass the value in.",
+      jobStore:
+        "A feature does not add jobs to the store itself. Fix: use startJob in the step of the change, and take the types from jobs.ts.",
+      startJob:
+        "Only a store of the same database adds a job. Fix: call it in the step that makes the change.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       tracing: "Only the Worker entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",

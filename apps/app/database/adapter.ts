@@ -3,7 +3,7 @@
 import type { WorkerConfig } from "cf/config";
 import type { Layer } from "effect";
 
-import type { Services } from "../src/server/app/services.ts";
+import type { AppServices } from "../src/server/app/services.ts";
 
 export type LocalMode = "dev" | "e2e";
 
@@ -18,7 +18,7 @@ export interface DatabaseAdapter<Binding> {
     readonly worker: Pick<WorkerConfig, "compatibilityFlags" | "placement">;
   };
   // composition.ts: gives one request its stores and its readiness check, all on this database.
-  readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<Services>;
+  readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<AppServices>;
   // migrations.ts: the name of the newest file. The build gives it to the readiness check as NEWEST_MIGRATION.
   readonly newestMigration: () => string;
   // tooling.ts: what the command-line scripts run.

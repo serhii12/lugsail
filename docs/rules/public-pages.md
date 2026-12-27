@@ -12,6 +12,14 @@ A landing page, a blog, and pages made from data. A reader, a search engine, a l
 
 A page that needs state, such as a form, is a route of the app. Add it to `client/routes/` and link to it with an ordinary link. After a new route, add it to `app/routes/client-routes.ts`: the types ask for it.
 
+## Name, address and support
+
+Never write one of these a second time. The pages and the mails read the same three places:
+
+- The name of the product is `app.name` in `messages/`.
+- The public address is `origin` in `cloudflare.config.ts`.
+- The support address is `SUPPORT_EMAIL` in `settings.ts`. A contact or legal page imports it. It is `null` until you set it.
+
 ## Add a post
 
 Write `content/blog/<name>/<language>.md`:
