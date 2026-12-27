@@ -23,8 +23,11 @@ const NO_ROLLBACK: RolledBack = {
 const UNSEEN: Findings = { problems: [], notes: [] };
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
-  const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
-  const paid = await cloud.findPlan(values);
+  const [{ missing, migrateTo, problems: found, notes }, paid] = await Promise.all([
+    cloud.findDatabase(values),
+    cloud.findPlan(values),
+  ]);
+
   const problems = [...app.problems(values), ...found, ...paid.problems];
 
   // Only for finished settings: before that, there is no address to ask about.
@@ -75,8 +78,9 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     commit: string,
     values: Values,
     done: ReadonlyArray<Step>,
+    // Who answered right before the upload.
+    before: ReadonlySet<string> | undefined,
   ): Promise<Released> => {
-    const before = await readLive(cloud, values);
     const reason = await attempt(cloud.ship(commit, values), values);
 
     if (reason === undefined) {
@@ -111,13 +115,13 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
       }
 
       if (migrate === undefined) {
-        return ship(commit, values, []);
+        return ship(commit, values, [], await readLive(cloud, values));
       }
 
       const reason = await attempt(cloud.migrate(values), values);
 
       return reason === undefined
-        ? ship(commit, values, [migrate])
+        ? ship(commit, values, [migrate], await readLive(cloud, values))
         : { kind: "failed", at: migrate, done: [], reason };
     },
 
