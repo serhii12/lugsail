@@ -5,7 +5,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
-import { startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
+import { releaseJob, startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { OrderStore } from "../../src/server/business/orders/store.ts";
@@ -228,6 +228,33 @@ describe("a failed job while its order moves", () => {
       version: 5,
       job: "failed",
       held: true,
+    });
+  });
+
+  it("gets no hold from the migration when a dispute is won in the same moment", async () => {
+    const { orderId, jobId } = await failedJob();
+    const file = migrationFiles().find(({ name }) => name === "0009_failed_jobs_hold.sql");
+
+    await inStores(moveFrom(orderId, 2, "disputed"));
+    // As the release before left it.
+    await setHeld(jobId, false);
+
+    const ended = await duringTransaction(
+      database.superuser,
+      (sql) =>
+        Effect.andThen(
+          sql`UPDATE orders SET status = 'paid', version = version + 1 WHERE id = ${orderId}`,
+          Effect.forEach(releaseJob(sql, sql`SELECT ${jobId}::text`, NOW), (each) => each),
+        ),
+      [() => withConnection(database.owner, (sql) => sql.unsafe(file?.sql ?? ""))],
+    );
+
+    expect(ended.map(({ status }) => status)).toEqual(["fulfilled"]);
+    expect(await lookAt(orderId)).toEqual({
+      status: "paid",
+      version: 4,
+      job: "failed",
+      held: false,
     });
   });
 });
