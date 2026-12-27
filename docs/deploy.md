@@ -353,6 +353,8 @@ In the dashboard:
 
 **When you add a page or a route,** `test/server/cloudflare-edge-rules.test.ts` asks the rules about its address. If it says `blocked`, cut the word that hits it out of `apps/app/hosting/cloudflare/edge/internal/rules.ts`, and put the rules on the zone again before you deploy. A visitor who is blocked never reaches the app, so its log shows nothing: look in Security Events of the zone.
 
+A file in `public/` whose name matches the scanner list, such as a `.zip` to download, is blocked too, and `test/server/cloudflare-production-build.test.ts` names it.
+
 ## 8. Watch the deploy
 
 The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
