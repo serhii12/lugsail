@@ -11,6 +11,7 @@ import {
   missingMigrations,
   restorePoint,
 } from "./deploy-checks.ts";
+import { maker } from "./make.ts";
 
 // Throws on a file that `cf` would leave out in silence.
 const fileNames = (): ReadonlyArray<string> => migrationFiles().map(({ name }) => name);
@@ -66,6 +67,8 @@ const whatIsMissing = async (id: string, values: Values): Promise<string> => {
 
 export const deployOf = (id: string): DatabaseDeploy => ({
   missing: missingDatabase(id),
+
+  maker,
 
   secrets: [],
 

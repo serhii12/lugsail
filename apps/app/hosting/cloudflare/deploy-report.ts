@@ -1,4 +1,4 @@
-import type { Plan, Released, Step } from "../deploy.ts";
+import type { Plan, Released, Runner, Step } from "../deploy.ts";
 
 export const describeStep = (step: Step): string => {
   if (step.kind === "provision") {
@@ -23,9 +23,13 @@ const doneText = (done: ReadonlyArray<Step>): string =>
     : ["Done before it:", ...done.map((step) => `- ${describeStep(step)}`)].join("\n");
 
 // Undefined when a release can start.
-export const refusalOf = ({ problems, steps }: Plan): string | undefined => {
+export const refusalOf = ({ problems, steps }: Plan, runner: Runner): string | undefined => {
   const missing = steps.flatMap((step) =>
-    step.kind === "provision" ? [`Not made yet: ${step.what}, for ${step.name}.`] : [],
+    step.kind === "provision" && runner === "pipeline"
+      ? [
+          `The ${step.what} ${step.name} is not made yet, so run \`vp run deploy\` on your own machine, which makes it.`,
+        ]
+      : [],
   );
 
   const all = [...problems, ...missing];
@@ -49,6 +53,10 @@ export const describeRelease = (released: Released): string => {
 
   if (released.kind === "needs-a-person") {
     return ["Only a person may do this:", ...released.steps.map(describeStep)].join("\n- ");
+  }
+
+  if (released.kind === "made") {
+    return `${released.next}\nNothing was deployed.`;
   }
 
   return released.kind === "failed"

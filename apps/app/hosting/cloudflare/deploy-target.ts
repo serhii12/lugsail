@@ -1,3 +1,7 @@
+import { readFile } from "node:fs/promises";
+
+import { Option, Schema } from "effect";
+
 import { databaseFor } from "#database/cloudflare/binding";
 import { deployOf } from "#database/cloudflare/deploy";
 
@@ -15,13 +19,34 @@ import { hidden } from "./hide.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
-const database = deployOf(databaseFor("production").binding.id ?? "");
+// Read when the command starts.
+const productionId = databaseFor("production").binding.id ?? "";
+
+const database = deployOf(productionId);
 
 const features = await featureProblems();
 
 const appSecrets = secretNames(worker.env);
 
-const secrets = ["CLOUDFLARE_API_TOKEN", ...database.secrets, ...appSecrets];
+// The account ID is no secret, but a log is no place for it.
+const secrets = [
+  "CLOUDFLARE_API_TOKEN",
+  "CLOUDFLARE_ACCOUNT_ID",
+  ...database.secrets,
+  ...appSecrets,
+];
+
+const decodeMade = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+);
+
+// Whether the target uses the ID that made.json holds now. Git can put another one there after the start.
+export const hasSavedId = async (): Promise<boolean> => {
+  const path = new URL("made.json", import.meta.resolve("#database/cloudflare/binding"));
+  const made = decodeMade(await readFile(path, "utf8"));
+
+  return Option.isSome(made) && made.value.id === productionId;
+};
 
 export const hostnames = worker.domains;
 

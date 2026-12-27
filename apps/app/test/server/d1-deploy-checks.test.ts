@@ -31,22 +31,25 @@ describe("the production D1 ID", () => {
 
     expect(database.missing).toEqual({
       what: "D1 database",
-      fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
+      fix: "The production D1 ID is empty. Run `vp run deploy` on your own machine to make the database, then commit database/d1/cloudflare/made.json.",
     });
     expect((await database.check({})).problems).toEqual([]);
     await expect(database.migrate({}, () => {})).rejects.toThrow("The production D1 ID is empty.");
   });
 
   // Or a release would make a second database next to the one that a person meant.
-  it("is wrong, and not missing, when it is other text", async () => {
-    const database = deployOf("harbor-db");
+  it.each(["harbor-db", "", "0", "00000000000000000000000000000000"])(
+    "is wrong, and not missing, when it is %j",
+    async (id) => {
+      const database = deployOf(id);
 
-    expect(database.missing).toBeUndefined();
-    expect((await database.check({})).problems).toEqual([
-      "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
-    ]);
-    await expect(database.migrate({}, () => {})).rejects.toThrow("is not a real one");
-  });
+      expect(database.missing).toBeUndefined();
+      expect((await database.check({})).problems).toEqual([
+        "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
+      ]);
+      await expect(database.migrate({}, () => {})).rejects.toThrow("is not a real one");
+    },
+  );
 
   it("passes when it is real", () => {
     expect(idProblems(ID)).toEqual([]);

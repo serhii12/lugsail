@@ -10,7 +10,7 @@ Run the `vp exec cf` commands in `apps/app`, after `vp exec cf auth login`. Valu
 
 | Step                  | Who                                                   |
 | --------------------- | ----------------------------------------------------- |
-| 1. Database           | A person creates it. An agent puts the ID in Git      |
+| 1. Database           | A person makes it, and puts its ID in Git             |
 | 2. Sign-in provider   | A person registers the app. An agent edits            |
 | 3. Domain and names   | A person confirms that the hostname is free           |
 | 4. API token          | A person                                              |
@@ -81,18 +81,18 @@ Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to 
 
 ### D1
 
+Nothing to do yet: a command makes the database at the end of step 4.
+
+**By hand,** when you want to choose where the data is, or the name:
+
 ```sh
 vp exec cf d1 create --name <name>
 ```
 
-Choose where the data is before you run it. Without a flag, D1 picks a place close to whoever runs the command. Add one of these:
+Put the `uuid` that it prints in `database/d1/cloudflare/made.json`, and commit it. Without a flag, D1 picks a place close to whoever runs the command, and `vp run deploy` does the same. Add [one of these](https://developers.cloudflare.com/d1/configuration/data-location/):
 
 - `--primary-location-hint <hint>` puts it near where most of the writes come from: `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc`. It is a wish, not a promise.
 - `--jurisdiction <place>` keeps the database and its data in `eu`, `us` or `fedramp`, such as for a law. D1 then ignores the hint. **You can set it only now**, never on a database that exists. It does not say where the Worker runs.
-
-Cloudflare's page has [both lists](https://developers.cloudflare.com/d1/configuration/data-location/).
-
-Put the ID that it prints in `database/d1/cloudflare/made.json`, and commit it. The migrations and the Worker both use that ID.
 
 <!-- end -->
 
@@ -237,6 +237,21 @@ Two more rights are optional. Without them, `deploy:check` prints "Not checked",
 
 **Keep the Workers right as it is after the first deploy.** Do not lower it to `Editor`, and do not narrow it to one Worker. The next deploy would break: only `Admin` on all Workers [may upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and a right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
 
+<!-- only: d1 -->
+
+### Make the D1 database
+
+Skip this if you made it by hand. Do it before step 5, because after that only a pull request can change `main`.
+
+1. Commit the settings of steps 2 and 3. The command wants no uncommitted change.
+2. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the secrets of your settings, such as `AUTH_CLIENT_SECRET`, as environment variables.
+3. Run `vp run deploy` and type `yes`. It makes the database with the name of the Worker, writes the ID to `database/d1/cloudflare/made.json` and ends with exit code 1. It deploys nothing.
+4. Commit `made.json` and push. The migrations and the Worker both use that ID.
+
+Only a person can make it: `--yes` does not answer this question, and the pipeline never makes one. When the account has a database with that name already, also after a run that broke off, the command stops and prints its ID. If it is the database of this app, put the ID in `made.json`.
+
+<!-- end -->
+
 ## 5. GitHub environment
 
 First protect `main`. After this, only a pull request that is up to date and passes every check can change it:
@@ -307,7 +322,17 @@ It needs the values of step 5 as environment variables, and no uncommitted chang
 
 When the deploy step fails, it still says which version answers. That version being ready does not mean that all is well: the cron or the domain can have failed after it went live. The last error of `cf` names the step. Repair it, then run the command again.
 
-It makes no database. With no ID in `made.json`, it stops and names step 1.
+<!-- only: postgres -->
+
+It makes no Hyperdrive config. With no ID in `made.json`, it stops and names what is missing.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+With no ID in `made.json`, it asks to make the database and stops there, as step 4 says.
+
+<!-- end -->
 
 Do not use it while the pipeline deploys. Nothing stops two deploys at once.
 

@@ -29,17 +29,29 @@ const decodeRows = Schema.decodeUnknownSync(
 const ask = (values: Values, ...args: ReadonlyArray<string>): Promise<string> =>
   askCf(values, ["d1", ...args]);
 
-// All zeros is the value before a database exists.
+// The value before a database exists.
+const PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
+
+// Any other value is a mistake: a release that took it for "none yet" would make a second database.
 export const missingDatabase = (id: string): Missing | undefined =>
-  /^[0\s-]*$/u.test(id)
+  id === PLACEHOLDER
     ? {
         what: "D1 database",
-        fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
+        fix: "The production D1 ID is empty. Run `vp run deploy` on your own machine to make the database, then commit database/d1/cloudflare/made.json.",
       }
     : undefined;
 
+// Of a database that exists.
+export const DatabaseId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
+  Schema.makeFilter((id) => id !== PLACEHOLDER),
+);
+
+const isDatabaseId = Schema.is(DatabaseId);
+
+// The file can hold any JSON, whatever the type says.
 export const idProblems = (id: string): ReadonlyArray<string> =>
-  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id)
+  isDatabaseId(id)
     ? []
     : [
         "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
