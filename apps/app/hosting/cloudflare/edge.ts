@@ -56,7 +56,7 @@ export type Stop =
   // The rules of a person are not as they were before the write.
   | { readonly kind: "others-changed" };
 
-export type Found =
+type Found =
   | {
       readonly kind: "read";
       readonly ours: ReadonlyArray<EdgeRule>;
@@ -85,3 +85,5 @@ export { edgeProblems, edgeRules } from "./edge/internal/rules.ts";
 export { fateOf } from "./edge/internal/reader.ts";
 
 export { changesTo } from "./edge/internal/zone.ts";
+
+export { liveZone } from "./edge/internal/live.ts";
