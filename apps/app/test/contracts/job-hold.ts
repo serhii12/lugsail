@@ -2,12 +2,12 @@ import { Effect, type Layer, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  GETS_ALL_TRIES,
   HOLD_MOVES,
   type JobEvent,
   type JobState,
   LEASE_MARGIN_MS,
   stateOf,
+  TRIES_AFTER_LET_GO,
 } from "../../src/server/business/jobs/internal/moves.ts";
 import { JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import type {
@@ -80,8 +80,8 @@ const STATES: ReadonlyArray<JobState> = [
 ];
 
 const triesAfter = (state: JobState, event: JobEvent, tries: number): number => {
-  if (event === "let-go" && GETS_ALL_TRIES.has(state)) {
-    return 0;
+  if (event === "let-go") {
+    return Math.min(tries, TRIES_AFTER_LET_GO[state] ?? tries);
   }
 
   return event === "claim" && HOLD_MOVES[state].claim !== undefined ? tries + 1 : tries;
@@ -119,7 +119,14 @@ const newOne = (store: JobStoreContract, tools: HoldTools) => {
     (row) => ({ state: stateOf(row, now), tries: row.tries }),
   );
 
-  return Effect.as(store.add([added]), { id: added.id, happen, look });
+  return Effect.as(store.add([added]), {
+    id: added.id,
+    happen,
+    look,
+    record,
+    now: () => now,
+    last: () => runner,
+  });
 };
 
 export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: HoldTools) =>
@@ -183,5 +190,60 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
       );
 
       expect(held).toBe(true);
+    });
+
+    // The runner was silent for longer than its lease, on the third try, and then it answers.
+    it.each<[string, (now: number) => JobMove, object, (letGoAt: number) => object]>([
+      [
+        "failed, and seven tries are left",
+        (now) => ({ to: "retry", at: now }),
+        { state: "waiting", tries: 1 },
+        (letGoAt) => ({ tries: 2, firstTriedAt: letGoAt }),
+      ],
+      [
+        "gives the step back, and all eight tries are left",
+        (now) => ({ to: "back", at: now }),
+        { state: "waiting", tries: 0 },
+        (letGoAt) => ({ tries: 1, firstTriedAt: letGoAt }),
+      ],
+      [
+        "is done",
+        () => ({ to: "done" }),
+        { state: "done", tries: 1 },
+        () => ({ tries: 3, firstTriedAt: NOW }),
+      ],
+    ])("saves a late answer after a let-go: the step %s", async (_case, move, after, next) => {
+      const seen = await run((store) =>
+        Effect.gen(function* () {
+          const { happen, last, look, now, record } = yield* newOne(store, tools);
+
+          yield* Effect.forEach(
+            [
+              "claim",
+              "lease-ran-out",
+              "claim",
+              "lease-ran-out",
+              "claim",
+              "put-on-hold",
+              "lease-ran-out",
+              "let-go",
+            ] as const,
+            (step) => happen[step](),
+          );
+
+          const letGoAt = now();
+
+          yield* record(move(now()));
+          const saved = yield* look;
+
+          // A job that ended is not handed out, so the last claim stays the third.
+          yield* happen.claim();
+
+          return { saved, letGoAt, last: last() };
+        }),
+      );
+
+      expect(seen.saved).toEqual(after);
+      expect(seen.last).toMatchObject(next(seen.letGoAt));
     });
   });

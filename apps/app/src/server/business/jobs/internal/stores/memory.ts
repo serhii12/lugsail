@@ -11,10 +11,10 @@ import {
 import {
   type Change,
   changeFor,
-  GETS_ALL_TRIES,
   HOLD_MOVES,
   LEASE_MARGIN_MS,
   stateOf,
+  TRIES_AFTER_LET_GO,
 } from "../moves.ts";
 
 interface Row extends NewJob, Pick<Change, "status" | "failure" | "finishedAt"> {
@@ -72,11 +72,16 @@ export const letGo = (rows: JobRows, id: PublicId, now: number): void => {
   const next = HOLD_MOVES[state]["let-go"];
 
   if (next !== undefined) {
+    const most = TRIES_AFTER_LET_GO[state];
+    const tries = Math.min(row.tries, most ?? row.tries);
+    const startedAgainAt = tries === 0 ? null : now;
+
     rows.set(id, {
       ...row,
       held: false,
       runAfter: next === "waiting" ? now : row.runAfter,
-      ...(GETS_ALL_TRIES.has(state) && { tries: 0, firstTriedAt: null }),
+      tries,
+      firstTriedAt: most === undefined ? row.firstTriedAt : startedAgainAt,
     });
   }
 };

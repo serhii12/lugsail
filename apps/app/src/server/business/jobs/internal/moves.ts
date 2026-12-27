@@ -51,8 +51,13 @@ export const HOLD_MOVES: Readonly<Record<JobState, Readonly<Partial<Record<JobEv
     failed: {},
   };
 
-// Where a let-go gives the step all of its tries again.
-export const GETS_ALL_TRIES: ReadonlySet<JobState> = new Set(["on-hold", "lease-over-on-hold"]);
+// How many tries of the step a let-go leaves counted, at most. The 23 hours start again with it. A state
+// that is not listed keeps its tries and its time. After a lease, one try stays: the runner may still
+// answer, and its answer needs a try to take off, or to be saved with.
+export const TRIES_AFTER_LET_GO: Readonly<Partial<Record<JobState, number>>> = {
+  "on-hold": 0,
+  "lease-over-on-hold": 1,
+};
 
 export interface HoldRow {
   readonly status: JobStatus;

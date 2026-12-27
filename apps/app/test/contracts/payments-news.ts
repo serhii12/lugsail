@@ -195,6 +195,27 @@ export const newsContract = (
       });
     });
 
+    describe("a job whose runner went silent", () => {
+      it("is made after a hold of 30 hours, far beyond the time that a step has", async () => {
+        const { bought, dieInStep, jobOf, mailsFor, runJobs, stripe, sync } = open();
+        const { id, session } = await bought();
+
+        expect(await dieInStep("make_result", Date.now())).toBe(true);
+
+        const refund = stripe.refund(session, 1200);
+
+        await sync(session.id);
+        goTo(30 * 60);
+        await runJobs();
+        expect([mailsFor(id), await jobOf(id)]).toEqual([0, "running"]);
+
+        refund.status = "failed";
+        await sync(session.id);
+        await runJobs();
+        expect([mailsFor(id), await jobOf(id)]).toEqual([1, "done"]);
+      });
+    });
+
     describe("asking for the links again", () => {
       it("mails the paid orders of that address only, once a day", async () => {
         const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
