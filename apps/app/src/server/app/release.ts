@@ -5,7 +5,7 @@ import { Effect, type Layer } from "effect";
 import type { HostEnv } from "../../../hosting/host.ts";
 import { declaredActions } from "../business/action/action.ts";
 import { DatabaseProbe } from "../foundation/database-probe.ts";
-import { createWideEvent, emit } from "../foundation/telemetry.ts";
+import { createWideEvent, emitError } from "../foundation/telemetry.ts";
 import type { AppServices } from "./services.ts";
 import { paymentsProblem, settingsProblems } from "./settings-rules.ts";
 
@@ -66,7 +66,7 @@ export const releaseCheck =
     const ready = database === "ready" && problems.length === 0;
 
     if (!ready) {
-      emit(
+      emitError(
         createWideEvent({
           version: env.VERSION.id,
           job_outcome: "not-ready",

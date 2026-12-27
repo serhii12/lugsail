@@ -246,6 +246,8 @@ describe("jobs on Cloudflare", () => {
         expect.stringContaining(`"database":"${state}","settings":"ready"`),
         expect.stringContaining(`"database":"${state}","settings":"ready"`),
       ]);
+      // Cloudflare Issues reads only errors, and nobody else says that the jobs stand still.
+      expect(events.errors()).toHaveLength(2);
       expect(await see(jobId)).toMatchObject({ status: "waiting" });
 
       answer = "ready";
