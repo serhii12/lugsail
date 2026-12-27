@@ -1,0 +1,62 @@
+name: Bug
+description: Something does not work, or the docs say something that is not true
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security problem? Do not write it here. [Report it in private](https://github.com/serhii12/lugsail/security/advisories/new).
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I see it too?
+      description: The commands or clicks, from a fresh clone or a fresh project if you can. For a mistake in the docs, the page and the line.
+      placeholder: |
+        1. lugsail/init.sh my-app
+        2. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - A project that I made with init.sh
+        - The template itself
+        - The docs
+    validations:
+      required: true
+
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Which setup?
+      options:
+        - Cloudflare with Postgres
+        - Cloudflare with D1
+        - Own server with Postgres
+        - It is not about one setup
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The commit of the template, your system, and what `node --version` says.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: The error or the log line. Take out tokens, addresses and names first. Everyone can read this.
+      render: text

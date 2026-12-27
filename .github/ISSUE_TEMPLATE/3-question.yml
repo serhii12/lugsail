@@ -1,0 +1,16 @@
+name: Question
+description: You read the docs and it is still not clear
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to know?
+    validations:
+      required: true
+
+  - type: textarea
+    id: looked
+    attributes:
+      label: Where did you look?
+      description: If the answer should have been on a page, name it. Then the page gets better.
