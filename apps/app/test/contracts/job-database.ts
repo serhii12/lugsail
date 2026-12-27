@@ -44,7 +44,7 @@ export const jobDatabaseContract = (services: () => Layer.Layer<JobStore>, plain
 
     it("leaves nothing of the input or the outputs in the database at the end", async () => {
       const name = crypto.randomUUID();
-      const { id, ...added } = job(name, { input: '{"city":"Marked"}' });
+      const { id, ...added } = job(name, { input: '{"topic":"Marked"}' });
 
       await run((store) =>
         Effect.gen(function* () {

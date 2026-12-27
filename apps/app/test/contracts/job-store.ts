@@ -18,7 +18,7 @@ export const job = (name: string, change: Partial<NewJob> = {}): NewJob => ({
   id: newPublicId(),
   name,
   cause: crypto.randomUUID(),
-  input: '{"city":"Rome"}',
+  input: '{"topic":"tea"}',
   steps: [
     { name: "ask", timeoutMs: MINUTE },
     { name: "save", timeoutMs: MINUTE },

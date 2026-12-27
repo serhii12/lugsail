@@ -8,11 +8,11 @@ import { Report, ReportStore } from "./reports.ts";
 export const REPORTS_TABLE = [
   `CREATE TABLE reports (
      id text PRIMARY KEY,
-     city text NOT NULL UNIQUE,
+     topic text NOT NULL UNIQUE,
      body text
    )`,
-  `CREATE TABLE cities (name text PRIMARY KEY CHECK (name <> 'Nowhere'))`,
-  "GRANT SELECT, INSERT, UPDATE ON reports, cities TO lugsail_app",
+  `CREATE TABLE topics (name text PRIMARY KEY CHECK (name <> 'nothing'))`,
+  "GRANT SELECT, INSERT, UPDATE ON reports, topics TO lugsail_app",
 ];
 
 const decodeReports = Schema.decodeUnknownEffect(Schema.Array(Report));
@@ -21,11 +21,11 @@ export const postgresReportStore: Layer.Layer<ReportStore, never, SqlClient> = L
   ReportStore,
 )(
   Effect.map(SqlClient, (sql) => ({
-    order: ({ id, city }, jobs) =>
+    order: ({ id, topic }, jobs) =>
       oneStep(sql, [
-        sql`INSERT INTO reports (id, city) VALUES (${id}, ${city}) ON CONFLICT DO NOTHING`,
+        sql`INSERT INTO reports (id, topic) VALUES (${id}, ${topic}) ON CONFLICT DO NOTHING`,
         ...jobs.map((job) => startJob(sql, job, sql`SELECT 1 FROM reports WHERE id = ${id}`)),
-        sql`INSERT INTO cities (name) VALUES (${city}) ON CONFLICT DO NOTHING`,
+        sql`INSERT INTO topics (name) VALUES (${topic}) ON CONFLICT DO NOTHING`,
       ]).pipe(Effect.asVoid, Effect.orDie),
 
     save: (id, body) =>
@@ -35,14 +35,14 @@ export const postgresReportStore: Layer.Layer<ReportStore, never, SqlClient> = L
       ),
 
     find: (id) =>
-      sql`SELECT id, city, body FROM reports WHERE id = ${id}`.pipe(
+      sql`SELECT id, topic, body FROM reports WHERE id = ${id}`.pipe(
         Effect.flatMap(decodeReports),
         Effect.map(([report]) => report ?? null),
         Effect.orDie,
       ),
 
-    isListed: (city) =>
-      sql`SELECT 1 FROM cities WHERE name = ${city}`.pipe(
+    isListed: (topic) =>
+      sql`SELECT 1 FROM topics WHERE name = ${topic}`.pipe(
         Effect.map((rows) => rows.length > 0),
         Effect.orDie,
       ),
