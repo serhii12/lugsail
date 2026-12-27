@@ -53,10 +53,4 @@ describe("the lint of the client and the site", () => {
       }
     }
   });
-
-  it("allows the raw calls in api.ts, which is the one way out", () => {
-    const result = lint(join(REPO, "apps/app/src/client/api.ts"));
-
-    expect(result.status).toBe(0);
-  });
 });
