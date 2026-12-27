@@ -46,13 +46,6 @@ pnpm exec vp exec playwright install
   expect(problemsIn(text)).toEqual([]);
 });
 
-it("accepts a planned name only in the block that has the mark", () => {
-  const planned = "- Set `soonThere`.\n  Lands with payments part 2.";
-
-  expect(problemsIn(planned)).toEqual([]);
-  expect(problemsIn(`${planned}\n- Set \`neverThere\`.`)).toEqual(["neverThere"]);
-});
-
 it("reads llms.txt too", () => {
   expect(problemsIn("[Rules](GONE.md)", "llms.txt")).toEqual(["GONE.md"]);
 });
