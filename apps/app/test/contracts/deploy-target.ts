@@ -9,8 +9,11 @@ interface Rig {
   readonly values: Values;
   // Every write to the account of the host, in order, by the kind of its step.
   readonly writes: () => ReadonlyArray<Step["kind"]>;
-  // The next runs meet this fault. "none" repairs the host.
-  readonly breakAt: (fault: "migrate" | "ship" | "lost-answer" | "none") => void;
+  // The commit of each build that the host was given.
+  readonly shipped: () => ReadonlyArray<string>;
+  // The next runs meet this fault. "none" repairs the host. "half-done": the build is live, and what the
+  // host does after that fails.
+  readonly breakAt: (fault: "migrate" | "ship" | "half-done" | "lost-answer" | "none") => void;
 }
 
 // A host whose app is ready, with one migration to run.
@@ -41,7 +44,7 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
     });
 
     it.each(RUNNERS)("migrates, then ships, for a %s", async (runner) => {
-      const { target, values, writes } = rigWith({});
+      const { target, values, writes, shipped } = rigWith({});
       const { steps } = await target.plan(values);
 
       expect(await target.release("abc", values, runner)).toEqual({
@@ -49,6 +52,7 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         done: steps,
       });
       expect(writes()).toEqual(["migrate", "ship"]);
+      expect(shipped()).toEqual(["abc"]);
     });
 
     it.each(RUNNERS)("changes nothing with a problem, for a %s", async (runner) => {
@@ -116,16 +120,31 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       expect(doneOf(second)).toContain("ship");
     });
 
-    it("is uncertain, and no success, when the answer to the ship step is lost", async () => {
+    it("says so too when the release that answers is of the same commit", async () => {
       const { target, values, breakAt } = rigWith({});
 
-      breakAt("lost-answer");
+      await target.release("abc", values, "person");
+      breakAt("ship");
 
-      const released = await target.release("abc", values, "person");
-
-      expect(released.kind).toBe("uncertain");
-      expect(doneOf(released)).toEqual(["migrate"]);
+      expect(await target.release("abc", values, "person")).toMatchObject({
+        kind: "failed",
+        at: { kind: "ship" },
+      });
     });
+
+    it.each(["half-done", "lost-answer"] as const)(
+      "is uncertain, and no success, when the ship step ends %s",
+      async (fault) => {
+        const { target, values, breakAt } = rigWith({});
+
+        breakAt(fault);
+
+        const released = await target.release("abc", values, "person");
+
+        expect(released.kind).toBe("uncertain");
+        expect(doneOf(released)).toEqual(["migrate"]);
+      },
+    );
 
     it("shows no secret, whatever the host says", async () => {
       const leaks = "planted-secret-value";

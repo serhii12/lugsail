@@ -112,14 +112,23 @@ const readVersions = async (
   { worker, cf }: Parts,
   values: Values,
 ): Promise<ReadonlyArray<Version>> => {
-  const list = async (what: string, ...more: ReadonlyArray<string>): Promise<string> => {
-    const { stdout } = await promisify(execFile)(
-      cf,
-      ["workers", what, "list", "--worker", worker.name, ...more],
-      { env: envWith(values), timeout: 30_000, maxBuffer: 16 * 1_024 * 1_024 },
-    );
+  // Undefined when Cloudflare says that there is no such Worker.
+  const list = async (what: string, ...more: ReadonlyArray<string>) => {
+    try {
+      const { stdout } = await promisify(execFile)(
+        cf,
+        ["workers", what, "list", "--worker", worker.name, ...more],
+        { env: envWith(values), timeout: 30_000, maxBuffer: 16 * 1_024 * 1_024 },
+      );
 
-    return stdout;
+      return stdout;
+    } catch (error) {
+      if (Option.isSome(decodeNotFound(error))) {
+        return undefined;
+      }
+
+      throw error;
+    }
   };
 
   const [deployments, versions] = await Promise.all([
@@ -127,15 +136,28 @@ const readVersions = async (
     list("versions", "--per-page", "100"),
   ]);
 
-  const answering = new Set(
+  if (deployments === undefined && versions === undefined) {
+    return [];
+  }
+
+  if (deployments === undefined || versions === undefined) {
+    throw new Error("Only one of the two lists knows the Worker.");
+  }
+
+  const live = new Set(
     decodeDeployments(deployments).deployments[0]?.versions.map((version) => version.version_id),
   );
 
-  return decodeVersions(versions).map(({ id, annotations }) => ({
+  const listed = decodeVersions(versions).map(({ id, annotations }) => ({
     id,
     commit: annotations?.["workers/tag"],
-    live: answering.has(id),
+    live: live.has(id),
   }));
+
+  // One that is older than the page still answers.
+  const older = [...live].filter((id) => listed.every((version) => version.id !== id));
+
+  return [...listed, ...older.map((id) => ({ id, commit: undefined, live: true }))];
 };
 
 export const liveCloud = (parts: Parts): Cloud => ({
@@ -163,10 +185,6 @@ export const liveCloud = (parts: Parts): Cloud => ({
     try {
       return await readVersions(parts, values);
     } catch (error) {
-      if (Option.isSome(decodeNotFound(error))) {
-        return [];
-      }
-
       throw new Error("cf could not list the versions of the Worker.", { cause: error });
     }
   },

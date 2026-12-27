@@ -47,6 +47,6 @@ export const describeRelease = (released: Released): string => {
   }
 
   return released.kind === "failed"
-    ? `Failed: ${describeStep(released.at)} ${released.reason}\nThe old release still answers visitors. ${doneText(released.done)}`
+    ? `Failed: ${describeStep(released.at)} ${released.reason}\n${doneText(released.done)}`
     : `The deploy did not end well, and nothing proves which release answers visitors. ${doneText(released.done)}`;
 };

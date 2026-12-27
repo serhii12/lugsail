@@ -18,6 +18,7 @@ const app = (...problems: ReadonlyArray<string>) => ({
 const FAULTS = {
   migrate: "migrate",
   ship: "ship",
+  "half-done": "after-ship",
   "lost-answer": "silence",
   none: undefined,
 } as const;
@@ -40,6 +41,7 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
       cloud.writes.map((write) =>
         write === "migrate" || write === "ship" ? KINDS[write] : KINDS.make,
       ),
+    shipped: () => cloud.shipped,
     breakAt: (fault) => {
       cloud.breakAt(FAULTS[fault]);
     },
@@ -78,7 +80,7 @@ describe("the Cloudflare target", () => {
     expect(cloud.writes).toEqual(["migrate", "ship", "ship"]);
   });
 
-  it.each<Fault>(["after-ship", "silence"])(
+  it.each<Fault>(["after-ship", "untagged", "silence"])(
     "does not say that the old release answers after %s",
     async (fault) => {
       const cloud = memoryCloud({ database: READY });

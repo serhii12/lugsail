@@ -136,6 +136,25 @@ describe("the versions of the Worker", () => {
     ]);
   });
 
+  it("have the one that answers, also when it is older than the list", async () => {
+    api.answer(DEPLOYMENTS, { deployments: [{ versions: [{ version_id: "old" }] }] });
+    api.answer(VERSIONS, [{ id: "b" }]);
+
+    expect(await cloud.versions(api.env)).toEqual([
+      { id: "b", commit: undefined, live: false },
+      { id: "old", commit: undefined, live: true },
+    ]);
+  });
+
+  it.each([
+    [DEPLOYMENTS, { deployments: [] }],
+    [VERSIONS, [{ id: "b" }]],
+  ])("are unknown when only %s knows the Worker", async (path, answer) => {
+    api.answer(path, answer);
+
+    await expect(cloud.versions(api.env)).rejects.toThrow("cf could not list the versions");
+  });
+
   it("are none for a Worker that does not exist", async () => {
     expect(await cloud.versions(api.env)).toEqual([]);
   });

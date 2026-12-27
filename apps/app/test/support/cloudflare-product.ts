@@ -1,0 +1,236 @@
+import { execFileSync, spawn } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const APP = join(import.meta.dirname, "../..");
+
+const PARTS = [
+  "scripts",
+  "database",
+  "hosting",
+  "migrations",
+  "src",
+  "cloudflare.config.ts",
+  "settings.ts",
+  "package.json",
+];
+
+// Every secret that a setting can turn on, so the settings of a project do not matter here.
+export const SECRETS = {
+  CLOUDFLARE_API_TOKEN: "planted-cloudflare-token",
+  AUTH_CLIENT_SECRET: "planted-auth-secret",
+  TURNSTILE_SECRET_KEY: "planted-turnstile-secret",
+  RESEND_API_KEY: "planted-resend-key",
+  STRIPE_SECRET_KEY: ["rk", "live", "planted"].join("_"),
+  STRIPE_WEBHOOK_SECRET: ["whsec", "planted"].join("_"),
+  STAND_IN_URL: "planted-database-url",
+};
+
+interface Answer {
+  readonly status: number | null;
+  readonly output: string;
+}
+
+export interface Product {
+  readonly app: string;
+  readonly git: (...args: ReadonlyArray<string>) => string;
+  readonly write: (path: string, text: string) => void;
+  // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
+  // $SECRETS the file with the secrets.
+  readonly onCf: (command: "build" | "deploy", script: string) => void;
+  // The versions that answer visitors now.
+  readonly live: (...ids: ReadonlyArray<string>) => void;
+  // The database is not made yet.
+  readonly withoutDatabase: () => void;
+  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`.
+  readonly calls: () => ReadonlyArray<string>;
+  // The environment of that `cf` command.
+  readonly envOf: (command: string) => string;
+  // `typed` is the answer to the question. With none, nobody is there.
+  readonly run: (
+    script: "deploy-run" | "deploy-check",
+    options?: {
+      readonly args?: ReadonlyArray<string>;
+      readonly env?: Readonly<Record<string, string>>;
+      readonly typed?: string;
+      readonly atQuestion?: () => void;
+    },
+  ) => Promise<Answer>;
+  readonly remove: () => void;
+}
+
+// A database of our own next to the real ones, picked in package.json as they are.
+const DATABASE = (folder: string) => `
+import { appendFileSync, existsSync } from "node:fs";
+
+export const deployOf = () => ({
+  missing: existsSync("${folder}/no-database")
+    ? { what: "stand-in database", fix: "Create the stand-in database." }
+    : undefined,
+  secrets: ["STAND_IN_URL"],
+  check: async () => ({ problems: [], notes: [], migrateTo: "0001_init.sql" }),
+  deployProblems: async () => [],
+  migrateTo: async () => "0001_init.sql",
+  migrate: async () => appendFileSync("${folder}/calls", "migrate\\n"),
+});
+`;
+
+const BINDING = `
+import { bindings } from "cf/config";
+
+export const databaseFor = () => ({ binding: bindings.text("stand-in"), worker: {} });
+`;
+
+const CF = (folder: string) => `#!/bin/bash
+HERE="${folder}"
+SECRETS="\${@: -1}"
+env > "$HERE/env-$1"
+case "$1 $2" in
+  "workers deployments") cat "$HERE/deployments"; exit 0;;
+  "workers versions") cat "$HERE/versions"; exit 0;;
+esac
+echo "$*" >> "$HERE/calls"
+if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
+`;
+
+const VERIFY = (folder: string) => `
+import { appendFileSync } from "node:fs";
+
+appendFileSync("${folder}/calls", "verify " + process.argv[2] + "\\n");
+console.log("The stand-in check is ready.");
+`;
+
+// The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
+// check are stand-ins, so nothing leaves the machine.
+export const createProduct = (): Product => {
+  const folder = mkdtempSync(join(tmpdir(), "product-"));
+  const app = join(folder, "app");
+  const programs = join(app, "node_modules/.bin");
+
+  const write = (path: string, text: string) => {
+    mkdirSync(join(app, path, ".."), { recursive: true });
+    writeFileSync(join(app, path), text);
+  };
+
+  const edit = (path: string, change: (text: string) => string) => {
+    write(path, change(readFileSync(join(app, path), "utf8")));
+  };
+
+  for (const part of PARTS) {
+    cpSync(join(APP, part), join(app, part), { recursive: true });
+  }
+
+  mkdirSync(programs, { recursive: true });
+
+  for (const name of readdirSync(join(APP, "node_modules"))) {
+    if (!name.startsWith(".")) {
+      symlinkSync(join(APP, "node_modules", name), join(app, "node_modules", name));
+    }
+  }
+
+  writeFileSync(join(programs, "cf"), CF(folder));
+  chmodSync(join(programs, "cf"), 0o755);
+
+  for (const path of ["settings.ts", "cloudflare.config.ts"]) {
+    edit(path, (text) =>
+      text
+        .replaceAll("example.com", "harbor.invalid")
+        .replaceAll(["lug", "sail"].join(""), "harbor"),
+    );
+  }
+
+  edit("package.json", (text) =>
+    text.replace(/"\.\/database\/[a-z0-9]+\/\*\.ts"/u, '"./database/standin/*.ts"'),
+  );
+  write("database/standin/cloudflare/binding.ts", BINDING);
+  write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+  write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
+  write("hosting/cloudflare/deploy-verify.ts", VERIFY(folder));
+  write(".gitignore", "node_modules\n");
+
+  const git = (...args: ReadonlyArray<string>): string =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@t.invalid", "-c", "commit.gpgsign=false", ...args],
+      // A hook sets GIT_DIR, and that would point these commands at the real repo.
+      { cwd: app, encoding: "utf8", env: { PATH: process.env["PATH"], HOME: folder } },
+    ).trim();
+
+  const live = (...ids: ReadonlyArray<string>) => {
+    const versions = ids.map((id) => ({ version_id: id }));
+
+    writeFileSync(join(folder, "deployments"), JSON.stringify({ deployments: [{ versions }] }));
+    writeFileSync(join(folder, "versions"), JSON.stringify(ids.map((id) => ({ id }))));
+  };
+
+  git("init", "--quiet", "--initial-branch=main");
+  git("add", "--all");
+  git("commit", "--quiet", "--message", "x");
+  live("v1");
+
+  return {
+    app,
+    git,
+    write,
+    live,
+    onCf: (command, script) => writeFileSync(join(folder, `on-${command}`), script),
+    withoutDatabase: () => writeFileSync(join(folder, "no-database"), ""),
+    calls: () =>
+      existsSync(join(folder, "calls"))
+        ? readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n")
+        : [],
+    envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
+    run: (script, { args = [], env = {}, typed, atQuestion } = {}) =>
+      new Promise((resolve) => {
+        const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
+          cwd: app,
+          env: {
+            PATH: process.env["PATH"],
+            HOME: folder,
+            ...SECRETS,
+            CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+            // Nothing listens there. A test that needs an answer gives its own.
+            CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4",
+            ...env,
+          },
+        });
+
+        let output = "";
+        let isAsked = false;
+
+        const read = (chunk: Buffer) => {
+          output += chunk.toString();
+
+          if (typed !== undefined && !isAsked && output.includes("Type yes")) {
+            isAsked = true;
+            atQuestion?.();
+            command.stdin.end(`${typed}\n`);
+          }
+        };
+
+        command.stdout.on("data", read);
+        command.stderr.on("data", read);
+
+        if (typed === undefined) {
+          command.stdin.end();
+        }
+
+        command.on("close", (status) => {
+          resolve({ status, output });
+        });
+      }),
+    remove: () => rmSync(folder, { recursive: true, force: true }),
+  };
+};

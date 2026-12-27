@@ -7,12 +7,16 @@ export type Fault =
   | "ship"
   // The version is live, and then the domain or the cron fails.
   | "after-ship"
+  // The same, and the version has lost its tag.
+  | "untagged"
   // The upload fails, and then Cloudflare does not answer.
   | "silence";
 
 export interface MemoryCloud extends Cloud {
   // Every call that changes the account, in order.
   readonly writes: ReadonlyArray<string>;
+  // The commit of each upload.
+  readonly shipped: ReadonlyArray<string>;
   // Undefined repairs it.
   readonly breakAt: (fault: Fault | undefined) => void;
 }
@@ -31,6 +35,7 @@ export const memoryCloud = ({
   says = "Cloudflare refused.",
 }: Start): MemoryCloud => {
   const writes: string[] = [];
+  const shipped: string[] = [];
   let versions: ReadonlyArray<Version> = [{ id: "v0", commit: "older", live: true }];
   let { migrateTo } = database;
   let fault: Fault | undefined;
@@ -43,6 +48,7 @@ export const memoryCloud = ({
 
   return {
     writes,
+    shipped,
     breakAt: (next) => {
       fault = next;
     },
@@ -60,12 +66,17 @@ export const memoryCloud = ({
     },
     ship: async (commit) => {
       writes.push("ship");
+      shipped.push(commit);
       failAt("ship", "silence");
       versions = [
-        { id: `v${versions.length}`, commit, live: true },
+        {
+          id: `v${versions.length}`,
+          commit: fault === "untagged" ? undefined : commit,
+          live: true,
+        },
         ...versions.map((version) => ({ ...version, live: false })),
       ];
-      failAt("after-ship");
+      failAt("after-ship", "untagged");
     },
     versions: async () => {
       failAt("silence");

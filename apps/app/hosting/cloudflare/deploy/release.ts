@@ -55,15 +55,14 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   return { plan, provision, fixes, migrate };
 };
 
-// `cf deploy` puts the version in front of visitors first, and then sets the domain and the cron. So a
-// failure alone does not say which release answers.
-const isOldLive = async (cloud: Cloud, commit: string, values: Values): Promise<boolean> => {
+// The IDs of the versions that answer visitors, or undefined when nobody can tell.
+const readLive = async (cloud: Cloud, values: Values): Promise<ReadonlySet<string> | undefined> => {
   try {
     const versions = await cloud.versions(values);
 
-    return !versions.some((version) => version.live && version.commit === commit);
+    return new Set(versions.flatMap(({ id, live }) => (live ? [id] : [])));
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -84,13 +83,19 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     values: Values,
     done: ReadonlyArray<Step>,
   ): Promise<Released> => {
+    const before = await readLive(cloud, values);
     const reason = await attempt(cloud.ship(commit, values), values);
 
     if (reason === undefined) {
       return { kind: "released", done: [...done, SHIP] };
     }
 
-    return (await isOldLive(cloud, commit, values))
+    // `cf deploy` puts the version in front of visitors first, and then sets the domain and the cron. So
+    // a failure alone does not say who answers, and the commit does not either: two versions can have
+    // the same one, or none. Only the same IDs as before prove that nothing changed.
+    const after = await readLive(cloud, values);
+
+    return before !== undefined && after?.symmetricDifference(before).size === 0
       ? { kind: "failed", at: SHIP, done, reason }
       : { kind: "uncertain", done };
   };

@@ -32,6 +32,7 @@ export interface Cloud {
   readonly migrate: (values: Values) => Promise<void>;
   // Uploads the build that is on disk, and puts it in front of visitors.
   readonly ship: (commit: string, values: Values) => Promise<void>;
-  // The newest versions, first the newest. None for a Worker that does not exist.
+  // The newest versions, first the newest, and every one that is live. None for a Worker that does not
+  // exist. Fails when the answers of Cloudflare do not fit together.
   readonly versions: (values: Values) => Promise<ReadonlyArray<Version>>;
 }

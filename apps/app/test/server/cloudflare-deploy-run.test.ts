@@ -1,30 +1,76 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { expect, it } from "vite-plus/test";
+import { createProduct, type Product } from "../support/cloudflare-product.ts";
 
-const APP_DIR = join(import.meta.dirname, "../..");
+// Each one starts a real program.
+vi.setConfig({ testTimeout: 30_000 });
 
-const { scripts } = JSON.parse(readFileSync(join(APP_DIR, "package.json"), "utf8"));
+let product: Product;
 
-// The real commands, with no account. `--yes` must not get past a problem.
-it.each([
-  ["deploy", "--yes"],
-  ["deploy:check", ""],
-])("%s %s names what is missing, and goes no further", (script, flag) => {
-  const [command = "", ...args] = `${scripts[script]} ${flag}`.trim().split(" ");
+beforeEach(() => {
+  product = createProduct();
+});
 
-  const { status, stdout, stderr } = spawnSync(command, args, {
-    cwd: APP_DIR,
-    encoding: "utf8",
-    env: { PATH: process.env["PATH"] ?? "" },
+afterEach(() => {
+  product.remove();
+});
+
+const names = () => product.calls().map((call) => call.split(" ")[0]);
+
+const NO_ACCOUNT = { CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" };
+
+// `--yes` must not get past a problem.
+it.each(["deploy-run", "deploy-check"] as const)(
+  "%s names what is missing, and goes no further",
+  async (script) => {
+    const args = script === "deploy-run" ? ["--yes"] : [];
+    const { status, output } = await product.run(script, { args, env: NO_ACCOUNT });
+
+    expect(status).toBe(1);
+    expect(output).toContain("Not ready to deploy");
+    expect(output).toContain("CLOUDFLARE_API_TOKEN has no value.");
+    expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
+    expect(product.calls()).toEqual([]);
+  },
+);
+
+it.each(["deploy-run", "deploy-check"] as const)(
+  "%s refuses while the database is not made",
+  async (script) => {
+    product.withoutDatabase();
+
+    const args = script === "deploy-run" ? ["--yes"] : [];
+    const { status, output } = await product.run(script, { args });
+
+    expect(status).toBe(1);
+    expect(output).toContain("Not made yet: stand-in database");
+    expect(product.calls()).toEqual([]);
+  },
+);
+
+describe("a deploy by hand", () => {
+  it("changes nothing with a file that is in no commit", async () => {
+    product.write("src/draft.ts", "export {};\n");
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(1);
+    expect(output).toContain("Commit or undo your changes first.");
+    expect(product.calls()).toEqual([]);
   });
+});
 
-  expect(status).toBe(1);
-  expect(stderr).toContain("Not ready to deploy");
-  expect(stderr).toContain("CLOUDFLARE_API_TOKEN has no value.");
-  expect(stdout).toContain("Not checked: whether the account has the Workers Paid plan.");
-  expect(stdout).not.toContain("Ready to deploy.");
-  expect(stdout).not.toContain("Commit ");
+describe("a deploy that does not end well", () => {
+  it("fails when Cloudflare refused the upload, though the old version has the same commit", async () => {
+    const tag = JSON.stringify({ "workers/tag": product.git("rev-parse", "HEAD") });
+
+    product.onCf("deploy", "exit 1");
+    product.onCf("build", `echo '[{"id":"v1","annotations":${tag}}]' > "$HERE/versions"`);
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(1);
+    expect(output).toContain("Failed: Put the build in front of visitors.");
+    expect(names()).toEqual(["build", "migrate", "deploy"]);
+  });
 });
