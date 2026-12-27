@@ -6,11 +6,12 @@ import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { noWake } from "../../src/server/app/jobs.ts";
+import { type Email, emailLayer } from "../../src/server/business/email/email.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import type { JobRows } from "../../src/server/business/jobs/internal/stores/memory.ts";
-import { runDueJobs } from "../../src/server/business/jobs/jobs.ts";
+import { type JobWake, type ReadyJob, runDueJobs } from "../../src/server/business/jobs/jobs.ts";
 import { STRIPE_EVENTS } from "../../src/server/business/orders/internal/webhook.ts";
-import { OrderStore } from "../../src/server/business/orders/orders.ts";
+import { type Orders, OrderStore } from "../../src/server/business/orders/orders.ts";
 import { orderJobs, ordersWithoutPayments } from "../../src/server/business/orders/ready.ts";
 import { signEvent } from "../../src/server/e2e/sign-event.ts";
 import { recordSpans } from "../contracts/tracing.ts";
@@ -158,8 +159,8 @@ describe("the webhook of Stripe", () => {
     const failing = Layer.effect(OrderStore)(
       Effect.map(OrderStore, (store) => ({
         ...store,
-        startSyncs: (jobs) =>
-          isDown ? Effect.die(new Error("no database")) : store.startSyncs(jobs),
+        startJobs: (jobs) =>
+          isDown ? Effect.die(new Error("no database")) : store.startJobs(jobs),
       })),
     ).pipe(Layer.provideMerge(stores));
 
@@ -209,7 +210,7 @@ describe("the webhook of Stripe", () => {
 });
 
 describe("an event during a deploy", () => {
-  it.each([
+  it.each<[string, ReadonlyArray<ReadyJob<Orders | OrderStore | Email | JobWake>>]>([
     ["does not know the job", []],
     ["has payments off", orderJobs],
   ])("waits for the new release when the old one %s", async (_case, known) => {
@@ -219,7 +220,13 @@ describe("an event during a deploy", () => {
     await tell("checkout.session.completed", stripe.pay(payAt));
     await Effect.runPromise(
       runDueJobs(known, BUDGET).pipe(
-        Effect.provide(Layer.merge(ordersWithoutPayments.pipe(Layer.provideMerge(stores)), noWake)),
+        Effect.provide(
+          Layer.mergeAll(
+            ordersWithoutPayments.pipe(Layer.provideMerge(stores)),
+            noWake,
+            emailLayer(null),
+          ),
+        ),
       ),
     );
     expect(await savedStatus(id)).toBe("open");

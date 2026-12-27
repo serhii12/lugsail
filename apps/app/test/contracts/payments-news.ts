@@ -8,6 +8,8 @@ const MINUTE = 60_000;
 // Only the clock stands still. The databases need their timers.
 const setClock = (now: number) => vi.useFakeTimers({ toFake: ["Date"], now });
 
+const address = () => `${crypto.randomUUID()}@reader.example`;
+
 // How the app hears of a payment when nobody looks at the page.
 export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
   afterEach(() => {
@@ -100,6 +102,59 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
       expect(events.text().split('"job_note":"second-payment"')).toHaveLength(2);
       expect(await eventsOf(id)).toEqual(["order.opened", "order.paid", "order.second_payment"]);
       expect([await savedStatus(id), second.payment?.refunds]).toEqual(["paid", []]);
+    });
+  });
+
+  describe("asking for the links again", () => {
+    it("mails the paid orders of that address only, once a day", async () => {
+      setClock(Date.UTC(2019, 1, 1, 10));
+
+      const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
+      const [mine, other] = [address(), address()];
+      const links: string[] = [];
+
+      const buy = async (email: string) => {
+        const { id, payAt } = await ask();
+        const session = stripe.pay(payAt, email);
+
+        await sync(session.id);
+
+        return { id, session };
+      };
+
+      const [first, second, refunded] = [await buy(mine), await buy(mine), await buy(mine)];
+      const theirs = await buy(other);
+
+      stripe.refund(refunded.session, 1200);
+      await sync(refunded.session.id);
+      await runJobs();
+
+      const before = mailsTo(mine).length;
+
+      expect((await resendLinks(mine.toUpperCase())).status).toBe(200);
+      await runJobs();
+      await resendLinks(mine);
+      await runJobs();
+
+      const sent = mailsTo(mine.toUpperCase()).concat(mailsTo(mine).slice(before));
+
+      expect(sent).toHaveLength(1);
+      links.push(...(sent[0]?.match(/id=[\w-]{43}/gu) ?? []));
+      expect(new Set(links)).toEqual(new Set([`id=${first.id}`, `id=${second.id}`]));
+      expect(sent[0]).not.toContain(theirs.id);
+    });
+
+    it("answers the same for an address that bought nothing, and mails nothing", async () => {
+      const { bought, mailsTo, resendLinks, runJobs } = open();
+      const nobody = address();
+
+      await bought();
+
+      const [unknown, known] = [await resendLinks(nobody), await resendLinks("ana@example.com")];
+
+      expect([unknown.status, await unknown.text()]).toEqual([known.status, await known.text()]);
+      await runJobs();
+      expect(mailsTo(nobody)).toEqual([]);
     });
   });
 

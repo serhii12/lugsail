@@ -2,6 +2,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 
 import { startJob } from "../../../jobs/start/d1.ts";
 import {
+  MAX_LINKS,
   MAX_UNSETTLED,
   OrderStore,
   type OrderStoreContract,
@@ -175,15 +176,37 @@ const noteSecondPayment =
       Effect.withSpan("d1.orders.noteSecondPayment"),
     );
 
-const startSyncs =
-  (db: D1Database): OrderStoreContract["startSyncs"] =>
+const startJobs =
+  (db: D1Database): OrderStoreContract["startJobs"] =>
   (jobs) =>
     // D1 refuses an empty batch.
     jobs.length === 0
       ? Effect.void
       : Effect.promise(() =>
           db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
-        ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startSyncs"));
+        ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startJobs"));
+
+const decodePages = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ page: Schema.String })),
+);
+
+const paidPages =
+  (db: D1Database): OrderStoreContract["paidPages"] =>
+  (address) =>
+    Effect.promise(() =>
+      db
+        .prepare(
+          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(?1)
+           ORDER BY paid_at DESC LIMIT ?2`,
+        )
+        .bind(address, MAX_LINKS)
+        .all(),
+    ).pipe(
+      Effect.flatMap(({ results }) => decodePages(results)),
+      Effect.map((rows) => rows.map(({ page }) => page)),
+      Effect.orDie,
+      Effect.withSpan("d1.orders.paidPages"),
+    );
 
 const decodeSessions = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: Schema.String })),
@@ -233,7 +256,8 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     move: move(db),
     confirm: confirm(db),
     noteSecondPayment: noteSecondPayment(db),
-    startSyncs: startSyncs(db),
+    paidPages: paidPages(db),
+    startJobs: startJobs(db),
     takeUnsettled: takeUnsettled(db),
     purge: (openedBefore) =>
       Effect.promise(() =>

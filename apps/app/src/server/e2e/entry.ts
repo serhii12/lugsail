@@ -161,7 +161,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/__e2e/api/")) {
-      const inner = new URL(url.pathname.slice("/__e2e".length), url.origin);
+      const inner = new URL(url.pathname.slice("/__e2e".length) + url.search, url.origin);
 
       return pages.fetch(new Request(inner, request), env, ctx);
     }

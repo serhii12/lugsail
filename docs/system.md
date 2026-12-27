@@ -41,9 +41,10 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 
 ## Orders
 
-| Action       | What it does                   | Who may    | Needs a person | Can refuse with | Records |
-| ------------ | ------------------------------ | ---------- | -------------- | --------------- | ------- |
-| `read_order` | Show whether an order is paid. | **anyone** | no             | `not-found`     | nothing |
+| Action         | What it does                                                   | Who may    | Needs a person | Can refuse with    | Records |
+| -------------- | -------------------------------------------------------------- | ---------- | -------------- | ------------------ | ------- |
+| `read_order`   | Show whether an order is paid.                                 | **anyone** | no             | `not-found`        | nothing |
+| `resend_links` | Mail the links of paid orders to the address used at Checkout. | **anyone** | no             | `bot-check-failed` | nothing |
 
 ## Tenants
 
@@ -71,4 +72,11 @@ Work that runs after the answer, one step at a time. A step that fails runs agai
 | `purge_jobs`             | Delete the jobs that ended more than 30 days ago.                              | `purge` 10 s                                        | by itself, every 1440 minutes |
 | `send_email`             | Write one mail and send it.                                                    | `write_mail` 5 s, `send_mail` 15 s                  | with a change                 |
 | `sync_stripe`            | Ask Stripe about one order and save what it says.                              | `ask_stripe` 15 s                                   | with a change                 |
+| `send_order_links`       | Mail an address the links of what it paid for, when there is something.        | `write_mail` 5 s, `send_mail` 15 s                  | with a change                 |
 | `repair_orders`          | Look again at open orders, refunds and disputes, in case a webhook never came. | `open_orders` 10 s, `refunds` 20 s, `disputes` 20 s | by itself, every 60 minutes   |
+
+# The mails that it sends
+
+| Mail          | What it is for                              |
+| ------------- | ------------------------------------------- |
+| `order_links` | Give a buyer the links to what they bought. |

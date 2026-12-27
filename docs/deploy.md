@@ -159,6 +159,8 @@ What the owner does in Stripe, and what the app does then:
 - **A dispute** closes the order until it is won. An inquiry (`warning_...`) does not.
 - **A second payment for one order** has `job_note: "second-payment"` in the log, and the event `order.second_payment` in `order_events` with the payment. Refund it in the Dashboard. The key of the app has no right to.
 
+A buyer who lost the page asks for the links again: `POST /api/public/orders/links` with `{"email": "..."}`. The answer is always the same. One mail a day goes to that address, with its paid orders. A public page that offers this needs the check against bots.
+
 If no webhook arrives, the page after Checkout and a job that runs every hour ask Stripe too. The job looks at open orders older than 10 minutes, and at the refunds and disputes that were made in the last three days. It does not see an older one that changes later, such as a dispute that is won after a month, so that needs the webhook.
 
 Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there, which starts with `rk_test_`. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:

@@ -3,6 +3,7 @@ import { Effect, Layer, Option } from "effect";
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { type JobRows, startJob } from "../../../jobs/start/memory.ts";
 import {
+  MAX_LINKS,
   MAX_UNSETTLED,
   type Move,
   ORDER_MOVES,
@@ -19,6 +20,7 @@ interface Row {
   readonly paymentId: string | null;
   readonly askedAt: number | null;
   readonly createdAt: number;
+  readonly paidAt: number | null;
   readonly otherPayments: ReadonlyArray<string>;
   // The names, oldest first.
   readonly events: ReadonlyArray<string>;
@@ -53,6 +55,7 @@ const open =
           paymentId: null,
           askedAt: null,
           createdAt: now,
+          paidAt: null,
           otherPayments: [],
           events: [],
         });
@@ -137,8 +140,9 @@ const problemWith = (rows: Rows, row: Row, move: Move): string | null => {
     : null;
 };
 
-const moved = ({ order, paymentId, ...row }: Row, to: Move): Row => ({
+const moved = ({ order, paymentId, paidAt, ...row }: Row, to: Move, now: number): Row => ({
   ...row,
+  paidAt: paidAt ?? (to.paymentId === null ? null : now),
   paymentId: paymentId ?? to.paymentId,
   order: {
     ...order,
@@ -152,7 +156,7 @@ const moved = ({ order, paymentId, ...row }: Row, to: Move): Row => ({
 
 const move =
   (rows: Rows, jobs: JobRows): OrderStoreContract["move"] =>
-  ({ id, version }, to) =>
+  ({ id, version }, to, now) =>
     Effect.suspend(() => {
       const row = rows.get(id);
 
@@ -166,7 +170,7 @@ const move =
         return refuse(problem);
       }
 
-      rows.set(id, moved(row, to));
+      rows.set(id, moved(row, to, now));
 
       if (row.order.jobId === null && to.job !== null) {
         startJob(jobs, to.job);
@@ -268,7 +272,18 @@ export const memoryOrderStore = (
     move: move(rows, jobs),
     confirm: confirm(rows),
     noteSecondPayment: noteSecondPayment(rows),
-    startSyncs: (added) =>
+    paidPages: (address) =>
+      Effect.sync(() =>
+        [...rows.values()]
+          .filter(
+            ({ order }) =>
+              order.status === "paid" && order.email?.toLowerCase() === address.toLowerCase(),
+          )
+          .toSorted((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
+          .slice(0, MAX_LINKS)
+          .map(({ order }) => order.page),
+      ),
+    startJobs: (added) =>
       Effect.sync(() => {
         for (const job of added) {
           startJob(jobs, job);

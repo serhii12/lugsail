@@ -238,6 +238,10 @@ export const openShop = ({
     stripe,
     signedIn,
     buy,
+    resendLinks: (email: string) =>
+      send("/api/public/orders/links", { method: "POST", json: { email } }),
+    mailsTo: (address: string) =>
+      resend.mails.flatMap(({ mail }) => (mail.to[0] === address ? [mail.text] : [])),
     runJobs: () => runOnce(runner, STRIPE_ENV),
     post,
     find: (id: string) =>

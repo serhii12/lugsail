@@ -52,6 +52,11 @@ export type Messages = {
     "explain": "This page was open for the person who was signed in before. Reload it to continue as the person who is signed in now.",
     "reload": "Reload the page"
   },
+  "orderLinks": {
+    "subject": "Your links",
+    "found": "Here is what you bought with this address.",
+    "open": "Open"
+  },
   "problem": {
     "unknown": "That did not work. Please try again.",
     "unauthenticated": "Sign in to continue.",

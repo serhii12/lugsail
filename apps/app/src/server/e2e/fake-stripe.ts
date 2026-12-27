@@ -159,7 +159,7 @@ const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
     return session;
   };
 
-  const complete = (payAt: string, isInstant: boolean): Session => {
+  const complete = (payAt: string, isInstant: boolean, email = "ana@example.com"): Session => {
     const session = sessionAt(payAt);
 
     if (session.status !== "open") {
@@ -168,7 +168,7 @@ const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
 
     session.status = "complete";
     session.payment_status = isInstant ? "paid" : "unpaid";
-    session.email = "ana@example.com";
+    session.email = email;
     session.payment = {
       id: `pi_${crypto.randomUUID()}`,
       metadata: session.paymentMetadata,
@@ -181,7 +181,7 @@ const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
   };
 
   return {
-    pay: (payAt: string) => complete(payAt, true),
+    pay: (payAt: string, email?: string) => complete(payAt, true, email),
     // Another session for the same order, as when the answer of Stripe was lost. Gives its address.
     openAgain: (payAt: string) => {
       const id = `cs_test_${crypto.randomUUID()}`;

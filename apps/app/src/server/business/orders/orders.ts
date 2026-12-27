@@ -3,6 +3,7 @@ import { Context, Data, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
 import { type Action, action, noInput, type Refused } from "../action/action.ts";
+import { email, EmailAddress, mailSteps, Written } from "../email/email.ts";
 import { job, type JobWake, type NewJob } from "../jobs/jobs.ts";
 import type { OrderKeyReused, Price } from "../payments/payments.ts";
 
@@ -42,7 +43,34 @@ export const actions = {
     output: Order,
     refuses: ["not-found"],
   }),
+  // Always the same answer. One mail a day for an address, with only the paid orders of that address.
+  resendLinks: action({
+    name: "resend_links",
+    does: "Mail the links of paid orders to the address used at Checkout.",
+    allowed: "anyone",
+    costs: true,
+    input: Schema.Struct({ email: EmailAddress }),
+    output: Schema.Null,
+    refuses: [],
+  }),
 };
+
+export const emails = {
+  orderLinks: email({
+    name: "order_links",
+    does: "Give a buyer the links to what they bought.",
+    values: [],
+    subject: "orderLinks.subject",
+    paragraphs: ["orderLinks.found"],
+    link: "orderLinks.open",
+  }),
+};
+
+// What an app that sells nothing declares too, and never uses. So the deploy check asks nothing for them.
+export const ONLY_FOR_SALES: ReadonlySet<string> = new Set([
+  actions.resendLinks.name,
+  emails.orderLinks.name,
+]);
 
 // Where Stripe says that something changed. Never what changed: that is always asked.
 export const StripePointer = Schema.Struct({
@@ -58,6 +86,16 @@ export const jobs = {
     does: "Ask Stripe about one order and save what it says.",
     input: StripePointer,
     steps: { ask_stripe: { output: Schema.Null, timeoutMs: 15_000 } },
+  }),
+  sendOrderLinks: job({
+    name: "send_order_links",
+    does: "Mail an address the links of what it paid for, when there is something.",
+    input: Schema.Struct({ email: EmailAddress }),
+    // Null when nothing was paid with the address, and then nothing is sent.
+    steps: {
+      write_mail: { ...mailSteps.write_mail, output: Schema.NullOr(Written) },
+      send_mail: mailSteps.send_mail,
+    },
   }),
   repairOrders: job({
     name: "repair_orders",
@@ -182,8 +220,10 @@ export interface OrderStoreContract {
   readonly confirm: (read: Pick<SavedOrder, "id" | "version">) => Effect.Effect<boolean>;
   // Writes the event for a payment that the order does not hold. True only the first time.
   readonly noteSecondPayment: (id: PublicId, paymentId: string) => Effect.Effect<boolean>;
+  // The pages of the paid orders of an address, newest first, at most 50.
+  readonly paidPages: (address: string) => Effect.Effect<ReadonlyArray<string>>;
   // Adds the jobs whose cause is new.
-  readonly startSyncs: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
+  readonly startJobs: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
   // The sessions of open orders from before this time, those that wait longest for an answer first. At
   // most a hundred, and the next call gives others.
   readonly takeUnsettled: (
@@ -195,6 +235,8 @@ export interface OrderStoreContract {
 }
 
 export const MAX_UNSETTLED = 100;
+
+export const MAX_LINKS = 50;
 
 export const TURN_MS = 5_000;
 

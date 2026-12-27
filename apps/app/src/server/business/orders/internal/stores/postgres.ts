@@ -5,6 +5,7 @@ import type { Statement } from "effect/sql/Statement";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
 import { startJob } from "../../../jobs/start/postgres.ts";
 import {
+  MAX_LINKS,
   MAX_UNSETTLED,
   OrderStore,
   type OrderStoreContract,
@@ -120,6 +121,22 @@ const noteSecondPayment =
           FROM noted RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
+const decodePages = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ page: Schema.String })),
+);
+
+const paidPages =
+  (sql: SqlClient): OrderStoreContract["paidPages"] =>
+  (address) =>
+    step(sql, "paidPages", [
+      sql`SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(${address})
+          ORDER BY paid_at DESC LIMIT ${MAX_LINKS}`,
+    ]).pipe(
+      Effect.flatMap(decodePages),
+      Effect.map((rows) => rows.map(({ page }) => page)),
+      Effect.orDie,
+    );
+
 const decodeSessions = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: Schema.String })),
 );
@@ -160,10 +177,11 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     move: move(sql),
     confirm: confirm(sql),
     noteSecondPayment: noteSecondPayment(sql),
-    startSyncs: (jobs) =>
+    paidPages: paidPages(sql),
+    startJobs: (jobs) =>
       run(
         sql,
-        "startSyncs",
+        "startJobs",
         jobs.map((job) => startJob(sql, job, sql`SELECT 1`)),
       ).pipe(Effect.asVoid),
     takeUnsettled: takeUnsettled(sql),

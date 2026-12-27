@@ -1,8 +1,10 @@
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
+import { sha256Hex } from "../../../foundation/crypto.ts";
 import { implement, Refused } from "../../action/action.ts";
-import { implementJob, StepFailed } from "../../jobs/jobs.ts";
-import { actions, jobs, Orders, type OrdersContract } from "../orders.ts";
+import { Email } from "../../email/email.ts";
+import { implementJob, JobWake, newJob, StepFailed } from "../../jobs/jobs.ts";
+import { actions, emails, jobs, Orders, type OrdersContract, OrderStore } from "../orders.ts";
 
 const failed = {
   StripeUnreachable: () =>
@@ -10,7 +12,23 @@ const failed = {
   PaymentsOff: () => Effect.fail(new StepFailed({ outcome: "not-here", code: "payments-are-off" })),
 } as const;
 
+const DAY_MS = 24 * 60 * 60_000;
+
 export const orders = implement(actions, {
+  // Asks nothing about the address here, so that the answer and its time are the same for every one.
+  resendLinks: (_call, { email }) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const address = yield* Effect.promise(() => sha256Hex(email.toLowerCase()));
+      const cause = `${address}/${Math.floor(now / DAY_MS)}`;
+
+      yield* OrderStore.use((store) =>
+        store.startJobs([newJob(jobs.sendOrderLinks, { email }, { cause, now })]),
+      );
+      yield* JobWake.use((wake) => wake.soon);
+
+      return null;
+    }),
   readOrder: (_call, { id }) =>
     Orders.use((service) => service.read(id)).pipe(
       Effect.flatMap(
@@ -36,6 +54,25 @@ export const orderJobs = [
         Effect.catchTags(failed),
         Effect.as(null),
       ),
+  }),
+  implementJob(jobs.sendOrderLinks, {
+    write_mail: ({ input: { email: to } }) =>
+      Effect.gen(function* () {
+        const [path, ...morePaths] = yield* OrderStore.use((store) => store.paidPages(to));
+
+        return path === undefined
+          ? null
+          : yield* Email.use((mails) =>
+              mails.write(emails.orderLinks, { to, values: {}, path, morePaths }),
+            );
+      }),
+    send_mail: ({ made, key }) => {
+      const mail = made("write_mail");
+
+      return mail === null
+        ? Effect.succeed(null)
+        : Email.use((mails) => mails.send(mail, key)).pipe(Effect.as(null));
+    },
   }),
   implementJob(jobs.repairOrders, {
     open_orders: ({ jobId }) => catchUp("open-orders", jobId),

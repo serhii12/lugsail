@@ -141,7 +141,7 @@ export const hear =
       const event = yield* readEvent(new TextDecoder().decode(delivery.body));
 
       if (event !== null) {
-        yield* store.startSyncs([newJob(jobs.syncStripe, event.pointer, { cause: event.id, now })]);
+        yield* store.startJobs([newJob(jobs.syncStripe, event.pointer, { cause: event.id, now })]);
         yield* JobWake.use((wake) => wake.soon);
       }
 

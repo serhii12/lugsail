@@ -45,7 +45,7 @@ export const catchUp =
         ? openOrders(shop, run, now)
         : changedPayments(shop, part, now);
 
-      yield* shop.store.startSyncs(
+      yield* shop.store.startJobs(
         missed.map(({ pointer, cause }) => newJob(jobs.syncStripe, pointer, { cause, now })),
       );
     });
