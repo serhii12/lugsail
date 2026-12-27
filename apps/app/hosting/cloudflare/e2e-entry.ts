@@ -3,7 +3,9 @@ import { tracing } from "cloudflare:workers";
 
 import { liveServices } from "#database/cloudflare/composition";
 
+import { SIGN_IN } from "../../settings.ts";
 import { createJobRunner } from "../../src/server/app/jobs.ts";
+import { releaseCheck } from "../../src/server/app/release.ts";
 import { localApp, localEmail, localJobs, localPayments } from "../../src/server/e2e/app.ts";
 import { cloudflareTracing } from "../../src/server/foundation/cloudflare-tracing.ts";
 import { callerAddress } from "./caller-address.ts";
@@ -17,7 +19,16 @@ const host = {
   callerAddress,
 };
 
-const jobs = cloudflareJobs<Env>(createJobRunner(host, localJobs));
+// The same features as the app of the local modes: it always has mail and payments.
+const jobs = cloudflareJobs<Env>({
+  run: createJobRunner(host, localJobs),
+  isReady: releaseCheck<Env>(liveServices, {
+    signIn: SIGN_IN !== null,
+    botCheck: false,
+    email: true,
+    payments: true,
+  }),
+});
 
 const app = localApp<Env>({ ...host, wakeJobs: jobs.wake });
 

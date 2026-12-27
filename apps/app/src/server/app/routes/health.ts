@@ -1,38 +1,30 @@
 import { Clock, Effect } from "effect";
 import { type Context, Hono } from "hono";
 
-import { declaredActions } from "../../business/action/action.ts";
-import { DatabaseProbe } from "../../foundation/database-probe.ts";
 import type { AppEnv } from "../env.ts";
+import {
+  askDatabase,
+  type DatabaseState,
+  type Features,
+  PROBE_MS,
+  settingsOf,
+  settingsText,
+} from "../release.ts";
 import { runEffect } from "../run-effect.ts";
-import { paymentsProblem, settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
 type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email" | "payments">;
-
-// Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
-const PROBE_MS = 3_000;
 
 // Anyone may ask, and no limit may refuse the host. So each instance keeps the last answer: long
 // enough that a flood costs one probe in five seconds, short enough that a host soon sees a change.
 const READY_MS = 5_000;
 const NOT_READY_MS = 1_000;
 
-const askDatabase = DatabaseProbe.use((probe) => probe.check).pipe(
-  Effect.timeoutOrElse({
-    duration: PROBE_MS,
-    orElse: () => Effect.succeed("unreachable" as const),
-  }),
-  Effect.catchDefect(() => Effect.succeed("unreachable" as const)),
-);
-
-type State = Effect.Success<typeof askDatabase>;
-
 // How often a call looks whether the probe of another one has answered.
 const LOOK_MS = 50;
 
 const askSometimes = () => {
-  let last: { readonly state: State; readonly until: number } | null = null;
+  let last: { readonly state: DatabaseState; readonly until: number } | null = null;
   let probeEnds = 0;
 
   const ask: typeof askDatabase = Effect.gen(function* () {
@@ -67,28 +59,18 @@ const askSometimes = () => {
 // Says what a release needs before it can serve. The answers are public, so they never say what is wrong.
 // The log and the trace do. One for the whole app, because each keeps an answer of its own.
 export const readinessOf = ({ signIn, botCheck, email, payments }: Needs) => {
+  const on: Features = {
+    signIn: signIn !== null,
+    botCheck: botCheck !== null,
+    email: email !== null,
+    payments: payments !== null,
+  };
+
   const databaseState = askSometimes();
 
   return async (c: Context<AppEnv>) => {
-    const wrong = settingsProblems(c.env, {
-      signIn: signIn !== null,
-      botCheck: botCheck !== null,
-      email: email !== null,
-      payments: payments !== null,
-    });
-
-    const priced = [...declaredActions()].flatMap(({ name, price }) =>
-      price === undefined ? [] : [name],
-    );
-
-    const prices = paymentsProblem(payments !== null, priced);
-
-    const problems = [
-      ...[...wrong].map((problem) => problem.join(" ")),
-      ...(prices === undefined ? [] : [`PAYMENTS ${prices}`]),
-    ];
-
-    const settings = problems.join(", ") || "ready";
+    const problems = settingsOf(on, c.env);
+    const settings = settingsText(problems);
 
     const database = await runEffect(
       c,

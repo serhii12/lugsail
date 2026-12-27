@@ -15,9 +15,27 @@ interface CloudflareJobs<E extends HostEnv> {
   readonly wake: WakeJobs<E>;
 }
 
-export const cloudflareJobs = <E extends HostEnv>(run: RunJobs<E>): CloudflareJobs<E> => ({
-  scheduled: (_controller, env) => run(env, TICK),
-  wake: (env, { executionCtx }) => {
-    executionCtx.waitUntil(run(env, KICK));
-  },
-});
+interface Parts<E extends HostEnv> {
+  readonly run: RunJobs<E>;
+  // False for a release whose newest migration did not run, or whose settings are not whole. Its
+  // jobs wait in the database until a ready release runs them.
+  readonly isReady: (env: E) => Promise<boolean>;
+}
+
+export const cloudflareJobs = <E extends HostEnv>({
+  run,
+  isReady,
+}: Parts<E>): CloudflareJobs<E> => {
+  const runIfReady = async (env: E, budget: typeof TICK): Promise<void> => {
+    if (await isReady(env)) {
+      await run(env, budget);
+    }
+  };
+
+  return {
+    scheduled: (_controller, env) => runIfReady(env, TICK),
+    wake: (env, { executionCtx }) => {
+      executionCtx.waitUntil(runIfReady(env, KICK));
+    },
+  };
+};
