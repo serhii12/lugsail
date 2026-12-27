@@ -28,6 +28,10 @@ if (shard !== undefined && shard !== "" && !/^\d+\/\d+$/u.test(shard)) {
 const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-x`;
 const outer = mkdtempSync(join(tmpdir(), "template-check-"));
 const project = join(outer, name);
+
+// Any real v4 UUID, because `cf` refuses other text. It names a local database only.
+const LOCAL_D1 = "11111111-1111-4111-8111-111111111111";
+
 const compose = `docker compose --project-name ${name}`;
 
 const run = (command: string, cwd = project): void => {
@@ -84,6 +88,13 @@ try {
 
   if (db === "postgres") {
     run(`${compose} up -d --wait`);
+  }
+
+  if (db === "d1" && only !== "e2e") {
+    // The tests apply the files with code of our own. A deploy uses this command.
+    run(
+      `cd apps/app && pnpm exec vp exec cf d1 migrations apply ${LOCAL_D1} --local --persist-to ${join(outer, "d1")} --dir migrations/d1`,
+    );
   }
 
   if (only !== "e2e") {
