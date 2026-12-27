@@ -17,8 +17,9 @@ const joinOf = (
   change: (api: Hono<AppEnv>, ready: ReturnType<typeof createBoards>["ready"]) => void,
 ) => {
   const { ready, routes } = createBoards();
-  const api = new Hono<AppEnv>().route("/", routes(testDependencies()));
+  const api = new Hono<AppEnv>();
 
+  api.route("/", routes(testDependencies()));
   change(api, ready);
 
   return manifestOf(new Hono<AppEnv>().route("/api", api));
@@ -155,8 +156,9 @@ describe("a join that does not hold", () => {
 
   it("stops the start-up of the app, with the route named", () => {
     const { ready, routes } = createBoards();
-    const api = new Hono<AppEnv>().route("/", routes(testDependencies()));
+    const api = new Hono<AppEnv>();
 
+    api.route("/", routes(testDependencies()));
     api.put("/tenants/:tenantId/second", serveJson(ready.renameBoard, { respond }));
 
     expect(() => createShell(testDependencies(), api)).toThrow("rename_board has 2 routes");
