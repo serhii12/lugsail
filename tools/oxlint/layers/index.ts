@@ -77,8 +77,21 @@ const MAY_USE_JOB_STORE =
 const takesJobStore = ({ importer, target }: Import): boolean =>
   JOB_STORE.test(target) && !MAY_USE_JOB_STORE.test(importer);
 
+const OPERATOR = /\/business\/[^/]+\/operator\.ts$/u;
+const OPERATOR_COMMAND = /\/hosting\/operator\.ts$/u;
+
+// Each with no src/ folder below it, because the repo itself can be in a folder of any name.
+const MAY_OPERATE = /\/(?:hosting|test)\/(?!.*\/src\/)/u;
+const MAY_GIVE_DATABASE = /\/(?:database|hosting|test)\/(?!.*\/src\/)/u;
+
+// It acts on everyone and asks for no role, so no request may ever reach it.
+const operates = ({ importer, target }: Import): boolean =>
+  (OPERATOR.test(target) && !MAY_OPERATE.test(importer)) ||
+  (OPERATOR_COMMAND.test(target) && !MAY_GIVE_DATABASE.test(importer));
+
 const CHECKS = [
   ["host", knowsHost],
+  ["operator", operates],
   ["jobStore", takesJobStore],
   ["startJob", startsJobElsewhere],
   ["foundation", leavesFoundation],
@@ -110,6 +123,8 @@ const imports = defineRule({
         "A feature does not add jobs to the store itself. Fix: use startJob in the step of the change, and take the types from jobs.ts.",
       startJob:
         "Only a store of the same database adds a job. Fix: call it in the step that makes the change.",
+      operator:
+        "Only a command that a person starts in a terminal may do this. Fix: keep it in hosting/, and never call it from the app.",
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       tracing: "Only the server entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",

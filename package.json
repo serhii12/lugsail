@@ -8,6 +8,7 @@
     "deploy:check": "vp run @lugsail/app#deploy:check",
     "dev": "vp run @lugsail/app#dev",
     "edge": "vp run @lugsail/app#edge",
+    "operator": "vp run @lugsail/app#operator",
     "format": "vp fmt .",
     "init": "node scripts/init.ts",
     "lint:fix": "vp check --fix",

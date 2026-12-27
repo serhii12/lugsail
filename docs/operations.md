@@ -167,9 +167,60 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
    - `CLOUDFLARE_API_TOKEN`: it can replace the app, so it reaches every secret and all data. See the [audit logs](https://developers.cloudflare.com/fundamentals/account/account-security/audit-logs/).
    <!-- end -->
    - A login at GitHub or at a host: all of these. Rotate them all.
-7. **Sign everyone out**, if someone could reach the database or the deploy. The app has no button for it. Run `DELETE FROM sessions;` on the database, in the way that the next part runs its commands. Access tokens work until they expire, so end those at the provider.
+7. **Sign everyone out**, if someone could reach the database or the deploy. Do it after step 3, when the new secrets are live. The next part has the command.
 8. **Tell people, if the law asks.** In the EU, the authority must hear of it [within 72 hours](https://gdpr.eu/article-33-notification-of-a-personal-data-breach/). Call a lawyer on day one.
 9. **Write it down:** what leaked, when, who could see it, what you did and when, and what stops it next time. Never the secret itself.
+
+## Sign out everyone
+
+After a leak, when someone could have a session that is not theirs. **Run it after the new secrets are live.** Before that, whoever has the old ones can come back in. Each person has to sign in again, also one who is in the middle of it.
+
+<!-- only: cloudflare, postgres -->
+
+Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell. The command asks for a typed `yes`:
+
+```sh
+vp run operator sign-out-everyone
+```
+
+A script has nobody to ask, so it adds `--yes`. To read the result in a script, run `node apps/app/hosting/cloudflare/operator.ts sign-out-everyone --yes`, because `vp run` prints a line of its own first.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On the server, find the container of the app with `docker ps`. The command asks for a typed `yes`:
+
+```sh
+docker exec -it <container> node main.js sign-out-everyone
+```
+
+A script has nobody to ask, so it adds `--yes`. From your own machine, with the secrets of Kamal loaded, this does the same: `kamal app exec -i --reuse 'node main.js sign-out-everyone'`.
+
+<!-- end -->
+
+<!-- only: postgres -->
+
+It prints how many sessions and how many sign-ins under way it ended. Nothing else keeps a record, so write it down. After `It did not finish`, run it again: it goes on with what is left.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+`vp run operator sign-out-everyone` cannot reach a D1 database from a terminal yet, and refuses. Until it can, run these two. They ask nothing:
+
+```sh
+vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
+vp exec cf d1 query <database-id> --sql "DELETE FROM login_attempts"
+```
+
+<!-- end -->
+
+What it does not end:
+
+- **Access tokens of agents.** They work until they expire. End them at the sign-in provider.
+- **A sign-in that comes back from the provider at that moment.** It takes less than two seconds. While an attack is going on, run the command once more after 15 seconds.
+- **What a backup holds.** A restore to a time before the command brings the old sessions back. Run it again after each restore.
 
 ## A person asks what you hold on them
 

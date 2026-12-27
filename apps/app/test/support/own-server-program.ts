@@ -79,8 +79,12 @@ export const builtProgram = () => {
     await database.dispose();
   });
 
-  const start = (command: string, env: Readonly<Record<string, string>>) => {
-    const child = spawn(process.execPath, [program, command], {
+  const start = (
+    command: string,
+    env: Readonly<Record<string, string>>,
+    ...flags: ReadonlyArray<string>
+  ) => {
+    const child = spawn(process.execPath, [program, command, ...flags], {
       env: { PATH: process.env["PATH"], GIT_SHA: COMMIT, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });

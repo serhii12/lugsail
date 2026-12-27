@@ -118,9 +118,29 @@ const sessions = (
     ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.sessions.purge")),
 });
 
+const operator = (sql: SqlClient): Pick<SessionStoreContract, "removeSome" | "removeAttempts"> => ({
+  removeSome: (atMost) =>
+    oneStep(sql, [
+      // FOR UPDATE waits for a sign-out or a cleanup at the same moment, and then takes other rows in place
+      // of the ones that are gone. Without it, a step could end fewer while sessions are left.
+      sql`WITH picked AS MATERIALIZED (SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE)
+          DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM picked) RETURNING 1`,
+    ]).pipe(
+      Effect.map(([rows]) => rows?.length ?? 0),
+      Effect.orDie,
+      Effect.withSpan("postgres.sessions.remove_some"),
+    ),
+
+  removeAttempts: oneStep(sql, [sql`DELETE FROM login_attempts RETURNING 1`]).pipe(
+    Effect.map(([rows]) => rows?.length ?? 0),
+    Effect.orDie,
+    Effect.withSpan("postgres.login_attempts.remove_all"),
+  ),
+});
+
 export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(
   SessionStore,
-)(Effect.map(SqlClient, (sql) => ({ ...loginAttempts(sql), ...sessions(sql) })));
+)(Effect.map(SqlClient, (sql) => ({ ...loginAttempts(sql), ...sessions(sql), ...operator(sql) })));
 
 const IdentityRow = Schema.Struct({ userId: UserId });
 const decodeFound = Schema.decodeUnknownEffect(Schema.Array(IdentityRow));

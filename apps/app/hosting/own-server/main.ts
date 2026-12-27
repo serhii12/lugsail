@@ -1,11 +1,15 @@
-// The command line of the image: `serve` answers requests, and `migrate` applies new migrations.
+// The command line of the image: `serve` answers requests, `migrate` applies new migrations, and
+// `sign-out-everyone` is for a person.
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { serve as listen } from "@hono/node-server";
 
 import { migrate } from "../../database/postgres/migrations.ts";
+import { operatorOn } from "../../database/postgres/operator.ts";
 import { ownServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
+import { askPerson } from "../ask.ts";
+import { operate } from "../operator.ts";
 import { SERVING } from "../serving.ts";
 import { readDatabase, readSettings } from "./env.ts";
 import { imageMigrations } from "./image-migrations.ts";
@@ -95,17 +99,34 @@ const applyMigrations = async (folder: string): Promise<void> => {
   console.log(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
 };
 
+const act = async (args: ReadonlyArray<string>): Promise<void> => {
+  const { databaseUrl, databaseCa } = readDatabase(process.env);
+
+  const { exitCode, stdout, stderr } = await operate(
+    // The question goes to stderr, so that stdout holds only the result.
+    { args, ask: (question) => askPerson(question, process.stderr) },
+    operatorOn(databaseUrl, databaseCa),
+  );
+
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = exitCode;
+};
+
 // `folder` has the files of the build: client/ and migrations/.
 export const main = async (program: Program, folder: string): Promise<void> => {
-  const [command = "serve"] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const [command = "serve"] = args;
 
   try {
     if (command === "serve") {
       await serve(program, folder);
     } else if (command === "migrate") {
       await applyMigrations(folder);
+    } else if (command === "sign-out-everyone") {
+      await act(args);
     } else {
-      throw new Error(`Unknown command "${command}". Use serve or migrate.`);
+      throw new Error(`Unknown command "${command}". Use serve, migrate or sign-out-everyone.`);
     }
   } catch (error) {
     console.error(messageOf(error instanceof Error ? error : new Error("Unknown error")));

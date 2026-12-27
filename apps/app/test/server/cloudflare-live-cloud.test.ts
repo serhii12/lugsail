@@ -21,6 +21,7 @@ const database: DatabaseDeploy = {
   secrets: [],
   check: () => Promise.resolve({ problems: [], notes: [], migrateTo: undefined }),
   migrate: () => Promise.resolve(),
+  operator: () => ({ ok: false, problem: "No test here runs a command of a person." }),
 };
 
 let folder: string;

@@ -224,6 +224,39 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       expect(left).toEqual([false, false, true, false, true]);
     });
 
+    it("removes the sessions of anyone in steps, and every attempt at once", async () => {
+      const result = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const names = Array.from({ length: 25 }, (_each, index) => `some-${index}`);
+
+          // What the tests before this one left.
+          yield* store.removeSome(1_000);
+          yield* store.removeAttempts;
+
+          for (const idHash of names) {
+            yield* store.insert(
+              { idHash, userId: userNamed(idHash), createdAt: 1, lastSeenAt: 1 },
+              NEW_BROWSER,
+            );
+          }
+
+          yield* store.saveAttempt(attempt("some-open", 60_000), 0);
+
+          const steps = yield* Effect.all([10, 10, 10, 10].map(store.removeSome));
+
+          return {
+            steps,
+            attempts: [yield* store.removeAttempts, yield* store.removeAttempts],
+            open: Option.isSome(yield* store.takeAttempt("some-open")),
+            left: (yield* Effect.all(names.map(store.find))).filter(Option.isSome),
+          };
+        }),
+      );
+
+      expect(result).toEqual({ steps: [10, 10, 5, 0], attempts: [1, 0], open: false, left: [] });
+    });
+
     it("keeps the later of two uses, in any order", async () => {
       const seen = await withSessions(
         Effect.gen(function* () {

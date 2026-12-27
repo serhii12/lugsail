@@ -202,6 +202,41 @@ describe("the program of the own server", () => {
     expect(wrong.output()).not.toMatch(/Sesame|kite/u);
   });
 
+  it("signs out everyone with one command, and only after a yes", async () => {
+    const env = { DATABASE_URL: database().app };
+
+    await withConnection(
+      env.DATABASE_URL,
+      (sql) => sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+        VALUES ('one', 'ana', now(), now()), ('two', 'raj', now(), now())`,
+    );
+
+    const nobody = start("sign-out-everyone", env);
+
+    expect(await nobody.ended).toBe(2);
+    expect(nobody.output()).toContain("Nobody answered, so nothing changed.");
+
+    const wrong = start("sign-out-everyone", env, "--yes", "--now");
+
+    expect(await wrong.ended).toBe(2);
+
+    const agreed = start("sign-out-everyone", env, "--yes");
+
+    expect(await agreed.ended).toBe(0);
+    expect(agreed.output()).toContain(
+      '{"sessions":2,"signIns":0,"accessTokens":"valid-until-they-expire"}\n',
+    );
+  });
+
+  it("says nothing of an address when it cannot sign out everyone", async () => {
+    const away = { DATABASE_URL: "postgres://app:Sesame@kite.invalid/app" };
+    const { ended, output } = start("sign-out-everyone", away, "--yes");
+
+    expect(await ended).toBe(1);
+    expect(output()).toContain("It did not finish.");
+    expect(output()).not.toMatch(/Sesame|kite/u);
+  });
+
   it("has no code of the local modes", () => {
     const marks = [
       "/__e2e/idp",

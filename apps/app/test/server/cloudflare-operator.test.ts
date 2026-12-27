@@ -1,0 +1,40 @@
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+
+import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
+
+// Each one starts a real program.
+vi.setConfig({ testTimeout: 30_000 });
+
+let product: Product;
+
+beforeEach(() => {
+  product = createProduct({});
+});
+
+afterEach(() => {
+  product.remove();
+});
+
+const COMMAND = "sign-out-everyone";
+
+it.each([
+  ["a typed yes", { args: [COMMAND], typed: "yes" }, 0, ["operate"]],
+  ["--yes", { args: [COMMAND, "--yes"] }, 0, ["operate"]],
+  ["another answer", { args: [COMMAND], typed: "no" }, 1, []],
+  ["nobody there", { args: [COMMAND] }, 2, []],
+  ["a wrong argument", { args: [COMMAND, "--force"] }, 2, []],
+])("ends with the right code after %s", async (_name, options, code, calls) => {
+  const { status, output } = await product.run("operator", options);
+
+  expect({ status, output }).toMatchObject({ status: code });
+  expect(output.includes('{"sessions":3,"signIns":1,')).toBe(code === 0);
+  expect(product.calls()).toEqual(calls);
+  expect(Object.values(SECRETS).filter((secret) => output.includes(secret))).toEqual([]);
+});
+
+it("says what is missing before it asks", async () => {
+  const env = { STAND_IN_URL: "" };
+  const { status, output } = await product.run("operator", { args: [COMMAND], env, typed: "yes" });
+
+  expect({ status, output }).toEqual({ status: 1, output: "STAND_IN_URL has no value.\n" });
+});
