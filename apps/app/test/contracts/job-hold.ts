@@ -119,7 +119,7 @@ const newOne = (store: JobStoreContract, tools: HoldTools) => {
     (row) => ({ state: stateOf(row, now), tries: row.tries }),
   );
 
-  return Effect.as(store.add([added]), { happen, look });
+  return Effect.as(store.add([added]), { id: added.id, happen, look });
 };
 
 export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: HoldTools) =>
@@ -149,5 +149,39 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
           after: { state: HOLD_MOVES[state][event] ?? state, tries: triesAfter(state, event, 1) },
         })),
       );
+    });
+
+    it.each<[string, ReadonlyArray<JobEvent>]>([
+      ["is done", ["claim", "put-on-hold", "job-done"]],
+      ["failed", ["claim", "put-on-hold", "job-failed"]],
+      ["is done after its lease", ["claim", "put-on-hold", "lease-ran-out", "job-done"]],
+    ])("is not on hold any more when it %s", async (_case, way) => {
+      const held = await run((store) =>
+        Effect.gen(function* () {
+          const { happen, id } = yield* newOne(store, tools);
+
+          yield* Effect.forEach(way, (step) => happen[step]());
+
+          return (yield* Effect.promise(() => tools.read(id))).held;
+        }),
+      );
+
+      expect(held).toBe(false);
+    });
+
+    it("stays on hold when its runner gives it back", async () => {
+      const held = await run((store) =>
+        Effect.gen(function* () {
+          const { happen, id } = yield* newOne(store, tools);
+
+          yield* Effect.forEach(["claim", "put-on-hold", "step-ended"] as const, (step) =>
+            happen[step](),
+          );
+
+          return (yield* Effect.promise(() => tools.read(id))).held;
+        }),
+      );
+
+      expect(held).toBe(true);
     });
   });

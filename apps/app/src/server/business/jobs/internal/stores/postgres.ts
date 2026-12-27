@@ -118,7 +118,7 @@ const recordMove =
             UPDATE jobs SET status = ${status}, step = step + ${ahead},
               run_after = coalesce(${optional(runAfter)}::timestamptz, run_after),
               runner = NULL, lease_until = NULL, failure = ${failure},
-              finished_at = ${optional(finishedAt)},
+              finished_at = ${optional(finishedAt)}, held = held AND ${finishedAt === null},
               input = CASE WHEN ${status} = 'done' THEN '{}' ELSE input END
             WHERE id = ${id} AND status = 'running' AND runner = ${runner}
             RETURNING id)

@@ -156,6 +156,7 @@ const recordMove =
           .prepare(
             `UPDATE jobs SET status = ?3, step = step + ?4, run_after = coalesce(?5, run_after),
                runner = NULL, lease_until = NULL, failure = ?6, finished_at = ?7,
+               held = CASE WHEN ?7 IS NULL THEN held ELSE 0 END,
                input = CASE WHEN ?3 = 'done' THEN '{}' ELSE input END
              WHERE id = ?1 AND runner = ?2`,
           )
