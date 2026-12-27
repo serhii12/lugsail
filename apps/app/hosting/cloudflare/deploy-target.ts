@@ -4,11 +4,13 @@ import { deployOf } from "#database/cloudflare/deploy";
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { featureProblems } from "../../scripts/feature-problems.ts";
 import { checkMigrations } from "../../scripts/migration-check.ts";
+import { EDGE } from "../../settings.ts";
 import type { DeployTarget, Values } from "../deploy.ts";
 import { CF, type Print, valuesFrom } from "./cf.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
 import { liveCloud } from "./deploy/live.ts";
 import { targetOn } from "./deploy/release.ts";
+import { edgeProblems } from "./edge.ts";
 import { hidden } from "./hide.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
@@ -45,6 +47,7 @@ export const target: DeployTarget = targetOn(
     name: worker.name,
     problems: (values) => [
       ...settingProblems(worker),
+      ...edgeProblems(worker.domains, EDGE),
       ...features,
       // Git and the runner know the base branch, not the values of a release.
       ...checkMigrations(process.env).problems,
