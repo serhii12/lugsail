@@ -127,6 +127,7 @@ describe("the token and the key of the command line", () => {
 
   it.each([
     ["is empty", "{}"],
+    ["is no object", "null"],
     ["is no JSON", "<html>"],
     ["has an action with nothing in it", '{"paths":{"/x":{"get":{}}},"components":{"schemas":{}}}'],
     [

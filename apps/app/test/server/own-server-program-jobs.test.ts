@@ -10,6 +10,17 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 const { serve } = builtProgram();
 
 describe("the jobs in the program of the own server", () => {
+  it("has the addresses of orders and jobs, on its own database", async () => {
+    const { ask } = await serve();
+    const id = "x".repeat(43);
+
+    const answers = await Promise.all(
+      ["orders", "jobs"].map(async (kind) => (await ask(`/api/public/${kind}?id=${id}`)).json()),
+    );
+
+    expect(answers).toMatchObject([{ code: "not-found" }, { code: "not-found" }]);
+  });
+
   it("runs the jobs by itself, and logs each one", async () => {
     // Its own, because each job starts once in its period on a database.
     const fresh = await createPostgres();

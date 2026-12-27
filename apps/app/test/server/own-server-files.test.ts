@@ -62,6 +62,10 @@ describe("the files of the build", () => {
     // Decoded one time only.
     ["/blog/ink.%256dd", 404, "missing"],
     ["/.vite/manifest.json", 404, "missing"],
+    // The parser of an address takes out the plain forms. A coded slash stays.
+    ["/../secret.txt", 404, "missing"],
+    ["/%2e%2e/secret.txt", 404, "missing"],
+    ["/..%2fsecret.txt", 404, "missing"],
     ["/blog/..%2f..%2f..%2fsecret.txt", 404, "missing"],
   ])("answer %s with %i and %j", async (address, status, text) => {
     expect(await ask(address)).toMatchObject({ status, text });
