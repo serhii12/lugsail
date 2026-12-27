@@ -5,6 +5,7 @@
 // Rendering uses createRoot and act directly, so the tests need no extra library.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { Schema } from "effect";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -15,7 +16,8 @@ import { createAppRouter } from "../../src/client/router.tsx";
 import { LanguageProvider } from "../../src/client/ui/language-provider.tsx";
 import { loadCatalog } from "../../src/language/language.ts";
 import { createApp } from "../../src/server/app/app.ts";
-import { jsonOf } from "../support/http.ts";
+import { Principal } from "../../src/server/business/auth/auth.ts";
+import { assertStatus, jsonOf } from "../support/http.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -100,7 +102,9 @@ export const renderApp = async (
     const headers = { authorization: authorization ?? "" };
     const response = await server.request("/api/v1/me", { headers }, testEnv());
 
-    return (await jsonOf<{ userId: string }>(response)).userId;
+    assertStatus(response, 200);
+
+    return Schema.decodeUnknownSync(Principal)(await jsonOf(response)).userId;
   };
 
   return {

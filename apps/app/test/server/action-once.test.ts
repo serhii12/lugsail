@@ -16,8 +16,8 @@ import {
   IdempotencyStore,
 } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { newPublicId, PublicId, TenantId, UserId } from "../../src/server/foundation/ids.ts";
-import { publicCall, TENANT, userCalled } from "../support/calls.ts";
+import { newPublicId, newUserId, PublicId, TenantId } from "../../src/server/foundation/ids.ts";
+import { publicCall, TENANT, userCalled, userWithId } from "../support/calls.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(20));
 const Made = Schema.Struct({ id: PublicId, text: Text });
@@ -170,20 +170,19 @@ describe("a public action with a key", () => {
 
   it("never mixes its keys with those of a user, also one whose ID is the key", async () => {
     const { runs, send } = setup();
-    const membership = { tenantId: TENANT, role: "owner" } as const;
+
+    const { caller } = owner();
 
     await Promise.all(
-      [KEY, OTHER_KEY].map((id) => {
-        const user = { userId: UserId.make(id), signedInWith: "session" } as const;
-
-        return send(
-          execute(ready.mine, { ...withKey(KEY), caller: { door: "http", user, membership } }, {}),
-        );
-      }),
+      [KEY, OTHER_KEY, newUserId(), newUserId()].map((id) =>
+        send(
+          execute(ready.mine, { ...withKey(KEY), caller: { ...caller, user: userWithId(id) } }, {}),
+        ),
+      ),
     );
 
     expect(await send(make(withKey(KEY)))).toHaveProperty("id");
-    expect(runs.count).toBe(3);
+    expect(runs.count).toBe(5);
   });
 
   it("uses the public keys also when someone is signed in", async () => {

@@ -73,14 +73,16 @@ describe("a page of one user with the session of another", () => {
     expect(page.pageUser.hasChanged()).toBe(false);
     await page.askAgain();
     expect(page.pageUser.hasChanged()).toBe(true);
-    expect(
-      JSON.stringify(
-        page.queryClient
-          .getQueryCache()
-          .getAll()
-          .map(({ state }) => state.data),
-      ),
-    ).not.toContain(await page.idOf("adam"));
+
+    const known = JSON.stringify(
+      page.queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    );
+
+    expect(known).not.toContain(await page.idOf("adam"));
+    expect(known).not.toContain("adam");
 
     const refused = await page.write();
 
@@ -91,8 +93,11 @@ describe("a page of one user with the session of another", () => {
 
   it("may not read as the new user either", async () => {
     const { send, signedIn, idOf } = setup();
-    const olga = await idOf("olga");
+    const [olga, adam] = [await idOf("olga"), await idOf("adam")];
     const headers = { ...(await signedIn("adam", "session")), "x-page-user": olga };
+
+    expect(adam).not.toBe(olga);
+
     const refused = await send("/api/v1/boards", { headers });
 
     expect(refused.status).toBe(409);

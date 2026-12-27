@@ -79,6 +79,8 @@ test("signs in through the IdP and returns to the page it started on", async ({ 
 
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
+  // The name that the provider has for this person.
+  await expect(page.getByText("e2e-user")).toHaveCount(0);
 });
 
 test("keeps the session in a __Host- cookie that scripts cannot read", async ({
@@ -99,6 +101,8 @@ test("reloads a deep link (SPA fallback)", async ({ page }) => {
 
   await expect(page).toHaveURL("/home");
   await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
+  // The name that the provider has for this person.
+  await expect(page.getByText("e2e-user")).toHaveCount(0);
 });
 
 test("signs out, and a copy of the old cookie stops working", async ({

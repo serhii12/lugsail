@@ -70,6 +70,8 @@ describe("signed in", () => {
 
     await eventually(() => expect(container.querySelector("h1")?.textContent).toBe("Home"));
     expect(container.querySelector("main")?.textContent).toContain(`Signed in as ${userId}`);
+    // The app shows its own ID, and never the one that the provider has.
+    expect(container.textContent).not.toContain("ana");
   });
 
   it("signs out with a real form POST, so the browser sends the CSRF headers", async () => {
@@ -118,6 +120,7 @@ describe("signed out in another tab", () => {
     await eventually(() => expect(router.state.location.pathname).toBe("/signin"));
     expect(router.state.location.search).toEqual({ returnTo: "/home" });
     await eventually(() => expect(container.textContent).not.toContain(userId));
+    expect(container.textContent).not.toContain("ana");
 
     await act(() => router.navigate({ to: "/home" }));
     expect(router.state.location.pathname).toBe("/signin");
@@ -143,6 +146,7 @@ describe("signed out in another tab", () => {
 
     expect(router.state.location.pathname).toBe("/signin");
     expect(container.textContent).not.toContain(userId);
+    expect(container.textContent).not.toContain("ana");
   });
 });
 

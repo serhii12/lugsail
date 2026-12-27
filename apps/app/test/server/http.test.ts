@@ -34,13 +34,12 @@ describe("authentication", () => {
     };
 
     const ana = await whoIs("ana");
+    const raj = await whoIs("raj");
+    const someone = { status: 200, body: { userId: expect.stringMatching(/^[\da-f-]{36}$/u) } };
 
-    expect(ana).toEqual({
-      status: 200,
-      body: { userId: expect.stringMatching(/^[\da-f-]{36}$/u) },
-    });
-    expect(await whoIs("ana")).toEqual(ana);
-    expect(await whoIs("raj")).not.toEqual(ana);
+    expect([ana, raj]).toEqual([someone, someone]);
+    expect(raj).not.toEqual(ana);
+    expect([await whoIs("ana"), await whoIs("raj")]).toEqual([ana, raj]);
   });
 
   it("rejects a request without a token, with a problem body", async () => {

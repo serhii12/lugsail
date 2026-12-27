@@ -23,6 +23,7 @@ const homeOf = async (page: Page): Promise<string> => {
   const userId = await userIdOf(page);
 
   await expect(page.getByRole("banner")).toContainText(userId);
+  await expect(page.getByText(/olga|adam/u)).toHaveCount(0);
 
   return userId;
 };
@@ -51,8 +52,12 @@ test("finishes two sign-ins that were open at once, then tells the old tab about
   );
 
   await expect(old.getByRole("heading", { level: 1 })).toHaveText("Someone else signed in");
-  await expect(old.getByText(new RegExp(`${olgaId}|${adamId}`, "u"))).toHaveCount(0);
+  await expect(old.getByText(new RegExp(`${olgaId}|${adamId}|olga|adam`, "u"))).toHaveCount(0);
 
   await old.getByRole("button", { name: "Reload the page" }).click();
   expect(await homeOf(old)).toBe(adamId);
+
+  // The same person at the provider is the same user, also after someone else.
+  await old.goto(await startSignIn(context, "olga"));
+  expect(await homeOf(old)).toBe(olgaId);
 });

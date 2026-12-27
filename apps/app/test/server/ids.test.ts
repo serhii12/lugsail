@@ -25,7 +25,13 @@ describe("IDs", () => {
     expect(isUserId(id)).toBe(true);
     expect(
       [
+        // Each of these could be mistaken for a caller with no account.
         "",
+        "anyone",
+        "null",
+        "undefined",
+        null,
+        undefined,
         "person|ana",
         "0B9F3C1E-6A53-4C1F-9D53-0D6A6F0F7B11",
         "0b9f3c1e-6a53-7c1f-9d53-0d6a6f0f7b11",

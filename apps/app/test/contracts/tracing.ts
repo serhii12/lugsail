@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import type { ServicesFactory } from "../../src/server/app/services.ts";
+import { SESSION } from "../support/cookies.ts";
 import { PROVIDER } from "../support/idp.ts";
 import { captureEvents } from "../support/logs.ts";
 import { requestsTo } from "../support/requests.ts";
@@ -94,22 +95,35 @@ export const tracingContract = (database: () => TracedDatabase) => {
     });
 
     it("say nothing of the person or the provider, and neither does the log", async () => {
-      const { spans, subject, events, lookupsOf } = await startSignedIn(database().services);
+      const { spans, subject, events, jar, lookupsOf } = await startSignedIn(database().services);
+      const claims = { email: `${crypto.randomUUID()}@mail.example` };
+      const good = await signToken(subject, { claims });
+      const refused = await signToken(subject, { claims, audience: "other-api" });
 
-      await lookupsOf({ authorization: `Bearer ${await signToken(subject)}` });
+      expect(await lookupsOf({ authorization: `Bearer ${good}` })).toEqual(["identities.find"]);
+      expect(events.last()["auth_provider"]).toBe(
+        createHash("sha256").update(PROVIDER.issuer).digest("hex").slice(0, 8),
+      );
+      expect(await lookupsOf({ authorization: `Bearer ${refused}` })).toEqual(["status 401"]);
+      expect(events.last()["auth_error"]).toBe("ERR_JWT_CLAIM_VALIDATION_FAILED");
+      expect(await lookupsOf({ cookie: jar.header() })).toEqual([]);
+      expect(spans.map(({ name }) => name)).toContain("auth.userOf");
 
       const seen = `${events.text()} ${inspect(
         spans.map(({ name, attributes, status }) => ({ name, attributes, status })),
         { depth: 20, maxStringLength: null, maxArrayLength: null },
       )}`;
 
+      const [, session = ""] = new RegExp(`${SESSION}=([^;]+)`, "u").exec(jar.header()) ?? [];
       const { host } = new URL(PROVIDER.issuer);
 
-      expect(spans.map(({ name }) => name)).toContain("auth.userOf");
-      expect([subject, host].filter((text) => seen.includes(text))).toEqual([]);
-      expect(events.last()["auth_provider"]).toBe(
-        createHash("sha256").update(PROVIDER.issuer).digest("hex").slice(0, 8),
-      );
+      // Each part of a token too, because its claims are only encoded.
+      const secrets = [good, refused, ...good.split("."), ...refused.split(".")];
+
+      expect(session).toHaveLength(43);
+      expect(
+        [subject, host, claims.email, session, ...secrets].filter((text) => seen.includes(text)),
+      ).toEqual([]);
     });
   });
 
