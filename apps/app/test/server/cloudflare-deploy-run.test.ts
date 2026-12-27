@@ -50,6 +50,27 @@ it.each(["deploy-run", "deploy-check"] as const)(
 );
 
 describe("a deploy by hand", () => {
+  it("builds, migrates, ships the commit that is checked out, and waits for it", async () => {
+    const { status, output } = await product.run("deploy-run", { typed: "yes" });
+    const commit = product.git("rev-parse", "HEAD");
+
+    expect({ status, output }).toMatchObject({ status: 0 });
+    expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
+    expect(product.calls()[2]).toContain(`--no-provision --tag ${commit} --message ${commit} `);
+    expect(product.calls()[3]).toBe(`verify ${commit}`);
+  });
+
+  it.each(["no", "", undefined])("changes nothing after the answer %j", async (typed) => {
+    const { status, output } = await product.run(
+      "deploy-run",
+      typed === undefined ? {} : { typed },
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain("Nothing was deployed.");
+    expect(product.calls()).toEqual([]);
+  });
+
   it("changes nothing with a file that is in no commit", async () => {
     product.write("src/draft.ts", "export {};\n");
 
@@ -58,6 +79,27 @@ describe("a deploy by hand", () => {
     expect(status).toBe(1);
     expect(output).toContain("Commit or undo your changes first.");
     expect(product.calls()).toEqual([]);
+  });
+
+  it.each([
+    ["an edit", () => product.write("migrations/standin/0001_init.sql", "SELECT 1;\n")],
+    ["a commit", () => product.git("commit", "--quiet", "--allow-empty", "--message", "y")],
+  ])("does not even build after %s while it asked", async (_name, atQuestion) => {
+    const { status, output } = await product.run("deploy-run", { typed: "yes", atQuestion });
+
+    expect(status).toBe(1);
+    expect(output).toContain("changed since you were asked");
+    expect(product.calls()).toEqual([]);
+  });
+
+  it("migrates nothing after an edit during the build", async () => {
+    product.onCf("build", `echo "// late" >> "${product.app}/settings.ts"`);
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(1);
+    expect(output).toContain("changed since you were asked");
+    expect(names()).toEqual(["build"]);
   });
 
   it("sends no migration that the running release could not bear", async () => {
@@ -166,5 +208,22 @@ describe("the plan of the account", () => {
     expect(output).toContain("Workers Paid");
     expect(output).toContain("Not ready to deploy");
     expect(product.calls()).toEqual([]);
+  });
+
+  it("is no topic on Workers Paid", async () => {
+    const { status, output } = await withSubscriptions(
+      [{ state: "Paid", rate_plan: { id: "WORKERS_PAID" } }],
+      "yes",
+    );
+
+    expect(status).toBe(0);
+    expect(output).not.toContain("Workers Paid");
+  });
+
+  it("is in the question when the token cannot see it", async () => {
+    const { output } = await product.run("deploy-run", { typed: "no" });
+
+    expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
+    expect(output).toMatch(/need Workers Paid.*Type yes/u);
   });
 });

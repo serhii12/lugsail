@@ -289,7 +289,9 @@ While `DEPLOY_ENABLED` is not `true`, a person can deploy the commit that is che
 vp run deploy
 ```
 
-It needs the values of step 5 as environment variables, and no uncommitted change. It checks, asks you, builds, migrates, deploys and waits for the new version. `apps/app/hosting/deploy.ts` says what each answer means. After a failure, repair the cause and run it again.
+It needs the values of step 5 as environment variables, and no uncommitted change. It checks, asks you, builds, migrates, deploys and waits for the new version. It stops when a file or the commit changes after it asked. `apps/app/hosting/deploy.ts` says what each answer means.
+
+When the deploy step fails, it still says which version answers. That version being ready does not mean that all is well: the cron or the domain can have failed after it went live. The last error of `cf` names the step. Repair it, then run the command again.
 
 It makes no database. With no ID in `made.json`, it stops and names step 1.
 

@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
@@ -24,24 +25,49 @@ const verify = (commit: string): boolean =>
     stdio: "inherit",
   }).status === 0;
 
+// The commit that is checked out, or undefined when the files are not exactly that commit.
+const cleanCommit = (): string | undefined =>
+  git("status", "--porcelain") === "" ? git("rev-parse", "HEAD") : undefined;
+
 const isAgreed = async (question: string): Promise<boolean> => {
   if (yes) {
     return true;
   }
 
-  if (!process.stdin.isTTY) {
-    console.error("Nobody can answer here. Add --yes to deploy without a question.");
-
-    return false;
-  }
-
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await terminal.question(question);
+
+  // The input ends with no answer when nobody is there, as in a script.
+  const answer = await Promise.race([
+    terminal.question(question).catch(() => undefined),
+    once(terminal, "close").then(() => undefined),
+  ]);
 
   terminal.close();
 
-  return answer.trim() === "yes";
+  if (answer === undefined) {
+    console.error("\nNobody answered. Add --yes to deploy without a question.");
+  }
+
+  return answer?.trim() === "yes";
 };
+
+const isStill = (commit: string): boolean => {
+  const same = cleanCommit() === commit;
+
+  if (!same) {
+    console.error("The files or the commit changed since you were asked. Run it again.");
+  }
+
+  return same;
+};
+
+// Builds the commit that a person agreed to. The files can change while the question waits and while the
+// build runs, and the version carries the name of the commit. So this looks again after each of the two.
+const isBuilt = async (commit: string, question: string): Promise<boolean> =>
+  (await isAgreed(question)) &&
+  isStill(commit) &&
+  (await runCf({}, ["build", "--mode", "production"], printWith(values))) &&
+  isStill(commit);
 
 // True when every step went well and the new version answers.
 const deploy = async (): Promise<boolean> => {
@@ -59,14 +85,13 @@ const deploy = async (): Promise<boolean> => {
     return false;
   }
 
-  // The version carries the name of the commit, so it must hold that commit and nothing else.
-  if (git("status", "--porcelain") !== "") {
+  const commit = cleanCommit();
+
+  if (commit === undefined) {
     console.error("Commit or undo your changes first. A release is one commit.");
 
     return false;
   }
-
-  const commit = git("rev-parse", "HEAD");
 
   console.log([`Commit ${commit}:`, ...plan.steps.map(describeStep)].join("\n- "));
   console.log(
@@ -78,10 +103,7 @@ const deploy = async (): Promise<boolean> => {
     : "Shall this go to production? Type yes: ";
 
   // Built before the migrations, so a build that fails changes nothing.
-  if (
-    !(await isAgreed(question)) ||
-    !(await runCf({}, ["build", "--mode", "production"], printWith(values)))
-  ) {
+  if (!(await isBuilt(commit, question))) {
     console.error("Nothing was deployed.");
 
     return false;
