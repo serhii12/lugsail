@@ -1,4 +1,4 @@
-name: Bug
+name: Bug report
 description: Something does not work, or the docs say something that is not true
 labels: [bug]
 body:

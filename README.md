@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
     <img src=".github/assets/banner-light.svg" alt="lugsail" width="720">
   </picture>
-</h1>
+</p>
 
 <p align="center">
   A TypeScript template for a web app that you can sell. Copy it, then build your product on top.
@@ -26,20 +26,20 @@ It is not a finished product, a library, or a set of pretty screens. You get one
 
 ## What you get
 
-| Part             | What is there                                                                                       |
-| ---------------- | --------------------------------------------------------------------------------------------------- |
-| **Sign-in**      | OpenID Connect and sessions. An app with no accounts turns it off with one setting                  |
-| **Actions**      | One gate for everything a caller can do: who may, the input, retries, bots and payment              |
-| **Teams**        | Tenants, members and roles, as an API. There are no screens for them                                |
-| **Database**     | Postgres with row-level security, or D1                                                             |
-| **Jobs**         | Background work in steps, with retries                                                              |
-| **Mail**         | Through Resend                                                                                      |
-| **Payments**     | One-time, through Stripe Checkout, for a buyer with no account. No subscriptions                    |
-| **Public pages** | A landing page, a blog and pages made from data                                                     |
-| **Languages**    | English, Spanish, German, French and Japanese                                                       |
-| **Telemetry**    | Health checks, traces, and one log line for each request                                            |
-| **For agents**   | An OpenAPI document, a short Markdown list of the actions, and a command line. There is no MCP door |
-| **CI**           | One required check, and a guide for the first deploy                                                |
+| Part             | What is there                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| **Sign-in**      | OpenID Connect and sessions. An app with no accounts turns it off with one setting                     |
+| **Actions**      | One gate for everything a caller can do: who may, the input, people-only steps, retries, bots, payment |
+| **Teams**        | Tenants, members and roles, as an API. There are no screens for them                                   |
+| **Database**     | Postgres with row-level security, or D1                                                                |
+| **Jobs**         | Background work in steps, with retries                                                                 |
+| **Mail**         | Through Resend                                                                                         |
+| **Payments**     | One-time, through Stripe Checkout, for a buyer with no account. No subscriptions                       |
+| **Public pages** | A landing page, a blog and pages made from data                                                        |
+| **Languages**    | English, Spanish, German, French and Japanese                                                          |
+| **Telemetry**    | Health checks, traces, and one log line for each request                                               |
+| **For agents**   | An OpenAPI document, a short Markdown list of the actions, and a command line. There is no MCP door    |
+| **CI**           | One required check, and a guide for the first deploy                                                   |
 
 **Stack:** Hono, Effect (server only), React, TanStack Router and Query, StyleX, Vite+ and pnpm. All versions are in the `catalog` in `pnpm-workspace.yaml`.
 
@@ -96,7 +96,7 @@ Every action passes the same gate, whoever calls it. A feature says what it allo
 ```mermaid
 flowchart LR
     caller(["Browser,<br/>script<br/>or agent"]) --> shell["<b>Shell</b><br/>request ID<br/>security headers<br/>deadline, size limit<br/>rate limits<br/>who is calling"]
-    shell --> gate["<b>Gate</b><br/>1. may they see it?<br/>2. is the input right?<br/>3. is the role right?<br/>4. was the key used?<br/>5. is it a bot?<br/>6. is it paid?"]
+    shell --> gate["<b>Gate</b><br/>1. may they see it?<br/>2. is the input right?<br/>3. is the role right?<br/>4. must it be a person?<br/>5. was the key used?<br/>6. is it a bot?<br/>7. is it paid?"]
     gate --> run["<b>Your code</b><br/>the run function<br/>of the action"]
     run --> store[("<b>Store</b><br/>one atomic step")]
     gate -. "no" .-> problem["A problem<br/>with a code"]
