@@ -68,11 +68,10 @@ export const queryValues = (c: Context<AppEnv>): Record<string, string | Readonl
   );
 
 // Query strings: every value is a string on the wire, so the schema decodes from strings.
-export const validQuery =
-  <S extends Decoder>(
-    schema: S,
-  ): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
-  async (c, next) => {
+export const validQuery = <S extends Decoder>(
+  schema: S,
+): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
+  middleware(async (c, next) => {
     const decoded = decode(c, schema, queryValues(c));
 
     if (!decoded.ok) {
@@ -82,7 +81,7 @@ export const validQuery =
     c.req.addValidatedData("query", decoded.value);
 
     return next();
-  };
+  });
 
 // JSON bodies: a wrong media type is a 415, a body that does not parse is a 400.
 export const validJson = <S extends Decoder>(

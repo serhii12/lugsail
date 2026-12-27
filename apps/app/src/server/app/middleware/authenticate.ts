@@ -114,7 +114,7 @@ export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEn
     }
 
     return next();
-  });
+  }, "public");
 
 export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
@@ -175,4 +175,4 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
     signIn(c, principal.value, "session");
 
     return next();
-  });
+  }, "signed-in");

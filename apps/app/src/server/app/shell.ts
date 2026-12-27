@@ -11,7 +11,7 @@ import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
 import type { AppEnv } from "./env.ts";
-import { type ListedAction, manifestOf } from "./manifest.ts";
+import { type Manifest, manifestOf } from "./manifest.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
 import { requestServices } from "./middleware/request-services.ts";
@@ -57,8 +57,10 @@ export interface AppDependencies<E extends HostEnv = HostEnv> {
 const MAX_BODY_BYTES = 64 * 1024;
 
 // At start-up, not at the first request: an action that nobody can ever run is a mistake.
-const refuseSignedInActions = (actions: ReadonlyArray<ListedAction>): void => {
-  const names = actions.flatMap(({ name, allowed }) => (allowed === "anyone" ? [] : [name]));
+const refuseSignedInActions = ({ actions, pages }: Manifest): void => {
+  const names = [...actions, ...pages].flatMap(({ name, allowed }) =>
+    allowed === "anyone" ? [] : [name],
+  );
 
   if (names.length > 0) {
     throw new Error(
@@ -176,10 +178,10 @@ export const createShell = <
   }
 
   // At start-up: a route that answers the wrong action, or none, is a mistake of the code.
-  const { actions } = manifestOf(app);
+  const manifest = manifestOf(app);
 
   if (signIn === null) {
-    refuseSignedInActions(actions);
+    refuseSignedInActions(manifest);
   } else {
     app.route(
       "/auth",

@@ -473,18 +473,6 @@
         {
           "code": "forbidden",
           "status": 403
-        },
-        {
-          "code": "idempotency-key-required",
-          "status": 400
-        },
-        {
-          "code": "idempotency-key-in-use",
-          "status": 409
-        },
-        {
-          "code": "idempotency-key-reused",
-          "status": 422
         }
       ],
       "route": {
@@ -612,18 +600,6 @@
         {
           "code": "invalid-input",
           "status": 422
-        },
-        {
-          "code": "idempotency-key-required",
-          "status": 400
-        },
-        {
-          "code": "idempotency-key-in-use",
-          "status": 409
-        },
-        {
-          "code": "idempotency-key-reused",
-          "status": 422
         }
       ],
       "route": {
@@ -717,18 +693,6 @@
         {
           "code": "invalid-input",
           "status": 422
-        },
-        {
-          "code": "idempotency-key-required",
-          "status": 400
-        },
-        {
-          "code": "idempotency-key-in-use",
-          "status": 409
-        },
-        {
-          "code": "idempotency-key-reused",
-          "status": 422
         }
       ],
       "route": {
@@ -807,18 +771,6 @@
         },
         {
           "code": "invalid-input",
-          "status": 422
-        },
-        {
-          "code": "idempotency-key-required",
-          "status": 400
-        },
-        {
-          "code": "idempotency-key-in-use",
-          "status": 409
-        },
-        {
-          "code": "idempotency-key-reused",
           "status": 422
         }
       ],
@@ -918,18 +870,6 @@
         {
           "code": "forbidden",
           "status": 403
-        },
-        {
-          "code": "idempotency-key-required",
-          "status": 400
-        },
-        {
-          "code": "idempotency-key-in-use",
-          "status": 409
-        },
-        {
-          "code": "idempotency-key-reused",
-          "status": 422
         }
       ],
       "route": {

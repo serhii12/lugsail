@@ -37,7 +37,7 @@ const asPage = middleware(async (c, next) => {
   response.headers.set("Cache-Control", "no-store");
   c.res = undefined;
   c.res = response;
-});
+}, "public");
 
 // The place for a page made from data, such as /r?id=<id>. Give it a `get("/")` that runs a public
 // action with `serve`, takes the ID with `query`, and answers with `showPage`. The start-up refuses an
