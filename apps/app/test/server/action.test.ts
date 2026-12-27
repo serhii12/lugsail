@@ -121,12 +121,6 @@ describe("who gets through the gate", () => {
     ["mcp", "token", "owner", RAN, ASK],
     ["mcp", "token", "admin", RAN, FORBIDDEN],
     ["mcp", "token", "member", FORBIDDEN, FORBIDDEN],
-    ["cli", "session", "owner", RAN, ASK],
-    ["cli", "session", "admin", RAN, FORBIDDEN],
-    ["cli", "session", "member", FORBIDDEN, FORBIDDEN],
-    ["cli", "token", "owner", RAN, ASK],
-    ["cli", "token", "admin", RAN, FORBIDDEN],
-    ["cli", "token", "member", FORBIDDEN, FORBIDDEN],
   ] as const)("%s with a %s as %s", async (door, signedInWith, role, ...[renamed, deleted]) => {
     const call = callFrom(door, signedInWith, role);
 

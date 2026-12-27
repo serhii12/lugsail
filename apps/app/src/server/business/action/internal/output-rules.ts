@@ -138,6 +138,15 @@ export const outputProblems = (output: Schema.Constraint): ReadonlyArray<string>
   return [...new Set([...open, ...strange])];
 };
 
+// The JSON Schema of an undefined value is null, and the gate refuses null there.
+export const nullableProblems = (input: Schema.Constraint): ReadonlyArray<string> =>
+  placesIn(rootOf("input", Schema.toEncoded(input)))
+    .filter(({ ast }) => AST.isUndefined(ast))
+    .map(
+      ({ path }) =>
+        `${path} may be undefined, which JSON cannot say. Use Schema.optionalKey, or the form of a default or an Option that ends in Key.`,
+    );
+
 const isPublicId = ({ checks }: AST.AST): boolean =>
   PublicId.ast.checks?.every((check) => checks?.includes(check) === true) === true;
 

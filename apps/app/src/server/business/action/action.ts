@@ -20,8 +20,8 @@ export type Role = "owner" | "admin" | "member";
 // Who may run an action: anyone, with no account; anyone signed in; or these roles in a tenant.
 export type Allowed = "anyone" | "signed-in" | ReadonlyArray<Role>;
 
-// How a call came in: a person in the app, an agent, or a command line.
-export type Door = "http" | "mcp" | "cli";
+// How a call came in: a person in the app, or an agent. A command line is an HTTP client.
+export type Door = "http" | "mcp";
 
 // A session is a person in a browser. A token is software, whoever owns it.
 export type SignIn = "session" | "token";
@@ -113,6 +113,12 @@ export type GateCode =
   | "idempotency-key-in-use"
   // The key was used for another action, tenant or input.
   | "idempotency-key-reused";
+
+// The gate's own codes that this action can answer with, in the order above.
+export { gateCodesOf } from "./internal/gate.ts";
+
+// The JSON Schema of an input or an output, as the published contract states it.
+export { type WireSchema, wireSchemaOf } from "./internal/wire-schema.ts";
 
 // One bad field of an invalid input, with a code for what is wrong.
 export type { FieldIssue as Issue } from "../../foundation/field-issues.ts";

@@ -6,17 +6,19 @@ import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
 import type { HostEnv } from "../../../hosting/host.ts";
+import en from "../../../messages/en.json" with { type: "json" };
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
-import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
+import { type ListedAction, manifestOf } from "./manifest.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
+import { publishActions } from "./publish.ts";
 import { authRoutes } from "./routes/auth.ts";
 import type { AppServices, EmailFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
@@ -55,12 +57,8 @@ export interface AppDependencies<E extends HostEnv = HostEnv> {
 const MAX_BODY_BYTES = 64 * 1024;
 
 // At start-up, not at the first request: an action that nobody can ever run is a mistake.
-const refuseSignedInActions = (app: Hono<AppEnv>): void => {
-  const names = app.routes.flatMap((route) => {
-    const action = servedBy(route)?.action;
-
-    return action === undefined || action.allowed === "anyone" ? [] : [action.name];
-  });
+const refuseSignedInActions = (actions: ReadonlyArray<ListedAction>): void => {
+  const names = actions.flatMap(({ name, allowed }) => (allowed === "anyone" ? [] : [name]));
 
   if (names.length > 0) {
     throw new Error(
@@ -177,14 +175,19 @@ export const createShell = <
     app.route("/", pages);
   }
 
+  // At start-up: a route that answers the wrong action, or none, is a mistake of the code.
+  const { actions } = manifestOf(app);
+
   if (signIn === null) {
-    refuseSignedInActions(app);
+    refuseSignedInActions(actions);
   } else {
     app.route(
       "/auth",
       authRoutes((env) => signIn.identityProvider(signInEnv(env))),
     );
   }
+
+  publishActions(app, { name: en.app.name, problems: en.problem, signedIn: signIn !== null });
 
   app.notFound((c) => problems.notFound(c));
   app.onError((error, c) => {

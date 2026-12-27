@@ -1,8 +1,9 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Predicate, Schema, Struct } from "effect";
 
 import { fieldIssues } from "../../../foundation/field-issues.ts";
 import type { Action, Allowed, Call, Caller, GateCode, Membership, User } from "../action.ts";
 import { Refused } from "./refused.ts";
+import { STRICT } from "./wire-schema.ts";
 
 type Anyone = Pick<Caller, "door">;
 
@@ -66,7 +67,10 @@ const decode = (
 ): Effect.Effect<object, Refused<GateCode>> =>
   isTooDeep(input)
     ? Effect.fail(new Refused("invalid-input", { issues: [{ field: "", code: "invalid" }] }))
-    : Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
+    : Schema.decodeUnknownEffect(
+        schema,
+        STRICT,
+      )(input).pipe(
         Effect.mapError(
           (error) => new Refused("invalid-input", { issues: fieldIssues(error.issue) }),
         ),
@@ -105,3 +109,21 @@ export const checkBots = (
   allowed === "anyone" && costs === true && caller.user?.signedInWith !== "token"
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;
+
+// When the gate can answer with each code. The key codes come with every action, because any call may
+// bring a key.
+const COMES_WITH: Readonly<Record<GateCode, (action: Action) => boolean>> = {
+  unauthenticated: ({ allowed }) => allowed !== "anyone",
+  "not-found": ({ allowed }) => !Predicate.isString(allowed),
+  "invalid-input": () => true,
+  forbidden: ({ allowed }) => !Predicate.isString(allowed),
+  "needs-confirmation": ({ confirm }) => confirm === true,
+  "bot-check-failed": ({ allowed, costs }) => allowed === "anyone" && costs === true,
+  "payment-required": ({ price }) => price !== undefined,
+  "idempotency-key-required": () => true,
+  "idempotency-key-in-use": () => true,
+  "idempotency-key-reused": () => true,
+};
+
+export const gateCodesOf = (action: Action): ReadonlyArray<GateCode> =>
+  Struct.keys(COMES_WITH).filter((code) => COMES_WITH[code](action));

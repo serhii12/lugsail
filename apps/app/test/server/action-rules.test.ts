@@ -73,7 +73,7 @@ describe("an action that may start", () => {
   });
 
   it.each([
-    ["an optional field", Schema.optional(Text)],
+    ["an optional field", Schema.optionalKey(Text)],
     ["a brand", Text.pipe(Schema.brand("Email"))],
     ["an identifier", Text.annotate({ identifier: "Email" })],
     [
@@ -105,7 +105,7 @@ describe("an action that may start", () => {
       summary: Schema.OptionFromNullOr(Text),
       pageSize: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
       filter: Schema.Struct({ open: Schema.Boolean }).pipe(
-        Schema.withDecodingDefault(Effect.succeed({ open: true })),
+        Schema.withDecodingDefaultKey(Effect.succeed({ open: true })),
       ),
       status: Schema.Literals(["draft", "sent"]),
       label: Label,
@@ -124,6 +124,7 @@ const LIST = "must be Schema.Array with Schema.isMaxLength";
 const LENGTH = "needs Schema.isMaxLength";
 const HIDDEN = "may turn text only into";
 const TYPE = "has a type that no input may have";
+const UNDEFINED = "may be undefined, which JSON cannot say";
 
 describe("an input that stops the start-up", () => {
   it.each([
@@ -181,6 +182,21 @@ describe("an input that stops the start-up", () => {
     ["money without a limit", Schema.BigDecimalFromString, LENGTH],
     ["a list of one or more without a limit", Schema.NonEmptyArray(Text), LIST],
     ["a date that JSON cannot carry", Schema.Date, TYPE],
+    [
+      "a field whose published form would be null",
+      Schema.optional(Text),
+      `input.field ${UNDEFINED}`,
+    ],
+    [
+      "a default for a value that is undefined",
+      Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
+      `input.field ${UNDEFINED}`,
+    ],
+    [
+      "an undefined value deep inside",
+      shortList(Schema.Struct({ note: Schema.optional(Text) })),
+      `input.field[].note ${UNDEFINED}`,
+    ],
   ])("%s", (_case, field, message) => {
     expect(start(withField(field))).toThrow(message);
   });
@@ -268,31 +284,37 @@ describe("a declaration that stops the start-up", () => {
   });
 });
 
-describe("JSON Schema for OpenAPI and MCP", () => {
-  it("describes the input and the output of an action", () => {
-    const strict = { onExcessProperty: "error" } as const;
+describe("a list in an answer", () => {
+  const Row = Schema.Struct({ id: Text });
+  const Rows = Schema.Array(Row);
 
-    expect({
-      input: Schema.toJsonSchemaDocument(good.input, strict).schema,
-      output: Schema.toJsonSchemaDocument(good.output, strict).schema,
-    }).toEqual({
-      input: {
-        type: "object",
-        properties: {
-          email: { type: "string", maxLength: 80 },
-          role: { type: "string", enum: ["admin", "member"] },
-          tags: { type: "array", items: { type: "string", maxLength: 80 }, maxItems: 5 },
-          note: { anyOf: [{ type: "string", maxLength: 80 }, { type: "null" }] },
-        },
-        required: ["email", "role", "note"],
-        additionalProperties: false,
-      },
-      output: {
-        type: "object",
-        properties: { id: { type: "string" } },
-        required: ["id"],
-        additionalProperties: false,
-      },
-    });
+  it.each([
+    ["a list", Rows, "output"],
+    [
+      "a list in a field that may be null",
+      Schema.Struct({ rows: Schema.NullOr(Rows) }),
+      "output.rows",
+    ],
+    ["a list in a list", Schema.Struct({ rows: shortList(Rows) }), "output.rows[]"],
+    ["one or more", Schema.NonEmptyArray(Row), "output"],
+    [
+      "a list behind a name",
+      Schema.Struct({ all: Rows.annotate({ identifier: "Rows" }) }),
+      "output Rows",
+    ],
+    [
+      "a list that is made from another value",
+      Schema.Struct({ rows: Schema.OptionFromNullOr(Schema.Array(Schema.DateFromString)) }),
+      "output.rows",
+    ],
+  ])("needs a maximum: %s", (_case, output, path) => {
+    expect(start(newAction({ output }))).toThrow(`${path} needs Schema.isMaxLength on the list`);
+  });
+
+  it("may have a maximum, or a fixed number of values", () => {
+    const Dates = Schema.Array(Schema.DateFromString).check(Schema.isMaxLength(3));
+    const output = Schema.Struct({ dates: Dates, pair: Schema.Tuple([Text, Text]) });
+
+    expect(start(newAction({ output }))).not.toThrow();
   });
 });

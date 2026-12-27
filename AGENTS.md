@@ -37,6 +37,10 @@ To build a product, start with `docs/build-an-app.md`. For the database, read `d
 8. Call another service, such as Resend, after the step has committed. Send only what the saved row holds, with a key that is saved in that row, and save the answer. Save that a try starts before you call. These services forget a key after about a day, so before a second try, ask them what the first one did, by your own ID and with a call that sees new data at once (review only). `test/support/posters.ts` shows the pattern, and `test/contracts/posters.ts` tests it.
 9. Sell a thing with an action that has a `price`, and never call Stripe for money in a run function. Such an action has no run function: the gate asks for the money and answers 402 until Stripe says that it is paid. The price is in the code, never in the input. Start-up holds the rest, and `test/server/action-price.test.ts` holds the gate. Make and show what was paid for only from `Orders.readPaid`, which gives the input of a paid order and of no other (review only). `test/contracts/payments.ts` holds when an order is paid, on every database.
 10. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
+11. Start-up fails when a route and an action do not match. `app/manifest.ts` is the one join of the two. Read it. Do not write a second one.
+12. After an action changes, run `node apps/app/scripts/system-map.ts`. It writes `docs/system.md` and `docs/actions.json`. `--check` fails when either is stale, and `test/server/action-map.test.ts` holds that.
+13. A break in the contract is a new action name that ends in a version number, on its own route. Keep the old action for a while. The diff of `docs/actions.json` shows the change in review (review only).
+14. A result that the browser works out also has a public action that stores nothing (review only).
 
 ## Jobs and mails
 
@@ -143,6 +147,12 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 On Cloudflare, only `foundation/cloudflare-tracing.ts` uses the platform's tracing. Do not use `ctx.tracing` (review only).
 
 <!-- end -->
+
+## The API for people and agents
+
+- `GET /api/openapi.json` is the contract, made from the routes. `GET /api/actions.md` is the short list of the actions and of every code.
+- `node apps/app/scripts/cli.ts list`, `describe <action>` and `call <action> [--key]` read only the OpenAPI document. A token and a key come from `API_TOKEN` and `API_IDEMPOTENCY_KEY`, never from an argument.
+- Only `src/client/api.ts`, `telemetry.ts` and the site's counter may call the network from the browser. The lint refuses a raw `fetch` anywhere else in `src/client` and `src/site`.
 
 ## Tests
 

@@ -11,6 +11,7 @@ import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
+import { manifestOf } from "../../src/server/app/manifest.ts";
 import { isMiddleware } from "../../src/server/app/middleware/known.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
@@ -32,7 +33,7 @@ import { SESSION } from "../support/cookies.ts";
 // - security headers on every response of the server, errors included
 // - no token, cookie or secret reaches the logs
 import { jsonOf } from "../support/http.ts";
-import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
+import { codesWithoutText } from "../support/route-inventory.ts";
 import {
   signToken as token,
   memoryServices,
@@ -54,6 +55,9 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/events/named",
   // The client build. Public files only.
   "GET /assets/*",
+  // The documents of the actions. Public by design, and the same for every caller.
+  "GET /api/openapi.json",
+  "GET /api/actions.md",
   // Browser sign-in. These set or clear cookies. They never return user data.
   "GET /auth/login",
   "GET /auth/callback",
@@ -63,16 +67,27 @@ const PUBLIC_ROUTES = new Set([
 // The routes that run no action on purpose. Everything else a caller can do is an action.
 const PLAIN_ROUTES = new Set([...PUBLIC_ROUTES, "GET /api/v1/me"]);
 
-// Every method and path the app registered, from the router itself. A public action says so in its
-// declaration and in docs/system.md, so it needs no second list here.
-const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => [
-  ...new Set(
-    app.routes
-      .filter((route) => route.method !== "ALL" && servedBy(route)?.action.allowed !== "anyone")
-      .map((route) => `${route.method} ${route.path}`)
-      .filter((route) => !PUBLIC_ROUTES.has(route)),
-  ),
-];
+// Every method and path the app serves, from the manifest of its /api routes, and from the other
+// routes of the router. A public action says so in its declaration, so it needs no second list here.
+const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => {
+  const { actions, plain } = manifestOf(app);
+
+  const api = actions
+    .filter(({ allowed }) => allowed !== "anyone")
+    .map(({ route }) => `${route.method} ${route.path.replaceAll(/\{(\w+)\}/gu, ":$1")}`);
+
+  const others = app.routes
+    .filter(
+      (route) =>
+        !isMiddleware(route) &&
+        route.method !== "ALL" &&
+        !route.path.startsWith("/api/") &&
+        servedBy(route)?.action.allowed !== "anyone",
+    )
+    .map((route) => `${route.method} ${route.path}`);
+
+  return [...new Set([...api, ...plain, ...others])].filter((route) => !PUBLIC_ROUTES.has(route));
+};
 
 const BUSINESS = join(import.meta.dirname, "../../src/server/business");
 
@@ -151,10 +166,17 @@ describe("route inventory", () => {
     expect(paths.filter((path) => !starts.some((start) => path.startsWith(start)))).toEqual([]);
   });
 
-  it("has a route for every action, and an action behind every other route", async () => {
+  it("serves every declared action, and runs no action on the plain routes", async () => {
     await loadFeatures();
 
-    expect(routeProblems(app, declaredActions(), PLAIN_ROUTES)).toEqual([]);
+    const { actions, plain } = manifestOf(app);
+
+    expect(actions.map(({ name }) => name).toSorted()).toEqual(
+      [...declaredActions()].map(({ name }) => name).toSorted(),
+    );
+    expect(plain).toEqual(
+      [...PLAIN_ROUTES].filter((route) => route.split(" ")[1]?.startsWith("/api/")).toSorted(),
+    );
   });
 
   it("proves for every `once` action that its stores keep the key", async () => {

@@ -6,6 +6,18 @@ import { defineConfig } from "vite-plus";
 
 const AGENT_DIRECTORIES = [".agent/**", ".agents/**", ".claude/**", ".codex/**", ".cursor/**"];
 
+// Only api.ts, telemetry.ts and the site's counter may reach the network from the browser. Every
+// other call goes through the typed client, so that it carries the same headers and the same errors.
+const NETWORK = "Call the network through src/client/api.ts, with the typed client.";
+const NETWORK_GLOBALS = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
+
+const NETWORK_PROPERTIES = [
+  { object: "navigator", property: "sendBeacon", message: NETWORK },
+  ...["window", "globalThis", "self"].flatMap((object) =>
+    NETWORK_GLOBALS.map((property) => ({ object, property, message: NETWORK })),
+  ),
+];
+
 const GENERATED = [
   // only: cloudflare
   "**/.cloudflare/**",
@@ -14,6 +26,7 @@ const GENERATED = [
   "**/dist/**",
   "**/coverage/**",
   "**/*.gen.ts",
+  "docs/actions.json",
   "tools/oxlint/anti-slop/**",
 ];
 
@@ -152,6 +165,24 @@ export default defineConfig({
       {
         files: ["**/src/client/ui/**"],
         rules: { "eslint/no-restricted-imports": ["error", CLIENT_IMPORTS] },
+      },
+      {
+        files: ["**/src/client/**", "**/src/site/**"],
+        rules: {
+          "eslint/no-restricted-globals": [
+            "error",
+            ...NETWORK_GLOBALS.map((name) => ({ name, message: NETWORK })),
+          ],
+          "eslint/no-restricted-properties": ["error", ...NETWORK_PROPERTIES],
+        },
+      },
+      {
+        files: [
+          "**/src/client/api.ts",
+          "**/src/client/telemetry.ts",
+          "**/src/site/internal/view.ts",
+        ],
+        rules: { "eslint/no-restricted-globals": "off", "eslint/no-restricted-properties": "off" },
       },
       {
         // Test suites, helpers and fakes (an in-process IdP) are long by nature.

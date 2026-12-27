@@ -4,8 +4,12 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
+import { Hono } from "hono";
 
-import { declaredActions } from "../src/server/business/action/action.ts";
+import type { AppEnv } from "../src/server/app/env.ts";
+import type { Manifest } from "../src/server/app/manifest.ts";
+import type { SignInMethods } from "../src/server/app/shell.ts";
+import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
 
 const Listed = Schema.Struct({
   name: Schema.String,
@@ -45,16 +49,55 @@ const Interface = Schema.Struct({
 
 interface Feature {
   readonly title: string;
-  readonly actions: ReadonlyArray<Listed>;
+  readonly actions: ReadonlyArray<Action>;
   readonly jobs?: ReadonlyArray<ListedJob>;
   readonly emails?: ReadonlyArray<ListedEmail>;
 }
 
 export const BUSINESS = join(import.meta.dirname, "../src/server/business");
 
+// Only the routes are read here: no token is checked and no provider is called.
+const NO_SIGN_IN: SignInMethods = {
+  resolveKey: () => {
+    throw new Error("The map script checks no token.");
+  },
+  identityProvider: () => {
+    throw new Error("The map script calls no provider.");
+  },
+};
+
+// Keys in order, so that a change of order is not a change of the contract.
+type Json =
+  | boolean
+  | number
+  | string
+  | null
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
+
+const sortKeys = (_key: string, held: Json) =>
+  Predicate.isObject(held) && !Array.isArray(held)
+    ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+    : held;
+
+// The actions as the API serves them, with sign-in on, so the file never depends on a setting.
+// The routes load the whole business. Only the app's own folder loads them, so that a test folder
+// keeps a registry of its own actions.
+const loadManifest = async (): Promise<Manifest> => {
+  const [{ manifestOf }, { actionApi }] = await Promise.all([
+    import("../src/server/app/manifest.ts"),
+    import("../src/server/app/routes/actions.ts"),
+  ]);
+
+  return manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
+};
+
+export const actionsJson = (manifest: Manifest): string =>
+  `${JSON.stringify({ actions: manifest.actions }, sortKeys, 2)}\n`;
+
 const code = (value: string): string => `\`${value}\``;
 
-const KEY_REFUSALS = [
+const KEY_REFUSALS: ReadonlyArray<string> = [
   "idempotency-key-required",
   "idempotency-key-in-use",
   "idempotency-key-reused",
@@ -79,7 +122,7 @@ Send it in the \`idempotency-key\` header of a write. A retry with the same key 
 - For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 `;
 
-const whoMay = ({ allowed }: Listed): string => {
+const whoMay = ({ allowed }: Action): string => {
   if (allowed === "anyone") {
     return "**anyone**";
   }
@@ -87,22 +130,27 @@ const whoMay = ({ allowed }: Listed): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-const refusalsOf = ({ allowed, refuses, once, costs, price }: Listed): ReadonlyArray<string> => [
-  ...new Set([
-    ...refuses,
-    ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
-    ...(price === undefined ? [] : ["payment-required"]),
-    ...(once === true ? KEY_REFUSALS : []),
-  ]),
-];
+// What the page says once for all actions, so that a row shows only what is special about it.
+const isSaidAbove = ({ allowed, once }: Action, refusal: string): boolean =>
+  refusal === "invalid-input" ||
+  refusal === "unauthenticated" ||
+  (allowed !== "anyone" && ["not-found", "forbidden"].includes(refusal)) ||
+  (once !== true && KEY_REFUSALS.includes(refusal));
+
+const refusalsOf = (action: Action): ReadonlyArray<string> =>
+  [...new Set([...action.refuses, ...gateCodesOf(action)])].filter(
+    (refusal) => !isSaidAbove(action, refusal),
+  );
 
 type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => string]>;
 
 const sentence = ({ does }: { readonly does: string }): string =>
   does.replaceAll("|", String.raw`\|`);
 
-const COLUMNS: Columns<Listed> = [
+// The route of each action comes from the manifest of the app. A folder with no route says so.
+const actionColumns = (routes: ReadonlyMap<string, string>): Columns<Action> => [
   ["Action", ({ name }) => code(name)],
+  ["Route", ({ name }) => code(routes.get(name) ?? "not served")],
   ["What it does", sentence],
   ["Who may", whoMay],
   ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
@@ -148,12 +196,15 @@ const table = <T>(shown: Columns<T>, rows: ReadonlyArray<T>): string => {
   return [line(0), line(1), ...rows.map((_row, index) => line(index + 2))].join("\n");
 };
 
-export const systemMap = (features: ReadonlyArray<Feature>): string => {
+export const systemMap = (
+  features: ReadonlyArray<Feature>,
+  routes: ReadonlyMap<string, string> = new Map(),
+): string => {
   const jobs = features.flatMap((feature) => feature.jobs ?? []);
   const emails = features.flatMap((feature) => feature.emails ?? []);
 
   const sections = features.flatMap(({ title, actions }) =>
-    actions.length === 0 ? [] : [`## ${title}\n\n${table(COLUMNS, actions)}\n`],
+    actions.length === 0 ? [] : [`## ${title}\n\n${table(actionColumns(routes), actions)}\n`],
   );
 
   return [
@@ -193,8 +244,9 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
   const paths = globSync("**/*.ts", { cwd: business }).toSorted();
   const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
-  const declared: ReadonlySet<Listed> = declaredActions();
   const listed = new Set(files.flatMap(({ actions }) => actions));
+  const known = declaredActions();
+  const declared: ReadonlySet<Listed> = known;
   const values = files.flatMap((file) => file.values);
   const held = values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value));
 
@@ -211,7 +263,12 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
     );
   }
 
-  return files;
+  return files.map(({ title, jobs, emails, actions }) => ({
+    title,
+    jobs,
+    emails,
+    actions: actions.flatMap((listing) => [...known].filter((action) => action === listing)),
+  }));
 };
 
 const main = async (): Promise<void> => {
@@ -220,21 +277,44 @@ const main = async (): Promise<void> => {
       check: { type: "boolean", default: false },
       business: { type: "string", default: BUSINESS },
       page: { type: "string", default: join(import.meta.dirname, "../../../docs/system.md") },
+      actions: {
+        type: "string",
+        default: join(import.meta.dirname, "../../../docs/actions.json"),
+      },
     },
   });
 
-  const map = systemMap(await readFeatures(values.business));
+  const [features, manifest] = await Promise.all([
+    readFeatures(values.business),
+    values.business === BUSINESS ? loadManifest() : null,
+  ]);
+
+  const routes = new Map(
+    (manifest?.actions ?? []).map(
+      ({ name, route }) => [name, `${route.method} ${route.path}`] as const,
+    ),
+  );
+
+  const outputs = new Map([[values.page, systemMap(features, routes)]]);
+
+  if (manifest !== null) {
+    outputs.set(values.actions, actionsJson(manifest));
+  }
 
   if (!values.check) {
-    writeFileSync(values.page, map);
-    console.log(`Wrote ${values.page}`);
+    for (const [path, text] of outputs) {
+      writeFileSync(path, text);
+      console.log(`Wrote ${path}`);
+    }
 
     return;
   }
 
-  if (!existsSync(values.page) || readFileSync(values.page, "utf8") !== map) {
-    console.error(`${values.page} is stale. Run: node apps/app/scripts/system-map.ts`);
-    process.exitCode = 1;
+  for (const [path, text] of outputs) {
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+      console.error(`${path} is stale. Run: node apps/app/scripts/system-map.ts`);
+      process.exitCode = 1;
+    }
   }
 };
 

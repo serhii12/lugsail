@@ -60,7 +60,7 @@ const run = (which: Which, call: Call, input: Schema.Json = {}) =>
     ),
   );
 
-const DOORS = ["http", "mcp", "cli"] as const;
+const DOORS = ["http", "mcp"] as const;
 
 const member = (role: Membership["role"]): Membership => ({ tenantId: TENANT, role });
 

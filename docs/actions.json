@@ -1,0 +1,1285 @@
+{
+  "actions": [
+    {
+      "allowed": [
+        "owner",
+        "admin"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "Add someone to the tenant as an admin or a member.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "role"
+        ],
+        "type": "object"
+      },
+      "name": "add_member",
+      "once": true,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "role"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": "member.added",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "already-member",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        }
+      ],
+      "route": {
+        "body": true,
+        "fields": {
+          "role": {
+            "in": "body"
+          },
+          "userId": {
+            "in": "body"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/tenants/{tenantId}/members"
+      }
+    },
+    {
+      "allowed": [
+        "owner"
+      ],
+      "confirm": true,
+      "costs": false,
+      "does": "Add someone to the tenant as an owner, which only an owner may do.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId"
+        ],
+        "type": "object"
+      },
+      "name": "add_owner",
+      "once": true,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "role"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": "member.added",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "already-member",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "needs-confirmation",
+          "status": 403
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        }
+      ],
+      "route": {
+        "body": true,
+        "fields": {
+          "userId": {
+            "in": "body"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/tenants/{tenantId}/owners"
+      }
+    },
+    {
+      "allowed": "signed-in",
+      "confirm": false,
+      "costs": false,
+      "does": "Make a tenant, with the caller as its owner.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "allOf": [
+              {
+                "pattern": "^\\P{Cc}*$"
+              }
+            ],
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "create_tenant",
+      "once": true,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "pattern": "^\\P{Cc}*$"
+                  }
+                ],
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "personal",
+          "role"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": "tenant.created",
+      "refuses": [
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        }
+      ],
+      "route": {
+        "body": true,
+        "fields": {
+          "name": {
+            "in": "body"
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/tenants"
+      }
+    },
+    {
+      "allowed": [
+        "admin",
+        "member"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID.",
+      "input": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "leave_tenant",
+      "once": false,
+      "output": {
+        "type": "null"
+      },
+      "price": null,
+      "records": "member.left",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {},
+        "method": "POST",
+        "path": "/api/v1/tenants/{tenantId}/leave"
+      }
+    },
+    {
+      "allowed": [
+        "owner",
+        "admin",
+        "member"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "List who belongs to the tenant, a page at a time.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_members",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "role": {
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member"
+                  ],
+                  "type": "string"
+                },
+                "userId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^\\P{Cc}*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "userId",
+                "role"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^\\P{Cc}*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "members",
+          "next"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "after": {
+            "in": "query"
+          },
+          "limit": {
+            "in": "query"
+          }
+        },
+        "method": "GET",
+        "path": "/api/v1/tenants/{tenantId}/members"
+      }
+    },
+    {
+      "allowed": "signed-in",
+      "confirm": false,
+      "costs": false,
+      "does": "List the tenants that the caller belongs to, a page at a time.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_tenants",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tenants": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+                  "type": "string"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "pattern": "^\\P{Cc}*$"
+                        }
+                      ],
+                      "maxLength": 80,
+                      "minLength": 1,
+                      "pattern": "\\S",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "personal": {
+                  "type": "boolean"
+                },
+                "role": {
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "member"
+                  ],
+                  "type": "string"
+                },
+                "version": {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "personal",
+                "role"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenants",
+          "next"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "after": {
+            "in": "query"
+          },
+          "limit": {
+            "in": "query"
+          }
+        },
+        "method": "GET",
+        "path": "/api/v1/tenants"
+      }
+    },
+    {
+      "allowed": "anyone",
+      "confirm": false,
+      "costs": false,
+      "does": "Show how far a job got, to anyone who has its ID.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 43,
+            "pattern": "^[\\w-]{43}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "read_job",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 43,
+            "pattern": "^[\\w-]{43}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "step",
+          "failure"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "id": {
+            "in": "query"
+          }
+        },
+        "method": "GET",
+        "path": "/api/public/jobs"
+      }
+    },
+    {
+      "allowed": "anyone",
+      "confirm": false,
+      "costs": false,
+      "does": "Show whether an order is paid.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 43,
+            "pattern": "^[\\w-]{43}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "read_order",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 43,
+            "pattern": "^[\\w-]{43}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "paid",
+              "expired",
+              "refunded",
+              "disputed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "amount",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "id": {
+            "in": "query"
+          }
+        },
+        "method": "GET",
+        "path": "/api/public/orders"
+      }
+    },
+    {
+      "allowed": [
+        "owner",
+        "admin",
+        "member"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "Read the name and the version of the tenant.",
+      "input": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "read_tenant",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "pattern": "^\\P{Cc}*$"
+                  }
+                ],
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "personal",
+          "role"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {},
+        "method": "GET",
+        "path": "/api/v1/tenants/{tenantId}"
+      }
+    },
+    {
+      "allowed": [
+        "owner",
+        "admin"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "Remove an admin or a member from the tenant, but never an owner.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId"
+        ],
+        "type": "object"
+      },
+      "name": "remove_member",
+      "once": false,
+      "output": {
+        "type": "null"
+      },
+      "price": null,
+      "records": "member.removed",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "is-owner",
+          "status": 409
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "userId": {
+            "in": "path",
+            "name": "userId"
+          }
+        },
+        "method": "DELETE",
+        "path": "/api/v1/tenants/{tenantId}/members/{userId}"
+      }
+    },
+    {
+      "allowed": [
+        "owner"
+      ],
+      "confirm": true,
+      "costs": false,
+      "does": "Remove an owner from the tenant, which only an owner may do, and never the last one.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^\\P{Cc}*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId"
+        ],
+        "type": "object"
+      },
+      "name": "remove_owner",
+      "once": false,
+      "output": {
+        "type": "null"
+      },
+      "price": null,
+      "records": "member.removed",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "last-owner",
+          "status": 409
+        },
+        {
+          "code": "personal-workspace",
+          "status": 409
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "needs-confirmation",
+          "status": 403
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {
+          "userId": {
+            "in": "path",
+            "name": "userId"
+          }
+        },
+        "method": "DELETE",
+        "path": "/api/v1/tenants/{tenantId}/owners/{userId}"
+      }
+    },
+    {
+      "allowed": [
+        "owner",
+        "admin"
+      ],
+      "confirm": false,
+      "costs": false,
+      "does": "Give the tenant another name, unless someone changed it after the caller read it.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "allOf": [
+              {
+                "pattern": "^\\P{Cc}*$"
+              }
+            ],
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
+      },
+      "name": "rename_tenant",
+      "once": false,
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "pattern": "^\\P{Cc}*$"
+                  }
+                ],
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "personal",
+          "role"
+        ],
+        "type": "object"
+      },
+      "price": null,
+      "records": "tenant.renamed",
+      "refuses": [
+        {
+          "code": "not-found",
+          "status": 404
+        },
+        {
+          "code": "forbidden",
+          "status": 403
+        },
+        {
+          "code": "version-conflict",
+          "status": 409
+        },
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": true,
+        "fields": {
+          "name": {
+            "in": "body"
+          },
+          "version": {
+            "in": "body"
+          }
+        },
+        "method": "PATCH",
+        "path": "/api/v1/tenants/{tenantId}"
+      }
+    },
+    {
+      "allowed": "signed-in",
+      "confirm": false,
+      "costs": false,
+      "does": "End every browser session of the caller, this one too, while access tokens stay valid until they expire.",
+      "input": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "sign_out_everywhere",
+      "once": false,
+      "output": {
+        "type": "null"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "unauthenticated",
+          "status": 401
+        },
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": false,
+        "fields": {},
+        "method": "DELETE",
+        "path": "/api/v1/sessions"
+      }
+    }
+  ]
+}

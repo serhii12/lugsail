@@ -10,6 +10,7 @@ import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
 import { CLIENT_ID } from "../support/idp.ts";
+import { APP_ORIGIN } from "../support/server.ts";
 import {
   AUDIENCE,
   deny,
@@ -38,7 +39,7 @@ describe("authentication", () => {
     expect(response.headers.get("content-type")).toContain("application/problem+json");
     expect(response.headers.get("www-authenticate")).toContain("Bearer");
     expect(await response.json()).toEqual({
-      type: "https://errors.example.com/unauthenticated",
+      type: `${APP_ORIGIN}/api/actions.md#unauthenticated`,
       status: 401,
       code: "unauthenticated",
       errors: null,
