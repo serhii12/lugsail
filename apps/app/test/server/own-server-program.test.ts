@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { Agent, request as startRequest } from "node:http";
 import { join } from "node:path";
 
+import { Effect } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
@@ -9,12 +10,13 @@ import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { ownerUrl } from "../../database/postgres/local.ts";
 import { limitsFor } from "../../hosting/limits.ts";
 import { PAYMENTS } from "../../settings.ts";
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { startCollector } from "../support/own-server-collector.ts";
 import { APP_DIR, builtProgram, COMMIT } from "../support/own-server-program.ts";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-const { start, serve, keep, copy, code, database } = builtProgram();
+const { start, startWith, serve, keep, copy, code, database } = builtProgram();
 
 describe("the dev server", () => {
   it("runs the server beside the pages", async () => {
@@ -225,6 +227,60 @@ describe("the program of the own server", () => {
       signIns: 0,
       accessTokens: "valid-until-they-expire",
     });
+  });
+
+  it("runs a failed job again with one command, and the ID comes on stdin", async () => {
+    const env = { DATABASE_URL: database().app };
+    const id = newPublicId();
+
+    await withConnection(env.DATABASE_URL, (sql) =>
+      Effect.andThen(
+        sql`INSERT INTO jobs (id, name, cause, input, run_after, created_at)
+            VALUES (${id}, 'gone_job', 'one', '{}', now(), now())`,
+        Effect.andThen(
+          sql`INSERT INTO job_steps (job_id, position, name, timeout_ms, tries, first_tried_at)
+              VALUES (${id}, 0, 'send_it', 1000, 8, now() - interval '2 days')`,
+          Effect.andThen(
+            sql`UPDATE jobs SET status = 'running', runner = gen_random_uuid(), lease_until = now()
+                WHERE id = ${id}`,
+            sql`UPDATE jobs SET status = 'failed', runner = NULL, lease_until = NULL,
+                failure = 'gone', finished_at = now() WHERE id = ${id}`,
+          ),
+        ),
+      ),
+    );
+
+    const none = startWith("", "run-job-again", env, "--yes");
+
+    expect(await none.ended).toBe(2);
+    expect(none.stdout()).toBe("");
+    expect(none.output()).toContain("No job ID came on stdin");
+
+    // The input ends after the ID, so nobody can say yes.
+    const unanswered = async (typed: string) => {
+      const nobody = startWith(typed, "run-job-again", env);
+
+      expect(await nobody.ended).toBe(2);
+      expect(nobody.stdout()).toBe("");
+      expect(nobody.output()).toContain("can go out twice");
+      expect(nobody.output()).toContain("Nobody answered, so nothing changed.");
+      expect(nobody.output()).not.toContain(id);
+    };
+
+    await unanswered(`${id}\n`);
+    await unanswered(id);
+
+    const agreed = startWith(id, "run-job-again", env, "--yes");
+
+    expect(await agreed.ended).toBe(0);
+    expect(JSON.parse(agreed.stdout())).toEqual({ ref: id.slice(0, 8), window: "new" });
+    expect(agreed.output()).not.toContain(id);
+
+    const twice = startWith(id, "run-job-again", env, "--yes");
+
+    expect(await twice.ended).toBe(1);
+    expect(twice.stdout()).toBe("");
+    expect(twice.output()).toContain("Only a failed job can run again");
   });
 
   it("looks at the arguments of the command before the setting of the database", async () => {

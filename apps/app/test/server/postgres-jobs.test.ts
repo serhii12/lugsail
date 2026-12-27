@@ -9,7 +9,8 @@ import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
-import { decodeHoldRow, jobHoldContract } from "../contracts/job-hold.ts";
+import { decodeHoldRow, type HoldTools, jobHoldContract } from "../contracts/job-hold.ts";
+import { jobRunAgainContract } from "../contracts/job-run-again.ts";
 import {
   claimOf,
   held as taken,
@@ -55,7 +56,7 @@ jobDatabaseContract(jobStore, {
   runner: "gen_random_uuid()",
 });
 
-jobHoldContract(jobStore, {
+const holdTools: HoldTools = {
   hold: (id) =>
     withConnection(database.app, (sql) =>
       Effect.asVoid(oneStep(sql, holdJob(sql, sql`SELECT ${id}::text`))),
@@ -75,7 +76,11 @@ jobHoldContract(jobStore, {
 
     return decodeHoldRow(row);
   },
-});
+};
+
+jobHoldContract(jobStore, holdTools);
+
+jobRunAgainContract(jobStore, holdTools);
 
 // Starts the claims one after another while another transaction holds `rows`, each when the one before it
 // ended or waits for a lock. So the outcome never depends on who is faster.

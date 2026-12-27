@@ -8,10 +8,19 @@ export const askPerson = async (
   question: string,
   output: Writable,
 ): Promise<string | undefined> => {
+  // After an earlier question, the input can be at its end already, and then nothing says so again.
+  if (process.stdin.readableEnded) {
+    output.write(question);
+
+    return undefined;
+  }
+
   const terminal = createInterface({ input: process.stdin, output });
 
   const answer = await Promise.race([
     terminal.question(question).catch(() => undefined),
+    // A last line with no line break, as in a pipe, comes only this way.
+    once(terminal, "line").then(([line]) => String(line)),
     once(terminal, "close").then(() => undefined),
   ]);
 

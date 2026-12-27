@@ -4,16 +4,18 @@ import { expect, it, vi } from "vite-plus/test";
 import { type Io, type OnDatabase, operate } from "../../hosting/operator.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
+import type { JobStore } from "../../src/server/business/jobs/store.ts";
 import { userNamed } from "../support/people.ts";
 
 const COMMAND = "sign-out-everyone";
 
 // One person is signed in.
 const setup = async (answer?: string) => {
-  const store = memorySessionStore();
+  const store = Layer.merge(memorySessionStore(), memoryJobStore());
   const session = { idHash: "one", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
 
-  const inStore = <A>(program: Effect.Effect<A, never, SessionStore>): Promise<A> =>
+  const inStore = <A>(program: Effect.Effect<A, never, SessionStore | JobStore>): Promise<A> =>
     Effect.runPromise(Effect.provide(program, store));
 
   await inStore(
@@ -71,7 +73,10 @@ it("lets no waiting sign-in end in a session behind the last step", async () => 
 
   const { stdout } = await operate(
     { args: [COMMAND, "--yes"], ask: async () => undefined },
-    { ok: true, run: (program) => Effect.runPromise(Effect.provide(program, racing)) },
+    {
+      ok: true,
+      run: (program) => Effect.runPromise(Effect.provide(program, [racing, memoryJobStore()])),
+    },
   );
 
   const late = await Effect.runPromise(

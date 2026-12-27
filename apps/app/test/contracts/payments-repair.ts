@@ -1,6 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { findFailedJob, runJobAgain } from "../../src/server/business/jobs/operator.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
+import type { OrderStore } from "../../src/server/business/orders/store.ts";
+import type { PublicId } from "../../src/server/foundation/ids.ts";
 import { captureEvents } from "../support/logs.ts";
 import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
@@ -14,7 +18,10 @@ const broken = () => Response.json({ error: { type: "api_error" } }, { status: 5
 
 // How often the repair asks Stripe about one refund or dispute.
 export const repairContract = (
-  open: (parts?: Pick<ShopParts, "between">) => ReturnType<typeof openPurchases>,
+  open: (
+    parts?: Partial<Pick<ShopParts, "between" | "stores">>,
+  ) => ReturnType<typeof openPurchases>,
+  stores: () => Layer.Layer<OrderStore | JobStore>,
 ) =>
   describe("the hourly repair, after it asked", () => {
     const { goTo } = ownTimes();
@@ -24,13 +31,14 @@ export const repairContract = (
     });
 
     // Counts the reads of a session and the jobs that asked, and can take Stripe down.
-    const watched = () => {
+    const watched = (parts: Partial<Pick<ShopParts, "stores">> = {}) => {
       const events = captureEvents();
       const reads = { count: 0 };
       let isDown = false;
       let isListDown = false;
 
       const shop = open({
+        ...parts,
         between: (fetcher) => async (url, init) => {
           if (!url.includes("/v1/checkout/sessions/")) {
             return isListDown ? broken() : fetcher(url, init);
@@ -143,6 +151,70 @@ export const repairContract = (
         expect([await shop.savedStatus(order.id), shop.asked()]).toEqual([status, [2, 9]]);
       },
     );
+
+    it("does no harm when a person runs the first job again next to a newer one", async () => {
+      const real = stores();
+      const taken = new Set<PublicId>();
+
+      // Only the log names a job otherwise, and only with the start of its ID.
+      const noting = Layer.effect(JobStore)(
+        JobStore.use((store) =>
+          Effect.succeed({
+            ...store,
+            claim: (claim: Parameters<typeof store.claim>[0]) =>
+              Effect.tap(store.claim(claim), (found) =>
+                Effect.sync(() => {
+                  if (Option.isSome(found) && found.value.name === "sync_stripe") {
+                    taken.add(found.value.id);
+                  }
+                }),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provide(real));
+
+      const shop = watched({ stores: Layer.merge(real, noting) });
+      const order = await shop.bought();
+
+      taken.clear();
+      shop.forget();
+      change(shop, "refund", order);
+      await shop.failFrom(31);
+      // The newer one starts, fails once and waits.
+      await shop.runAt([1411]);
+      expect(shop.asked()).toEqual([2, 9]);
+
+      const [first] = taken;
+
+      const again = Effect.gen(function* () {
+        const found = yield* findFailedJob(first ?? "");
+
+        return found.outcome === "failed" ? yield* runJobAgain(found) : found;
+      });
+
+      expect(await Effect.runPromise(Effect.provide(again, real))).toMatchObject({
+        outcome: "started",
+      });
+      shop.setDown(false);
+      await shop.runAt([1412]);
+      expect(await shop.savedStatus(order.id)).toBe("refunded");
+
+      // Both asked. The one that lost to the other asked once more.
+      const asked = shop.asked();
+
+      expect(asked[0]).toBe(2);
+
+      const ended = await Effect.runPromise(
+        Effect.provide(
+          JobStore.use((store) => Effect.forEach(taken, store.look)),
+          real,
+        ),
+      );
+
+      expect(ended.map((each) => Option.getOrNull(each)?.status)).toEqual(["done", "done"]);
+      await shop.runAt([1471]);
+      expect(shop.asked()).toEqual(asked);
+    });
 
     it(
       "gives up after three jobs that failed, and still asks about a later dispute",

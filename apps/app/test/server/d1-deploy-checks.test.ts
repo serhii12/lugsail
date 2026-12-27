@@ -55,8 +55,8 @@ describe("the production D1 ID", () => {
     expect(placeholderProblems({ DB: { type: "d1", id: PLACEHOLDERS[1] } })).toHaveLength(1);
   });
 
-  it("gives a command of a person no way in, also with --yes", async () => {
-    const io = { args: ["sign-out-everyone", "--yes"], ask: async () => "yes" };
+  it.each(["sign-out-everyone", "run-job-again"])("gives %s no way in", async (command) => {
+    const io = { args: [command, "--yes"], ask: async () => "yes" };
 
     expect(await operate(io, deployOf(ID).operator({}))).toEqual({
       exitCode: 1,

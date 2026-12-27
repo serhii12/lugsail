@@ -2,6 +2,7 @@ import { Effect, type Layer, Option } from "effect";
 import { expect, it } from "vite-plus/test";
 
 import type { MigrationFile } from "../../database/migration-files.ts";
+import { statementsOf } from "../../database/sql-statements.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { OrderStore } from "../../src/server/business/orders/store.ts";
 import type { PublicId } from "../../src/server/foundation/ids.ts";
@@ -16,7 +17,8 @@ interface Tools {
   readonly no: string;
 }
 
-const FILE = "0009_failed_jobs_hold.sql";
+// The second one has the statement again, for what the release before the first one still let go.
+const FILES = ["0009_failed_jobs_hold.sql", "0010_jobs_run_again.sql"];
 
 // A job of its own name, so that no claim takes the job of another test.
 const ownJob = () => ({ ...newJob(), name: crypto.randomUUID() });
@@ -73,49 +75,70 @@ export const failedJobsHoldContract = (
   const isHeld = async (id: PublicId) =>
     (await run(`SELECT 1 FROM jobs WHERE id = '${id}' AND held <> ${no}`)).length === 1;
 
-  it("holds the jobs that failed before the release, only when their order is not paid", async () => {
-    const alone = ownJob();
-
-    await inStores(
-      Effect.andThen(
-        JobStore.use((store) => store.add([alone])),
-        end(alone, "failed"),
-      ),
+  // The one that changes rows. A database need not take several statements at once.
+  const statementIn = (file: string): string => {
+    const found = statementsOf(files.find(({ name }) => name === file)?.sql ?? "").filter(
+      ({ code }) => code.startsWith("UPDATE"),
     );
 
-    const jobs = {
-      paid: await jobOfOrder("failed", "paid"),
-      refunded: await jobOfOrder("failed", "refunded"),
-      disputed: await jobOfOrder("failed", "disputed"),
-      doneAndRefunded: await jobOfOrder("done", "refunded"),
-      withNoOrder: alone.id,
-    };
+    expect(found).toHaveLength(1);
 
-    const holds = async () =>
-      Object.fromEntries(
-        await Promise.all(
-          Object.entries(jobs).map(async ([name, id]) => [name, await isHeld(id)] as const),
+    const { text = "" } = found[0] ?? {};
+
+    // Without the comments above it, which differ.
+    return text.slice(text.indexOf("UPDATE jobs"));
+  };
+
+  it("is the same statement in both files", () => {
+    expect(new Set(FILES.map(statementIn)).size).toBe(1);
+  });
+
+  it.each(FILES)(
+    "holds the failed jobs, only when their order is not paid, in %s",
+    async (file) => {
+      const alone = ownJob();
+
+      await inStores(
+        Effect.andThen(
+          JobStore.use((store) => store.add([alone])),
+          end(alone, "failed"),
         ),
       );
 
-    const expected = {
-      paid: false,
-      refunded: true,
-      disputed: true,
-      doneAndRefunded: false,
-      withNoOrder: false,
-    };
+      const jobs = {
+        paid: await jobOfOrder("failed", "paid"),
+        refunded: await jobOfOrder("failed", "refunded"),
+        disputed: await jobOfOrder("failed", "disputed"),
+        doneAndRefunded: await jobOfOrder("done", "refunded"),
+        withNoOrder: alone.id,
+      };
 
-    // What the stores of today do by themselves.
-    expect(await holds()).toEqual(expected);
+      const holds = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            Object.entries(jobs).map(async ([name, id]) => [name, await isHeld(id)] as const),
+          ),
+        );
 
-    // As the release before left them: no job that ended was on hold.
-    const ids = Object.values(jobs).map((id) => `'${id}'`);
+      const expected = {
+        paid: false,
+        refunded: true,
+        disputed: true,
+        doneAndRefunded: false,
+        withNoOrder: false,
+      };
 
-    await run(`UPDATE jobs SET held = ${no} WHERE id IN (${ids.join(", ")})`);
-    expect(Object.values(await holds())).not.toContain(true);
+      // What the stores of today do by themselves.
+      expect(await holds()).toEqual(expected);
 
-    await run(files.find(({ name }) => name === FILE)?.sql ?? "");
-    expect(await holds()).toEqual(expected);
-  });
+      // As the release before left them: no job that ended was on hold.
+      const ids = Object.values(jobs).map((id) => `'${id}'`);
+
+      await run(`UPDATE jobs SET held = ${no} WHERE id IN (${ids.join(", ")})`);
+      expect(Object.values(await holds())).not.toContain(true);
+
+      await run(statementIn(file));
+      expect(await holds()).toEqual(expected);
+    },
+  );
 };

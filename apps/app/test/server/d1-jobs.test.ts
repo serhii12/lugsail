@@ -1,12 +1,14 @@
-import { Layer } from "effect";
-import { afterAll, beforeAll } from "vite-plus/test";
+import { Effect, Layer, Option } from "effect";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
-import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
+import { againStatements, d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { holdJob, releaseJob } from "../../src/server/business/jobs/start/d1.ts";
+import type { AgainWindow } from "../../src/server/business/jobs/store.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
-import { decodeHoldRow, jobHoldContract } from "../contracts/job-hold.ts";
-import { jobStoreContract } from "../contracts/job-store.ts";
+import { decodeHoldRow, type HoldTools, jobHoldContract } from "../contracts/job-hold.ts";
+import { jobRunAgainContract } from "../contracts/job-run-again.ts";
+import { claimOf, held, job, jobStoreContract, NOW, runWith } from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
 import { d1ReportStore, REPORTS_TABLES } from "../support/d1-reports.ts";
 import { createD1 } from "../support/d1.ts";
@@ -41,7 +43,7 @@ const inBatch = async (statements: ReadonlyArray<D1PreparedStatement>) => {
   await database.db.batch([...statements]);
 };
 
-jobHoldContract(() => d1JobStore(database.db), {
+const holdTools: HoldTools = {
   hold: (id) => inBatch(holdJob(database.db, jobWith(id))),
   letGo: (id, now) => inBatch(releaseJob(database.db, jobWith(id), now)),
   read: async (id) =>
@@ -55,4 +57,81 @@ jobHoldContract(() => d1JobStore(database.db), {
         .bind(id)
         .first(),
     ),
+};
+
+jobHoldContract(() => d1JobStore(database.db), holdTools);
+
+jobRunAgainContract(() => d1JobStore(database.db), holdTools);
+
+describe("the two statements that run a job again, sent one by one", () => {
+  const inStore = runWith(() => d1JobStore(database.db));
+
+  const setup = async (window: AgainWindow) => {
+    const name = crypto.randomUUID();
+    const { id, ...added } = job(name);
+
+    await inStore((store) =>
+      Effect.gen(function* () {
+        yield* store.add([{ id, ...added }]);
+        const runner = yield* held(store.claim(claimOf(name)));
+
+        yield* store.record(runner, { to: "failed", failure: "gone" }, NOW);
+      }),
+    );
+
+    const seen = { id, step: "ask", firstTriedAt: NOW, window };
+
+    return {
+      id,
+      seen,
+      statements: () => againStatements(database.db, seen, NOW),
+      read: () => holdTools.read(id),
+      claimed: async () =>
+        Option.isSome(await inStore((store) => store.claim(claimOf(name, { now: NOW + 1 })))),
+    };
+  };
+
+  it.each<AgainWindow>(["kept", "new"])(
+    "leave a failed job that nobody takes after the first alone, window %s",
+    async (window) => {
+      const { id, seen, statements, read, claimed } = await setup(window);
+
+      await statements()[0].run();
+      expect(await read()).toMatchObject({ status: "failed", tries: 0 });
+      expect(await claimed()).toBe(false);
+
+      // A person looks once more, and says yes.
+      const looked = Option.getOrThrow(await inStore((store) => store.look(id)));
+
+      expect(looked.firstTriedAt).toBe(window === "kept" ? NOW : null);
+      expect(
+        await inStore((store) =>
+          store.runAgain({ ...seen, firstTriedAt: looked.firstTriedAt }, NOW),
+        ),
+      ).toBe(true);
+      expect(await claimed()).toBe(true);
+    },
+  );
+
+  it.each<AgainWindow>(["kept", "new"])(
+    "start nothing with the second alone, window %s",
+    async (window) => {
+      const { statements, read } = await setup(window);
+      const before = await read();
+
+      await statements()[1].run();
+      expect(await read()).toEqual(before);
+    },
+  );
+
+  it("start nothing when a refund comes between them", async () => {
+    const { id, statements, read, claimed } = await setup("new");
+    const [reset, move] = statements();
+
+    await reset.run();
+    await holdTools.hold(id, NOW);
+    await move.run();
+    expect(await read()).toMatchObject({ status: "failed", held: true });
+    expect(await claimed()).toBe(false);
+  });
 });

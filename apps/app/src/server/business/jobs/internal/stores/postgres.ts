@@ -4,7 +4,7 @@ import type { Statement } from "effect/sql/Statement";
 
 import { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
-import { JobView } from "../../jobs.ts";
+import { JobStatus, JobView } from "../../jobs.ts";
 import { type Held, JobStore, type JobStoreContract, type NewJob } from "../../store.ts";
 import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 
@@ -29,6 +29,20 @@ const HeldRow = Schema.Struct({
 const decodeHeld = Schema.decodeUnknownEffect(Schema.Array(HeldRow));
 
 const decodeViews = Schema.decodeUnknownEffect(Schema.Array(JobView));
+
+const decodeLooked = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: PublicId,
+      name: Schema.String,
+      status: JobStatus,
+      held: Schema.Boolean,
+      step: Schema.String,
+      failedAt: Schema.NullOr(Schema.Number),
+      firstTriedAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
+);
 
 const decodeOutputs = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, output: Schema.String })),
@@ -139,6 +153,46 @@ const recordMove =
     );
   };
 
+const operator = (sql: SqlClient): Pick<JobStoreContract, "look" | "runAgain"> => ({
+  look: (id) =>
+    oneStep(sql, [
+      sql`SELECT j.id, j.name, j.status, j.held, s.name AS step,
+                 CASE WHEN j.status = 'failed'
+                   THEN (extract(epoch FROM j.finished_at) * 1000)::float8 END AS "failedAt",
+                 (extract(epoch FROM s.first_tried_at) * 1000)::float8 AS "firstTriedAt"
+          FROM jobs j JOIN job_steps s ON s.job_id = j.id AND s.position = j.step
+          WHERE j.id = ${id}`,
+    ]).pipe(
+      Effect.flatMap(([rows]) => decodeLooked(rows)),
+      Effect.map(([looked]) => Option.fromNullishOr(looked)),
+      Effect.orDie,
+      Effect.withSpan("postgres.jobs.look"),
+    ),
+
+  runAgain: ({ id, step, firstTriedAt, window }, now) =>
+    oneStep(sql, [
+      // Apart from the change, so that the change sees what a refund or another person did until now.
+      sql`SELECT 1 FROM jobs WHERE id = ${id} FOR NO KEY UPDATE`,
+      // Only the step that failed. The database counts finer than a millisecond, and nobody saw that.
+      sql`WITH moved AS (
+            UPDATE jobs SET status = 'waiting', run_after = ${timestamp(now)},
+              failure = NULL, finished_at = NULL
+            FROM job_steps s
+            WHERE jobs.id = ${id} AND jobs.status = 'failed' AND NOT jobs.held
+              AND s.job_id = jobs.id AND s.position = jobs.step AND s.name = ${step}
+              AND date_trunc('milliseconds', s.first_tried_at)
+                IS NOT DISTINCT FROM ${optional(firstTriedAt)}::timestamptz
+            RETURNING jobs.id, jobs.step)
+          UPDATE job_steps SET tries = 0,
+            first_tried_at = CASE WHEN ${window === "kept"} THEN first_tried_at END
+          FROM moved WHERE job_id = moved.id AND position = moved.step RETURNING 1 AS moved`,
+    ]).pipe(
+      Effect.map(([, rows = []]) => rows.length > 0),
+      Effect.orDie,
+      Effect.withSpan("postgres.jobs.run_again"),
+    ),
+});
+
 export const postgresJobStore: Layer.Layer<JobStore, never, SqlClient> = Layer.effect(JobStore)(
   Effect.map(SqlClient, (sql) => ({
     add: (jobs) =>
@@ -163,6 +217,8 @@ export const postgresJobStore: Layer.Layer<JobStore, never, SqlClient> = Layer.e
     claim: claimJob(sql),
 
     record: recordMove(sql),
+
+    ...operator(sql),
 
     purge: (endedBefore) =>
       oneStep(sql, [sql`DELETE FROM jobs WHERE finished_at < ${timestamp(endedBefore)}`]).pipe(

@@ -16,6 +16,7 @@ import {
   d1SessionStore,
 } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
+import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
 import { identityDatabaseContract } from "../contracts/identity-database.ts";
 import { identityStoreContract } from "../contracts/identity-store.ts";
@@ -64,7 +65,10 @@ signOutEveryoneContract(() => ({
   now: "unixepoch() * 1000",
   onDatabase: {
     ok: true,
-    run: (program) => Effect.runPromise(Effect.provide(program, d1SessionStore(database.db))),
+    run: (program) =>
+      Effect.runPromise(
+        Effect.provide(program, [d1SessionStore(database.db), d1JobStore(database.db)]),
+      ),
   },
 }));
 
@@ -140,6 +144,7 @@ describe("migrations", () => {
       "0007_paid_jobs.sql",
       "0008_identities.sql",
       "0009_failed_jobs_hold.sql",
+      "0010_jobs_run_again.sql",
       "9999_probe.sql",
     ]);
   });

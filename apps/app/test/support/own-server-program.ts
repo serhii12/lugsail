@@ -79,15 +79,19 @@ export const builtProgram = () => {
     await database.dispose();
   });
 
-  const start = (
+  // `typed` is all that comes on stdin.
+  const startWith = (
+    typed: string,
     command: string,
     env: Readonly<Record<string, string>>,
     ...flags: ReadonlyArray<string>
   ) => {
     const child = spawn(process.execPath, [program, command, ...flags], {
       env: { PATH: process.env["PATH"], GIT_SHA: COMMIT, ...env },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+
+    child.stdin.end(typed);
 
     let output = "";
     let stdout = "";
@@ -106,6 +110,12 @@ export const builtProgram = () => {
       ended: new Promise<number | null>((resolve) => child.once("close", resolve)),
     };
   };
+
+  const start = (
+    command: string,
+    env: Readonly<Record<string, string>>,
+    ...flags: ReadonlyArray<string>
+  ) => startWith("", command, env, ...flags);
 
   const serve = async (url = database.app, env: Readonly<Record<string, string>> = {}) => {
     const server = start("serve", { DATABASE_URL: url, PORT: "0", ...env });
@@ -126,6 +136,7 @@ export const builtProgram = () => {
 
   return {
     start,
+    startWith,
     serve,
     // The program ends with the test, however the test ends.
     keep: (child: ChildProcess) => {

@@ -56,6 +56,7 @@ const OPERATIONS = [
   "## Sign out everyone",
   "## A person asks what you hold on them",
   "## I paid and got nothing",
+  "## Run a failed job again",
   "## Restore drill record",
 ];
 

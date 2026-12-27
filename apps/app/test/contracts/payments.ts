@@ -19,8 +19,8 @@ export const paymentsContract = (
   keys: () => Layer.Layer<IdempotencyStore>,
   events: NonNullable<ShopParts["events"]>,
 ) => {
-  const open = (parts: Partial<Omit<ShopParts, "stores">> = {}) =>
-    openPurchases({ keys: keys(), events, ...parts, stores: stores() });
+  const open = (parts: Partial<ShopParts> = {}) =>
+    openPurchases({ keys: keys(), events, stores: stores(), ...parts });
 
   // Each call runs, as if the claim of the one before had lapsed.
   const lapsed = () => Layer.provide(forgetsKeys, keys());
@@ -274,5 +274,5 @@ export const paymentsContract = (
   afterwardsContract(open);
   newsContract(open);
 
-  repairContract(open);
+  repairContract(open, stores);
 };
