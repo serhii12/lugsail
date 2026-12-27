@@ -16,8 +16,13 @@ const PLANTED = [
   ["a socket", 'export const open = () => new WebSocket("wss://example.test/socket");'],
 ] as const;
 
+// As JSON, so that each finding is one line with its message and its help. The format for people differs
+// from one machine to the next, and one of them leaves the help out.
 const lint = (...files: ReadonlyArray<string>) =>
-  spawnSync("pnpm", ["exec", "vp", "lint", ...files], { cwd: REPO, encoding: "utf8" });
+  spawnSync("pnpm", ["exec", "vp", "lint", "--format=json", ...files], {
+    cwd: REPO,
+    encoding: "utf8",
+  });
 
 const PLACES = ["src/client/routes", "src/site"];
 
@@ -32,11 +37,15 @@ describe("the lint of the client and the site", () => {
     });
 
     try {
-      const { status, stdout, stderr } = lint(...files.map(({ file }) => file));
-      const missed = files.filter(({ file }) => !`${stdout}${stderr}`.includes(basename(file)));
+      const { status, stdout } = lint(...files.map(({ file }) => file));
+      const refused = stdout.split("\n").filter((line) => line.includes("typed client"));
+
+      const missed = files.filter(
+        ({ file }) => !refused.some((line) => line.includes(basename(file))),
+      );
 
       expect(status).not.toBe(0);
-      expect(`${stdout}${stderr}`.split("typed client").length - 1).toBe(PLANTED.length);
+      expect(refused).toHaveLength(PLANTED.length);
       expect(missed.map(({ name }) => name)).toEqual([]);
     } finally {
       for (const { file } of files) {
