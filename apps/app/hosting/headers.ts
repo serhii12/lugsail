@@ -22,7 +22,7 @@ export const FILE_HEADERS: ServingRules["headers"] = new Map([
     "/*",
     {
       "Content-Security-Policy": PAGE_POLICY,
-      "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+      "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
       "X-Content-Type-Options": "nosniff",
       // The address of a public result is the only key to it, so no other site may see it.
       "Referrer-Policy": "no-referrer",

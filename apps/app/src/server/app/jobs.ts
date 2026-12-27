@@ -21,7 +21,7 @@ import type { OrderStore } from "../business/orders/store.ts";
 import type { Payments } from "../business/payments/payments.ts";
 import { summarizeFailure } from "../foundation/failure.ts";
 import { attempt } from "../foundation/guard.ts";
-import { createWideEvent, emit, type FieldValue } from "../foundation/telemetry.ts";
+import { createWideEvent, emit, emitError, type FieldValue } from "../foundation/telemetry.ts";
 import { type HostTracing, tracingLayer } from "../foundation/tracing.ts";
 import { allServices, type HostParts, type Services } from "./services.ts";
 
@@ -91,14 +91,14 @@ export const createJobRunner = <E, R>(
     // Now, because the host may not know the trace any more when a step ends.
     const hostTraceId = attempt(() => tracing?.traceId()) ?? null;
 
-    const log = (fields: Readonly<Record<string, FieldValue>>) =>
-      emit(
-        createWideEvent({
-          version: env.VERSION.id,
-          host_trace_id: hostTraceId,
-          ...fields,
-        }),
-      );
+    const eventOf = (fields: Readonly<Record<string, FieldValue>>) =>
+      createWideEvent({ version: env.VERSION.id, host_trace_id: hostTraceId, ...fields });
+
+    const tell = (end: StepEnd) => {
+      const write = end.outcome === "failed" ? emitError : emit;
+
+      write(eventOf(fieldsOf(end)));
+    };
 
     const live = Layer.merge(allServices(env, services(env), { email, payments }), noWake);
 
@@ -111,7 +111,7 @@ export const createJobRunner = <E, R>(
         ...budget,
         maxRunning: MAX_RUNNING_JOBS,
         closing: ending?.closing,
-        tell: (end) => log(fieldsOf(end)),
+        tell,
         // One parent for every span of the run, whatever wakes it later.
       }).pipe(Effect.withSpan("run_jobs")),
       { signal: ending?.cut },
@@ -121,12 +121,14 @@ export const createJobRunner = <E, R>(
       const defect = Cause.squash(exit.cause);
       const failure = summarizeFailure(defect instanceof Error ? defect : new Error("Unknown"));
 
-      log({
-        job_outcome: "run-broke",
-        error_name: failure.name,
-        error_code: failure.code,
-        error_stack: failure.stack,
-      });
+      emitError(
+        eventOf({
+          job_outcome: "run-broke",
+          error_name: failure.name,
+          error_code: failure.code,
+          error_stack: failure.stack,
+        }),
+      );
     }
 
     await runtime.dispose();

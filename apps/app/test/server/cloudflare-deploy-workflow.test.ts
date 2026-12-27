@@ -97,6 +97,8 @@ describe("the deploy step", () => {
       "deploy",
       "--mode",
       "production",
+      "--prebuilt",
+      "--no-provision",
       "--tag",
       "abc123",
       "--message",
@@ -140,9 +142,17 @@ describe("the deploy job", () => {
     }
   });
 
-  it("checks, migrates, deploys and verifies, in this order", () => {
+  it("checks, builds, migrates, deploys and verifies, in this order", () => {
     const job = WORKFLOW.slice(WORKFLOW.indexOf("\n  deploy:\n"));
-    const commands = ["run deploy:check", "run migrate", "cf deploy", "run deploy:verify"];
+
+    const commands = [
+      "run deploy:check",
+      "cf build --mode production",
+      "run migrate",
+      "cf deploy",
+      "run deploy:verify",
+    ];
+
     const places = commands.map((command) => job.indexOf(command));
 
     expect(places).not.toContain(-1);
