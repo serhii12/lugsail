@@ -38,7 +38,7 @@ export interface DatabaseState {
 }
 
 // Makes the production database. The name is the one of the Worker.
-export interface Maker {
+interface Maker {
   // What stands in the way, such as a database that has the name already. Changes nothing.
   readonly look: (
     name: string,

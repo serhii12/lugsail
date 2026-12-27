@@ -5,7 +5,7 @@ import { Option, Schema } from "effect";
 
 import { askCf, type Print } from "../../../hosting/cloudflare/cf.ts";
 import type { Values } from "../../../hosting/deploy.ts";
-import type { Maker } from "../../cloudflare.ts";
+import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { idProblems } from "./deploy-checks.ts";
 
 const MADE = "database/d1/cloudflare/made.json";
@@ -78,7 +78,7 @@ const afterNoAnswer = async (name: string, values: Values): Promise<string> => {
     : `cf did not say that it made the database, but it is there now. ${alreadyThere(name, ids)}`;
 };
 
-export const maker: Maker = {
+export const maker: NonNullable<DatabaseDeploy["maker"]> = {
   look: async (name, values) => {
     const ids = await idsOf(name, values);
 
