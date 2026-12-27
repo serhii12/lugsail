@@ -146,8 +146,13 @@ describe("two containers on one database, as in a deploy", () => {
     const [id] = await addMails(1);
     const send = vi.fn<Send>(async () => accepted());
 
-    container(null).startJobs();
+    const old = container(null);
+
+    old.startJobs();
     await until(() => expect(events.text()).toContain('"job_code":"mail-is-off"'));
+    // The old one takes no more work, as when a deploy stops it. A run that goes on could take the step
+    // again, and put it back for a minute.
+    await old.finishJobs();
     await skipWait();
     container(send).startJobs();
 
