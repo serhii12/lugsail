@@ -189,6 +189,7 @@ export default defineConfig({
       "check:test": { command: "vp run -r test", dependsOn: ["check:types"] },
       "check:messages": "node apps/app/scripts/messages.ts --check",
       "check:migrations": "node apps/app/scripts/check-migrations.ts",
+      "check:docs": "node apps/app/scripts/check-docs.ts",
       "check:knip": { command: "knip", dependsOn: ["check:types"] },
       "check:static-all": {
         command: [],
@@ -200,6 +201,7 @@ export default defineConfig({
           "check:react",
           "check:messages",
           "check:migrations",
+          "check:docs",
           "check:knip",
         ],
       },
