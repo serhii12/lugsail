@@ -1,14 +1,12 @@
 import { SchemaAST as AST } from "effect";
 
+import { NAME, SENTENCE } from "../../../foundation/wording.ts";
 import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
 import { hasCheck, isFinite, isValue, marked } from "./marks.ts";
 import { nullableProblems, outputProblems, publicIdProblems } from "./output-rules.ts";
 import { priceProblems } from "./price-rules.ts";
 import { wireProblems } from "./wire-schema.ts";
-
-const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
-const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 
 // A hint for the author, not a guard: a secret under any other name passes.
 const SECRET =

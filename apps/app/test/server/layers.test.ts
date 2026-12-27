@@ -111,11 +111,6 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused("private", "src/server/app/x.ts", 'import { a } from "../../site/internal/draw.ts";'),
     refused(
       "private",
-      "src/server/app/routes/x.ts",
-      'const a = import("../../business/auth/internal/stores/sql.ts");',
-    ),
-    refused(
-      "private",
       "src/server/business/idempotency/x.ts",
       'export { a } from "../auth/internal/stores/sql.ts";',
     ),

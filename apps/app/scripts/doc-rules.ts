@@ -39,9 +39,6 @@ const VP_COMMANDS = new Set([
   "test",
 ]);
 
-// A name that is planned stands beside this mark. Without the mark, it has to exist.
-const PLANNED = /lands with payments part 2/iu;
-
 // Vendored docs name files of the project that they come from, and a post links to addresses.
 const isDoc = (path: string): boolean =>
   /\.md$|(?:^|\/)llms\.txt$/u.test(path) && !/\/(?:vendor|content)\//u.test(path);
@@ -69,19 +66,13 @@ const missingParts = (doc: string, text: string): ReadonlyArray<string> => {
 const groups = (text: string, pattern: RegExp): ReadonlyArray<string> =>
   [...text.matchAll(pattern)].flatMap(([, found = ""]) => (found === "" ? [] : [found]));
 
-// Each paragraph and each item of a list.
-const blocksOf = (text: string): ReadonlyArray<string> =>
-  text.split(/\n\s*\n|\n(?=\s*(?:-|\d+\.) )/u).filter((block) => !PLANNED.test(block));
-
 const shellLines = (text: string): ReadonlyArray<string> =>
   [...text.matchAll(FENCE)].flatMap(([, language, body = ""]) =>
     language === "sh" ? body.split("\n") : [],
   );
 
 const inlineCode = (text: string): ReadonlyArray<string> =>
-  blocksOf(text.replaceAll(FENCE, "").replaceAll(WEB_LINK, "")).flatMap((block) =>
-    groups(block, INLINE),
-  );
+  groups(text.replaceAll(FENCE, "").replaceAll(WEB_LINK, ""), INLINE);
 
 interface Repo {
   readonly hasPath: (path: string) => boolean;
