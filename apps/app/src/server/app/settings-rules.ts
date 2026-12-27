@@ -1,3 +1,5 @@
+import { isHostname } from "../../../hosting/addresses.ts";
+
 export const SIGN_IN_NAMES = [
   "AUTH_ISSUER",
   "AUTH_AUDIENCE",
@@ -13,7 +15,7 @@ const STRIPE_NAMES = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_API"
 
 type StripeName = (typeof STRIPE_NAMES)[number];
 
-const STRIPE_ADDRESS = "https://api.stripe.com";
+export const STRIPE_ADDRESS = "https://api.stripe.com";
 
 type SettingName = SignInName | "APP_ORIGIN";
 
@@ -23,9 +25,6 @@ type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefi
 type Problems = ReadonlyMap<string, string>;
 
 export const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
-
-export const isHostname = (value: string): boolean =>
-  URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
 
 const isHttps = (value = ""): boolean =>
   URL.canParse(value) && new URL(value).protocol === "https:";

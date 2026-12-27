@@ -1,4 +1,4 @@
-// Local modes and tests only: a fake OpenID Provider. Never part of the production Worker.
+// Local modes and tests only: a fake OpenID Provider. Never part of the production server.
 //
 // It does what a real IdP does in the code flow: discovery, JWKS, an authorize page, and a
 // token endpoint that checks client auth, the code, the redirect URI and the PKCE
@@ -11,7 +11,7 @@ import { sha256Base64Url } from "../foundation/crypto.ts";
 
 export interface FakeIdpOptions {
   readonly issuer: string;
-  // Where the browser goes to sign in. The other endpoints are reached only by the Worker.
+  // Where the browser goes to sign in. The other endpoints are reached only by the server.
   readonly authorizationEndpoint: string;
   readonly clientId: string;
   readonly clientSecret: string;
@@ -132,7 +132,7 @@ export const createFakeIdp = (options: FakeIdpOptions) => {
   return {
     app,
     approve,
-    // The Worker's OIDC client calls the IdP through this. No network.
+    // The server's OIDC client calls the IdP through this. No network.
     fetcher: async (url: string, init: FetchInit) =>
       app.request(new URL(url).pathname + new URL(url).search, {
         method: init.method,

@@ -24,8 +24,8 @@ export const JOB_MOVES: Readonly<Record<JobStatus, ReadonlyArray<JobStatus>>> = 
 export interface Step {
   // What the step hands to the later ones, at most 64 KB of JSON. Schema.Null when there is nothing.
   readonly output: Schema.ConstraintCodec<unknown, Schema.Json>;
-  // The step is cut off then, which counts as a failed try. At most 10 minutes. On Cloudflare, a step
-  // with a limit above 25 seconds starts up to a minute late.
+  // The step is cut off then, which counts as a failed try. At most 10 minutes. On
+  // Cloudflare, a step with a limit above 25 seconds starts up to a minute late.
   readonly timeoutMs: number;
 }
 
@@ -137,6 +137,8 @@ export interface Budget {
   // How many steps in all.
   readonly atMost: number;
   readonly maxRunning: number;
+  // Once it ends, no other step starts, and those that run go on.
+  readonly closing?: AbortSignal | undefined;
   readonly tell: (end: StepEnd) => void;
 }
 

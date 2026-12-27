@@ -206,6 +206,21 @@ describe("200 requests at once through a transaction-mode pooler", () => {
   });
 });
 
+it("keeps tenants apart when they take turns on the one connection of a pool", async () => {
+  // Not through the pooler, which would hide a setting that stays.
+  const url = new URL(database.app);
+
+  url.port = new URL(database.owner).port;
+
+  const seen = await Effect.runPromise(
+    Effect.forEach([as(A, allBodies), allBodies, as(B, allBodies), allBodies], (turn) => turn).pipe(
+      Effect.provide(postgresClient(url.href)),
+    ),
+  );
+
+  expect(seen).toEqual([["a1", "a2"], [], ["b1"], []]);
+});
+
 const limit = (sql: SqlClient) => sql`SELECT current_setting('statement_timeout') AS body`;
 
 describe("time limits", () => {

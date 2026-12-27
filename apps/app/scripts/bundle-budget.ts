@@ -1,5 +1,5 @@
 // Fails the build when the client bundle grows past its budget. Sizes are Brotli level 11,
-// the way Cloudflare serves them. Run after a build:
+// as Cloudflare sends them. Run after a build:
 //   node scripts/bundle-budget.ts [assets directory]
 import { globSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -7,10 +7,11 @@ import { brotliCompressSync, constants } from "node:zlib";
 
 import { Schema } from "effect";
 
+import { host } from "#hosting/build";
+
 import { type BudgetRow, BUDGETS, Manifest, measure } from "./budget.ts";
 
-const DEFAULT_ASSETS = ".cloudflare/output/v1/workers/default/assets";
-const assets = process.argv[2] ?? DEFAULT_ASSETS;
+const assets = process.argv[2] ?? host.output.client;
 
 const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(assets, ".vite/manifest.json"), "utf8"),

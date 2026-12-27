@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inspect } from "node:util";
 
@@ -236,8 +236,12 @@ describe("an event during a deploy", () => {
   });
 });
 
-it("is told in docs/deploy.md to send the events that the app reads, and no other", () => {
-  const guide = readFileSync(join(import.meta.dirname, "../../../../docs/deploy.md"), "utf8");
+// The template has a guide for each host, and a project has one.
+const ROOT = join(import.meta.dirname, "../../../..");
+const GUIDES = globSync("{,*/}docs/deploy.md", { cwd: ROOT });
+
+it.each(GUIDES)("is told in %s to send the events that the app reads, and no other", (path) => {
+  const guide = readFileSync(join(ROOT, path), "utf8");
   const listed = guide.matchAll(/^ {3}- `((?:checkout|refund|charge)\.[a-z_.]+)`$/gmu);
 
   expect([...listed].map(([, name]) => name)).toEqual([...STRIPE_EVENTS.keys()]);

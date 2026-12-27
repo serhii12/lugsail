@@ -1,9 +1,10 @@
-// The full HTTP stack in process: middleware order, real signed tokens, validation and error
-// bodies. Only the storage is swapped, through layers.
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
+// The full HTTP stack in process: middleware order, real signed tokens, validation and error
+// bodies. Only the storage is swapped, through layers.
+import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -17,7 +18,7 @@ import {
   testEnv,
 } from "../support/server.ts";
 
-const request = (path: string, init: RequestInit = {}, env: Partial<Env> = {}) =>
+const request = (path: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   createApp(testDependencies()).request(path, init, { ...testEnv(), ...env });
 
 const bearer = (value: string): RequestInit => ({ headers: { authorization: `Bearer ${value}` } });
@@ -57,6 +58,13 @@ describe("authentication", () => {
 
   it("keeps health public", async () => {
     expect((await request("/api/health/live")).status).toBe(200);
+  });
+
+  it("says which commit runs, to a deploy kit too", async () => {
+    const response = await request("/version.json");
+
+    expect(await response.json()).toEqual({ sha: "test" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("says which version is ready", async () => {
@@ -168,6 +176,21 @@ describe("rate limits", () => {
     expect((await request("/auth/login", {}, { AUTH_LIMITER: deny })).status).toBe(429);
   });
 
+  it("counts all callers with no known address together, and does not let them through", async () => {
+    const seen = new Set<string>();
+
+    const oncePerKey: RateLimiter = {
+      limit: ({ key }) => Promise.resolve({ success: seen.size < seen.add(key).size }),
+    };
+
+    const answers = [
+      await request("/api/v1/me", {}, { IP_LIMITER: oncePerKey }),
+      await request("/api/v1/me", {}, { IP_LIMITER: oncePerKey }),
+    ];
+
+    expect(answers.map(({ status }) => status)).toEqual([401, 429]);
+  });
+
   it.each([
     ["one IPv6 network", "2001:db8:1:2::1", "2001:DB8:1:2:ffff::9", 429],
     ["one IPv6 network with zeros left out", "2001:db8::1", "2001:db8:0:0:5:6:7:8", 429],
@@ -179,7 +202,7 @@ describe("rate limits", () => {
   ])("counts %s together or apart: %s and %s", async (_name, first, second, status) => {
     const seen = new Set<string>();
 
-    const oncePerKey: RateLimit = {
+    const oncePerKey: RateLimiter = {
       limit: ({ key }) => Promise.resolve({ success: seen.size < seen.add(key).size }),
     };
 
@@ -187,7 +210,7 @@ describe("rate limits", () => {
       (
         await request(
           "/api/v1/me",
-          { headers: { "cf-connecting-ip": address } },
+          { headers: { "x-test-address": address } },
           { IP_LIMITER: oncePerKey },
         )
       ).status;

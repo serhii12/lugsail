@@ -107,8 +107,8 @@ export const syncSession = (
 
     const order = found.value;
     // After the order was read. So if its version is still the same when this answer is saved, the
-    // answer is newer than the one before. The clock cannot tell: it stands still in a Worker while it
-    // works.
+    // answer is newer than the one before. The clock cannot tell: on some hosts it stands
+    // still while the server works.
     const reading = yield* readSession(stripe, sessionId);
     const { session } = reading;
 

@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { liveServices } from "../../database/d1/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { openLocalD1 } from "../../database/d1/local.ts";
 import {
   applyMigrations,

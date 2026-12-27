@@ -1,5 +1,6 @@
 import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import { MAX_RUNNING_JOBS } from "../../../settings.ts";
 import { cleanup } from "../business/cleanup/ready.ts";
 import type { Email } from "../business/email/email.ts";
@@ -32,9 +33,19 @@ export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [
 // Leaves it to the schedule.
 export const noWake: Layer.Layer<JobWake> = Layer.succeed(JobWake)({ soon: Effect.void });
 
-export type RunJobs = (
-  env: Env,
+// For a host that ends while the server runs, such as in a deploy.
+interface Ending {
+  // Once it ends, no other step starts.
+  readonly closing: AbortSignal;
+  // Cuts off the steps that still run then. Each one is given back, for another server to try again.
+  readonly cut: AbortSignal;
+}
+
+// `E` is what this host gives beyond a HostEnv.
+export type RunJobs<E = HostEnv> = (
+  env: E & HostEnv,
   budget: Pick<Budget, "forMs" | "atOnce" | "atMost">,
+  ending?: Ending,
 ) => Promise<void>;
 
 const fieldsOf = (end: StepEnd) => ({
@@ -50,16 +61,16 @@ const fieldsOf = (end: StepEnd) => ({
   duration_ms: end.durationMs,
 });
 
-interface JobDependencies<R> extends HostParts {
-  readonly services: (env: Env) => Layer.Layer<R | JobStore | OrderStore>;
+interface JobDependencies<E, R> extends HostParts {
+  readonly services: (env: E & HostEnv) => Layer.Layer<R | JobStore | OrderStore>;
   readonly tracing: HostTracing | null;
 }
 
 // Makes what a host calls, on a schedule and after a request, to run the jobs that are due.
-export const createJobRunner = <R>(
-  { services, email, payments, tracing }: JobDependencies<R>,
+export const createJobRunner = <E, R>(
+  { services, email, payments, tracing }: JobDependencies<E, R>,
   jobs: ReadonlyArray<ReadyJob<R | Email | JobStore | JobWake | Orders | OrderStore | Payments>>,
-): RunJobs => {
+): RunJobs<E> => {
   const missing = declaredJobs().difference(new Set(jobs.map(({ job }) => job)));
 
   if (missing.size > 0) {
@@ -68,12 +79,15 @@ export const createJobRunner = <R>(
     throw new Error(`Nothing runs these jobs: ${names}. Add them to readyJobs in app/jobs.ts.`);
   }
 
-  return async (env, budget) => {
+  return async (env, budget, ending) => {
+    // Now, because the host may not know the trace any more when a step ends.
+    const hostTraceId = attempt(() => tracing?.traceId()) ?? null;
+
     const log = (fields: Readonly<Record<string, FieldValue>>) =>
       emit(
         createWideEvent({
           version: env.VERSION.id,
-          host_trace_id: attempt(() => tracing?.traceId()) ?? null,
+          host_trace_id: hostTraceId,
           ...fields,
         }),
       );
@@ -88,11 +102,14 @@ export const createJobRunner = <R>(
       runDueJobs(jobs, {
         ...budget,
         maxRunning: MAX_RUNNING_JOBS,
+        closing: ending?.closing,
         tell: (end) => log(fieldsOf(end)),
-      }),
+        // One parent for every span of the run, whatever wakes it later.
+      }).pipe(Effect.withSpan("run_jobs")),
+      { signal: ending?.cut },
     );
 
-    if (Exit.isFailure(exit)) {
+    if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
       const defect = Cause.squash(exit.cause);
       const failure = summarizeFailure(defect instanceof Error ? defect : new Error("Unknown"));
 

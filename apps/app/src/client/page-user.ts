@@ -23,7 +23,8 @@ const saysChanged = async (response: Response): Promise<boolean> => {
 
   const body = await response
     .clone()
-    .json<JSONValue>()
+    .text()
+    .then((text): JSONValue => JSON.parse(text))
     .catch(() => undefined);
 
   return readProblem(body)?.code === "session-changed";

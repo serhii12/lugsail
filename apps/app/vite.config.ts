@@ -1,6 +1,3 @@
-// Build, dev server and tests for the app: one Worker (API) and one client (SPA), one origin.
-// The Cloudflare plugin reads cloudflare.config.ts, so the Worker settings live in one place.
-import { cloudflare } from "@cloudflare/vite-plugin";
 import babel from "@rolldown/plugin-babel";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -8,12 +5,11 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite-plus";
 
 import { newestMigration } from "#database/migrations";
+import { host } from "#hosting/build";
 
-import { localStatePath } from "./database/adapter.ts";
-import { cronPlugin } from "./scripts/cron-plugin.ts";
+import { modeOf } from "./hosting/modes.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
 import { paymentsPlugin } from "./scripts/payments-plugin.ts";
-import { settingsPlugin } from "./scripts/settings-plugin.ts";
 import { sitePlugin } from "./scripts/site-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
@@ -38,13 +34,15 @@ const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 // A change to any of these can affect every test. With --changed, they rerun everything.
 // File globs, in the form the Vitest docs use. A trailing /** would match only paths
 // inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
-const EVERY_TEST_TRIGGERS = [
+const RERUN_ALL = [
   "**/package.json",
   "**/pnpm-lock.yaml",
   "**/pnpm-workspace.yaml",
   "**/vitest.config.*",
   "**/vite.config.*",
+  // only: cloudflare
   "**/cloudflare.config.ts",
+  // end
   "**/tsconfig*.json",
   "**/tsr.config.json",
   "**/knip.json",
@@ -68,8 +66,19 @@ const EVERY_TEST_TRIGGERS = [
   "**/src/client/styles/tokens.stylex.ts",
   "**/src/server/business/*/*.ts",
   "**/src/server/e2e/**",
+  // only: cloudflare
   "**/src/server/foundation/cloudflare-tracing.ts",
-  "**/test/support/traced-worker.ts",
+  // end
+  // only: cloudflare
+  "**/test/support/cloudflare-traced-worker.ts",
+  // end
+  // only: own-server
+  "**/own-server/**",
+  "**/config/deploy.yml",
+  "**/.kamal/**",
+  "**/Dockerfile",
+  // end
+  "**/hosting/**",
   "**/public/**",
   "**/index.html",
 ];
@@ -83,22 +92,20 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
-      [settingsPlugin(), cronPlugin(mode)],
       sitePlugin(mode),
       paymentsPlugin(),
       ...clientPlugins(mode),
-      // Tests run in Node and happy-dom, with no Worker.
-      ...(mode === "test"
-        ? []
-        : [cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } })]),
+      // Tests run in Node and happy-dom, with no host.
+      ...(mode === "test" ? [] : host.pluginsFor(modeOf(mode))),
     ],
+    // For the readiness check: a release is ready only when this migration ran.
     define: { NEWEST_MIGRATION: JSON.stringify(newestMigration()) },
     build: {
       // The bundle budget script reads this manifest.
       manifest: true,
     },
     test: {
-      forceRerunTriggers: EVERY_TEST_TRIGGERS,
+      forceRerunTriggers: RERUN_ALL,
       projects: [
         { extends: true, test: { name: "server", include: [SERVER_TESTS], environment: "node" } },
         {

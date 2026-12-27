@@ -74,7 +74,7 @@ test("shows the saved language, and not the one of the browser", async ({ browse
   await context.close();
 });
 
-test("makes text in the Worker for many requests at once, and never mixes two languages", async ({
+test("makes text in the server for many requests at once, and never mixes two languages", async ({
   request,
 }) => {
   const textIn = async (language: string) =>

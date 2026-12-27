@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import type { RunJobs } from "../../src/server/app/jobs.ts";
 import type { Budget } from "../../src/server/business/jobs/jobs.ts";
@@ -13,10 +14,10 @@ export const BUDGET: Budget = {
   tell: () => {},
 };
 
-// Calls something with the environment of a Worker. Only a request has one here.
-export const inWorker = async <A>(
-  use: (env: Env) => Promise<A>,
-  extra: Partial<Env> = {},
+// Calls something with the environment of a host. Only a request has one here.
+export const withEnv = async <A>(
+  use: (env: HostEnv) => Promise<A>,
+  extra: Partial<HostEnv> = {},
 ): Promise<A> => {
   const answer = Promise.withResolvers<A>();
 
@@ -32,5 +33,5 @@ export const inWorker = async <A>(
 };
 
 // One run, as a schedule starts it.
-export const runOnce = (run: RunJobs, extra: Partial<Env> = {}): Promise<void> =>
-  inWorker((env) => run(env, BUDGET), extra);
+export const runOnce = (run: RunJobs, extra: Partial<HostEnv> = {}): Promise<void> =>
+  withEnv((env) => run(env, BUDGET), extra);

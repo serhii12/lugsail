@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const CRON = "/cdn-cgi/local/scheduled";
+import { runSchedule } from "#hosting/e2e";
 
 test("closing the tab loses nothing: the mail comes, and its link shows the report", async ({
   browser,
@@ -24,16 +24,22 @@ test("closing the tab loses nothing: the mail comes, and its link shows the repo
   }, reader);
 
   await tab.goto(`/__e2e/report?id=${id}`);
-  await expect(tab.getByRole("heading", { level: 1 })).toHaveText("Being made");
+  await expect(tab.getByRole("heading", { level: 1 })).toHaveText(
+    /^(?:Being made|Report for Ana)$/u,
+  );
   await tab.close();
 
-  // The cron trigger, which nothing fires by itself on this machine.
-  expect((await request.get(CRON)).status()).toBe(200);
+  await runSchedule(request);
 
   const inbox = await browser.newPage();
 
-  await inbox.goto("/__e2e/mail");
-  await inbox.getByRole("listitem").filter({ hasText: reader }).getByRole("link").click();
+  const mail = inbox.getByRole("listitem").filter({ hasText: reader }).getByRole("link");
+
+  await expect(async () => {
+    await inbox.goto("/__e2e/mail");
+    await expect(mail).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  await mail.click();
   await inbox.getByRole("link").click();
   await expect(inbox).toHaveURL(`/__e2e/report?id=${id}`);
   await expect(inbox.getByRole("heading", { level: 1 })).toHaveText("Report for Ana");

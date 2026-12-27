@@ -1,12 +1,14 @@
-# One pipeline for the app (Worker + client).
+# One pipeline for the app (server + client).
 #
 #   static  -> check:static-all (format, lint, tsc, Effect, React Doctor, messages, migrations, knip),
 #              route tree, secrets, audit, SBOM
 #   test    -> sharded unit and integration tests
 #   browser -> e2e build, bundle budget, Playwright
 #   checks-passed -> fails unless every job above passed
+# only: cloudflare
 #   deploy  -> main only, and only when the repo variable DEPLOY_ENABLED is true:
 #              check the settings, apply migrations, deploy one tagged build, wait for it
+# end
 #
 # The first install uses pnpm, because `vp` comes with it. After that, `pnpm exec vp` runs the
 # project's own copy.
@@ -318,9 +320,11 @@ jobs:
           echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
           test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
 
+      # only: cloudflare
       - name: Generate runtime types
         timeout-minutes: 1
         run: pnpm exec vp run -r types
+      # end
 
       # Pull requests targeting a non-main branch run only tests affected by the diff,
       # plus repo-wide tests that read files outside the module import graph.
@@ -347,7 +351,13 @@ jobs:
           matrix.shard == 1
         working-directory: apps/app
         run: |
-          set -- test/server/production-build.test.ts
+          set --
+          # only: cloudflare
+          set -- "$@" test/server/cloudflare-production-build.test.ts
+          # end
+          # only: own-server
+          set -- "$@" test/server/own-server-program.test.ts
+          # end
           # only: template
           set -- "$@" test/lint/init.test.ts test/lint/init-parts.test.ts test/lint/init-run.test.ts
           # end
@@ -436,9 +446,13 @@ jobs:
           echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
           test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
 
+      # end
+      # only: cloudflare, postgres
       - name: Generate runtime types
         timeout-minutes: 1
         run: pnpm exec vp run -r types
+      # end
+      # only: postgres
 
       - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/2)
         timeout-minutes: 3
@@ -641,13 +655,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        on: [cloudflare, own-server]
         shard: ["1/2", "2/2"]
     steps:
       - name: Check queue time
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_NAME: template-postgres-check (${{ matrix.shard }})
+          JOB_NAME: template-postgres-check (${{ matrix.on }}, ${{ matrix.shard }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -693,22 +708,26 @@ jobs:
           elapsed=$(( $(date +%s) - SETUP_START ))
           echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
           test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
-      - name: Check copy (postgres, ${{ matrix.shard }})
+      - name: Check copy (${{ matrix.on }}, postgres, ${{ matrix.shard }})
         timeout-minutes: 4
-        run: node scripts/init/check-copy.ts --db postgres --only check --shard "${{ matrix.shard }}"
+        run: node scripts/init/check-copy.ts --on ${{ matrix.on }} --db postgres --only check --shard "${{ matrix.shard }}"
 
   template-postgres-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [cloudflare, own-server]
     steps:
       - name: Check queue time
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_NAME: template-postgres-e2e
+          JOB_NAME: template-postgres-e2e (${{ matrix.on }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -761,9 +780,10 @@ jobs:
           elapsed=$(( $(date +%s) - SETUP_START ))
           echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
           test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
-      - name: Check copy e2e (postgres)
-        timeout-minutes: 2
-        run: node scripts/init/check-copy.ts --db postgres --only e2e
+      # On an own server, this builds the image and starts it too.
+      - name: Check copy e2e (${{ matrix.on }}, postgres)
+        timeout-minutes: ${{ matrix.on == 'own-server' && 6 || 2 }}
+        run: node scripts/init/check-copy.ts --on ${{ matrix.on }} --db postgres --only e2e
   # end
 
   # The one check that `main` requires. See .github/rulesets/main.json.
@@ -793,6 +813,7 @@ jobs:
         env:
           ALL_PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
 
+  # only: cloudflare
   deploy:
     if: >-
       vars.DEPLOY_ENABLED == 'true' &&
@@ -800,9 +821,11 @@ jobs:
     needs:
       - static
       - test
-      # only: postgres
+      # end
+      # only: cloudflare, postgres
       - test-postgres-15
       # end
+      # only: cloudflare
       - browser
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -826,9 +849,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # only: postgres
+          # end
+          # only: cloudflare, postgres
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
           # end
+          # only: cloudflare
           AUTH_CLIENT_SECRET: ${{ secrets.AUTH_CLIENT_SECRET }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -843,9 +868,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # only: postgres
+          # end
+          # only: cloudflare, postgres
           DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
           # end
+          # only: cloudflare
 
       # Builds the client and the Worker, then uploads one version tagged with the commit.
       # The secrets go with it, because a Worker that does not exist yet cannot hold any.
@@ -854,7 +881,7 @@ jobs:
         run: |
           umask 077
           trap 'rm -f "$RUNNER_TEMP/secrets.json"' EXIT
-          node scripts/deploy-secrets.ts > "$RUNNER_TEMP/secrets.json"
+          node hosting/cloudflare/deploy-secrets.ts > "$RUNNER_TEMP/secrets.json"
           pnpm exec vp exec cf deploy --mode production --tag "${GITHUB_SHA}" --message "${GITHUB_SHA}" --secrets-file "$RUNNER_TEMP/secrets.json"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -868,3 +895,4 @@ jobs:
       - name: Wait until this version is ready
         working-directory: apps/app
         run: pnpm exec vp run deploy:verify "${GITHUB_SHA}"
+  # end

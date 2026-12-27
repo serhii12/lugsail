@@ -1,6 +1,7 @@
 import { Layer } from "effect";
 import type { Hono } from "hono";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import type { Auth } from "../business/auth/auth.ts";
 import { type Email, emailLayer } from "../business/email/email.ts";
 import type { IdempotencyStore } from "../business/idempotency/idempotency.ts";
@@ -26,13 +27,13 @@ export type AppServices =
 
 export type Services = AppServices | Email | JobWake | Orders | Payments;
 
-export type ServicesFactory = (env: Env) => Layer.Layer<AppServices>;
+export type ServicesFactory = (env: HostEnv) => Layer.Layer<AppServices>;
 
-export type EmailFactory = (env: Env) => Layer.Layer<Email>;
+export type EmailFactory = (env: HostEnv) => Layer.Layer<Email>;
 
 // What an app that sells something needs of Stripe.
 export interface PaymentsHost {
-  readonly layer: (env: Env) => Layer.Layer<Orders | Payments, never, OrderStore>;
+  readonly layer: (env: HostEnv) => Layer.Layer<Orders | Payments, never, OrderStore>;
   // Holds the route for the news of Stripe. It is mounted at /api/stripe.
   readonly webhook: Hono<AppEnv>;
 }
@@ -46,7 +47,7 @@ export interface HostParts {
 
 // Everything that a request or a job may ask for.
 export const allServices = <R>(
-  env: Env,
+  env: HostEnv,
   database: Layer.Layer<R | OrderStore>,
   { email, payments }: HostParts,
 ) =>

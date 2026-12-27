@@ -21,7 +21,7 @@ if (import.meta.env.DEV) {
 
   link.rel = "stylesheet";
   link.href = "/virtual:stylex.css";
-  // appendChild, not append: Workers types redefine Element.append for HTMLRewriter.
+  // appendChild, not append: the types of some hosts redefine Element.append.
   document.head.appendChild(link);
   void import("virtual:stylex:runtime");
 }

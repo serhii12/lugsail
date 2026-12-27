@@ -1,8 +1,9 @@
-// Shared fixtures for HTTP tests: a real ES256 key pair, signed tokens, fake bindings.
+// Shared fixtures for HTTP tests: a real ES256 key pair, signed tokens, a fake host.
 // Only storage is swapped, through Effect layers. Nothing is mocked.
 import { Effect, Layer, Redacted } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
+import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
 import type { AppDependencies } from "../../src/server/app/app.ts";
 import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/oidc.ts";
 import type { AppServices } from "../../src/server/app/services.ts";
@@ -24,8 +25,8 @@ const ISSUER = "https://auth.test/";
 export const AUDIENCE = "lugsail-api";
 export const APP_ORIGIN = "http://localhost:5173";
 
-const allow: RateLimit = { limit: () => Promise.resolve({ success: true }) };
-export const deny: RateLimit = { limit: () => Promise.resolve({ success: false }) };
+const allow: RateLimiter = { limit: () => Promise.resolve({ success: true }) };
+export const deny: RateLimiter = { limit: () => Promise.resolve({ success: false }) };
 
 export const testEnv = () => ({
   AUTH_ISSUER: ISSUER,
@@ -62,7 +63,7 @@ export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
   rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
-): ((env?: Env) => Layer.Layer<AppServices>) => {
+): ((env?: HostEnv) => Layer.Layer<AppServices>) => {
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
@@ -104,6 +105,7 @@ export const testApp = (
     payments: null,
     wakeJobs: null,
     tracing: null,
+    callerAddress: (request) => request.headers.get("x-test-address") ?? undefined,
   };
 
   return { dependencies, idp };

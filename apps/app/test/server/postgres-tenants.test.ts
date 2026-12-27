@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
@@ -28,7 +28,7 @@ afterAll(async () => {
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
 tenantsApiContract(() => ({
-  services: () => liveServices({ DB: { connectionString: database.app } }),
+  services: () => servicesOn(postgresClient(database.app)),
   events: async (tenantId) =>
     decodeNames(
       await withConnection(

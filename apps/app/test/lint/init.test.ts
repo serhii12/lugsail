@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Database } from "../../../../scripts/init/answers.ts";
+import type { Database, Host } from "../../../../scripts/init/answers.ts";
 import { belongsTo } from "../../../../scripts/init/project.ts";
 import {
   cloneTemplate,
@@ -19,13 +19,21 @@ import {
 
 type Texts = ReadonlyMap<string, string>;
 
-const DATABASES: ReadonlyArray<Database> = ["postgres", "d1"];
+const PROJECTS: ReadonlyArray<readonly [Host, Database]> = [
+  ["cloudflare", "postgres"],
+  ["cloudflare", "d1"],
+  ["own-server", "postgres"],
+];
 
 // Written on its own, so it does not share the blind spots of the script.
-const WORDS: Record<Database, RegExp> = {
+const WORDS: Record<Database | Host, RegExp> = {
   d1: /\bd1\b|\bd1_|d1database|sqlite/iu,
   postgres:
     /postgres|\bpg\b|\bpg_|sql-pg|psql|pgbouncer|hyperdrive|pooler|docker compose|compose\.yaml|database_owner|planetscale|supabase|\bneon\b|bypassrls|row[ -]level|intenant|onestep/iu,
+  // Not the bare word: the bot check is Cloudflare's, and it can stand in front of any server.
+  cloudflare:
+    /cloudflare:|@cloudflare\/|cloudflare\.config|(?<!\w)\.cloudflare\b|hosting\/cloudflare|cloudflareTracing|hyperdrive|miniflare|workerd|wrangler|\bcf (?:d1|deploy|exec|workers)\b|\bWorkers?\b/u,
+  "own-server": /own[- ]server|slipway|kamal|node-server|dockerfile/iu,
 };
 
 const ALLOWED: ReadonlyArray<readonly [path: RegExp, line: RegExp, reason: string]> = [
@@ -34,6 +42,17 @@ const ALLOWED: ReadonlyArray<readonly [path: RegExp, line: RegExp, reason: strin
     /row(?:\\s\+| )level|SQLite trigger/iu,
     "One reader for the SQL of both databases.",
   ],
+  [
+    /(?:\/oxlint\/layers\/index|\/layers\.test|^vite\.config)\.ts$/u,
+    /cloudflare|@hono\/node-server/iu,
+    "The rule that keeps every host out of src/ names them all.",
+  ],
+  [
+    /\/(?:doctor\.config\.ts|tsconfig\.json)$/u,
+    /\.cloudflare\//u,
+    "A folder to skip or to read, if it is there.",
+  ],
+  [/\/hosting\/host\.ts$/u, /own server/iu, "The interface says how the hosts differ."],
 ];
 
 const isLicense = (path: string): boolean => /(?:LICENSE|NOTICE)[^/]*$/u.test(path);
@@ -120,11 +139,13 @@ commit(clone);
 // Nobody added this file, so no project gets it.
 writeFileSync(join(clone, "draft.txt"), "mine");
 
-describe.each(DATABASES)("a new project with %s", (database) => {
+describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
   const folder = join(newFolder(), "acme-notes");
 
   const { status, output } = runInit(clone, [
     "acme-notes",
+    "--on",
+    on,
     "--db",
     database,
     "--to",
@@ -133,7 +154,11 @@ describe.each(DATABASES)("a new project with %s", (database) => {
   ]);
 
   const files = new Map([...textsIn(folder)].filter(([path]) => !isLicense(path)));
-  const other = database === "d1" ? "postgres" : "d1";
+
+  const others = [
+    database === "d1" ? "postgres" : "d1",
+    on === "cloudflare" ? "own-server" : "cloudflare",
+  ] as const;
 
   it("is written, is a repo with no commit, and the next steps fit on six lines", () => {
     expect({ status, output }).toMatchObject({ status: 0 });
@@ -158,9 +183,32 @@ describe.each(DATABASES)("a new project with %s", (database) => {
     expect(readFileSync(join(folder, "NOTICE"), "utf8")).toBe(license);
   });
 
-  it("has no word of the other database, in comments and the lockfile too", () => {
+  it.each(others)("has no word of %s, in comments and the lockfile too", (other) => {
     expect([...files.keys()].filter((path) => WORDS[other].test(path))).toEqual([]);
     expect(linesWith(files, WORDS[other])).toEqual([]);
+  });
+
+  it("has the files of its host at the root, and starts no workflow that is not ready", () => {
+    const own = ["Dockerfile", ".dockerignore", "config/deploy.yml", ".kamal/hooks/pre-deploy"];
+    const workflows = [...files.keys()].filter((path) => path.startsWith(".github/workflows/"));
+
+    expect(own.filter((path) => files.has(path))).toEqual(on === "own-server" ? own : []);
+    expect(workflows.filter((path) => /<[a-z-]+>/u.test(files.get(path) ?? ""))).toEqual([]);
+    expect(files.has("cloudflare.config.ts")).toBe(false);
+    expect(files.has("apps/app/cloudflare.config.ts")).toBe(on === "cloudflare");
+    expect(files.get("apps/app/package.json")).toContain(`./hosting/${on}/*.ts`);
+  });
+
+  it("starts every command of the root in the app", () => {
+    const { scripts } = JSON.parse(files.get("package.json") ?? "");
+    const app = JSON.parse(files.get("apps/app/package.json") ?? "");
+
+    const leads = Object.values<string>(scripts).flatMap(
+      (command) => /^vp run (?:@acme-notes\/app#|-r )(\S+)$/u.exec(command)?.[1] ?? [],
+    );
+
+    expect(scripts.dev).toBe("vp run @acme-notes/app#dev");
+    expect(leads.filter((name) => app.scripts[name] === undefined)).toEqual([]);
   });
 
   it("has nothing that serves only the template", () => {
@@ -181,18 +229,26 @@ describe.each(DATABASES)("a new project with %s", (database) => {
 describe("the format of a new project", () => {
   // The name moves no line break, so nobody has to format before the first check.
   it.each(
-    DATABASES.flatMap((database) =>
-      ["a", "abcdefghij-abcdefghij-abcdefghij-abcdefg"].map((name) => [database, name] as const),
+    PROJECTS.flatMap(([on, database]) =>
+      ["a", "abcdefghij-abcdefghij-abcdefghij-abcdefg"].map(
+        (name) => [on, database, name] as const,
+      ),
     ),
-  )("is right with %s and the name %s", (database, name) => {
+  )("is right on %s with %s and the name %s", (on, database, name) => {
     const folder = join(newFolder(), name);
 
-    expect(runInit(clone, [name, "--db", database, "--to", folder, "--yes"]).status).toBe(0);
+    expect(
+      runInit(clone, [name, "--on", on, "--db", database, "--to", folder, "--yes"]).status,
+    ).toBe(0);
     expect(isFormatted(folder)).toMatchObject({ status: 0 });
   });
 });
 
-describe("the packages in adapter.json", () => {
+// D1 is a part of Cloudflare, so what it needs goes with either.
+const isOnly = (part: Database | Host) => (path: string) =>
+  belongsTo(path, part) || (part === "cloudflare" && belongsTo(path, "d1"));
+
+describe("the packages in adapter.json and host.json", () => {
   const code = templateFiles()
     .filter((path) => /\.tsx?$/u.test(path) && !/^scripts\/init|\/lint\/init/u.test(path))
     .map((path) => [path, readFileSync(join(REPO, path), "utf8")] as const);
@@ -207,11 +263,18 @@ describe("the packages in adapter.json", () => {
     return new Set([...found].flatMap(([, name = ""]) => (name.startsWith("node:") ? [] : [name])));
   };
 
-  it.each(DATABASES)("are the ones that only %s imports", (database) => {
-    const elsewhere = importedBy((path) => !belongsTo(path, database));
-    const own = importedBy((path) => belongsTo(path, database)).difference(elsewhere);
-    const list = readFileSync(join(REPO, `apps/app/database/${database}/adapter.json`), "utf8");
+  it.each([
+    ["postgres", "database/postgres/adapter.json"],
+    ["d1", "database/d1/adapter.json"],
+    ["cloudflare", "hosting/cloudflare/host.json"],
+    ["own-server", "hosting/own-server/host.json"],
+  ] as const)("are the ones that only %s imports", (part, list) => {
+    const isMine = isOnly(part);
+    const elsewhere = importedBy((path) => !isMine(path));
+    const own = importedBy(isMine).difference(elsewhere);
 
-    expect([...own].toSorted()).toEqual(JSON.parse(list).packages);
+    expect([...own].toSorted()).toEqual(
+      JSON.parse(readFileSync(join(REPO, "apps/app", list), "utf8")).packages,
+    );
   });
 });

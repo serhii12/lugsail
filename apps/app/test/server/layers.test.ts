@@ -20,6 +20,7 @@ const refused = (messageId: string, path: string, code: string) => ({
 
 const FOUNDATION = "src/server/foundation/x.ts";
 const LANGUAGE = "src/language/x.ts";
+const BINDING = "database/any/binding.ts";
 const FEATURE = "src/server/business/auth/internal/service.ts";
 
 new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
@@ -37,16 +38,29 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
+    from("hosting/cloudflare/entry.ts", 'import { tracing } from "cloudflare:workers";'),
+    from("database/any/binding.ts", 'import { env } from "cloudflare:workers";'),
+    from("src/server/app/env.ts", 'import type { HostEnv } from "../../../hosting/host.ts";'),
     from(
       "src/server/business/orders/internal/stores/sql.ts",
       'import { startJob } from "../../../jobs/start/sql.ts";',
     ),
     from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
     from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
-    from("src/server/index.ts", 'import { tracing } from "cloudflare:workers";'),
-    from(FEATURE, 'import { env } from "cloudflare:workers";'),
   ],
   invalid: [
+    refused("tracing", BINDING, 'import { tracing as t } from "cloudflare:workers";'),
+    refused("tracing", BINDING, 'import * as workers from "cloudflare:workers";'),
+    ...[
+      "cloudflare:workers",
+      "@cloudflare/vite-plugin",
+      "cf/config",
+      "@hono/node-server/serve-static",
+      "#hosting/build",
+      "../../../hosting/cloudflare/state.ts",
+      "node:child_process",
+      "child_process",
+    ].map((source) => refused("host", "src/server/app/x.ts", `import { a } from "${source}";`)),
     refused(
       "startJob",
       "src/server/business/orders/internal/ready.ts",
@@ -67,8 +81,6 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/server/app/routes/orders.ts",
       'import { JobStore } from "../../business/jobs/store.ts";',
     ),
-    refused("tracing", FEATURE, 'import { tracing as t } from "cloudflare:workers";'),
-    refused("tracing", FOUNDATION, 'import * as workers from "cloudflare:workers";'),
     refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'import { a } from "./../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'export * from "./deep/../../app/app.ts";'),

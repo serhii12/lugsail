@@ -144,7 +144,7 @@ export const runDue = <R>(
     }
 
     const worker = Effect.gen(function* () {
-      while (left > 0) {
+      while (left > 0 && budget.closing?.aborted !== true) {
         left -= 1;
 
         const now = yield* Clock.currentTimeMillis;

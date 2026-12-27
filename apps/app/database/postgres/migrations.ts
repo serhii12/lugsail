@@ -99,26 +99,32 @@ const problemsOf = (
 export const migrate = (
   url: string,
   files: ReadonlyArray<MigrationFile>,
+  ca?: string,
 ): Promise<ReadonlyArray<string>> =>
-  withConnection(url, (sql) =>
-    sql.withTransaction(
-      Effect.gen(function* () {
-        const applied = yield* readApplied(sql);
+  withConnection(
+    url,
+    (sql) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const applied = yield* readApplied(sql);
 
-        // The app reads it to know whether it is ready.
-        yield* sql`GRANT SELECT ON schema_migrations TO ${sql(APP_ROLE)}`;
+          // The app reads it to know whether it is ready, and may not change it. Each time, because a
+          // deploy kit may have given the role more since the last run.
+          yield* sql`REVOKE ALL ON schema_migrations FROM ${sql(APP_ROLE)}`;
+          yield* sql`GRANT SELECT ON schema_migrations TO ${sql(APP_ROLE)}`;
 
-        const pending = files.filter(({ name }) => !applied.has(name));
+          const pending = files.filter(({ name }) => !applied.has(name));
 
-        const problems = problemsOf(applied, files, pending);
+          const problems = problemsOf(applied, files, pending);
 
-        if (problems.length > 0) {
-          return yield* Effect.die(new Error(problems.join("\n")));
-        }
+          if (problems.length > 0) {
+            return yield* Effect.die(new Error(problems.join("\n")));
+          }
 
-        yield* Effect.forEach(pending, (file) => applyFile(sql, file), { discard: true });
+          yield* Effect.forEach(pending, (file) => applyFile(sql, file), { discard: true });
 
-        return pending.map(({ name }) => name);
-      }),
-    ),
+          return pending.map(({ name }) => name);
+        }),
+      ),
+    ca,
   );

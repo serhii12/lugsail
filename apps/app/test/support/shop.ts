@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import { Hono } from "hono";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { publicArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -19,7 +20,7 @@ import { PaidOrder, Sold } from "../../src/server/business/payments/payments.ts"
 import { createFakeResend } from "../../src/server/e2e/fake-resend.ts";
 import { createFakeStripe } from "../../src/server/e2e/fake-stripe.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
-import { inWorker, runOnce } from "./jobs.ts";
+import { withEnv, runOnce } from "./jobs.ts";
 import { emailThrough, reportReady } from "./mails.ts";
 import { requestsTo } from "./requests.ts";
 import { memoryServices, testApp } from "./server.ts";
@@ -220,7 +221,7 @@ export const openShop = ({
   const post = (
     body: string,
     headers: Readonly<Record<string, string>>,
-    env: Partial<Env> = STRIPE_ENV,
+    env: Partial<HostEnv> = STRIPE_ENV,
   ) => send("/api/stripe/webhook", { method: "POST", form: body, headers, env });
 
   const buy = (
@@ -268,7 +269,7 @@ export const openShop = ({
     readOrder: (id: string) => send(`/api/public/orders?id=${id}`),
     readResult: (id: string) => send(`/api/public/result?id=${id}`),
     sync: (id: string) =>
-      inWorker(
+      withEnv(
         (env) =>
           Effect.runPromise(
             Effect.provide(

@@ -66,7 +66,7 @@ const printReady = email({
   link: "landing.openApp",
 });
 
-// One Worker runs in the local modes, so its memory will do.
+// One server runs in the local modes, so its memory will do.
 const prints = new Map<PublicId, string>();
 
 const { buyPrint, readPrint } = implement(actions, {

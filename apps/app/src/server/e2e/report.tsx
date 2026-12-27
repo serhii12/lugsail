@@ -55,7 +55,7 @@ const makeReport = job({
   },
 });
 
-// Null while a report is being made. One Worker runs in the local modes, so its memory will do.
+// Null while a report is being made. One server runs in the local modes, so its memory will do.
 const reports = new Map<PublicId, string | null>();
 
 const { orderReport, showReport } = implement(actions, {

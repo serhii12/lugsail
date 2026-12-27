@@ -55,6 +55,13 @@ for (const path of ["/", "/signin", "/a/deep/link"]) {
   });
 }
 
+test("tells a deploy kit that it is up, and which commit runs", async ({ request }) => {
+  const [up, version] = await Promise.all([request.get("/up"), request.get("/version.json")]);
+
+  expect([up.status(), version.status()]).toEqual([200, 200]);
+  expect(await version.json()).toEqual({ sha: expect.any(String) });
+});
+
 test("has no sign-in page and no /auth route when sign-in is off", async ({ page, request }) => {
   test.skip(SIGN_IN !== null, "Sign-in is on");
 

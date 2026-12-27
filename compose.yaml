@@ -21,7 +21,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # Pools in transaction mode, as Hyperdrive does, so code that needs a session fails here too.
+  # Pools in transaction mode, so code that needs a session of its own fails here.
   pooler:
     image: edoburu/pgbouncer:v1.26.2-p0
     environment:

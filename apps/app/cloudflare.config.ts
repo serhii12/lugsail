@@ -3,9 +3,12 @@ import { bindings, defineConfig, triggers } from "cf/config";
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
 // One file holds every binding, trigger and limit, with types.
 // Secrets are declared here, and the deploy job in .github/workflows/ci.yml must send each one.
-import { databaseFor } from "#database/binding";
+import { databaseFor } from "#database/cloudflare/binding";
 
-import type { Mode } from "./database/adapter.ts";
+import { SERVER_PATHS } from "./hosting/host.ts";
+import { limitsFor } from "./hosting/limits.ts";
+import { localStripe } from "./hosting/local-stripe.ts";
+import { type Mode, modeOf, ORIGINS } from "./hosting/modes.ts";
 import {
   BOT_CHECK,
   EMAIL,
@@ -14,10 +17,7 @@ import {
   type SignInProvider,
   TELEMETRY_EXPORT,
 } from "./settings.ts";
-
-// Paths that reach the Worker. Everything else is a static file. Add the path of each page made
-// from data, such as "/r" for /r?id=<id>. /assets/* is here for its cache header (see shell.ts).
-const WORKER_PATHS = ["/api/*", "/auth/*", "/assets/*"];
+import { STRIPE_ADDRESS } from "./src/server/app/settings-rules.ts";
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
 // an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
@@ -29,28 +29,15 @@ const MODES = {
   production: {
     name: "lugsail",
     domains: ["app.example.com"],
-    origin: "https://app.example.com",
   },
   dev: {
     name: NEVER_DEPLOY,
     domains: [],
-    origin: "http://localhost:5173",
   },
   e2e: {
     name: NEVER_DEPLOY,
     domains: [],
-    origin: "http://localhost:4173",
   },
-};
-
-// A typo such as "prod" must stop, or it would build the fake sign-in for production. `cf` gives
-// no mode when a command only reads the config.
-const targetOf = (mode = "production"): Mode => {
-  if (mode === "production" || mode === "dev" || mode === "e2e") {
-    return mode;
-  }
-
-  throw new Error(`Unknown mode "${mode}". Use production, dev or e2e.`);
 };
 
 // All of them or none. The local modes replace the provider with the fake one.
@@ -74,31 +61,26 @@ const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings
 const emailBindings = (on: boolean, local: boolean) =>
   on || local ? { RESEND_API_KEY: local ? bindings.text("local") : bindings.secret() } : {};
 
-// The local modes have a Stripe of their own, with a page where nobody pays with real money. The dev mode
-// talks to a sandbox when the shell has its key and signing secret: docs/deploy.md.
 const paymentBindings = (on: boolean, target: Mode) => {
-  if (target === "production") {
-    const api: string = "https://api.stripe.com";
+  if (target !== "production") {
+    const local = localStripe(target, process.env);
 
-    return on
-      ? {
-          STRIPE_API: bindings.text(api),
-          STRIPE_SECRET_KEY: bindings.secret(),
-          STRIPE_WEBHOOK_SECRET: bindings.secret(),
-        }
-      : {};
+    return {
+      STRIPE_API: bindings.text(local.STRIPE_API),
+      STRIPE_SECRET_KEY: bindings.text(local.STRIPE_SECRET_KEY),
+      STRIPE_WEBHOOK_SECRET: bindings.text(local.STRIPE_WEBHOOK_SECRET),
+    };
   }
 
-  const { STRIPE_SANDBOX_KEY: key = "", STRIPE_SANDBOX_WEBHOOK_SECRET: secret = "" } = process.env;
-  const hasSandbox = target === "dev" && key !== "" && secret !== "";
+  const api: string = STRIPE_ADDRESS;
 
-  const api: string = hasSandbox ? "https://api.stripe.com" : "https://stripe.e2e";
-
-  return {
-    STRIPE_API: bindings.text(api),
-    STRIPE_SECRET_KEY: bindings.text(hasSandbox ? key : "rk_test_local"),
-    STRIPE_WEBHOOK_SECRET: bindings.text(hasSandbox ? secret : "whsec_local"),
-  };
+  return on
+    ? {
+        STRIPE_API: bindings.text(api),
+        STRIPE_SECRET_KEY: bindings.secret(),
+        STRIPE_WEBHOOK_SECRET: bindings.secret(),
+      }
+    : {};
 };
 
 const exportTo = (names: ReadonlyArray<string> | null) =>
@@ -118,16 +100,12 @@ export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => 
 });
 
 export default defineConfig(({ mode }) => {
-  const target = targetOf(mode);
+  const target = modeOf(mode);
   const local = target !== "production";
   const settings = MODES[target];
   const database = databaseFor(target);
 
-  // The browser tests all come from one IP, and the counts stay when they run again.
-  const perMinute = (limit: number) => ({
-    limit: target === "e2e" ? limit * 10 : limit,
-    period: 60 as const,
-  });
+  const limits = limitsFor(target);
 
   return {
     worker: {
@@ -136,14 +114,14 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: "2026-12-17",
       // Paths, not an import: Env is inferred from this file, and the entry's type needs Env.
       // With an import that cycle leaves Env empty, depending on the order tsc checks files.
-      entrypoint: local ? "./src/server/e2e/entry.ts" : "./src/server/index.ts",
-      // An unknown address gets the nearest 404.html. hosting/cloudflare.ts writes the rest
+      entrypoint: local ? "./hosting/cloudflare/e2e-entry.ts" : "./hosting/cloudflare/entry.ts",
+      // An unknown address gets the nearest 404.html. hosting/cloudflare/build.ts writes the rest
       // of the rules: the addresses of the app, so a reload works, and the headers (CSP). Neither
       // counts for an answer of the Worker.
       assets: {
         notFoundHandling: "404-page",
         htmlHandling: "auto-trailing-slash",
-        runWorkerFirst: local ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
+        runWorkerFirst: local ? [...SERVER_PATHS, "/__e2e/*"] : [...SERVER_PATHS],
       },
       // Only the custom domain serves traffic. No public workers.dev or preview URLs.
       domains: settings.domains,
@@ -163,18 +141,16 @@ export default defineConfig(({ mode }) => {
         ...emailBindings(EMAIL !== null, local),
         ...paymentBindings(PAYMENTS !== null, target),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
-        APP_ORIGIN: bindings.text(settings.origin),
+        APP_ORIGIN: bindings.text(ORIGINS[target]),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.
         VERSION: bindings.versionMetadata(),
         // Data.
         // One database per mode. An e2e or dev Worker never shares sessions with production.
         DB: database.binding,
         // Edge rate limits, counted by Cloudflare across every instance.
-        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: perMinute(120) }),
-        // Per IP, before any auth check: invalid tokens and random cookies count too.
-        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: perMinute(600) }),
-        // Per IP on /auth/*: each login start writes a row.
-        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: perMinute(20) }),
+        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: limits.API_LIMITER }),
+        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: limits.IP_LIMITER }),
+        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: limits.AUTH_LIMITER }),
       },
     },
   };

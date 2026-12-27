@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
 import { type Database, openApp } from "../support/tenants-app.ts";
 import { tenantsAccessContract } from "./tenants-access.ts";
@@ -292,7 +293,7 @@ export const tenantsApiContract = (database: () => Database) => {
 
       const walk = async (path: string, after = ""): Promise<ReadonlyArray<object>> => {
         const response = await as(ana, `${path}?limit=2${after}`, {}, "token");
-        const { members, tenants, next } = await response.json<Page>();
+        const { members, tenants, next } = await jsonOf<Page>(response);
         const page = members ?? tenants ?? [];
 
         return next === null

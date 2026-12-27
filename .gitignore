@@ -1,14 +1,18 @@
 node_modules/
+# only: cloudflare
 .cloudflare/
+# end
 dist/
 coverage/
 sbom*.json
 
-# Secrets never go in Git. Use `cf secret put` or your secrets manager.
+# Secrets never go in Git. Use your secrets manager.
 .env
 .env.*
 !.env.example
+# only: cloudflare
 .dev.vars
+# end
 *.pem
 *.key
 

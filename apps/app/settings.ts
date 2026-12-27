@@ -1,4 +1,8 @@
-// What this app turns on. The Worker, its config, the pages and the deploy check all read it here.
+// Where this app lives and what it turns on. The server, its config, the pages and the deploy check
+// all read it here.
+
+// The address of the app in production. Session cookies and the links of public pages work only there.
+export const PRODUCTION_ORIGIN = "https://app.example.com";
 
 export interface SignInProvider {
   readonly issuer: string;
@@ -27,8 +31,7 @@ export const SIGN_IN: SignInProvider | null = {
 export const BOT_CHECK: boolean = false;
 
 // Where people get help, such as help@example.com. Mails, public pages and legal pages take it from
-// here. The name of the product is `app.name` in messages/, and its address is `origin` in
-// cloudflare.config.ts.
+// here. The name of the product is `app.name` in messages/, and its address is PRODUCTION_ORIGIN above.
 export const SUPPORT_EMAIL: string | null = null;
 
 export interface EmailSender {
@@ -49,9 +52,11 @@ export const PAYMENTS: {} | null = null;
 // How many jobs may run at once, in all runs together. Each one may wait for a paid AI call.
 export const MAX_RUNNING_JOBS = 20;
 
+// only: cloudflare
 // Sends a copy to any tool that takes OpenTelemetry. Each name is a destination that you made in the
 // Cloudflare dashboard. Null sends nothing.
 export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<string> | null>> = {
   traces: null,
   logs: null,
 };
+// end

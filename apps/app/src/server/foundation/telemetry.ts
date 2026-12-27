@@ -1,7 +1,7 @@
 // foundation: one wide event per request. Plain plumbing, imports nothing from the project.
 //
 // Every request and job emits exactly one structured line at the end, with every field
-// that matters. Workers Observability indexes the JSON fields, so product and engineering
+// that matters. A log tool indexes the JSON fields, so product and engineering
 // questions become queries over one stream. No analytics SDK.
 
 export type FieldValue = string | number | boolean | null;

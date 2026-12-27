@@ -1,4 +1,4 @@
-// foundation: random tokens and hashing on Web Crypto. Runs the same in Workers and Node.
+// foundation: random tokens and hashing on Web Crypto. Runs the same on every host.
 const TOKEN_BYTES = 32;
 
 const toBase64Url = (bytes: Uint8Array): string =>

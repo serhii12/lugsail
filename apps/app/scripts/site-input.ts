@@ -1,9 +1,9 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
-import cloudflareConfig from "../cloudflare.config.ts";
+import { modeOf, ORIGINS } from "../hosting/modes.ts";
+import { isAppAddress } from "../hosting/serving.ts";
 import type { SiteAssets, SiteInput } from "../src/site/site.ts";
-import { isAppAddress } from "./app-addresses.ts";
 import { imageSize } from "./image-size.ts";
 
 export const APP_DIR = join(import.meta.dirname, "..");
@@ -31,7 +31,7 @@ const sizeOf: SiteInput["sizeOf"] = (image) => {
 };
 
 export const siteInput = (mode: string, assets: SiteAssets): SiteInput => ({
-  origin: cloudflareConfig({ mode, isPreview: false }).worker.env.APP_ORIGIN.value,
+  origin: ORIGINS[modeOf(mode)],
   assets,
   posts: readPostFiles(contentDir(mode)),
   sizeOf,

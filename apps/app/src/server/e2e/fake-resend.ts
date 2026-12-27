@@ -1,4 +1,4 @@
-// Local modes and tests only: a fake Resend that keeps the mail. Never part of the production Worker.
+// Local modes and tests only: a fake Resend that keeps the mail. Never part of the production build.
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { html } from "hono/html";

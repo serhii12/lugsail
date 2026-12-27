@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 
-import { liveServices } from "../../database/d1/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { openLocalD1 } from "../../database/d1/local.ts";
 import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { createApp } from "../../src/server/app/app.ts";
