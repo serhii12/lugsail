@@ -23,7 +23,7 @@ const OUTSIDE = /^(?:client_secret_basic|version_id|\w+_superuser)$/u;
 
 const WEB_LINK = /\[[^\]]*\]\(https?:[^)]*\)/gu;
 
-const RUN = /\bvp run(?: --?[\w-]+)* ([@\w][\w@/:#-]*)/gu;
+const RUN = /\bvp run(?: --?\w[\w-]*)* ([@\w][\w@/:#-]*)/gu;
 const EXEC = /\b(?:vp|pnpm) exec (\w[\w-]*)/gu;
 const VP = /\bvp ([a-z]+)/gu;
 
