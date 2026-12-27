@@ -4,13 +4,18 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
+import type { Runner, Step } from "../deploy.ts";
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { questionAfter, questionToMake } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
-import { hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
+import { hasSavedId, hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
 
-// `vp run deploy`: a person deploys the commit that is checked out.
+// `vp run deploy`: deploys the commit that is checked out.
 const values = valuesOf(process.env);
+
+const runner: Runner = ["", "0", "false"].includes(process.env["CI"] ?? "") ? "person" : "pipeline";
+
+type Provision = Extract<Step, { kind: "provision" }>;
 
 const { yes } = parseArgs({ options: { yes: { type: "boolean", default: false } } }).values;
 
@@ -29,11 +34,8 @@ const verify = (commit: string): boolean =>
 const cleanCommit = (): string | undefined =>
   git("status", "--porcelain") === "" ? git("rev-parse", "HEAD") : undefined;
 
-const isAgreed = async (question: string): Promise<boolean> => {
-  if (yes) {
-    return true;
-  }
-
+// Undefined when nobody is there.
+const ask = async (question: string): Promise<string | undefined> => {
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
 
   // The input ends with no answer when nobody is there, as in a script.
@@ -43,6 +45,16 @@ const isAgreed = async (question: string): Promise<boolean> => {
   ]);
 
   terminal.close();
+
+  return answer;
+};
+
+const isAgreed = async (question: string): Promise<boolean> => {
+  if (yes) {
+    return true;
+  }
+
+  const answer = await ask(question);
 
   if (answer === undefined) {
     console.error("\nNobody answered. Add --yes to deploy without a question.");
@@ -69,28 +81,70 @@ const isBuilt = async (commit: string, question: string): Promise<boolean> =>
   (await runCf({}, ["build", "--mode", "production"], printWith(values))) &&
   isStill(commit);
 
-// True when every step went well and the new version answers.
-const deploy = async (): Promise<boolean> => {
+// The commit that is checked out, or undefined when this run looked at something else.
+const commitToRelease = async (): Promise<string | undefined> => {
+  const commit = cleanCommit();
+
+  if (commit === undefined) {
+    console.error("Commit or undo your changes first. A release is one commit.");
+
+    return undefined;
+  }
+
+  if (!(await hasSavedId())) {
+    console.error("The ID in made.json changed while this ran. Run it again.");
+
+    return undefined;
+  }
+
+  return commit;
+};
+
+// A new database costs money and stays, so --yes does not answer this. False when nobody was there.
+const isMakeAnswered = async (commit: string, missing: Provision): Promise<boolean> => {
+  const answer = await ask(questionToMake(missing));
+
+  if (answer === undefined) {
+    console.error("\nNobody answered. --yes is only for a release: a person must say yes to this.");
+  }
+
+  if (answer?.trim() === "yes" && isStill(commit)) {
+    console.log(describeRelease(await target.release(commit, values, runner)));
+  } else {
+    console.error("Nothing was deployed.");
+  }
+
+  return answer !== undefined;
+};
+
+// 0 when every step went well and the new version answers. 2 when a database is missing and nobody was
+// there to say yes.
+const deploy = async (): Promise<0 | 1 | 2> => {
   const plan = await target.plan(values);
 
   for (const note of plan.notes) {
     console.log(note);
   }
 
-  const refusal = refusalOf(plan, "person");
+  const refusal = refusalOf(plan, runner);
 
   if (refusal !== undefined) {
     console.error(refusal);
 
-    return false;
+    return 1;
   }
 
-  const commit = cleanCommit();
+  const commit = await commitToRelease();
 
   if (commit === undefined) {
-    console.error("Commit or undo your changes first. A release is one commit.");
+    return 1;
+  }
 
-    return false;
+  const missing = plan.steps.find((step) => step.kind === "provision");
+
+  if (missing !== undefined) {
+    // Never 0, because nothing went out.
+    return (await isMakeAnswered(commit, missing)) ? 1 : 2;
   }
 
   console.log([`Commit ${commit}:`, ...plan.steps.map(describeStep)].join("\n- "));
@@ -98,22 +152,14 @@ const deploy = async (): Promise<boolean> => {
     "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
   );
 
-  const missing = plan.steps.find((step) => step.kind === "provision");
-
-  // Built before the migrations, so a build that fails changes nothing. A run that makes the database
-  // ends after that, so it needs no build.
-  const isReady =
-    missing === undefined
-      ? await isBuilt(commit, questionAfter(plan.notes, hostnames))
-      : (await isAgreed(questionToMake(missing))) && isStill(commit);
-
-  if (!isReady) {
+  // Built before the migrations, so a build that fails changes nothing.
+  if (!(await isBuilt(commit, questionAfter(plan.notes, hostnames)))) {
     console.error("Nothing was deployed.");
 
-    return false;
+    return 1;
   }
 
-  const released = await target.release(commit, values, "person");
+  const released = await target.release(commit, values, runner);
 
   console.log(describeRelease(released));
 
@@ -122,12 +168,10 @@ const deploy = async (): Promise<boolean> => {
     verify(commit);
     console.error(LOOK_FIRST);
 
-    return false;
+    return 1;
   }
 
-  return released.kind === "released" && verify(commit);
+  return released.kind === "released" && verify(commit) ? 0 : 1;
 };
 
-if (!(await deploy())) {
-  process.exitCode = 1;
-}
+process.exitCode = await deploy();

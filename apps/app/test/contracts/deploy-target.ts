@@ -89,7 +89,8 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       expect(writes()).toEqual([]);
     });
 
-    it("makes a missing thing for a person, and ends there", async () => {
+    // A host can go on in the same run, or stop because a person has to save what it made.
+    it("makes a missing thing for a person, and says whether it went out", async () => {
       const { target, values, writes, shipped } = rigWith({ missing: true });
       const { steps } = await target.plan(values);
 
@@ -97,10 +98,11 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
 
       const released = await target.release("abc", values, "person");
 
-      // Never "released": the commit does not hold the ID of the new thing.
-      expect(released).toMatchObject({ kind: "failed", at: steps[1], done: steps.slice(0, 1) });
-      expect(writes()).toEqual(["provision"]);
-      expect(shipped()).toEqual([]);
+      expect(["made", "released"]).toContain(released.kind);
+      expect(doneOf(released)?.[0]).toBe("provision");
+      expect(writes()).toEqual(doneOf(released));
+      expect(kinds(steps).slice(0, writes().length)).toEqual(writes());
+      expect(shipped()).toEqual(released.kind === "released" ? ["abc"] : []);
     });
 
     it.each(["none", "lost-make"] as const)(
@@ -109,17 +111,11 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         const { target, values, writes, breakAt } = rigWith({ missing: true });
 
         breakAt(fault);
-
-        const first = await target.release("abc", values, "person");
-
+        await target.release("abc", values, "person");
         breakAt("none");
+        await target.release("abc", values, "person");
 
-        expect(first).toMatchObject({
-          kind: "failed",
-          at: { kind: fault === "none" ? "migrate" : "provision" },
-        });
-        expect((await target.release("abc", values, "person")).kind).toBe("not-ready");
-        expect(writes()).toEqual(["provision"]);
+        expect(writes().filter((kind) => kind === "provision")).toHaveLength(1);
       },
     );
 
@@ -133,11 +129,11 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         at: { kind: "provision" },
         done: [],
       });
+      expect(writes()).toEqual(["provision"]);
 
       breakAt("none");
 
-      expect(doneOf(await target.release("abc", values, "person"))).toEqual(["provision"]);
-      expect(writes()).toEqual(["provision", "provision"]);
+      expect(doneOf(await target.release("abc", values, "person"))).toContain("provision");
     });
 
     it("ships nothing after a migration that failed, and a second run goes on", async () => {

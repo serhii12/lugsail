@@ -55,9 +55,8 @@ export const describeRelease = (released: Released): string => {
     return ["Only a person may do this:", ...released.steps.map(describeStep)].join("\n- ");
   }
 
-  // It went well, and still nothing went out.
-  if (released.kind === "failed" && released.done.some(({ kind }) => kind === "provision")) {
-    return `${released.reason}\nNothing was deployed.`;
+  if (released.kind === "made") {
+    return `${released.next}\nNothing was deployed.`;
   }
 
   return released.kind === "failed"

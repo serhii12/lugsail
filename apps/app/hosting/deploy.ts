@@ -30,6 +30,9 @@ export interface Plan {
 
 export type Released =
   | { readonly kind: "released"; readonly done: ReadonlyArray<Step> }
+  // It made what was missing, and stopped before the migrations and the build. A person must save what
+  // it made first, such as an ID in a commit. `next` says how.
+  | { readonly kind: "made"; readonly done: ReadonlyArray<Step>; readonly next: string }
   // A person must fix these first. Nothing changed.
   | { readonly kind: "not-ready"; readonly problems: ReadonlyArray<string> }
   // The pipeline met steps that only a person may run. Nothing changed.

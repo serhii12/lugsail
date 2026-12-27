@@ -82,7 +82,28 @@ describe("the Cloudflare target", () => {
       kind: "not-ready",
       problems: [MISSING.fix],
     });
+    expect(await target.release("abc", {}, "pipeline")).toEqual({
+      kind: "not-ready",
+      problems: [MISSING.fix],
+    });
     expect(cloud.writes).toEqual([]);
+  });
+
+  it("stops once the database is made, because the commit does not hold its ID", async () => {
+    const cloud = memoryCloud({
+      database: { ...READY, missing: { ...MISSING, canMake: true } },
+      says: "It is ID 1.",
+    });
+
+    const target = targetOn(cloud, app());
+
+    expect(await target.release("abc", {}, "person")).toEqual({
+      kind: "made",
+      done: [{ kind: "provision", what: "database", name: "harbor" }],
+      next: "Commit the new ID. It is ID 1.",
+    });
+    expect((await target.release("abc", {}, "person")).kind).toBe("not-ready");
+    expect(cloud.writes).toEqual(["make"]);
   });
 
   it("does not migrate twice when only the ship step is left", async () => {

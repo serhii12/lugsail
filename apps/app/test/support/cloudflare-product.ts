@@ -78,6 +78,8 @@ export interface Product {
       readonly env?: Readonly<Record<string, string>>;
       readonly typed?: string;
       readonly atQuestion?: () => void;
+      // Kills the command as soon as it prints this.
+      readonly killAt?: string;
     },
   ) => Promise<Answer>;
   readonly remove: () => void;
@@ -180,6 +182,8 @@ export const createProduct = (
   if (database === "standin") {
     write("database/standin/cloudflare/binding.ts", BINDING);
     write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+    // As its binding, which has no ID.
+    write("database/standin/cloudflare/made.json", '{ "id": "" }\n');
     write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
   }
 
@@ -219,7 +223,7 @@ export const createProduct = (
         ? readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n")
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
-    run: (script, { args = [], env = {}, typed, atQuestion } = {}) =>
+    run: (script, { args = [], env = {}, typed, atQuestion, killAt } = {}) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
@@ -237,6 +241,10 @@ export const createProduct = (
 
         const read = (chunk: Buffer) => {
           output += chunk.toString();
+
+          if (killAt !== undefined && output.includes(killAt)) {
+            command.kill("SIGKILL");
+          }
 
           if (typed !== undefined && !isAsked && output.includes("Type yes")) {
             isAsked = true;

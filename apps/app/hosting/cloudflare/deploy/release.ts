@@ -87,18 +87,12 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     }
   };
 
-  // A release is one commit, and this one does not hold the new ID. So the run ends here also when all
-  // went well, and the next step is the one that it could not do.
-  const make = async (at: Provision, next: Step, values: Values): Promise<Released> => {
+  // A release is one commit, and this one does not hold the new ID. So the run ends here.
+  const make = async (at: Provision, values: Values): Promise<Released> => {
     const made = await attempt(cloud.make(app.name, values), values);
 
     return made.ok
-      ? {
-          kind: "failed",
-          at: next,
-          done: [at],
-          reason: hidden(made.answer, app.secrets, values),
-        }
+      ? { kind: "made", done: [at], next: hidden(made.answer, app.secrets, values) }
       : { kind: "failed", at, done: [], reason: made.reason };
   };
 
@@ -138,7 +132,7 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
       if (provision !== undefined) {
         return runner === "pipeline"
           ? { kind: "needs-a-person", steps: [provision] }
-          : make(provision, migrate ?? SHIP, values);
+          : make(provision, values);
       }
 
       if (migrate === undefined) {
