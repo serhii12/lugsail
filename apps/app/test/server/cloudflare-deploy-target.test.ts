@@ -7,7 +7,11 @@ import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
 
 const KINDS = { make: "provision", migrate: "migrate", ship: "ship" } as const;
 
-const MISSING = { what: "database", fix: "Create the database, then put its ID in made.json." };
+const MISSING = {
+  what: "database",
+  fix: "Create the database, then put its ID in made.json.",
+  canMake: false,
+};
 
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
@@ -28,8 +32,9 @@ const FAULTS = {
 const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }) => {
   const cloud = memoryCloud({
     database: {
-      missing: missing ? { ...MISSING, fix: `${MISSING.fix} Not ${leaks}.` } : undefined,
-      canMake: true,
+      missing: missing
+        ? { ...MISSING, canMake: true, fix: `${MISSING.fix} Not ${leaks}.` }
+        : undefined,
       problems: [],
       notes: [`Not checked: the database, with ${leaks}.`],
       migrateTo: "0002_add_notes.sql",
@@ -56,7 +61,6 @@ deployTargetContract("Cloudflare", rigWith);
 
 const READY = {
   missing: undefined,
-  canMake: false,
   problems: [],
   notes: [],
   migrateTo: "0002_add_notes.sql",

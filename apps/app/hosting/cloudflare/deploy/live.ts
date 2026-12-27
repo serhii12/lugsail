@@ -61,20 +61,24 @@ const decodeNotFound = Schema.decodeUnknownOption(
 );
 
 const findDatabase = async ({ worker, database }: Parts, values: Values): Promise<Database> => {
-  const { missing, maker } = database;
-  const known = { missing, canMake: maker !== undefined };
+  const { maker } = database;
+
+  const missing =
+    database.missing === undefined
+      ? undefined
+      : { ...database.missing, canMake: maker !== undefined };
 
   try {
     const state = await database.check(values);
 
     if (missing === undefined || maker === undefined || !canAsk(values)) {
-      return { ...known, ...state };
+      return { missing, ...state };
     }
 
     const { problems, notes } = await maker.look(worker.name, values);
 
     return {
-      ...known,
+      missing,
       ...state,
       problems: [...state.problems, ...problems],
       notes: [...state.notes, ...notes],
@@ -82,7 +86,7 @@ const findDatabase = async ({ worker, database }: Parts, values: Values): Promis
   } catch (error) {
     const problem = error instanceof Error ? error.message : "The database check failed.";
 
-    return { ...known, problems: [problem], notes: [], migrateTo: undefined };
+    return { missing, problems: [problem], notes: [], migrateTo: undefined };
   }
 };
 

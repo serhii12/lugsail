@@ -33,15 +33,14 @@ const NOT_ASKED = tell(
 );
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
-  const database = await cloud.findDatabase(values);
-  const { missing, canMake, migrateTo, problems: found, notes } = database;
+  const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
   const problems = [...app.problems(values), ...found];
 
   // Only for finished settings and a token: before that, there is no account and no hostname to ask about.
   const account = problems.length === 0 ? await cloud.findAccount(values) : NOT_ASKED;
 
   const provision: Provision | undefined =
-    missing !== undefined && canMake
+    missing?.canMake === true
       ? { kind: "provision", what: missing.what, name: app.name }
       : undefined;
 
@@ -49,7 +48,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
     migrateTo === undefined ? undefined : { kind: "migrate", upTo: migrateTo };
 
   const hide = (text: string) => hidden(text, app.secrets, values);
-  const byHand = missing === undefined || canMake ? undefined : missing;
+  const byHand = missing?.canMake === true ? undefined : missing;
   const fixes = byHand === undefined ? [] : [hide(byHand.fix)];
   const blockers = [...problems, ...account.problems].map(hide);
 

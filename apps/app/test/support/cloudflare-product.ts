@@ -58,15 +58,15 @@ export interface Product {
   readonly git: (...args: ReadonlyArray<string>) => string;
   readonly write: (path: string, text: string) => void;
   // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
-  // $SECRETS the file with the secrets. For "d1" it runs after the real `cf`, which wrote $HERE/answer
-  // and ended with $STATUS.
-  readonly onCf: (command: "build" | "deploy" | "d1", script: string) => void;
+  // $SECRETS the file with the secrets. For the commands of a real database it runs after
+  // the real `cf`, which wrote $HERE/answer and ended with $STATUS.
+  readonly onCf: (command: string, script: string) => void;
   // The versions that answer visitors now.
   readonly live: (...ids: ReadonlyArray<string>) => void;
   // The database is not made yet.
   readonly withoutDatabase: () => void;
   // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`. Of the
-  // commands for D1, only the ones that change something: `d1 create <flags>`, `d1 migrations <flags>`.
+  // commands of a real database, only `create` and `migrations`, which change something.
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
@@ -106,7 +106,7 @@ import { bindings } from "cf/config";
 export const databaseFor = () => ({ binding: bindings.text("stand-in"), worker: {} });
 `;
 
-const CF = (folder: string) => `#!/bin/bash
+const CF = (folder: string, database: string) => `#!/bin/bash
 HERE="${folder}"
 SECRETS="\${@: -1}"
 env > "$HERE/env-$1"
@@ -114,11 +114,11 @@ case "$1 $2" in
   "workers deployments") cat "$HERE/deployments"; exit 0;;
   "workers versions") cat "$HERE/versions"; exit 0;;
 esac
-if [ "$1" = d1 ]; then
+if [ "$1" = "${database}" ]; then
   case "$2" in create|migrations) echo "$*" >> "$HERE/calls";; esac
   "${REAL_CF}" "$@" > "$HERE/answer"
   STATUS=$?
-  if [ -f "$HERE/on-d1" ]; then . "$HERE/on-d1"; fi
+  if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
   cat "$HERE/answer"
   exit $STATUS
 fi
@@ -135,8 +135,8 @@ console.log("The stand-in check is ready.");
 
 // `account` is the environment of a fake Cloudflare.
 // The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
-// check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the real
-// `cf` asks the fake Cloudflare about it.
+// check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the
+// real `cf` runs the commands that have its name, against the fake Cloudflare.
 export const createProduct = (
   account: Readonly<Record<string, string>>,
   database = "standin",
@@ -166,7 +166,7 @@ export const createProduct = (
     }
   }
 
-  writeFileSync(join(programs, "cf"), CF(folder));
+  writeFileSync(join(programs, "cf"), CF(folder, database));
   chmodSync(join(programs, "cf"), 0o755);
 
   for (const path of ["settings.ts", "cloudflare.config.ts"]) {

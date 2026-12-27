@@ -2,10 +2,13 @@ import type { DatabaseState, Missing } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
 import type { Verdict } from "../deploy-api.ts";
 
-export interface Database extends DatabaseState {
-  readonly missing: Missing | undefined;
+interface Unmade extends Missing {
   // Whether `make` can make it. If not, a person does it by hand.
   readonly canMake: boolean;
+}
+
+export interface Database extends DatabaseState {
+  readonly missing: Unmade | undefined;
 }
 
 export interface Version {
