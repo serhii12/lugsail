@@ -59,10 +59,6 @@ export const target: DeployTarget = targetOn(
       ...stripeKeyProblems(worker.env, values),
       ...missingValues(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...appSecrets], values),
     ],
-    // Only a token with Billing Read can see the plan, and this one must not have it.
-    notes: [
-      "Not checked: whether the account has the Workers Paid plan. The limits in cloudflare.config.ts need it.",
-    ],
     secrets,
   },
 );

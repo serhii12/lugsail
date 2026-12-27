@@ -4,6 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
+import { PLAN_NOT_CHECKED } from "./deploy-plan.ts";
 import { describeRelease, describeStep, refusalOf } from "./deploy-report.ts";
 import { printWith, target, valuesOf } from "./deploy-target.ts";
 
@@ -23,7 +24,7 @@ const verify = (commit: string): boolean =>
     stdio: "inherit",
   }).status === 0;
 
-const isAgreed = async (): Promise<boolean> => {
+const isAgreed = async (question: string): Promise<boolean> => {
   if (yes) {
     return true;
   }
@@ -35,7 +36,7 @@ const isAgreed = async (): Promise<boolean> => {
   }
 
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await terminal.question("Deploy this to production? Type yes: ");
+  const answer = await terminal.question(question);
 
   terminal.close();
 
@@ -72,9 +73,13 @@ const deploy = async (): Promise<boolean> => {
     "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
   );
 
+  const question = plan.notes.includes(PLAN_NOT_CHECKED)
+    ? "The limits in cloudflare.config.ts need Workers Paid. Is it on, and shall this go to production? Type yes: "
+    : "Shall this go to production? Type yes: ";
+
   // Built before the migrations, so a build that fails changes nothing.
   if (
-    !(await isAgreed()) ||
+    !(await isAgreed(question)) ||
     !(await runCf({}, ["build", "--mode", "production"], printWith(values)))
   ) {
     console.error("Nothing was deployed.");

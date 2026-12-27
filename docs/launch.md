@@ -266,7 +266,7 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
+- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` sees the plan only with a token that has Billing Read, and says so if not. **You do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
 
 <!-- end -->

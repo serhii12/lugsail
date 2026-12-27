@@ -5,7 +5,7 @@ export interface Database extends DatabaseState {
   readonly missing: Missing | undefined;
 }
 
-export interface Address {
+export interface Findings {
   readonly problems: ReadonlyArray<string>;
   // What the token could not see.
   readonly notes: ReadonlyArray<string>;
@@ -24,7 +24,9 @@ export interface Version {
 export interface Cloud {
   // Read only. An answer that is refused is a problem, and never "missing".
   readonly findDatabase: (values: Values) => Promise<Database>;
-  readonly findAddress: (values: Values) => Promise<Address>;
+  readonly findAddress: (values: Values) => Promise<Findings>;
+  // Whether the plan of the account takes the limits of the Worker.
+  readonly findPlan: (values: Values) => Promise<Findings>;
   readonly make: (what: string, name: string, values: Values) => Promise<void>;
   readonly migrate: (values: Values) => Promise<void>;
   // Uploads the build that is on disk, and puts it in front of visitors.

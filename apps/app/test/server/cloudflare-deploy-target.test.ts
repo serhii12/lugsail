@@ -11,7 +11,6 @@ const MISSING = { what: "database", fix: "Create the database, then put its ID i
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
   problems: () => problems,
-  notes: [],
   secrets: ["SESSION_SECRET"],
 });
 
@@ -115,6 +114,16 @@ describe("the Cloudflare target", () => {
       notes: ["Not checked: app.example.com."],
     });
     expect((await target.release("abc", {}, "pipeline")).kind).toBe("released");
+  });
+
+  it("migrates nothing on a plan that would refuse the build", async () => {
+    const cloud = memoryCloud({ database: READY, plan: { problems: ["No plan."], notes: [] } });
+
+    expect(await targetOn(cloud, app()).release("abc", {}, "pipeline")).toEqual({
+      kind: "not-ready",
+      problems: ["No plan."],
+    });
+    expect(cloud.writes).toEqual([]);
   });
 
   it("cannot roll back yet, and says where the steps are", async () => {

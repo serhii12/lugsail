@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
 // Each one starts a real program.
@@ -119,5 +120,34 @@ describe("what a deploy shows and hands on", () => {
     }
 
     expect(product.envOf("build")).not.toContain("planted");
+  });
+});
+
+const withSubscriptions = async (
+  subscriptions: ReadonlyArray<{ state: string; rate_plan: { id: string } }>,
+  typed: string,
+) => {
+  const api = await startCloudflareApi();
+
+  try {
+    api.answer("/subscriptions", subscriptions);
+
+    return await product.run("deploy-run", {
+      typed,
+      env: { CLOUDFLARE_API_BASE_URL: api.env["CLOUDFLARE_API_BASE_URL"] ?? "" },
+    });
+  } finally {
+    await api.stop();
+  }
+};
+
+describe("the plan of the account", () => {
+  it("stops a deploy on Workers Free before any write", async () => {
+    const { status, output } = await withSubscriptions([], "yes");
+
+    expect(status).toBe(1);
+    expect(output).toContain("Workers Paid");
+    expect(output).toContain("Not ready to deploy");
+    expect(product.calls()).toEqual([]);
   });
 });

@@ -176,7 +176,7 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 ### Jobs
 
-Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan, and says so.
+Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` refuses an account without it when the API token has Billing Read. It says so when the token cannot see the plan. Do not give that right to the token of step 4.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 

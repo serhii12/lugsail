@@ -1,14 +1,12 @@
 import type { DeployTarget, Plan, Released, RolledBack, Step, Values } from "../../deploy.ts";
 import { hidden } from "../hide.ts";
-import type { Address, Cloud } from "./cloud.ts";
+import type { Findings, Cloud } from "./cloud.ts";
 
 interface App {
   // Of the Worker, and of what it needs.
   readonly name: string;
   // What is wrong before anybody asks Cloudflare.
   readonly problems: (values: Values) => ReadonlyArray<string>;
-  // What no check can see.
-  readonly notes: ReadonlyArray<string>;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
 }
@@ -22,11 +20,12 @@ const NO_ROLLBACK: RolledBack = {
   reason: "No command rolls back yet. The steps are under Roll back in docs/deploy.md.",
 };
 
-const UNSEEN: Address = { problems: [], notes: [] };
+const UNSEEN: Findings = { problems: [], notes: [] };
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
   const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
-  const problems = [...app.problems(values), ...found];
+  const paid = await cloud.findPlan(values);
+  const problems = [...app.problems(values), ...found, ...paid.problems];
 
   // Only for finished settings: before that, there is no address to ask about.
   const address = problems.length === 0 ? await cloud.findAddress(values) : UNSEEN;
@@ -42,7 +41,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
 
   const plan: Plan = {
     problems: [...problems, ...address.problems].map(hide),
-    notes: [...fixes, ...[...notes, ...address.notes, ...app.notes].map(hide)],
+    notes: [...fixes, ...[...notes, ...address.notes, ...paid.notes].map(hide)],
     steps: [...provision, ...(migrate === undefined ? [] : [migrate]), SHIP],
   };
 
