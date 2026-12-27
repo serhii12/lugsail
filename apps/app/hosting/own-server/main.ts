@@ -9,7 +9,7 @@ import { migrate } from "../../database/postgres/migrations.ts";
 import { operatorOn } from "../../database/postgres/operator.ts";
 import { ownServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { askPerson } from "../ask.ts";
-import { operate } from "../operator.ts";
+import { type OnDatabase, operate } from "../operator.ts";
 import { SERVING } from "../serving.ts";
 import { readDatabase, readSettings } from "./env.ts";
 import { imageMigrations } from "./image-migrations.ts";
@@ -99,13 +99,22 @@ const applyMigrations = async (folder: string): Promise<void> => {
   console.log(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
 };
 
-const act = async (args: ReadonlyArray<string>): Promise<void> => {
-  const { databaseUrl, databaseCa } = readDatabase(process.env);
+// A missing setting is an answer here, so that the command looks at its arguments first.
+const operatorDatabase = (): OnDatabase => {
+  try {
+    const { databaseUrl, databaseCa } = readDatabase(process.env);
 
+    return operatorOn(databaseUrl, databaseCa);
+  } catch (error) {
+    return { ok: false, problem: error instanceof Error ? error.message : "Unknown error" };
+  }
+};
+
+const act = async (args: ReadonlyArray<string>): Promise<void> => {
   const { exitCode, stdout, stderr } = await operate(
     // The question goes to stderr, so that stdout holds only the result.
     { args, ask: (question) => askPerson(question, process.stderr) },
-    operatorOn(databaseUrl, databaseCa),
+    operatorDatabase(),
   );
 
   process.stdout.write(stdout);

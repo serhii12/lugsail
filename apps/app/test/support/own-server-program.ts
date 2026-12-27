@@ -90,15 +90,20 @@ export const builtProgram = () => {
     });
 
     let output = "";
+    let stdout = "";
 
     running = child;
-    child.stdout.on("data", (chunk) => (output += String(chunk)));
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+      stdout += String(chunk);
+    });
     child.stderr.on("data", (chunk) => (output += String(chunk)));
 
     return {
       child,
       output: () => output,
-      ended: new Promise<number | null>((resolve) => child.once("exit", resolve)),
+      stdout: () => stdout,
+      ended: new Promise<number | null>((resolve) => child.once("close", resolve)),
     };
   };
 

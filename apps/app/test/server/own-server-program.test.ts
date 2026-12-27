@@ -214,25 +214,39 @@ describe("the program of the own server", () => {
     const nobody = start("sign-out-everyone", env);
 
     expect(await nobody.ended).toBe(2);
+    expect(nobody.stdout()).toBe("");
     expect(nobody.output()).toContain("Nobody answered, so nothing changed.");
-
-    const wrong = start("sign-out-everyone", env, "--yes", "--now");
-
-    expect(await wrong.ended).toBe(2);
 
     const agreed = start("sign-out-everyone", env, "--yes");
 
     expect(await agreed.ended).toBe(0);
-    expect(agreed.output()).toContain(
-      '{"sessions":2,"signIns":0,"accessTokens":"valid-until-they-expire"}\n',
-    );
+    expect(JSON.parse(agreed.stdout())).toEqual({
+      sessions: 2,
+      signIns: 0,
+      accessTokens: "valid-until-they-expire",
+    });
+  });
+
+  it("looks at the arguments of the command before the setting of the database", async () => {
+    const wrong = start("sign-out-everyone", {}, "--wrong");
+
+    expect(await wrong.ended).toBe(2);
+    expect(wrong.stdout()).toBe("");
+    expect(wrong.output()).toBe("Use: sign-out-everyone [--yes]\n");
+
+    const unset = start("sign-out-everyone", {}, "--yes");
+
+    expect(await unset.ended).toBe(1);
+    expect(unset.stdout()).toBe("");
+    expect(unset.output()).toBe("DATABASE_URL has no value.\n");
   });
 
   it("says nothing of an address when it cannot sign out everyone", async () => {
     const away = { DATABASE_URL: "postgres://app:Sesame@kite.invalid/app" };
-    const { ended, output } = start("sign-out-everyone", away, "--yes");
+    const { ended, output, stdout } = start("sign-out-everyone", away, "--yes");
 
     expect(await ended).toBe(1);
+    expect(stdout()).toBe("");
     expect(output()).toContain("It did not finish.");
     expect(output()).not.toMatch(/Sesame|kite/u);
   });

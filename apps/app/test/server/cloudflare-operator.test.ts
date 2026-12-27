@@ -24,17 +24,28 @@ it.each([
   ["nobody there", { args: [COMMAND] }, 2, []],
   ["a wrong argument", { args: [COMMAND, "--force"] }, 2, []],
 ])("ends with the right code after %s", async (_name, options, code, calls) => {
-  const { status, output } = await product.run("operator", options);
+  const { status, output, stdout } = await product.run("operator", options);
 
   expect({ status, output }).toMatchObject({ status: code });
-  expect(output.includes('{"sessions":3,"signIns":1,')).toBe(code === 0);
+  expect(stdout === "" ? null : JSON.parse(stdout)).toEqual(
+    code === 0 ? { sessions: 3, signIns: 1, accessTokens: "valid-until-they-expire" } : null,
+  );
   expect(product.calls()).toEqual(calls);
   expect(Object.values(SECRETS).filter((secret) => output.includes(secret))).toEqual([]);
 });
 
 it("says what is missing before it asks", async () => {
   const env = { STAND_IN_URL: "" };
-  const { status, output } = await product.run("operator", { args: [COMMAND], env, typed: "yes" });
 
-  expect({ status, output }).toEqual({ status: 1, output: "STAND_IN_URL has no value.\n" });
+  const { status, stdout, stderr } = await product.run("operator", {
+    args: [COMMAND],
+    env,
+    typed: "yes",
+  });
+
+  expect({ status, stdout, stderr }).toEqual({
+    status: 1,
+    stdout: "",
+    stderr: "STAND_IN_URL has no value.\n",
+  });
 });

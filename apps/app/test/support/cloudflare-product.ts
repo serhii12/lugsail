@@ -47,7 +47,10 @@ export const SECRETS = {
 
 interface Answer {
   readonly status: number | null;
+  // Both streams, as a person sees them.
   readonly output: string;
+  readonly stdout: string;
+  readonly stderr: string;
 }
 
 export interface Product {
@@ -226,10 +229,12 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
         });
 
         let output = "";
+        const apart = { stdout: "", stderr: "" };
         let isAsked = false;
 
-        const read = (chunk: Buffer) => {
+        const read = (from: "stdout" | "stderr") => (chunk: Buffer) => {
           output += chunk.toString();
+          apart[from] += chunk.toString();
 
           if (typed !== undefined && !isAsked && output.includes("Type yes")) {
             isAsked = true;
@@ -238,15 +243,15 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
           }
         };
 
-        command.stdout.on("data", read);
-        command.stderr.on("data", read);
+        command.stdout.on("data", read("stdout"));
+        command.stderr.on("data", read("stderr"));
 
         if (typed === undefined) {
           command.stdin.end();
         }
 
         command.on("close", (status) => {
-          resolve({ status, output });
+          resolve({ status, output, ...apart });
         });
       }),
     remove: () => rmSync(folder, { recursive: true, force: true }),
