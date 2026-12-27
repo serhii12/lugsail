@@ -1,6 +1,6 @@
 # There is one environment, production
 
-**What.** A change goes from a pull request to production. There is no staging. The local modes run the whole app with fake services, and `deploy:check` runs before each deploy and `deploy:verify` after it.
+**What.** A change goes from a pull request to production. There is no staging. The local modes run the whole app with fake services, `deploy:check` finds what is missing before a deploy, and each deploy ends only when the new version answers.
 
 **Why.** A staging copy is one more database, one more set of secrets and one more place that is out of date. A small team stops looking at it. Tests on a real database, a check of the settings and a fast rollback find more, for less work.
 

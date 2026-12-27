@@ -2,6 +2,8 @@
 
 The app runs as one container on your own server, next to a Postgres that you run there. [Slipway](https://github.com/serhii12/slipway) is the deploy kit: Docker, [Kamal](https://kamal-deploy.org), a shared Postgres and a shared OpenTelemetry collector, with Cloudflare in front. Its README has the steps for the server. This page has what is special about this app.
 
+`docs/database.md` says what the backups give you. Before you tell people about the app, go through `docs/launch.md`.
+
 Nothing deploys until step 5. `vp run deploy:check` says what is still missing in this repo.
 
 | Step                | Who                                                          |
@@ -90,7 +92,7 @@ GitHub refuses a workflow that names no real commit of Slipway, so the three wor
 
 1. Move the files of `deploy-workflows/` to `.github/workflows/`.
 2. In `deploy.yml`, set `first_deploy: true`.
-3. In a clone of Slipway, run `scripts/pin-slipway.sh --write --repo <owner>/slipway <tag> <path of this repo>`. It writes the commit of Slipway and its backup image into the files.
+3. In a clone of Slipway, run its [`scripts/pin-slipway.sh`](https://github.com/serhii12/slipway/blob/main/scripts/pin-slipway.sh) with `--write --repo <owner>/slipway <tag> <path of this repo>`. It writes the commit of Slipway and its backup image into the files.
 4. Run `vp run deploy:check`.
 
 After the first deploy, set `first_deploy` back to `false`. To stop deploys, turn off the workflow `deploy` on GitHub.

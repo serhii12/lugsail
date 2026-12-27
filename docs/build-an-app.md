@@ -18,7 +18,22 @@ Leave the code of a part that you ignore. It costs nothing, and you can turn it 
 
 <!-- only: template -->
 
-You also pick a database when you make the project. Take Postgres if you are not sure. `docs/database.md` helps you choose.
+## Pick where it runs
+
+You pick a host and a database when you make the project. The code of your product is the same on both hosts, and so is this page. This is what differs:
+
+|                      | Cloudflare                                                       | Your own server                                                               |
+| -------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Take it when         | You want no server to look after. Take it if you are not sure    | You have a server, or want one place for the app and its data                 |
+| Database             | Postgres at a database host, or D1                               | Postgres, on the same server                                                  |
+| First deploy         | `docs/deploy.md`                                                 | `own-server/docs/deploy.md`                                                   |
+| Who deploys          | The CI workflow, after you set `DEPLOY_ENABLED`                  | A workflow of Slipway, after you move and pin its files                       |
+| Secrets              | In the `production` environment on GitHub. The deploy sends them | In Infisical, and named in `config/deploy.yml` and `.kamal/secrets`           |
+| What starts jobs     | A cron trigger each minute, and a run after a change             | A timer in the server process each minute, and a run after a change           |
+| A long step of a job | Over 25 seconds, it waits for the next minute                    | It starts at once. A deploy cuts it off after 18 seconds, and it starts again |
+| Limits on calls      | Counted by Cloudflare, apart at each of its locations            | Counted in the memory of the process. A restart or a deploy starts from zero  |
+
+`docs/database.md` helps you choose the database.
 
 <!-- end -->
 
@@ -46,6 +61,12 @@ The browser needs the logic for the free result. The server needs it for the pai
 3. Write plain functions: answers in, result out. No network, no database, no clock. Do not import `effect` there, because the browser would download it.
 4. Return data, such as a score and the key of a text. The words go in `messages/`, like all other text.
 5. Put its tests in `apps/app/test/server/`. CI runs the tests of the app only.
+
+<!-- only: own-server -->
+
+On your own server, the image needs one line more. In the `Dockerfile`, add a `--mount` line for `packages/<name>/package.json`, next to the one for `apps/app/package.json`. Without it, the build does not find the package.
+
+<!-- end -->
 
 ### 3. Make the public pages
 
@@ -140,7 +161,21 @@ You do not build this part. It is here so that you know what happens:
 
 Run `vp run dev` and go through it as a visitor. Mails do not leave your machine: see them at http://localhost:5173/__e2e/mail. Then run `vp run check`.
 
-`docs/deploy.md` has the first deploy, and `docs/launch.md` has the list to go through before you tell people.
+Then deploy, and go through `docs/launch.md` before you tell people.
+
+<!-- only: cloudflare -->
+
+On Cloudflare, `docs/deploy.md` has the first deploy. The secrets of this example, for Turnstile and Resend, go in the `production` environment on GitHub. The jobs start from a cron trigger, which can take 15 minutes to begin after the first deploy.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, the deploy guide has the first deploy. The secrets of this example, for Turnstile and Resend, go in Infisical, and their names in `config/deploy.yml` and `.kamal/secrets`. The jobs start from a timer in the server itself, so there is nothing to set up. A deploy cuts off a step of a job after 18 seconds, and it runs again. If a step asks an AI model for a long text, you then pay for that twice.
+
+<!-- end -->
+
+The limits on calls stop bursts. They are no cap on what you spend. For that, you have the bot check and the payment.
 
 ## When the answers must stay in the browser
 

@@ -11,20 +11,46 @@ These parts have tests against a fake, and nobody has run them against the real 
 
 - a real payment at Stripe
 - a real mail through Resend
+
+<!-- only: cloudflare -->
+
 - a real deploy to Cloudflare, with its real database connection
 
-<!-- only: template -->
+<!-- end -->
 
-- a real `kamal deploy` to your own server. That part is still being built, and is not in the repo yet
+<!-- only: own-server -->
+
+- a real deploy with Kamal to your own server. The image is built and started in CI. The rest of the way is not: the server, the proxy, the secrets and the backups. Slipway's own README also says that its whole chain has not run on a real server yet
 
 <!-- end -->
 
 So do each one yourself, once, with a small amount and your own address. If one breaks, look at the log line of the request first. **You do this.**
 
+<!-- only: template -->
+
+## Which deploy guide
+
+The list below is for both hosts. Where they differ, it says so. For Cloudflare, follow `docs/deploy.md`. For your own server, follow `own-server/docs/deploy.md`. The table under "Pick where it runs" in `docs/build-an-app.md` has the differences next to each other.
+
+<!-- end -->
+
 ## The app
 
 - [ ] The full check passes. **Held by** `vp run check`, and by CI on each pull request.
-- [ ] The settings, the names and the secrets are whole. **Held by** `vp run deploy:check`.
+- [ ] The settings and the names are whole. **Held by** `vp run deploy:check`. `docs/deploy.md` says what each one is.
+
+<!-- only: cloudflare -->
+
+- [ ] On Cloudflare, every secret has a value in the `production` environment on GitHub. **Held by** `deploy:check`, which the deploy runs before it changes anything.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] On your own server, every secret has a value in Infisical, and its name is in `config/deploy.yml` and `.kamal/secrets`. `deploy:check` cannot see them. After the deploy, ask `/api/health/ready`: it answers 503 when one is empty. **You do this.** `/up` stays 200 then, so the deploy does not fail.
+
+<!-- end -->
+
 - [ ] No name, address or text is left from the example. `deploy:check` finds the settings that still have one. The texts in `messages/` and the landing page: **you do this.**
 - [ ] A native speaker read the Spanish, German, French and Japanese texts. **You do this.**
 - [ ] You read `docs/system.md`, and each action in it that says **anyone** is right. **You do this.**
@@ -32,9 +58,16 @@ So do each one yourself, once, with a small amount and your own address. If one 
 
 ## The database
 
-- [ ] The app cannot do more in the database than it needs. **Held by** `deploy:check`, and by `/api/health/ready` while the app runs.
+- [ ] The app cannot do more in the database than it needs. **Held by** `/api/health/ready` while the app runs.
 - [ ] Backups are on, and go back far enough. `docs/database.md` says what you get. **You do this.**
 - [ ] You restored a backup once, and wrote down how long it took. The steps are at the end of `docs/database.md`. **You do this.**
+
+<!-- only: own-server -->
+
+- [ ] On your own server, the workflow `restore-drill` is on, and passed once. After that it tests a backup each month. **You do this.**
+- [ ] The private key of the backups is also in a place that is not this server and not Infisical. **You do this.**
+
+<!-- end -->
 
 ## Sign-in
 
@@ -42,7 +75,7 @@ Skip this when `SIGN_IN` is `null`.
 
 - [ ] Everyone who can change the sign-in provider uses a second factor there. **You do this.**
 - [ ] The provider asks your users for a second factor, or at least the owners of a workspace. The app has no such setting, because it never sees a password. **You do this.**
-- [ ] The accounts at Cloudflare, GitHub, the database host, Stripe, Resend and your domain have a second factor too. Whoever has one of them has the app. **You do this.**
+- [ ] Every account that can change the app has a second factor too: Cloudflare, GitHub, the host of the database or the server, the place of the secrets, Stripe, Resend and your domain. Whoever has one of them has the app. **You do this.**
 - [ ] You know what to do when a person leaves. `docs/accounts.md` has the steps.
 
 ## Stripe
@@ -71,7 +104,7 @@ Stripe [looks at your site](https://docs.stripe.com/get-started/checklist/websit
 
 - [ ] **What you sell**, in plain words, with the price and its currency.
 - [ ] **Terms:** what the buyer gets, and what you do not promise.
-- [ ] **Privacy:** what you keep, why, for how long, and who else gets it. That is at least Cloudflare, the database host, the sign-in provider, Stripe and Resend. The next part helps you fill it in.
+- [ ] **Privacy:** what you keep, why, for how long, and who else gets it. That is at least Cloudflare, the host of the database or the server, the sign-in provider, Stripe and Resend. The next part helps you fill it in.
 - [ ] **Refunds:** when a buyer gets the money back, and how to ask.
 - [ ] **Contact:** an address that a person reads, not only a form. Set it once, in `SUPPORT_EMAIL`.
 
@@ -79,22 +112,34 @@ Stripe [looks at your site](https://docs.stripe.com/get-started/checklist/websit
 
 People may ask for this, and in many places the law gives you a deadline. Nothing does it for you yet. This is where data about a person can be:
 
-| Where                                | What is there                                   | It goes away                                                                                                                                    |
-| ------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                                                                                                                 |
-| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days                                                                                                |
-| `idempotency_keys`                   | The answer to a call                            | After a day                                                                                                                                     |
-| `sessions`                           | The user ID                                     | About a week after the sign-in                                                                                                                  |
-| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                                                                                                                 |
-| Logs                                 | IDs, no names and no addresses                  | [After 7 days at most](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) at Cloudflare. Another tool has its own rule |
-| Backups                              | All of the tables above                         | When the backup gets too old                                                                                                                    |
-| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                                                                                                                |
+| Where                                | What is there                                   | It goes away                                     |
+| ------------------------------------ | ----------------------------------------------- | ------------------------------------------------ |
+| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                  |
+| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days |
+| `idempotency_keys`                   | The answer to a call                            | After a day                                      |
+| `sessions`                           | The user ID                                     | About a week after the sign-in                   |
+| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                  |
+| Logs                                 | IDs, no names and no addresses                  | See below                                        |
+| Backups                              | All of the tables above                         | When the backup gets too old                     |
+| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                 |
 
 - [ ] You tried it once for a made-up person. **You do this.**
 
+<!-- only: cloudflare -->
+
+Cloudflare keeps the logs of the app for [7 days at most](https://developers.cloudflare.com/workers/observability/logs/workers-logs/). If you send them to another tool, that tool has its own rule.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, two logs are on the disk. The app's own has only IDs. The one of kamal-proxy has the path and the query of each request, so also the ID of a shared page. Docker keeps the last 30 MB of each, as Slipway sets it up. A copy of both goes to the tool that the collector sends to, which has its own rule.
+
+<!-- end -->
+
 <!-- only: postgres -->
 
-For a buyer with no account, run this as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
+For a buyer with no account, run this in the production database, as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
 
 ```sql
 UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>');
@@ -125,11 +170,44 @@ Skip this part when the app sends none.
 
 ## Know when it breaks
 
-- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the Worker. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+<!-- only: cloudflare -->
+
+- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the app. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] **One alert on errors.** On your own server, the collector sends the logs and the traces to a tool that you choose. Make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert when a backup is missing.** Slipway calls an address of Healthchecks.io after each backup and each drill, from `HC_PING_URL` and `HC_DRILL_URL`. Make both checks there, and let them tell you when a call does not come. **You do this.**
+
+<!-- end -->
+
 - [ ] **One alert for jobs that failed.** They have `job_failed: true` in the log. No person sees an error when a mail does not go out. **You do this.**
 - [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/ready` each minute. It answers 200 or 503. **You do this.**
 - [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
 - [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
+
+## Jobs and limits
+
+- [ ] **Jobs run.** Make the app do one, such as a mail, and see it end. **You do this.**
+
+<!-- only: cloudflare -->
+
+- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
+- [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] On your own server, a timer in the server process starts the jobs. A stop gives a step 18 seconds, then cuts it off, and it runs again later. So do not deploy while a long step that costs money is running. **You do this.**
+- [ ] You know what the limits on calls do. They are counted in the memory of the process, so a restart and a deploy start from zero.
+- [ ] The app sees the real address of a visitor. It expects two proxies in front, Cloudflare and kamal-proxy. If you have another number, change `PROXIES` in `hosting/own-server/caller-address.ts`. If not, a visitor can choose an address and get past the limits. **You do this.**
+
+<!-- end -->
+
+- [ ] No limit on calls is a cap on spending. Set a cap at each paid service, such as your AI provider. **You do this.**
 
 ## Decide now when to roll back
 
@@ -139,6 +217,6 @@ In a bad moment, nobody decides well. So decide before. A good first rule: **rol
 - Nobody can sign in, or nobody can pay.
 - `/api/health/ready` answers 503.
 
-Roll back first, and look for the reason after. "Roll back" in `docs/deploy.md` has the commands. A rollback does not undo a migration or data.
+Roll back first, and look for the reason after. "Roll back" in the deploy guide of your host has the steps. A rollback does not undo a migration or data.
 
 - [ ] You rolled back once on purpose, on a quiet day. **You do this.**

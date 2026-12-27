@@ -1,6 +1,6 @@
 # Lugsail
 
-> A secure web app on Cloudflare Workers, in TypeScript. One Worker serves the API and the pages. Hono for HTTP, Effect on the server, React in the browser.
+> A secure web app in TypeScript. One server gives the API and the pages, on one origin. Hono for HTTP, Effect on the server, React in the browser.
 
 It is a base to build a product on. It has sign-in, tenants and roles, background jobs, mail, one-time payments, public pages and five languages. Each feature has one interface file that says what it offers. Checks hold the rules.
 

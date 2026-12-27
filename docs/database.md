@@ -6,20 +6,21 @@ How to choose a database, set it up, get data back after a mistake, and design a
 
 ## Choose
 
-| Question                   | Postgres                               | D1                                                    |
-| -------------------------- | -------------------------------------- | ----------------------------------------------------- |
-| Who is it for?             | Most apps. Take it if you are not sure | A small app, an internal tool, or one with one tenant |
-| What keeps tenants apart?  | The database itself, and the code      | Only the code and the tests                           |
-| How many queries at once?  | Many                                   | One at a time                                         |
-| How big can it get?        | As big as your plan                    | 10 GB, and it cannot grow past that                   |
-| What accounts do you need? | Cloudflare and a database host         | Cloudflare                                            |
-| Who else can host it?      | Any host with Postgres 15 or newer     | Nobody. Only Cloudflare has D1                        |
+| Question                   | Postgres                                                                       | D1                                                    |
+| -------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Who is it for?             | Most apps. Take it if you are not sure                                         | A small app, an internal tool, or one with one tenant |
+| What keeps tenants apart?  | The database itself, and the code                                              | Only the code and the tests                           |
+| How many queries at once?  | Many                                                                           | One at a time                                         |
+| How big can it get?        | As big as your plan                                                            | 10 GB, and it cannot grow past that                   |
+| Where can the app run?     | On Cloudflare, or on your own server                                           | On Cloudflare only                                    |
+| What accounts do you need? | On Cloudflare, also a database host. On your own server, none for the database | Cloudflare                                            |
+| Who else can host it?      | Any host with Postgres 15 or newer                                             | Nobody. Only Cloudflare has D1                        |
 
-A project has one of the two. Pick with `--db` when you make it.
+A project has one of the two. Pick with `--db` when you make it. A project for your own server always has Postgres, in a container next to the app.
 
 <!-- end -->
 
-<!-- only: postgres -->
+<!-- only: cloudflare, postgres -->
 
 ## Choose a Postgres host
 
@@ -40,7 +41,7 @@ These five things hold for every host. `docs/deploy.md` has the commands, and th
 2. **An app role**, `lugsail_app`. It owns nothing and has `NOBYPASSRLS`, so row-level security always holds for it. Make both roles with SQL, never in the console of the host. `deploy:check` refuses an app role that can do too much.
 3. **Hyperdrive connects as the app role**, to the direct address. Never to a pooler, because Hyperdrive is one.
 4. **Query caching off.** It is [on by default](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/) and can serve a read that is a minute old. `deploy:check` refuses it.
-5. **Placement near the database.** A request makes several trips to it. Set the region in `database/postgres/binding.ts`, in the form [`aws:us-east-1`](https://developers.cloudflare.com/workers/configuration/placement/). It holds for requests only. The run that the schedule starts, for jobs, can be anywhere.
+5. **Placement near the database.** A request makes several trips to it. Set the region in `database/postgres/cloudflare/binding.ts`, in the form [`aws:us-east-1`](https://developers.cloudflare.com/workers/configuration/placement/). It holds for requests only. The run that the schedule starts, for jobs, can be anywhere.
 
 ### PlanetScale
 
@@ -93,6 +94,27 @@ After a restore, some things are not as before:
 - **PlanetScale** resets the passwords and has a new branch, so there is a new user name. It does not bring extensions back.
 - **Supabase** does not keep the passwords of your own roles in a daily backup. Set them again for `lugsail_owner` and `lugsail_app`.
 - **In both cases,** put the new values in Hyperdrive and in `DATABASE_OWNER_URL`. Then run `vp run deploy:check`.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+## Set it up on your own server
+
+The database is a Postgres in a container next to the app. [Slipway](https://github.com/serhii12/slipway) makes it, and `docs/deploy.md` has the steps. This is what matters for the database:
+
+- **Two roles.** `lugsail_owner` runs the migrations, in a container that ends after them. The app connects as `lugsail_app`, which owns nothing and cannot skip row-level security. `/up` answers 503 when that role can do too much.
+- **The certificate is checked** on each connection, against the one in `DATABASE_CA`. A new server has a new certificate, so change the value then.
+- **One pool of 10 connections** for the requests and the jobs. There is no pooler and no cache between the app and the database.
+- **One machine holds both.** When the server is gone, the database is gone with it. Only the backups are somewhere else.
+
+## Backups and restore on your own server
+
+- **What you get:** a dump of the database each night, encrypted, in a storage bucket at Cloudflare. After a loss, you can lose up to a day of writes. There is no way back to an exact moment.
+- **How far back:** 42 days, if you do not change [the setting in Slipway](https://github.com/serhii12/slipway/blob/main/infra/modules/r2-backups/variables.tf). Nobody can delete a dump in its first 35 days, not even with the key that writes the backups.
+- **How to restore:** by hand, with [Slipway's steps](https://github.com/serhii12/slipway/blob/main/docs/restore.md). It goes into a new database first. The swap comes after a check, and the old database stays until you delete it. Visitors see a maintenance page during the swap.
+- **A test each month:** `restore-drill.yml` restores the newest dump and compares it. It runs only after you move it to `.github/workflows/`, as `docs/deploy.md` says. Start it once by hand after the first night.
+- **Keep the private key of the backups somewhere else too.** Without it, no dump can be read.
 
 <!-- end -->
 
