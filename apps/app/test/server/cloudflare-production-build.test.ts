@@ -10,12 +10,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { bindings } from "cf/config";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { edgeRules, fateOf } from "../../hosting/cloudflare/edge.ts";
 import { PAYMENTS, SIGN_IN } from "../../settings.ts";
 import { activeDatabase } from "../support/adapter.ts";
 
@@ -179,6 +180,30 @@ describe("a production build", () => {
     const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
 
     expect(run("cf", "deploy", "--dry-run", ...flags).status).toBe(0);
+  });
+
+  it("has no file that a rule at the edge stops, but for one that no page asks for", () => {
+    const { status, output } = build("production");
+
+    expect({ status, output }).toMatchObject({ status: 0 });
+
+    const folder = join(copy, ".cloudflare/output/v1/workers/default/assets");
+
+    // Files that begin with a dot too.
+    const names = readdirSync(folder, { recursive: true, withFileTypes: true }).flatMap((entry) =>
+      entry.isFile() ? [relative(folder, join(entry.parentPath, entry.name))] : [],
+    );
+
+    const host = "app.example.com";
+
+    const rules = edgeRules([host], { challengeCountries: ["SG"], challengeNetworks: [64_496] });
+
+    const stopped = names.filter(
+      (name) => fateOf(rules, { host, path: `/${name}`, userAgent: "Browser" }).kind !== "passes",
+    );
+
+    expect(names.filter((name) => /^assets\/.+\.js$/u.test(name)).length).toBeGreaterThan(5);
+    expect(stopped).toEqual([".vite/manifest.json"]);
   });
 });
 
