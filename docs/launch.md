@@ -103,8 +103,7 @@ Skip this part when you sell nothing.
 - [ ] **No invoice for a one-time payment.** The app does not set [`invoice_creation`](https://docs.stripe.com/receipts#paid-invoice-receipts), and Stripe charges for it apart. Turn it on only when your buyers need an invoice.
 - [ ] **Risky ways to pay are off.** Checkout shows [what is on in the dashboard](https://dashboard.stripe.com/settings/payment_methods), and some are on from the start. Turn off what you do not need. One [well-known guide](https://github.com/t3dotgg/stripe-recommendations) says to turn off Cash App Pay, because most of its cancelled payments came from there. That is the experience of one author, not a rule of Stripe. **You do this.**
 - [ ] **You decided about tax.** Ask someone who knows the rules where you live and where you sell. **You do this.** The app collects none. See below.
-- [ ] **The key of Stripe can do little.** Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys), which starts with `rk_live_`, not one that can do everything.
-      Lands with payments part 2: `deploy:check` holds this.
+- [ ] **The key of Stripe can do little.** Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys), which starts with `rk_live_`, not one that can do everything. The app is not ready with any other.
 - [ ] **You bought your own product with a real card, and refunded it.** The page opens after the payment, and closes after a full refund. **You do this.**
 
 ### To turn tax on
@@ -129,17 +128,17 @@ Stripe [looks at your site](https://docs.stripe.com/get-started/checklist/websit
 
 People may ask for this, and in many places the law gives you a deadline. Nothing does it for you yet. This is where data about a person can be:
 
-| Where                                | What is there                                   | It goes away                                     |
-| ------------------------------------ | ----------------------------------------------- | ------------------------------------------------ |
-| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                  |
-| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days |
-| `idempotency_keys`                   | The answer to a call                            | After a day                                      |
-| `sessions`                           | The user ID                                     | About a week after the sign-in                   |
-| `identities`                         | The ID at the sign-in provider, and the user ID | Never by itself, and no change is allowed        |
-| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                  |
-| Logs                                 | IDs, no names and no addresses                  | See below                                        |
-| Backups                              | All of the tables above                         | When the backup gets too old                     |
-| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                 |
+| Where                                | What is there                                   | It goes away                                                                                                                                     |
+| ------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                                                                                                                  |
+| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days. One of an order that was refunded or is disputed waits until the money is back or you clear it |
+| `idempotency_keys`                   | The answer to a call                            | After a day                                                                                                                                      |
+| `sessions`                           | The user ID                                     | About a week after the sign-in                                                                                                                   |
+| `identities`                         | The ID at the sign-in provider, and the user ID | Never by itself, and no change is allowed                                                                                                        |
+| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                                                                                                                  |
+| Logs                                 | IDs, no names and no addresses                  | See below                                                                                                                                        |
+| Backups                              | All of the tables above                         | When the backup gets too old                                                                                                                     |
+| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                                                                                                                 |
 
 - [ ] You tried it once for a made-up person. **You do this.**
 
@@ -157,40 +156,79 @@ On your own server, two logs are on the disk. The app's own has only IDs. The on
 
 <!-- only: postgres -->
 
-For a buyer with no account, run this in the production database, as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
+For a buyer with no account, run these in the production database, as the owner role. They keep the order, because you need the amount for your books, and take out the person. First look:
 
 ```sql
-UPDATE orders SET email = NULL, input = '{}'
-WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
-
-DELETE FROM jobs WHERE strpos(lower(input), lower('"<address>"')) > 0
-  OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0);
+SELECT id, action, status, email, CASE WHEN lower(email) = lower('<address>') THEN 'paid by this address' ELSE 'only names it' END AS why FROM orders WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
 ```
 
-Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+The first command changes nothing. It lists each order that holds the address, and why: `paid by this address`, or `only names it`. The second kind belongs to another buyer, who typed this address, such as for a guest. If you clear it, that buyer can no longer open what they paid for. You decide: use the command for the orders that this address paid, or the one for all orders in the list.
 
-The link of that order stops working after this. Tell the person first.
+Only the orders that this address paid:
+
+```sql
+UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>');
+```
+
+Or all orders in the list:
+
+```sql
+UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
+```
+
+Then, after either of the two:
+
+```sql
+DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE input = '{}') OR ((strpos(lower(input), lower('"<address>"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0)) AND id NOT IN (SELECT job_id FROM orders WHERE job_id IS NOT NULL AND input <> '{}'));
+```
+
+Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+
+A buyer can use one address in two spellings, such as `Ann@` and `ann@`. The commands find both. The list shows the spelling of each.
+
+The link of a cleared order stops working after this. Tell the person first.
 
 <!-- end -->
 
 <!-- only: d1 -->
 
-For a buyer with no account, run this in `apps/app`. It keeps the order, because you need the amount for your books, and takes out the address:
+For a buyer with no account, run these in `apps/app`. They keep the order, because you need the amount for your books, and take out the person. First look:
 
 ```sh
-vp exec cf d1 query <database-id> --sql "UPDATE orders SET email = NULL WHERE lower(email) = lower('<address>'); DELETE FROM jobs WHERE instr(lower(input), lower('\"<address>\"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('\"<address>\"')) > 0)"
+vp exec cf d1 query <database-id> --sql "SELECT id, action, status, email, CASE WHEN lower(email) = lower('<address>') THEN 'paid by this address' ELSE 'only names it' END AS why FROM orders WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
 ```
 
-Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+The first command changes nothing. It lists each order that holds the address, and why: `paid by this address`, or `only names it`. The second kind belongs to another buyer, who typed this address, such as for a guest. If you clear it, that buyer can no longer open what they paid for. You decide: use the command for the orders that this address paid, or the one for all orders in the list.
 
-The command leaves what the buyer typed, in `input` of the order. D1 refuses to change that today. Clearing it becomes a part of this same command.
-Lands with payments part 2.
+Only the orders that this address paid:
+
+```sh
+vp exec cf d1 query <database-id> --sql "UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>')"
+```
+
+Or all orders in the list:
+
+```sh
+vp exec cf d1 query <database-id> --sql "UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
+```
+
+Then, after either of the two:
+
+```sh
+vp exec cf d1 query <database-id> --sql "DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE input = '{}') OR ((instr(lower(input), lower('\"<address>\"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('\"<address>\"')) > 0)) AND id NOT IN (SELECT job_id FROM orders WHERE job_id IS NOT NULL AND input <> '{}'))"
+```
+
+Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+
+A buyer can use one address in two spellings, such as `Ann@` and `ann@`. The commands find both. The list shows the spelling of each.
+
+The link of a cleared order stops working after this. Tell the person first.
 
 <!-- end -->
 
 At Stripe, a buyer who has no account with you is a guest. Stripe [removes the data of a guest when you ask its support](https://docs.stripe.com/privacy/redaction). A payment without its data can no longer be refunded, so refund first.
 
-Do the refund before you clean the database too. When Stripe reports a refund or a dispute, the app writes the address from Stripe into the order again. If that happens later, run the command again.
+An order that you cleaned stays clean. When Stripe reports a refund or a dispute later, the app saves that, and leaves the address out.
 
 ## Mail
 

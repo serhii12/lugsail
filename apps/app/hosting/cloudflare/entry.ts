@@ -1,5 +1,6 @@
 // The Worker entry. Wiring only, no logic.
 import { tracing } from "cloudflare:workers";
+import { stripePayments } from "virtual:payments";
 
 import { liveServices } from "#database/cloudflare/composition";
 
@@ -17,6 +18,7 @@ import { cloudflareJobs } from "./jobs.ts";
 const host = {
   services: liveServices,
   email: EMAIL === null ? null : resendEmail(EMAIL),
+  payments: stripePayments === null ? null : stripePayments(),
   tracing: cloudflareTracing(tracing),
   callerAddress,
 };

@@ -2,7 +2,7 @@
 import { Context, type Effect, Schema } from "effect";
 
 import { TenantId, type TenantScope, type UserId } from "../../foundation/ids.ts";
-import { PageLimit, type PageOf } from "../../foundation/pages.ts";
+import { MAX_PAGE_SIZE, PageLimit, type PageOf } from "../../foundation/pages.ts";
 import { action, noInput, type Refused } from "../action/action.ts";
 import { Role } from "../members/members.ts";
 
@@ -42,7 +42,10 @@ export const actions = {
       limit: Schema.optionalKey(PageLimit),
     }),
     // `next` is the `after` of the next page, and null on the last one.
-    output: Schema.Struct({ tenants: Schema.Array(Tenant), next: Schema.NullOr(TenantId) }),
+    output: Schema.Struct({
+      tenants: Schema.Array(Tenant).check(Schema.isMaxLength(MAX_PAGE_SIZE)),
+      next: Schema.NullOr(TenantId),
+    }),
     refuses: [],
   }),
   createTenant: action({

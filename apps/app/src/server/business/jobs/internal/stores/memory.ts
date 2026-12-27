@@ -12,6 +12,7 @@ import { type Change, changeFor, LEASE_MARGIN_MS } from "../moves.ts";
 
 interface Row extends NewJob, Pick<Change, "status" | "failure" | "finishedAt"> {
   readonly step: number;
+  readonly held: boolean;
   readonly runAfter: number;
   readonly runner: string | null;
   readonly leaseUntil: number;
@@ -34,6 +35,7 @@ export const insertJob = (rows: JobRows, job: NewJob): void => {
       failure: null,
       finishedAt: null,
       step: 0,
+      held: false,
       runAfter: job.now,
       runner: null,
       leaseUntil: 0,
@@ -42,6 +44,31 @@ export const insertJob = (rows: JobRows, job: NewJob): void => {
       made: new Map(),
     });
   }
+};
+
+export const putOnHold = (rows: JobRows, id: PublicId): void => {
+  const row = rows.get(id);
+
+  if (row?.status === "waiting" || row?.status === "running") {
+    rows.set(id, { ...row, held: true });
+  }
+};
+
+export const letGo = (rows: JobRows, id: PublicId, now: number): void => {
+  const row = rows.get(id);
+
+  if (row?.held !== true) {
+    return;
+  }
+
+  const isFree = row.status === "waiting" || row.leaseUntil <= now;
+
+  rows.set(id, {
+    ...row,
+    held: false,
+    runAfter: row.status === "waiting" ? now : row.runAfter,
+    ...(isFree && { tries: 0, firstTriedAt: null }),
+  });
 };
 
 const limitOf = ({ steps, step }: Row): number => steps[step]?.timeoutMs ?? 0;
@@ -56,6 +83,7 @@ const findDue = (
 
   const due = [...rows.values()].filter(
     (row) =>
+      !row.held &&
       (names.includes(row.name) || row.runAfter < anyDueBefore) &&
       limitOf(row) <= fitsMs &&
       ((row.status === "waiting" && row.runAfter <= now) ||

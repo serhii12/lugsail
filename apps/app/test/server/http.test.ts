@@ -10,7 +10,13 @@ import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
 import { PROVIDER } from "../support/idp.ts";
-import { deny, signToken as token, testDependencies, testEnv } from "../support/server.ts";
+import {
+  APP_ORIGIN,
+  deny,
+  signToken as token,
+  testDependencies,
+  testEnv,
+} from "../support/server.ts";
 
 const request = (path: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   createApp(testDependencies()).request(path, init, { ...testEnv(), ...env });
@@ -44,7 +50,7 @@ describe("authentication", () => {
     expect(response.headers.get("content-type")).toContain("application/problem+json");
     expect(response.headers.get("www-authenticate")).toContain("Bearer");
     expect(await response.json()).toEqual({
-      type: "https://errors.example.com/unauthenticated",
+      type: `${APP_ORIGIN}/api/actions.md#unauthenticated`,
       status: 401,
       code: "unauthenticated",
       errors: null,

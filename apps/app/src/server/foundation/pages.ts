@@ -3,7 +3,10 @@ import { Schema } from "effect";
 
 const PAGE_SIZE = 50;
 
-export const PageLimit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }));
+// The most that one page holds. The output of an action that gives a page has this limit too.
+export const MAX_PAGE_SIZE = 100;
+
+export const PageLimit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PAGE_SIZE }));
 
 export interface PageOf<Id> {
   readonly after: Id | null;

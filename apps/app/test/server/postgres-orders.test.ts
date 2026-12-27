@@ -1,13 +1,17 @@
 import { Effect, Layer, Schema } from "effect";
-import { afterAll, beforeAll } from "vite-plus/test";
+import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
+import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
-import { orderStoreContract } from "../contracts/order-store.ts";
+import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
+import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
 import { createPostgres } from "../support/postgres.ts";
+import { openPurchases } from "../support/purchases.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -26,19 +30,39 @@ const decodePayment = Schema.decodeUnknownSync(
 );
 
 const client = () => postgresClient(database.app);
-const store = () => postgresOrderStore.pipe(Layer.provide(client()), Layer.orDie);
 
-paymentsContract(store, () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie));
+const stores = () =>
+  Layer.merge(postgresOrderStore, postgresJobStore).pipe(Layer.provide(client()), Layer.orDie);
+
+const events: OrderRows["events"] = (id) =>
+  withConnection(database.app, (sql) =>
+    Effect.map(sql`SELECT name FROM order_events WHERE order_id = ${id} ORDER BY id`, (rows) =>
+      decodeNames(rows).map(({ name }) => name),
+    ),
+  );
+
+const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie);
+
+paymentsContract(stores, keys, events);
+
+eraseContract({
+  inGuide: /^```sql\n([^]*?);\n```$/gmu,
+  open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
+  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+});
+
+it("gives the app no right to touch what a buyer typed", async () => {
+  const id = newPublicId();
+
+  await expect(
+    withConnection(database.app, (sql) => sql`UPDATE orders SET input = '{}' WHERE id = ${id}`),
+  ).rejects.toThrow("permission denied");
+});
 
 orderStoreContract(
-  store,
+  stores,
   {
-    events: (id) =>
-      withConnection(database.app, (sql) =>
-        Effect.map(sql`SELECT name FROM order_events WHERE order_id = ${id} ORDER BY id`, (rows) =>
-          decodeNames(rows).map(({ name }) => name),
-        ),
-      ),
+    events,
     paymentId: (id) =>
       withConnection(database.app, (sql) =>
         Effect.map(
@@ -50,6 +74,10 @@ orderStoreContract(
   {
     set: (id, columns) =>
       withConnection(database.app, (sql) =>
+        Effect.asVoid(sql`UPDATE orders SET ${sql.update(columns)} WHERE id = ${id}`),
+      ),
+    setAsOwner: (id, columns) =>
+      withConnection(database.owner, (sql) =>
         Effect.asVoid(sql`UPDATE orders SET ${sql.update(columns)} WHERE id = ${id}`),
       ),
     remove: (id) =>

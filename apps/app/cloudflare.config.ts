@@ -8,8 +8,10 @@ import { databaseFor } from "#database/cloudflare/binding";
 import { SERVER_PATHS } from "./hosting/host.ts";
 import { limitsFor } from "./hosting/limits.ts";
 import { LOCAL_SIGN_IN } from "./hosting/local-sign-in.ts";
-import { modeOf, ORIGINS } from "./hosting/modes.ts";
-import { BOT_CHECK, EMAIL, SIGN_IN, TELEMETRY_EXPORT } from "./settings.ts";
+import { localStripe } from "./hosting/local-stripe.ts";
+import { type Mode, modeOf, ORIGINS } from "./hosting/modes.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN, TELEMETRY_EXPORT } from "./settings.ts";
+import { STRIPE_ADDRESS } from "./src/server/app/settings-rules.ts";
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
 // an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
@@ -51,6 +53,28 @@ const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings
 // The local modes keep the mail and show it at /__e2e/mail.
 const emailBindings = (on: boolean, local: boolean) =>
   on || local ? { RESEND_API_KEY: local ? bindings.text("local") : bindings.secret() } : {};
+
+const paymentBindings = (on: boolean, target: Mode) => {
+  if (target !== "production") {
+    const local = localStripe(target, process.env);
+
+    return {
+      STRIPE_API: bindings.text(local.STRIPE_API),
+      STRIPE_SECRET_KEY: bindings.text(local.STRIPE_SECRET_KEY),
+      STRIPE_WEBHOOK_SECRET: bindings.text(local.STRIPE_WEBHOOK_SECRET),
+    };
+  }
+
+  const api: string = STRIPE_ADDRESS;
+
+  return on
+    ? {
+        STRIPE_API: bindings.text(api),
+        STRIPE_SECRET_KEY: bindings.secret(),
+        STRIPE_WEBHOOK_SECRET: bindings.secret(),
+      }
+    : {};
+};
 
 const exportTo = (names: ReadonlyArray<string> | null) =>
   names === null ? {} : { destinations: [...names] };
@@ -108,6 +132,7 @@ export default defineConfig(({ mode }) => {
         ...signInBindings(SIGN_IN, local),
         ...botCheckBindings(BOT_CHECK && !local),
         ...emailBindings(EMAIL !== null, local),
+        ...paymentBindings(PAYMENTS !== null, target),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
         APP_ORIGIN: bindings.text(ORIGINS[target]),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.

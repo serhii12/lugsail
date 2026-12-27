@@ -47,7 +47,12 @@ const settingProblems = (origin: string, providers: typeof SIGN_IN): ReadonlyArr
   };
 
   const wrong = new Map([
-    ...settingsProblems(values, { signIn: providers !== null, botCheck: false, email: false }),
+    ...settingsProblems(values, {
+      signIn: providers !== null,
+      botCheck: false,
+      email: false,
+      payments: false,
+    }),
     ...fakeProviderProblems(values.AUTH_PROVIDERS),
   ]);
 

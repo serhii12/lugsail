@@ -6,19 +6,21 @@ import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
 import type { HostEnv } from "../../../hosting/host.ts";
+import en from "../../../messages/en.json" with { type: "json" };
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
-import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
+import { type Manifest, manifestOf } from "./manifest.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
 import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
+import { publishActions } from "./publish.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { AppServices, EmailFactory } from "./services.ts";
+import type { AppServices, HostParts } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -35,14 +37,12 @@ interface Wakes<E extends HostEnv> {
 // Starts a run of the jobs that are due, and does not wait for it.
 export type WakeJobs<E extends HostEnv = HostEnv> = Wakes<E>["wake"];
 
-export interface AppDependencies<E extends HostEnv = HostEnv> {
+export interface AppDependencies<E extends HostEnv = HostEnv> extends HostParts {
   services(this: void, env: E): Layer.Layer<AppServices>;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
-  // Null for an app that sends no mail.
-  readonly email: EmailFactory | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs<E> | null;
   // Null when nothing collects traces.
@@ -55,12 +55,10 @@ export interface AppDependencies<E extends HostEnv = HostEnv> {
 const MAX_BODY_BYTES = 64 * 1024;
 
 // At start-up, not at the first request: an action that nobody can ever run is a mistake.
-const refuseSignedInActions = (app: Hono<AppEnv>): void => {
-  const names = app.routes.flatMap((route) => {
-    const action = servedBy(route)?.action;
-
-    return action === undefined || action.allowed === "anyone" ? [] : [action.name];
-  });
+const refuseSignedInActions = ({ actions, pages }: Manifest): void => {
+  const names = [...actions, ...pages].flatMap(({ name, allowed }) =>
+    allowed === "anyone" ? [] : [name],
+  );
 
   if (names.length > 0) {
     throw new Error(
@@ -128,6 +126,16 @@ const strictPolicy = middleware(async (c, next) => {
   }
 });
 
+const answerFailure = (error: Error, c: Context<AppEnv>) => {
+  const failure = summarizeFailure(error);
+
+  c.var.event.set("error_name", failure.name);
+  c.var.event.set("error_code", failure.code);
+  c.var.event.set("error_stack", failure.stack);
+
+  return problems.internal(c);
+};
+
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
 export const createShell = <
@@ -141,7 +149,7 @@ export const createShell = <
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
   const { services, signIn, botCheck, tracing, callerAddress }: AppDependencies = dependencies;
-  const { email, wakeJobs }: AppDependencies = dependencies;
+  const { email, payments, wakeJobs }: AppDependencies = dependencies;
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent(tracing));
@@ -157,7 +165,12 @@ export const createShell = <
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services, { email, wakeJobs, tracing }));
+  app.use(requestServices(services, { email, payments, wakeJobs, tracing }));
+
+  // Before the limit on the body, because it has its own.
+  if (payments !== null) {
+    app.route("/api/stripe", payments.webhook);
+  }
 
   app.get("/assets/*", assetOr404);
   app.use(limitBody);
@@ -177,8 +190,11 @@ export const createShell = <
     app.route("/", pages);
   }
 
+  // At start-up: a route that answers the wrong action, or none, is a mistake of the code.
+  const manifest = manifestOf(app);
+
   if (signIn === null) {
-    refuseSignedInActions(app);
+    refuseSignedInActions(manifest);
   } else {
     app.route(
       "/auth",
@@ -186,16 +202,10 @@ export const createShell = <
     );
   }
 
+  publishActions(app, { name: en.app.name, problems: en.problem, signedIn: signIn !== null });
+
   app.notFound((c) => problems.notFound(c));
-  app.onError((error, c) => {
-    const failure = summarizeFailure(error);
-
-    c.var.event.set("error_name", failure.name);
-    c.var.event.set("error_code", failure.code);
-    c.var.event.set("error_stack", failure.stack);
-
-    return problems.internal(c);
-  });
+  app.onError(answerFailure);
 
   return app;
 };

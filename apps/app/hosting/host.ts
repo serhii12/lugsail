@@ -49,13 +49,16 @@ export interface HostEnv {
   readonly IP_LIMITER: RateLimiter;
   readonly AUTH_LIMITER: RateLimiter;
   readonly ASSETS: StaticFiles;
-  // Sign-in, the bot check and mail: all of each or none, as settings.ts turns them on.
+  // Sign-in, the bot check, mail and payments: all of each or none, as settings.ts turns them on.
   // SIGN_IN of settings.ts as JSON text. It holds no secret.
   readonly AUTH_PROVIDERS?: string | undefined;
   // Of the first provider only.
   readonly AUTH_CLIENT_SECRET?: string | undefined;
   readonly TURNSTILE_SECRET_KEY?: string | undefined;
   readonly RESEND_API_KEY?: string | undefined;
+  readonly STRIPE_API?: string | undefined;
+  readonly STRIPE_SECRET_KEY?: string | undefined;
+  readonly STRIPE_WEBHOOK_SECRET?: string | undefined;
 }
 
 // Addresses that the server answers itself. Every other address is a file. Add the path of each page

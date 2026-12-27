@@ -13,40 +13,25 @@ import { Hono } from "hono";
 import type { ApplyGlobalResponse } from "hono/client";
 
 import type { HostEnv } from "../../../hosting/host.ts";
-import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
 import type { PaymentProblem, ProblemBody } from "./problem.ts";
+import { actionApi } from "./routes/actions.ts";
 import { deployStatusRoutes } from "./routes/deploy-status.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes, type Readiness, readinessOf } from "./routes/health.ts";
-import { jobRoutes } from "./routes/jobs.ts";
-import { meRoutes } from "./routes/me.ts";
-import { orderRoutes } from "./routes/orders.ts";
-import { sessionRoutes } from "./routes/sessions.ts";
-import { tenantRoutes } from "./routes/tenants.ts";
 import { type AppDependencies, createShell } from "./shell.ts";
 
 export type { AppDependencies };
 
-const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
-const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
-
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = (dependencies: Pick<AppDependencies, "signIn">, readiness: Readiness) =>
+const createApi = (
+  dependencies: Pick<AppDependencies, "signIn" | "payments">,
+  readiness: Readiness,
+) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes(readiness))
     .route("/events", eventRoutes)
-    .route(
-      "/public",
-      publicArea(dependencies.signIn).route("/jobs", jobRoutes).route("/orders", orderRoutes),
-    )
-    .route(
-      "/v1",
-      signedInArea(dependencies.signIn)
-        .route("/me", meRoutes)
-        .route("/sessions", dependencies.signIn === null ? noSessions : sessionRoutes)
-        .route("/tenants", dependencies.signIn === null ? noTenants : tenantRoutes),
-    );
+    .route("/", actionApi(dependencies));
 
 // Responses that come from middleware, notFound and onError. Hono cannot infer these
 // per route, so they are declared once for every route.

@@ -33,12 +33,18 @@
   "error": {
     "title": "Etwas ist schiefgelaufen",
     "tryAgain": "Noch einmal versuchen",
-    "reference": "Referenz: {id}"
+    "reference": "Referenz: {id}",
+    "payNow": "Jetzt bezahlen"
   },
   "userChanged": {
     "title": "Jemand anderes hat sich angemeldet",
     "explain": "Diese Seite wurde für die Person geöffnet, die vorher angemeldet war. Laden Sie sie neu, um als die Person fortzufahren, die jetzt angemeldet ist.",
     "reload": "Seite neu laden"
+  },
+  "orderLinks": {
+    "subject": "Deine Links",
+    "found": "Das hast du mit dieser Adresse gekauft.",
+    "open": "Öffnen"
   },
   "problem": {
     "unknown": "Das hat nicht funktioniert. Bitte versuchen Sie es noch einmal.",
@@ -57,6 +63,7 @@
     "bot-check-failed": "Wir konnten nicht prüfen, ob Sie eine Person sind. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
     "payment-required": "Das muss zuerst bezahlt werden.",
     "not-paid": "Das ist noch nicht bezahlt.",
+    "order-closed": "Diese Bestellung ist geschlossen. Die Zahlung wurde zurückgegeben oder ist nie angekommen.",
     "session-changed": "In diesem Browser hat sich jemand anderes angemeldet. Laden Sie die Seite neu.",
     "version-conflict": "Jemand hat dies inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
     "already-member": "Diese Person ist schon hier.",

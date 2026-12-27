@@ -2,7 +2,7 @@
 import { Context, type Effect, Schema } from "effect";
 
 import { type TenantId, type TenantScope, UserId } from "../../foundation/ids.ts";
-import { PageLimit, type PageOf } from "../../foundation/pages.ts";
+import { MAX_PAGE_SIZE, PageLimit, type PageOf } from "../../foundation/pages.ts";
 import { action, noInput, type Refused } from "../action/action.ts";
 
 // Someone is in a tenant with one role, or not in it. Only two moves exist: add and remove. A role
@@ -27,7 +27,10 @@ export const actions = {
       limit: Schema.optionalKey(PageLimit),
     }),
     // `next` is the `after` of the next page, and null on the last one.
-    output: Schema.Struct({ members: Schema.Array(Member), next: Schema.NullOr(UserId) }),
+    output: Schema.Struct({
+      members: Schema.Array(Member).check(Schema.isMaxLength(MAX_PAGE_SIZE)),
+      next: Schema.NullOr(UserId),
+    }),
     refuses: [],
   }),
   // The app has no list of users, so it cannot tell that a user ID is wrong.

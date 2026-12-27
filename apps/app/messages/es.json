@@ -33,12 +33,18 @@
   "error": {
     "title": "Algo salió mal",
     "tryAgain": "Reintentar",
-    "reference": "Referencia: {id}"
+    "reference": "Referencia: {id}",
+    "payNow": "Pagar ahora"
   },
   "userChanged": {
     "title": "Otra persona inició sesión",
     "explain": "Esta página se abrió para la persona que tenía la sesión iniciada antes. Recárgala para continuar como la persona que tiene la sesión iniciada ahora.",
     "reload": "Recargar la página"
+  },
+  "orderLinks": {
+    "subject": "Tus enlaces",
+    "found": "Esto es lo que compraste con esta dirección.",
+    "open": "Abrir"
   },
   "problem": {
     "unknown": "No funcionó. Inténtalo de nuevo.",
@@ -57,6 +63,7 @@
     "bot-check-failed": "No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.",
     "payment-required": "Primero hay que pagar esto.",
     "not-paid": "Esto todavía no está pagado.",
+    "order-closed": "Este pedido está cerrado. El pago se devolvió o nunca llegó.",
     "session-changed": "Otra persona inició sesión en este navegador. Recarga la página.",
     "version-conflict": "Alguien cambió esto mientras tanto. Vuelve a cargar la página e inténtalo de nuevo.",
     "already-member": "Esta persona ya está aquí.",

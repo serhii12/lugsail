@@ -122,6 +122,7 @@ describe("migrations", () => {
       "0005_orders.sql",
       "0006_jobs.sql",
       "0007_identities.sql",
+      "0007_paid_jobs.sql",
       "9999_probe.sql",
     ]);
   });

@@ -113,6 +113,29 @@ describe("a step that fails", () => {
 
     expect([early, asked.length]).toEqual([1, 2]);
   });
+
+  it("uses up no try while what it works for is on hold", async () => {
+    const onHold = new StepFailed({ outcome: "on-hold", code: "order-closed" });
+
+    const { asked, ended, order, play, tick, tickFor } = start((_asked, turn) =>
+      turn <= 20 ? Effect.fail(onHold) : Effect.succeed("Sunny"),
+    );
+
+    const view = await play(
+      Effect.gen(function* () {
+        const { jobId } = yield* order;
+
+        yield* tick;
+        yield* tickFor(HOUR, 60 * SECOND);
+
+        return yield* see(jobId);
+      }),
+    );
+
+    expect(asked).toHaveLength(21);
+    expect(view.status).toBe("done");
+    expect(ended.at(-2)).toMatchObject({ step: "ask_ai", outcome: "next", tries: 1 });
+  });
 });
 
 const STOP = 23 * HOUR;

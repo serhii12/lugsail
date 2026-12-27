@@ -117,7 +117,14 @@ it("gives each run of the jobs a trace of its own, also when a request starts it
   const collector = await startCollector();
   const { tracing, close } = await start(collector.endpoint);
   const heard = listen();
-  const host = { services: () => Layer.effectContext(pool.contextEffect), email: null, tracing };
+
+  const host = {
+    services: () => Layer.effectContext(pool.contextEffect),
+    email: null,
+    payments: null,
+    tracing,
+  };
+
   const run = createJobRunner(host, readyJobs);
   const env = { ...testEnv(), ASSETS: { fetch: () => Promise.resolve(new Response()) } };
   const work = () => run(env, { forMs: 60_000, atOnce: 3, atMost: 100 });
@@ -140,7 +147,7 @@ it("gives each run of the jobs a trace of its own, also when a request starts it
 
   const lines = heard().filter((line) => "job_name" in line);
 
-  expect(lines).toHaveLength(4);
+  expect(lines).toHaveLength(5);
   expect(new Set(lines.map((line) => line.host_trace_id))).toEqual(new Set([trace]));
 });
 

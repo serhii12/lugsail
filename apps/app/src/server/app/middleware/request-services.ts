@@ -1,18 +1,16 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { MiddlewareHandler } from "hono";
 
-import { emailLayer } from "../../business/email/email.ts";
 import { JobWake } from "../../business/jobs/jobs.ts";
 import { attempt } from "../../foundation/guard.ts";
 import { type HostTracing, tracingLayer } from "../../foundation/tracing.ts";
 import { withinDeadline } from "../deadline.ts";
 import type { AppEnv } from "../env.ts";
-import type { EmailFactory, ServicesFactory } from "../services.ts";
+import { allServices, type HostParts, type ServicesFactory } from "../services.ts";
 import type { WakeJobs } from "../shell.ts";
 import { middleware } from "./known.ts";
 
-interface Host {
-  readonly email?: EmailFactory | null;
+interface Host extends Partial<HostParts> {
   readonly wakeJobs?: WakeJobs | null;
   readonly tracing?: HostTracing | null;
 }
@@ -21,12 +19,11 @@ interface Host {
 // latest. What a host shares between requests, such as a pool, is not closed with them.
 export const requestServices = (
   services: ServicesFactory,
-  { email = null, wakeJobs = null, tracing = null }: Host = {},
+  { email = null, payments = null, wakeJobs = null, tracing = null }: Host = {},
 ): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const live = Layer.mergeAll(
-      services(c.env),
-      email === null ? emailLayer(null) : email(c.env),
+    const live = Layer.merge(
+      allServices(c.env, services(c.env), { email, payments }),
       // The change is saved by now, so a host that cannot wake the jobs must not break the answer.
       Layer.succeed(JobWake)({ soon: Effect.sync(() => attempt(() => wakeJobs?.(c.env, c))) }),
     );

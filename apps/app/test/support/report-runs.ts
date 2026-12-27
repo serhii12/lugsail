@@ -32,7 +32,7 @@ export const startReports = (answer: Answer) => {
 
   const budget = { ...BUDGET, tell: (end: StepEnd) => ended.push(end) };
   const tick = runDueJobs([reportJob], budget);
-  const order = execute(orderReport, publicCall(), { city: "Rome" });
+  const order = execute(orderReport, publicCall(), { topic: "tea" });
 
   const services = Layer.mergeAll(
     memoryReports(),

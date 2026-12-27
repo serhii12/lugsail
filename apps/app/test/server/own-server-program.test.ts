@@ -8,6 +8,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { ownerUrl } from "../../database/postgres/local.ts";
 import { limitsFor } from "../../hosting/limits.ts";
+import { PAYMENTS } from "../../settings.ts";
 import { startCollector } from "../support/own-server-collector.ts";
 import { APP_DIR, builtProgram, COMMIT } from "../support/own-server-program.ts";
 
@@ -208,6 +209,8 @@ describe("the program of the own server", () => {
       "idp.e2e",
       "make_local_report",
       "invalid_idempotent_request",
+      "Checkout with play money",
+      ...(PAYMENTS === null ? ["stripe-signature", "checkout/sessions", "amount_total"] : []),
     ];
 
     expect(marks.filter((mark) => code().includes(mark))).toEqual([]);

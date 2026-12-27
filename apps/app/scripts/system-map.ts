@@ -5,7 +5,8 @@ import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
 
-import { declaredActions } from "../src/server/business/action/action.ts";
+import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
+import { loadServed } from "./served-actions.ts";
 
 const Listed = Schema.Struct({
   name: Schema.String,
@@ -17,7 +18,14 @@ const Listed = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Boolean),
   once: Schema.optionalKey(Schema.Boolean),
   costs: Schema.optionalKey(Schema.Boolean),
-  price: Schema.optionalKey(Schema.Struct({ amount: Schema.Int, currency: Schema.String })),
+  price: Schema.optionalKey(
+    Schema.Struct({
+      amount: Schema.Int,
+      currency: Schema.String,
+      title: Schema.String,
+      makes: Schema.Struct({ name: Schema.String }),
+    }),
+  ),
   refuses: Schema.Array(Schema.String),
   records: Schema.optionalKey(Schema.String),
 });
@@ -45,7 +53,7 @@ const Interface = Schema.Struct({
 
 interface Feature {
   readonly title: string;
-  readonly actions: ReadonlyArray<Listed>;
+  readonly actions: ReadonlyArray<Action>;
   readonly jobs?: ReadonlyArray<ListedJob>;
   readonly emails?: ReadonlyArray<ListedEmail>;
 }
@@ -54,7 +62,7 @@ export const BUSINESS = join(import.meta.dirname, "../src/server/business");
 
 const code = (value: string): string => `\`${value}\``;
 
-const KEY_REFUSALS = [
+const KEY_REFUSALS: ReadonlyArray<string> = [
   "idempotency-key-required",
   "idempotency-key-in-use",
   "idempotency-key-reused",
@@ -79,7 +87,7 @@ Send it in the \`idempotency-key\` header of a write. A retry with the same key 
 - For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 `;
 
-const whoMay = ({ allowed }: Listed): string => {
+const whoMay = ({ allowed }: Action): string => {
   if (allowed === "anyone") {
     return "**anyone**";
   }
@@ -87,28 +95,61 @@ const whoMay = ({ allowed }: Listed): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-const refusalsOf = ({ allowed, refuses, once, costs, price }: Listed): ReadonlyArray<string> => [
-  ...new Set([
-    ...refuses,
-    ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
-    ...(price === undefined ? [] : ["payment-required"]),
-    ...(once === true ? KEY_REFUSALS : []),
-  ]),
-];
+// What the page says once for all actions, so that a row shows only what is special about it.
+const isSaidAbove = ({ allowed, once }: Action, refusal: string): boolean =>
+  refusal === "invalid-input" ||
+  refusal === "unauthenticated" ||
+  (allowed !== "anyone" && ["not-found", "forbidden"].includes(refusal)) ||
+  (once !== true && KEY_REFUSALS.includes(refusal));
+
+const refusalsOf = (action: Action): ReadonlyArray<string> =>
+  [...new Set([...action.refuses, ...gateCodesOf(action)])].filter(
+    (refusal) => !isSaidAbove(action, refusal),
+  );
 
 type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => string]>;
 
 const sentence = ({ does }: { readonly does: string }): string =>
   does.replaceAll("|", String.raw`\|`);
 
-const COLUMNS: Columns<Listed> = [
+// The route of each action comes from the manifest of the app. A folder with no route says so.
+const actionColumns = (routes: ReadonlyMap<string, string>): Columns<Action> => [
   ["Action", ({ name }) => code(name)],
+  ["Route", ({ name }) => code(routes.get(name) ?? "not served")],
   ["What it does", sentence],
   ["Who may", whoMay],
   ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
   ["Can refuse with", (action) => refusalsOf(action).map(code).join(", ") || "nothing more"],
   ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
+
+interface Sale {
+  readonly name: string;
+  readonly price: NonNullable<Listed["price"]>;
+}
+
+// The smallest unit is not always a hundredth: 1200 JPY is 1,200 yen.
+const money = ({ amount, currency }: Sale["price"]): string => {
+  const format = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency,
+    currencyDisplay: "code",
+  });
+
+  const { maximumFractionDigits: digits = 2 } = format.resolvedOptions();
+
+  return format.format(amount / 10 ** digits).replaceAll("\u{A0}", " ");
+};
+
+const SALE_COLUMNS: Columns<Sale> = [
+  ["Action", ({ name }) => code(name)],
+  ["What the buyer pays for", ({ price }) => price.title.replaceAll("|", String.raw`\|`)],
+  ["Price", ({ price }) => money(price)],
+  ["Job that makes it", ({ price }) => code(price.makes.name)],
+];
+
+const SALES_INTRO =
+  "One-time payments through Stripe Checkout. The price is in the code. The job starts once, when Stripe says that the order is paid.";
 
 const startOf = ({ everyMinutes }: ListedJob): string =>
   everyMinutes === undefined ? "with a change" : `by itself, every ${everyMinutes} minutes`;
@@ -148,17 +189,31 @@ const table = <T>(shown: Columns<T>, rows: ReadonlyArray<T>): string => {
   return [line(0), line(1), ...rows.map((_row, index) => line(index + 2))].join("\n");
 };
 
-export const systemMap = (features: ReadonlyArray<Feature>): string => {
+export const systemMap = (
+  features: ReadonlyArray<Feature>,
+  routes: ReadonlyMap<string, string> = new Map(),
+  onlyForSales: ReadonlyArray<string> = [],
+): string => {
   const jobs = features.flatMap((feature) => feature.jobs ?? []);
   const emails = features.flatMap((feature) => feature.emails ?? []);
 
+  const sales = features.flatMap(({ actions }) =>
+    actions.flatMap(({ name, price }) => (price === undefined ? [] : [{ name, price }])),
+  );
+
   const sections = features.flatMap(({ title, actions }) =>
-    actions.length === 0 ? [] : [`## ${title}\n\n${table(COLUMNS, actions)}\n`],
+    actions.length === 0 ? [] : [`## ${title}\n\n${table(actionColumns(routes), actions)}\n`],
   );
 
   return [
     INTRO,
     ...(sections.length === 0 ? ["There are no features yet.\n"] : sections),
+    `# What it sells\n\n${sales.length === 0 ? "Nothing. No action has a price." : `${SALES_INTRO}\n\n${table(SALE_COLUMNS, sales)}`}\n`,
+    ...(onlyForSales.length === 0
+      ? []
+      : [
+          `With \`PAYMENTS\` set to null in \`settings.ts\`, the app does not have these: ${onlyForSales.map(code).join(", ")}.\n`,
+        ]),
     ...(jobs.length === 0
       ? []
       : [`# What runs in the background\n\n${JOBS_INTRO}\n\n${table(JOB_COLUMNS, jobs)}\n`]),
@@ -193,8 +248,9 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
   const paths = globSync("**/*.ts", { cwd: business }).toSorted();
   const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
-  const declared: ReadonlySet<Listed> = declaredActions();
   const listed = new Set(files.flatMap(({ actions }) => actions));
+  const known = declaredActions();
+  const declared: ReadonlySet<Listed> = known;
   const values = files.flatMap((file) => file.values);
   const held = values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value));
 
@@ -211,7 +267,12 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
     );
   }
 
-  return files;
+  return files.map(({ title, jobs, emails, actions }) => ({
+    title,
+    jobs,
+    emails,
+    actions: actions.flatMap((listing) => [...known].filter((action) => action === listing)),
+  }));
 };
 
 const main = async (): Promise<void> => {
@@ -220,21 +281,40 @@ const main = async (): Promise<void> => {
       check: { type: "boolean", default: false },
       business: { type: "string", default: BUSINESS },
       page: { type: "string", default: join(import.meta.dirname, "../../../docs/system.md") },
+      actions: {
+        type: "string",
+        default: join(import.meta.dirname, "../../../docs/actions.json"),
+      },
     },
   });
 
-  const map = systemMap(await readFeatures(values.business));
+  const [features, served] = await Promise.all([
+    readFeatures(values.business),
+    values.business === BUSINESS ? loadServed() : null,
+  ]);
+
+  const outputs = new Map([
+    [values.page, systemMap(features, served?.routes, served?.onlyForSales)],
+  ]);
+
+  if (served !== null) {
+    outputs.set(values.actions, served.json);
+  }
 
   if (!values.check) {
-    writeFileSync(values.page, map);
-    console.log(`Wrote ${values.page}`);
+    for (const [path, text] of outputs) {
+      writeFileSync(path, text);
+      console.log(`Wrote ${path}`);
+    }
 
     return;
   }
 
-  if (!existsSync(values.page) || readFileSync(values.page, "utf8") !== map) {
-    console.error(`${values.page} is stale. Run: node apps/app/scripts/system-map.ts`);
-    process.exitCode = 1;
+  for (const [path, text] of outputs) {
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+      console.error(`${path} is stale. Run: node apps/app/scripts/system-map.ts`);
+      process.exitCode = 1;
+    }
   }
 };
 

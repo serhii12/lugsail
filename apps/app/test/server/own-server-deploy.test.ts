@@ -14,6 +14,7 @@ import type { SECRETS } from "../../hosting/own-server/env.ts";
 import {
   BOT_CHECK,
   EMAIL,
+  PAYMENTS,
   PRODUCTION_ORIGIN,
   SIGN_IN,
   type SignInProvider,
@@ -41,6 +42,8 @@ describe("the files of the deploy kit", () => {
       AUTH_CLIENT_SECRET: SIGN_IN !== null,
       TURNSTILE_SECRET_KEY: BOT_CHECK,
       RESEND_API_KEY: EMAIL !== null,
+      STRIPE_SECRET_KEY: PAYMENTS !== null,
+      STRIPE_WEBHOOK_SECRET: PAYMENTS !== null,
     };
 
     const needed = Object.entries(isOn).flatMap(([name, on]) => (on ? [name] : []));

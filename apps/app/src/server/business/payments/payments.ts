@@ -2,6 +2,15 @@
 import { Context, Data, type Effect, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
+import type { Job, JobWake } from "../jobs/jobs.ts";
+
+// The input of a job that makes what was paid for: the ID of the order. Its first step gets the rest with
+// `readPaidInJob`, so it waits while the order is refunded or in dispute.
+export const PaidOrder = Schema.Struct({ orderId: PublicId });
+
+interface PaidJob extends Job {
+  readonly input: typeof PaidOrder;
+}
 
 export interface Price {
   // In the smallest unit of the currency: 1200 with "usd" is 12.00 USD. No caller ever sends a price.
@@ -15,6 +24,8 @@ export interface Price {
   readonly page: (id: PublicId) => string;
   // Where the buyer lands after going back from Checkout without paying: the page that sells it.
   readonly backTo: string;
+  // The job that makes what was paid for. It starts once, in the step that marks the order paid.
+  readonly makes: PaidJob;
 }
 
 // How a caller wants to pay. checkout: a person pays on Stripe's page.
@@ -57,7 +68,7 @@ export interface PaymentsContract {
   readonly settle: (
     sale: Sale,
     payment: Payment | null,
-  ) => Effect.Effect<typeof Sold.Type, PaymentRequired | OrderKeyReused>;
+  ) => Effect.Effect<typeof Sold.Type, PaymentRequired | OrderKeyReused, JobWake>;
 }
 
 export class Payments extends Context.Service<Payments, PaymentsContract>()("Payments") {}

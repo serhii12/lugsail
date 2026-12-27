@@ -32,4 +32,4 @@ export const membership = (findRole: FindRole): MiddlewareHandler<AppEnv, "/:ten
     }
 
     return next();
-  });
+  }, "tenant");
