@@ -1,0 +1,152 @@
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { DatabaseDeploy } from "../../database/cloudflare.ts";
+import { CF, liveCloud } from "../../hosting/cloudflare/deploy/live.ts";
+import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
+
+const worker = {
+  name: "harbor",
+  domains: [],
+  env: { SESSION_SECRET: { type: "secret" }, APP_ORIGIN: { type: "text", value: "x" } },
+};
+
+const database: DatabaseDeploy = {
+  missing: undefined,
+  secrets: [],
+  migrateTo: () => Promise.resolve(undefined),
+  migrate: () => Promise.resolve(),
+  deployProblems: () => Promise.resolve([]),
+};
+
+let folder: string;
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "live-cloud-"));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+// A `cf` that records what it got.
+const recordingCf = (exitCode: number): string => {
+  const cf = join(folder, "cf");
+
+  writeFileSync(
+    cf,
+    `#!/bin/bash
+printf '%s\\n' "$@" > "$RECORD/arguments"
+file="\${@: -1}"
+cp "$file" "$RECORD/uploaded" && ls -l "$file" | cut -c1-10 > "$RECORD/mode"
+exit ${exitCode}
+`,
+  );
+  chmodSync(cf, 0o755);
+
+  return cf;
+};
+
+const read = (file: string) => readFileSync(join(folder, file), "utf8").trim();
+
+const values = () => ({ RECORD: folder, SESSION_SECRET: `value "of" $it`, OTHER: "not sent" });
+
+describe("shipping with cf", () => {
+  it("sends the commit and only the declared secrets, and makes nothing", async () => {
+    await liveCloud({ worker, database, cf: recordingCf(0) }).ship("abc123", values());
+
+    expect(read("arguments").split("\n").slice(0, -1)).toEqual([
+      "deploy",
+      "--mode",
+      "production",
+      "--prebuilt",
+      "--no-provision",
+      "--tag",
+      "abc123",
+      "--message",
+      "abc123",
+      "--secrets-file",
+    ]);
+    expect(JSON.parse(read("uploaded"))).toEqual({ SESSION_SECRET: `value "of" $it` });
+  });
+
+  it.each([0, 3])("keeps the secrets private and removes them, with exit code %i", async (code) => {
+    const temporary = mkdtempSync(join(folder, "tmp-"));
+
+    vi.stubEnv("TMPDIR", temporary);
+
+    const shipped = await liveCloud({ worker, database, cf: recordingCf(code) })
+      .ship("abc123", values())
+      .then(
+        () => true,
+        () => false,
+      );
+
+    expect(shipped).toBe(code === 0);
+    expect(read("arguments")).toContain(temporary);
+    expect(read("mode")).toBe("-rw-------");
+    expect(readdirSync(temporary)).toEqual([]);
+  });
+});
+
+it("says that a check of the database broke, and does not say that it is missing", async () => {
+  const broken = { ...database, migrateTo: () => Promise.reject(new Error("A file is wrong.")) };
+
+  expect(await liveCloud({ worker, database: broken, cf: CF }).findDatabase({})).toEqual({
+    missing: undefined,
+    problems: ["A file is wrong."],
+    migrateTo: undefined,
+  });
+});
+
+// The real `cf` command, against a server here in place of Cloudflare.
+describe("the versions of the Worker", () => {
+  const cloud = liveCloud({ worker, database, cf: CF });
+
+  const VERSIONS = "/workers/workers/harbor/versions?per_page=100";
+  const DEPLOYMENTS = "/workers/scripts/harbor/deployments";
+
+  let api: CloudflareApi;
+
+  beforeEach(async () => {
+    api = await startCloudflareApi();
+  });
+
+  afterEach(() => api.stop());
+
+  it("have their commit, and say which ones answer visitors", async () => {
+    api.answer(DEPLOYMENTS, {
+      deployments: [
+        { versions: [{ version_id: "b", percentage: 100 }] },
+        { versions: [{ version_id: "a", percentage: 100 }] },
+      ],
+    });
+    api.answer(VERSIONS, [
+      { id: "b", number: 2, annotations: { "workers/tag": "abc123" } },
+      { id: "a", number: 1 },
+    ]);
+
+    expect(await cloud.versions(api.env)).toEqual([
+      { id: "b", commit: "abc123", live: true },
+      { id: "a", commit: undefined, live: false },
+    ]);
+  });
+
+  it("are none for a Worker that does not exist", async () => {
+    expect(await cloud.versions(api.env)).toEqual([]);
+  });
+
+  it("are unknown, and not none, when Cloudflare gives no usable answer", async () => {
+    api.answer(DEPLOYMENTS, { deployments: [] });
+    api.answer(VERSIONS, "nothing");
+
+    await expect(cloud.versions(api.env)).rejects.toThrow("cf could not list the versions");
+    await expect(
+      cloud.versions({ ...api.env, CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4" }),
+    ).rejects.toThrow("cf could not list the versions");
+  });
+});

@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { targetOn } from "../../hosting/cloudflare/deploy/release.ts";
+import { deployTargetContract, type RigWith } from "../contracts/deploy-target.ts";
+import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
+
+const KINDS = { make: "provision", migrate: "migrate", ship: "ship" } as const;
+
+const MISSING = { what: "database", fix: "Create the database, then put its ID in made.json." };
+
+const app = (...problems: ReadonlyArray<string>) => ({
+  name: "harbor",
+  problems: () => problems,
+  notes: [],
+  secrets: ["SESSION_SECRET"],
+});
+
+const FAULTS = {
+  migrate: "migrate",
+  ship: "ship",
+  "lost-answer": "silence",
+  none: undefined,
+} as const;
+
+const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }) => {
+  const cloud = memoryCloud({
+    database: {
+      missing: missing ? MISSING : undefined,
+      problems: [],
+      migrateTo: "0002_add_notes.sql",
+    },
+    address: { problems: [], notes: [`Not checked: ${leaks}.`] },
+    says: `Cloudflare refused ${leaks}.`,
+  });
+
+  return {
+    target: targetOn(cloud, app(...(problem === undefined ? [] : [problem]))),
+    values: { SESSION_SECRET: leaks, OTHER: "" },
+    writes: () =>
+      cloud.writes.map((write) =>
+        write === "migrate" || write === "ship" ? KINDS[write] : KINDS.make,
+      ),
+    breakAt: (fault) => {
+      cloud.breakAt(FAULTS[fault]);
+    },
+  };
+};
+
+deployTargetContract("Cloudflare", rigWith);
+
+const READY = { missing: undefined, problems: [], migrateTo: "0002_add_notes.sql" };
+
+describe("the Cloudflare target", () => {
+  it("does not make a missing database for a person either, and says how", async () => {
+    const cloud = memoryCloud({ database: { ...READY, missing: MISSING } });
+    const target = targetOn(cloud, app());
+
+    expect((await target.plan({})).notes).toEqual([MISSING.fix]);
+    expect(await target.release("abc", {}, "person")).toEqual({
+      kind: "not-ready",
+      problems: [MISSING.fix],
+    });
+    expect(cloud.writes).toEqual([]);
+  });
+
+  it("does not migrate twice when only the ship step is left", async () => {
+    const cloud = memoryCloud({ database: READY });
+    const target = targetOn(cloud, app());
+
+    cloud.breakAt("ship");
+    await target.release("abc", {}, "person");
+    cloud.breakAt(undefined);
+
+    expect(await target.release("abc", {}, "person")).toEqual({
+      kind: "released",
+      done: [{ kind: "ship" }],
+    });
+    expect(cloud.writes).toEqual(["migrate", "ship", "ship"]);
+  });
+
+  it.each<Fault>(["after-ship", "silence"])(
+    "does not say that the old release answers after %s",
+    async (fault) => {
+      const cloud = memoryCloud({ database: READY });
+
+      cloud.breakAt(fault);
+
+      expect(await targetOn(cloud, app()).release("abc", {}, "person")).toMatchObject({
+        kind: "uncertain",
+      });
+    },
+  );
+
+  it("refuses an address in use, and leaves one that it cannot check to a person", async () => {
+    const used = memoryCloud({
+      database: READY,
+      address: { problems: ["app.example.com belongs to the Worker shop."], notes: [] },
+    });
+
+    const unseen = memoryCloud({
+      database: READY,
+      address: { problems: [], notes: ["Not checked: app.example.com."] },
+    });
+
+    expect((await targetOn(used, app()).release("abc", {}, "pipeline")).kind).toBe("not-ready");
+    expect(used.writes).toEqual([]);
+
+    const target = targetOn(unseen, app());
+
+    expect(await target.plan({})).toMatchObject({
+      problems: [],
+      notes: ["Not checked: app.example.com."],
+    });
+    expect((await target.release("abc", {}, "pipeline")).kind).toBe("released");
+  });
+
+  it("cannot roll back yet, and says where the steps are", async () => {
+    const cloud = memoryCloud({ database: READY });
+
+    expect(await targetOn(cloud, app()).rollBack("abc", {})).toMatchObject({ kind: "failed" });
+    expect(cloud.writes).toEqual([]);
+  });
+});
