@@ -58,6 +58,21 @@ describe("a deploy by hand", () => {
     expect(output).toContain("Commit or undo your changes first.");
     expect(product.calls()).toEqual([]);
   });
+
+  it("sends no migration that the running release could not bear", async () => {
+    product.write(
+      "migrations/standin/0002_rename.sql",
+      "ALTER TABLE notes RENAME TO renamed_notes;\n",
+    );
+    product.git("add", "--all");
+    product.git("commit", "--quiet", "--message", "y");
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(1);
+    expect(output).toContain("standin/0002_rename.sql: ALTER TABLE notes RENAME");
+    expect(product.calls()).toEqual([]);
+  });
 });
 
 describe("a deploy that does not end well", () => {

@@ -142,6 +142,12 @@ describe("the deploy job", () => {
     }
   });
 
+  it("has the older commits, which the check compares the migrations with", () => {
+    const job = WORKFLOW.slice(WORKFLOW.indexOf("\n  deploy:\n"));
+
+    expect(job.slice(0, job.indexOf("run deploy:check"))).toContain("fetch-depth: 0");
+  });
+
   it("checks, builds, migrates, deploys and verifies, in this order", () => {
     const job = WORKFLOW.slice(WORKFLOW.indexOf("\n  deploy:\n"));
 

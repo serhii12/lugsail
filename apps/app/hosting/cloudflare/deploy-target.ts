@@ -4,6 +4,7 @@ import { deployOf } from "#database/cloudflare/deploy";
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { costProblems } from "../../scripts/cost-rules.ts";
 import { emailProblems } from "../../scripts/email-rules.ts";
+import { checkMigrations } from "../../scripts/migration-check.ts";
 import { isUsed, priceProblems } from "../../scripts/price-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
 import { BOT_CHECK, EMAIL, PAYMENTS, SUPPORT_EMAIL } from "../../settings.ts";
@@ -53,6 +54,8 @@ export const target: DeployTarget = targetOn(
       ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, mails),
       ...costProblems(used, BOT_CHECK),
       ...priceProblems(features, sells),
+      // Git and the runner know the base branch, not the values of a release.
+      ...checkMigrations(process.env).problems,
       ...stripeKeyProblems(worker.env, values),
       ...missingValues(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...appSecrets], values),
     ],
