@@ -62,6 +62,9 @@ On Postgres:
 3. Do not wait for the network or a user inside a transaction.
 4. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
 5. Use no SQL that needs Postgres 16 or newer.
+6. Give a new column `timestamptz`, `text`, an identity, or money as an integer in the smallest unit of its currency. `check:migrations` refuses `timestamp`, `timetz`, `char`, `varchar`, `serial` and `money`, and names what to use.
+7. Give each foreign key an index that starts with its columns, because Postgres makes none. `test/server/postgres-schema.test.ts` holds this.
+8. Say what null means in a unique index on a column that may be null: `NULLS NOT DISTINCT`, `WHERE <column> IS NOT NULL`, or `COMMENT ON INDEX <name> IS 'Many nulls: <reason>'`. `test/server/postgres-schema.test.ts` holds this.
 
 <!-- end -->
 
