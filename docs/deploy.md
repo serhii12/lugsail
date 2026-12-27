@@ -85,6 +85,13 @@ Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to 
 vp exec cf d1 create --name <name>
 ```
 
+Choose where the data is before you run it. Without a flag, D1 picks a place close to whoever runs the command. Add one of these:
+
+- `--primary-location-hint <hint>` puts it near where most of the writes come from: `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc`. It is a wish, not a promise.
+- `--jurisdiction <place>` keeps the database and its data in `eu`, `us` or `fedramp`, such as for a law. D1 then ignores the hint. **You can set it only now**, never on a database that exists. It does not say where the Worker runs.
+
+Cloudflare's page has [both lists](https://developers.cloudflare.com/d1/configuration/data-location/).
+
 Put the ID that it prints in `database/d1/cloudflare/made.json`, and commit it. The migrations and the Worker both use that ID.
 
 <!-- end -->
@@ -176,7 +183,9 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 ### Jobs
 
-Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan, and says so.
+Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
+
+`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token of step 4 needs Billing Read. Without it, the check prints "Not checked", and a person has to look. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 
@@ -200,13 +209,13 @@ Choose a hostname that nothing uses. **A deploy takes the hostname over without 
 
 In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `apps/app/settings.ts`, set `PRODUCTION_ORIGIN` to `https://` and the domain. The first deploy creates the DNS record and the certificate.
 
-`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you.
+`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 ## 4. API token
 
 Create an account API token in the Cloudflare dashboard with only these rights:
 
-- Workers, `Admin`, all Workers. Only `Admin` can create a Worker.
+- Workers, `Admin`, all Workers. Only `Admin` can create a Worker and upload its files.
 - Zone, Workers Routes Write, on the one zone. It attaches the domain.
 
 <!-- only: postgres -->
@@ -217,11 +226,16 @@ Create an account API token in the Cloudflare dashboard with only these rights:
 
 <!-- only: d1 -->
 
-- D1 Write. It applies the migrations.
+- D1 Write. Read is not enough, because the deploy applies the migrations. The Workers right does not cover D1.
 
 <!-- end -->
 
-After the first deploy, replace the Workers right with `Editor` on this one Worker.
+Two more rights are optional. Without them, `deploy:check` prints "Not checked", and a person has to look:
+
+- Billing Read, on the account. It shows the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
+- Zone Read, on the one zone. Before the first deploy, it shows whether plain `http://` goes to `https://`. After that, the Workers right is enough.
+
+**Keep the Workers right as it is after the first deploy.** Do not lower it to `Editor`, and do not narrow it to one Worker. The next deploy would break: only `Admin` on all Workers [may upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and a right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
 
 ## 5. GitHub environment
 

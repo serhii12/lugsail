@@ -1,17 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
 // Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000 });
 
+const DOMAINS = "/workers/domains?hostname=app.harbor.invalid";
+
+let api: CloudflareApi;
 let product: Product;
 
-beforeEach(() => {
-  product = createProduct();
+// An account that says "not found" to each question that a test does not answer.
+beforeEach(async () => {
+  api = await startCloudflareApi();
+  product = createProduct(api.env);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await api.stop();
   product.remove();
 });
 
@@ -188,4 +195,17 @@ describe("the plan of the account", () => {
     expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
     expect(output).toMatch(/need Workers Paid.*Type yes/u);
   });
+});
+
+it("warns in both commands that plain http stays plain, and stops nothing", async () => {
+  api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-1" }]);
+  api.answer("/zones/zone-1/settings/always_use_https", { value: "off" });
+
+  const warning = 'Warning: "Always Use HTTPS" is off';
+  const deploy = await product.run("deploy-run", { args: ["--yes"] });
+  const check = await product.run("deploy-check");
+
+  expect([deploy.status, check.status]).toEqual([0, 0]);
+  expect(deploy.output).toContain(warning);
+  expect(check.output).toContain(warning);
 });

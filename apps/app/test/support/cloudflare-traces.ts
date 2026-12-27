@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { bindings } from "cf/config";
 import { Schema } from "effect";
 import { Miniflare, type MiniflareOptions, Response as LocalResponse } from "miniflare";
-import { build } from "vite-plus";
 import { expect, vi } from "vite-plus/test";
+
+import { bundleWorker, MAIN } from "./cloudflare-bundle.ts";
 
 const APP_DIR = join(import.meta.dirname, "../..");
 const ENTRY = "virtual:traced";
-const MAIN = "main.js";
 const QUERY = "/cdn-cgi/local/explorer/api/local/observability/query";
 
 const Attributes = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
@@ -36,14 +36,10 @@ const logRows = rowsOf(Schema.Tuple([Schema.String, Schema.String]));
 
 const importOf = (path: string) => JSON.stringify(join(APP_DIR, path));
 
-const bundle = async (composition: string) => {
-  const built = await build({
-    configFile: false,
-    root: APP_DIR,
-    logLevel: "error",
-    // The tracing tests read spans and no answer of the readiness check, so any name does.
-    define: { NEWEST_MIGRATION: JSON.stringify("0001_init.sql") },
-    plugins: [
+const bundle = (composition: string) =>
+  bundleWorker(
+    ENTRY,
+    [
       {
         name: "traced-entry",
         resolveId: (source) => (source === ENTRY ? ENTRY : null),
@@ -55,30 +51,9 @@ const bundle = async (composition: string) => {
             : null,
       },
     ],
-    ssr: { noExternal: true, target: "webworker" },
-    build: {
-      ssr: true,
-      write: false,
-      rolldownOptions: {
-        input: ENTRY,
-        external: [/^cloudflare:/u, /^node:/u],
-        output: { entryFileNames: MAIN },
-      },
-    },
-  });
-
-  const outputs = Array.isArray(built) ? built : "output" in built ? [built] : [];
-
-  return Object.fromEntries(
-    outputs
-      .flatMap(({ output }) => output)
-      .flatMap((file) =>
-        file.type === "chunk"
-          ? [[file.fileName, { type: "esm" as const, contents: file.code }] as const]
-          : [],
-      ),
+    // The tracing tests read spans and no answer of the readiness check, so any name does.
+    "0001_init.sql",
   );
-};
 
 type Binding = NonNullable<MiniflareOptions["workers"][number]["config"]["env"]>[string];
 

@@ -113,9 +113,10 @@ appendFileSync("${folder}/calls", "verify " + process.argv[2] + "\\n");
 console.log("The stand-in check is ready.");
 `;
 
+// `account` is the environment of a fake Cloudflare.
 // The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
 // check are stand-ins, so nothing leaves the machine.
-export const createProduct = (): Product => {
+export const createProduct = (account: Readonly<Record<string, string>>): Product => {
   const folder = mkdtempSync(join(tmpdir(), "product-"));
   const app = join(folder, "app");
   const programs = join(app, "node_modules/.bin");
@@ -200,10 +201,8 @@ export const createProduct = (): Product => {
           env: {
             PATH: process.env["PATH"],
             HOME: folder,
+            ...account,
             ...SECRETS,
-            CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-            // Nothing listens there. A test that needs an answer gives its own.
-            CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4",
             ...env,
           },
         });

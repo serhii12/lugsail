@@ -73,7 +73,7 @@ describe("the Hyperdrive target", () => {
   });
 
   it.each([
-    ["host", { host: "db.other.dev" }],
+    ["host", { host: "db.other.example" }],
     ["port", { port: 6432 }],
     ["database", { database: "other" }],
   ])("fails on another %s", async (part, origin) => {
@@ -113,7 +113,7 @@ describe("Supabase with the session pooler for GitHub and the direct host for Hy
 
   it.each([
     ["a longer project", { ...direct, host: "db.xabcdefghijklmnop.supabase.co" }, owner],
-    ["a host that only looks direct", { ...direct, host: `${direct.host}.evil.dev` }, owner],
+    ["a host that only looks direct", { ...direct, host: `${direct.host}.evil.example` }, owner],
     [
       "the transaction poolers on both sides",
       { ...direct, port: 6543 },
@@ -159,11 +159,14 @@ describe("the Hyperdrive user", () => {
     });
   });
 
-  it.each(["horizon.psdb.cloud.evil.dev", "notpsdb.cloud"])("%s is a plain host", async (host) => {
-    const owner = target("owner.nk35mx55qq", host);
+  it.each(["horizon.psdb.cloud.evil.example", "notpsdb.cloud"])(
+    "%s is a plain host",
+    async (host) => {
+      const owner = target("owner.nk35mx55qq", host);
 
-    expect(await check({ host, user: `${ROLE}.nk35mx55qq` }, owner)).toHaveLength(1);
-  });
+      expect(await check({ host, user: `${ROLE}.nk35mx55qq` }, owner)).toHaveLength(1);
+    },
+  );
 });
 
 describe("the Hyperdrive config", () => {

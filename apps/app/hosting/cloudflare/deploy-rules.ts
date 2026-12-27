@@ -9,7 +9,11 @@ interface Binding {
 
 type Bindings = Readonly<Record<string, Binding>>;
 
-interface Export {
+interface Switch {
+  readonly enabled?: boolean | undefined;
+}
+
+interface Export extends Switch {
   readonly persist?: boolean | undefined;
   readonly destinations?: ReadonlyArray<string> | undefined;
 }
@@ -21,7 +25,8 @@ interface ProductionSettings {
   readonly workersDev: boolean;
   readonly previewUrls: boolean;
   readonly env: Bindings;
-  readonly observability?: {
+  readonly observability?: Switch & {
+    readonly issues?: Switch | undefined;
     readonly redactQueryString?: boolean;
     readonly traces?: Export;
     readonly logs?: Export;
@@ -94,6 +99,24 @@ const queryProblem = (observability: ProductionSettings["observability"]): strin
     ? ""
     : "must be true, or the ID of a shared page stays in the traces and logs";
 
+const observabilityProblems = (observability: ProductionSettings["observability"] = {}) => {
+  const { enabled, issues, logs, traces } = observability;
+  const noLogs = "must be true, or no log says what went wrong";
+
+  return [
+    ["observability.enabled", enabled === true ? "" : noLogs],
+    // `enabled` above is short for this one, so the two may not disagree.
+    ["observability.logs.enabled", logs?.enabled === false ? noLogs : ""],
+    [
+      "observability.issues.enabled",
+      issues?.enabled === true ? "" : "must be true, or no alert tells you about a failure",
+    ],
+    ["observability.redactQueryString", queryProblem(observability)],
+    ["observability.traces.destinations", exportProblem(traces)],
+    ["observability.logs.destinations", exportProblem(logs)],
+  ] as const;
+};
+
 const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<string> => {
   const { name, domains, entrypoint, workersDev, previewUrls, observability } = worker;
   const wrongEnv = envProblems(env, domains);
@@ -116,9 +139,7 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
     ["entrypoint", entrypoint === ENTRY ? "" : `must be ${ENTRY}`],
     ["workersDev", workersDev ? "must be false, so only the domain serves the app" : ""],
     ["previewUrls", previewUrls ? "must be false, so only the domain serves the app" : ""],
-    ["observability.redactQueryString", queryProblem(observability)],
-    ["observability.traces.destinations", exportProblem(observability?.traces)],
-    ["observability.logs.destinations", exportProblem(observability?.logs)],
+    ...observabilityProblems(observability),
     ...settings,
   ] as const;
 

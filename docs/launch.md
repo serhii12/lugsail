@@ -56,6 +56,12 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 - [ ] You read `docs/system.md`, and each action in it that says **anyone** is right. **You do this.**
 - [ ] You went through the main path on a phone, on the real address. **You do this.**
 
+<!-- only: cloudflare -->
+
+- [ ] **Plain `http://` goes to `https://`.** On Cloudflare, a new zone [does not do this by itself](https://developers.cloudflare.com/api/resources/zones/subresources/settings/methods/get/). In the dashboard, open the zone, then SSL/TLS, Edge Certificates, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). It counts for every hostname of the zone, so look first whether another one still needs plain `http://`. If one does, make a [redirect rule](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) for this hostname only. `deploy:check` warns when the setting is off, and stops nothing. **You do this.**
+
+<!-- end -->
+
 ## The database
 
 <!-- only: postgres -->
@@ -244,7 +250,7 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the app. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert on errors.** [Issues](https://developers.cloudflare.com/workers/observability/issues/) groups the failures of the app. It is on already, and `deploy:check` holds that. It is a beta. It tells nobody by itself: on the Issues page of the Cloudflare dashboard, [add an automation](https://developers.cloudflare.com/workers/observability/issues/automations/) that writes to your chat or calls whoever is on duty. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
 
 <!-- end -->
 
@@ -266,8 +272,9 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
+- [ ] On Cloudflare, the account has the Workers Paid plan. The app and its jobs need it. **Held by** `deploy:check` when the token has Billing Read. If it prints "Not checked", **you do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
+- [ ] **You set a spending limit for Workers, or an alert, or decided against both.** Read the next part first. **You do this.**
 
 <!-- end -->
 
@@ -280,6 +287,35 @@ Skip this part when the app sends none.
 <!-- end -->
 
 - [ ] No limit on calls is a cap on spending. Set a cap at each paid service, such as your AI provider. **You do this.**
+
+<!-- only: cloudflare -->
+
+### A spending limit at Cloudflare
+
+Know this before you set [one](https://developers.cloudflare.com/workers/platform/spend-management/):
+
+- **It counts for the whole account.** It adds up the requests and the CPU time of all its Workers, above what the plan includes.
+- **At the limit, it blocks every Worker of the account**, also those of your other apps. Visitors get error 1103, and no job runs. This lasts until the next billing period, or until you raise the limit or turn it off.
+- **It leaves out the rest of the bill:** the monthly fee of the plan, the logs, and every other product, such as a database at Cloudflare, R2 or KV.
+- **It is not exact.** Counting and blocking take time, so you can pay more than the limit.
+
+An alert sends a mail at 80% and at 100%, and blocks nothing.
+
+A person may prefer [the dashboard](https://developers.cloudflare.com/billing/manage/spend-management/), under Billing, Spend Management. [The commands](https://developers.cloudflare.com/billing/manage/spend-management/cli/) need a token with Account, Billing, Edit. Do not give that right to the token of the deploy. The amount is in US cents, so 5000 is $50. In `apps/app`, this one makes a limit:
+
+```sh
+vp exec cf billing spend-policies create --name "Workers limit" --product-id workers --enabled true --threshold-cents 5000 --action usage_block --notification-email <your-inbox>
+```
+
+And this one makes an alert:
+
+```sh
+vp exec cf billing spend-policies create --name "Workers alert" --product-id workers --enabled true --threshold-cents 2000 --action notification --notification-email <your-inbox>
+```
+
+Add `--dry-run` to see what a command would send.
+
+<!-- end -->
 
 ## Decide now when to roll back
 

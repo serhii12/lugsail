@@ -7,7 +7,7 @@ import { Option, Schema } from "effect";
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
 import { askCf, type Print, runCf } from "../cf.ts";
-import { checkHostname } from "../deploy-hostname.ts";
+import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
 import type { AccountPlan, Cloud, Database, Version } from "./cloud.ts";
@@ -150,15 +150,8 @@ const readVersions = async (
 export const liveCloud = (parts: Parts): Cloud => ({
   findDatabase: (values) => findDatabase(parts.database, values),
 
-  findAddress: async (values) => {
-    const { name, domains } = parts.worker;
-    const found = await Promise.all(domains.map((domain) => checkHostname(domain, name, values)));
-
-    return {
-      problems: found.flatMap(({ problems }) => problems),
-      notes: found.flatMap(({ notes }) => notes),
-    };
-  },
+  // What only the real account knows: the plan, the hostnames and plain http.
+  findAddress: (values) => checkAccount(parts.worker, values),
 
   findPlan: (values) => parts.readPlan(values),
 

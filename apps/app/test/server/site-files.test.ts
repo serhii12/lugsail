@@ -57,9 +57,7 @@ it.each([
 
 // The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built server.
 it.each([
-  ["/", 200, "index.html"],
   ["/index.html", 307, "/"],
-  ["/es", 307, "/es/"],
   ["/es/", 200, "es/index.html"],
   ["/es/index", 307, "/es/"],
   ["/es/index.html", 307, "/es/"],

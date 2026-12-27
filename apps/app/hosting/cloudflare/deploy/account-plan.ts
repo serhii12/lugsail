@@ -1,7 +1,8 @@
 import type { AccountPlan, Findings } from "./cloud.ts";
 
-const NOT_CHECKED =
-  "Not checked: whether the account has the Workers Paid plan. The limits in cloudflare.config.ts need it.";
+const START = "Not checked: whether the account has the Workers Paid plan.";
+
+const NOT_CHECKED = `${START} The limits in cloudflare.config.ts need it.`;
 
 const FREE =
   "The account has no Workers Paid plan, and the limits in cloudflare.config.ts need it. Cloudflare would refuse the upload, after the migrations ran. Turn the plan on in the Cloudflare dashboard.";
@@ -17,6 +18,6 @@ export const judgePlan = (plan: AccountPlan): Findings => FINDINGS[plan];
 
 // What a person is asked, after these notes of the plan.
 export const questionAfter = (notes: ReadonlyArray<string>): string =>
-  notes.includes(NOT_CHECKED)
+  notes.some((note) => note.startsWith(START))
     ? "The limits in cloudflare.config.ts need Workers Paid. Is it on, and shall this go to production? Type yes: "
     : "Shall this go to production? Type yes: ";

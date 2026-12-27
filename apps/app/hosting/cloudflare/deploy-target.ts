@@ -2,15 +2,10 @@ import { databaseFor } from "#database/cloudflare/binding";
 import { deployOf } from "#database/cloudflare/deploy";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
-import { costProblems } from "../../scripts/cost-rules.ts";
-import { emailProblems } from "../../scripts/email-rules.ts";
+import { featureProblems } from "../../scripts/feature-problems.ts";
 import { checkMigrations } from "../../scripts/migration-check.ts";
-import { isUsed, priceProblems } from "../../scripts/price-rules.ts";
-import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
-import { BOT_CHECK, EMAIL, PAYMENTS, SUPPORT_EMAIL } from "../../settings.ts";
-import { declaredEmails } from "../../src/server/business/email/email.ts";
 import type { DeployTarget, Values } from "../deploy.ts";
-import { CF, type Print, valuesFrom } from "./cf.ts";
+import { canAsk, CF, type Print, valuesFrom } from "./cf.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
 import type { AccountPlan } from "./deploy/cloud.ts";
 import { liveCloud } from "./deploy/live.ts";
@@ -21,16 +16,7 @@ const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
 const database = deployOf(databaseFor("production").binding.id ?? "");
 
-// Reading them also declares their mails.
-const features = await readFeatures(BUSINESS);
-
-const sells = PAYMENTS !== null;
-
-const used = features.map(({ actions }) => ({
-  actions: actions.filter(({ name }) => isUsed(name, sells)),
-}));
-
-const mails = [...declaredEmails().keys()].filter((name) => isUsed(name, sells));
+const features = await featureProblems();
 
 const appSecrets = secretNames(worker.env);
 
@@ -46,8 +32,9 @@ export const printWith =
     console.log(hidden(line, secrets, values));
   };
 
-// Nothing reads the plan yet, so it is left to a person.
-const readPlan = (): Promise<AccountPlan> => Promise.resolve("not-checked");
+// The check of the account reads the plan, once there is one to ask.
+const readPlan = (values: Values): Promise<AccountPlan> =>
+  Promise.resolve(canAsk(values) ? "paid" : "not-checked");
 
 export const target: DeployTarget = targetOn(
   liveCloud({ worker, database, readPlan, secrets, print: console.log, cf: CF }),
@@ -56,9 +43,7 @@ export const target: DeployTarget = targetOn(
     hasLimits: worker.limits !== undefined,
     problems: (values) => [
       ...settingProblems(worker),
-      ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, mails),
-      ...costProblems(used, BOT_CHECK),
-      ...priceProblems(features, sells),
+      ...features,
       // Git and the runner know the base branch, not the values of a release.
       ...checkMigrations(process.env).problems,
       ...stripeKeyProblems(worker.env, values),
