@@ -9,7 +9,10 @@ import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/o
 import type { AppServices } from "../../src/server/app/services.ts";
 import type { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
-import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import {
+  memoryIdentityStore,
+  memorySessionStore,
+} from "../../src/server/business/auth/internal/stores/memory.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
@@ -67,7 +70,7 @@ export const memoryServices = (
   rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
 ): ((env?: HostEnv) => Layer.Layer<AppServices>) => {
   const services = Layer.mergeAll(
-    authLayer.pipe(Layer.provide(sessions)),
+    authLayer.pipe(Layer.provide([memoryIdentityStore(), sessions])),
     idempotency,
     memoryJobStore(),
     memoryMemberStore(rows),

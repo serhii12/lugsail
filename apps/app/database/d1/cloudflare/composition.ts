@@ -1,7 +1,10 @@
 import { Layer } from "effect";
 
 import { authLayer } from "../../../src/server/business/auth/internal/service.ts";
-import { d1SessionStore } from "../../../src/server/business/auth/internal/stores/d1.ts";
+import {
+  d1IdentityStore,
+  d1SessionStore,
+} from "../../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobStore } from "../../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1MemberStore } from "../../../src/server/business/members/internal/stores/d1.ts";
@@ -13,7 +16,7 @@ import type { CloudflareDatabase } from "../../cloudflare.ts";
 
 export const liveServices: CloudflareDatabase<D1Database>["liveServices"] = (env) =>
   Layer.mergeAll(
-    authLayer.pipe(Layer.provide(d1SessionStore(env.DB))),
+    authLayer.pipe(Layer.provide([d1IdentityStore(env.DB), d1SessionStore(env.DB)])),
     d1IdempotencyStore(env.DB),
     d1JobStore(env.DB),
     d1MemberStore(env.DB),

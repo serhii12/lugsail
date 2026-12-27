@@ -11,9 +11,14 @@ import {
   migrationFiles,
   newestMigration,
 } from "../../database/d1/migrations.ts";
-import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
+import {
+  d1IdentityStore,
+  d1SessionStore,
+} from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
+import { identityDatabaseContract } from "../contracts/identity-database.ts";
+import { identityStoreContract } from "../contracts/identity-store.ts";
 import { sessionStoreContract } from "../contracts/session-store.ts";
 import { signInRaceContract } from "../contracts/sign-in-races.ts";
 import { createD1, tablesWithoutScope } from "../support/d1.ts";
@@ -29,6 +34,13 @@ afterAll(async () => {
 });
 
 sessionStoreContract(() => d1SessionStore(database.db));
+
+identityStoreContract(() => d1IdentityStore(database.db));
+
+identityDatabaseContract(() => ({
+  run: async (statement) => (await database.db.prepare(statement).all()).results,
+  keepsLinksFromApp: false,
+}));
 
 signInRaceContract(() => () => liveServices({ DB: database.db }));
 
@@ -60,6 +72,7 @@ describe("migrations", () => {
       "0004_browser_sessions.sql",
       "0005_orders.sql",
       "0006_jobs.sql",
+      "0007_identities.sql",
       "9999_probe.sql",
     ]);
   });

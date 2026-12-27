@@ -13,6 +13,16 @@ export const Principal = Schema.Struct({
 
 export type Principal = typeof Principal.Type;
 
+// Who a provider says someone is. Only this pair names a person, never an email.
+export const Identity = Schema.Struct({
+  // As settings.ts writes it, and never as a token does.
+  issuer: Schema.String,
+  // The `sub` claim as sent: printable ASCII, compared exactly.
+  subject: Schema.String.check(Schema.isPattern(/^[\x20-\x7E]{1,255}$/u)),
+});
+
+export type Identity = typeof Identity.Type;
+
 // The sign-in took too long, or its callback was already used.
 export class LoginExpired extends Schema.TaggedError<LoginExpired>()("LoginExpired", {}) {}
 
@@ -71,6 +81,9 @@ export const actions = {
 };
 
 export interface AuthContract {
+  // The user of this identity. With `mayMake` it makes one at the first call, and two first calls at
+  // once give one user. None only when nobody tied the identity to a user and `mayMake` is false.
+  readonly userOf: (identity: Identity, mayMake: boolean) => Effect.Effect<Option.Option<UserId>>;
   readonly beginLogin: (returnTo: string) => Effect.Effect<LoginAttempt>;
   // Works once for each attempt.
   readonly completeLogin: (state: string) => Effect.Effect<LoginAttempt, LoginExpired>;
@@ -90,6 +103,17 @@ export interface AuthContract {
 }
 
 export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
+
+// Where identities are kept. Each method is one atomic step. No method changes or removes a row.
+export interface IdentityStoreContract {
+  readonly find: (identity: Identity) => Effect.Effect<Option.Option<UserId>>;
+  // Saves the identity with `candidate` unless it is there. Returns the user that it has now.
+  readonly make: (identity: Identity, candidate: UserId) => Effect.Effect<UserId>;
+}
+
+export class IdentityStore extends Context.Service<IdentityStore, IdentityStoreContract>()(
+  "IdentityStore",
+) {}
 
 // The same as `Browser`, as hashes.
 export interface BrowserHashes {

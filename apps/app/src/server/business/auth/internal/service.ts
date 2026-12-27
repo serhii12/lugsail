@@ -1,10 +1,13 @@
 import { Clock, Effect, Layer, Option } from "effect";
 
 import { randomToken, sha256Hex } from "../../../foundation/crypto.ts";
+import { newUserId } from "../../../foundation/ids.ts";
 import {
   Auth,
   type AuthContract,
   type Browser,
+  IdentityStore,
+  type IdentityStoreContract,
   LoginExpired,
   type Principal,
   SESSION_POLICY,
@@ -25,6 +28,16 @@ const hashesOf = Effect.fnUntraced(function* ({ sessionToken, ids }: Browser) {
 const isExpired = (session: SessionRecord, now: number): boolean =>
   now - session.lastSeenAt >= SESSION_POLICY.idleTimeout ||
   now - session.createdAt >= SESSION_POLICY.absoluteTimeout;
+
+const identities = (store: IdentityStoreContract): Pick<AuthContract, "userOf"> => ({
+  userOf: Effect.fn("auth.userOf")(function* (identity, mayMake) {
+    const found = yield* store.find(identity);
+
+    return Option.isNone(found) && mayMake
+      ? Option.some(yield* store.make(identity, newUserId()))
+      : found;
+  }),
+});
 
 const logins = (
   store: SessionStoreContract,
@@ -61,7 +74,7 @@ const logins = (
 
 const sessions = (
   store: SessionStoreContract,
-): Omit<AuthContract, "beginLogin" | "completeLogin" | "purgeAttempts"> => ({
+): Omit<AuthContract, "userOf" | "beginLogin" | "completeLogin" | "purgeAttempts"> => ({
   startSession: Effect.fn("auth.startSession")(function* (principal, browser) {
     const now = yield* Clock.currentTimeMillis;
     const token = randomToken();
@@ -111,6 +124,10 @@ const sessions = (
   ),
 });
 
-export const authLayer: Layer.Layer<Auth, never, SessionStore> = Layer.effect(Auth)(
-  SessionStore.use((store) => Effect.succeed({ ...logins(store), ...sessions(store) })),
+export const authLayer: Layer.Layer<Auth, never, IdentityStore | SessionStore> = Layer.effect(Auth)(
+  Effect.gen(function* () {
+    const store = yield* SessionStore;
+
+    return { ...identities(yield* IdentityStore), ...logins(store), ...sessions(store) };
+  }),
 );

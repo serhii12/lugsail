@@ -12,7 +12,10 @@ import {
   UserId,
 } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
-import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
+import {
+  memoryIdentityStore,
+  memorySessionStore,
+} from "../../src/server/business/auth/internal/stores/memory.ts";
 import { sha256Hex } from "../../src/server/foundation/crypto.ts";
 
 const ana: Principal = { userId: UserId.make("ana") };
@@ -22,7 +25,10 @@ const run = <A, E>(program: Effect.Effect<A, E, Auth>) =>
   Effect.runPromise(
     program.pipe(
       Effect.provide(
-        Layer.merge(authLayer.pipe(Layer.provide(memorySessionStore())), TestClock.layer()),
+        Layer.merge(
+          authLayer.pipe(Layer.provide([memoryIdentityStore(), memorySessionStore()])),
+          TestClock.layer(),
+        ),
       ),
     ),
   );
@@ -58,7 +64,13 @@ describe("session timeouts", () => {
         return yield* SessionStore.use((store) => store.find(idHash));
       }).pipe(
         Effect.provide(
-          Layer.merge(authLayer.pipe(Layer.provideMerge(memorySessionStore())), TestClock.layer()),
+          Layer.merge(
+            authLayer.pipe(
+              Layer.provideMerge(memorySessionStore()),
+              Layer.provide(memoryIdentityStore()),
+            ),
+            TestClock.layer(),
+          ),
         ),
       ),
     );
@@ -114,7 +126,9 @@ describe("two requests at once", () => {
             Effect.tap(store.find(idHash), () => store.touch(idHash, SESSION_POLICY.idleTimeout)),
         };
 
-        const auth = authLayer.pipe(Layer.provide(Layer.succeed(SessionStore)(overtaken)));
+        const auth = authLayer.pipe(
+          Layer.provide([memoryIdentityStore(), Layer.succeed(SessionStore)(overtaken)]),
+        );
 
         return yield* Effect.gen(function* () {
           const token = yield* Auth.use((service) => service.startSession(ana, laptop));

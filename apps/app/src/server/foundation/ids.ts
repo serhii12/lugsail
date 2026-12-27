@@ -16,6 +16,8 @@ export const UserId = Schema.String.check(
 
 export type UserId = typeof UserId.Type;
 
+export const newUserId = (): UserId => UserId.make(crypto.randomUUID());
+
 // Who acts, and in which tenant.
 export interface TenantScope {
   readonly tenantId: TenantId;
