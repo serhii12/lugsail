@@ -48,7 +48,8 @@ jobHoldContract(() => d1JobStore(database.db), {
     decodeHoldRow(
       await database.db
         .prepare(
-          `SELECT status, held, lease_until AS leaseUntil, tries
+          `SELECT status, held, lease_until AS leaseUntil, tries,
+             first_tried_at AS firstTriedAt
            FROM jobs JOIN job_steps ON job_id = id AND position = step WHERE id = ?1`,
         )
         .bind(id)

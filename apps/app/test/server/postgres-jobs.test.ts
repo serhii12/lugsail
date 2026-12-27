@@ -68,7 +68,8 @@ jobHoldContract(jobStore, {
     const [row] = await withConnection(
       database.app,
       (sql) => sql`SELECT status, held, tries,
-          (extract(epoch FROM lease_until) * 1000)::float8 AS "leaseUntil"
+          (extract(epoch FROM lease_until) * 1000)::float8 AS "leaseUntil",
+          (extract(epoch FROM first_tried_at) * 1000)::float8 AS "firstTriedAt"
         FROM jobs JOIN job_steps ON job_id = id AND position = step WHERE id = ${id}`,
     );
 

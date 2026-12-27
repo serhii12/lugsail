@@ -1,9 +1,11 @@
 import { Layer, Schema } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
+import { migrationFiles } from "../../database/d1/migrations.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
+import { failedJobsHoldContract } from "../contracts/failed-jobs-hold.ts";
 import { operationsContract } from "../contracts/operations-queries.ts";
 import type { RawOrders } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
@@ -63,6 +65,12 @@ orderStoreContract(
     },
   },
 );
+
+failedJobsHoldContract(stores, {
+  files: migrationFiles(),
+  run: async (statement) => (await database.db.prepare(statement).all()).results,
+  no: "0",
+});
 
 paymentsContract(stores, () => d1IdempotencyStore(database.db), events);
 

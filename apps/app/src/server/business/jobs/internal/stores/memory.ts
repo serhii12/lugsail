@@ -156,7 +156,7 @@ const recordMove =
         status,
         failure,
         finishedAt,
-        held: row.held && finishedAt === null,
+        held: row.held && !isDone,
         step: row.step + ahead,
         runAfter: runAfter ?? row.runAfter,
         runner: null,
