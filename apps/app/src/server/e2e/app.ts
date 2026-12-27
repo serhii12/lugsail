@@ -2,14 +2,18 @@ import { Redacted } from "effect";
 import { type ExecutionContext, Hono } from "hono";
 
 import type { HostEnv } from "../../../hosting/host.ts";
-import { SIGN_IN } from "../../../settings.ts";
+import { EMAIL, SIGN_IN } from "../../../settings.ts";
 import { type AppDependencies, createApp } from "../app/app.ts";
+import { resendEmail } from "../app/email.ts";
 import type { AppEnv } from "../app/env.ts";
+import { readyJobs } from "../app/jobs.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
 import { createShell } from "../app/shell.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
 import { createFakeIdp } from "./fake-idp.ts";
+import { createFakeResend } from "./fake-resend.ts";
+import { localReport, reportApi, reportPages } from "./report.tsx";
 import { resultPages } from "./result-page.tsx";
 import { workerText } from "./text.ts";
 
@@ -42,13 +46,23 @@ const fakeProvider = (env: SignInEnv) =>
     fakeIdpFor(env).fetcher,
   );
 
+const resend = createFakeResend();
+
+export const localEmail = resendEmail(
+  EMAIL ?? { from: "hello@mail.example.com", replyTo: null },
+  resend.send,
+);
+
+export const localJobs = [...readyJobs, localReport];
+
 // The app of the dev and e2e modes, for the entry of each host. The differences from production, and
 // nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at /__e2e/idp, which approves at
-// once, /__e2e/text answers with text made on the server, /__e2e/r has a page made from data, and the
-// check against bots is off.
+// once, /__e2e/text answers with text made on the server, /__e2e/r has a page made from data, mail goes
+// to the fake Resend (fake-resend.ts), which shows it at /__e2e/mail, /__e2e/api/public/reports starts a
+// slow job, and the check against bots is off.
 // The database, sessions, cookies, CSRF checks, rate limits and files are the real thing.
 export const localApp = <E extends HostEnv>(
-  host: Pick<AppDependencies<E>, "services" | "tracing" | "callerAddress">,
+  host: Omit<AppDependencies<E>, "signIn" | "botCheck">,
 ) => {
   const dependencies: AppDependencies<E> = {
     ...host,
@@ -58,7 +72,12 @@ export const localApp = <E extends HostEnv>(
   };
 
   const app = createApp(dependencies);
-  const pages = createShell(dependencies, new Hono<AppEnv>(), resultPages);
+
+  const pages = createShell(
+    dependencies,
+    reportApi,
+    new Hono<AppEnv>().route("/", resultPages).route("/", reportPages),
+  );
 
   return {
     fetch: async (request: Request, env: E, ctx?: ExecutionContext): Promise<Response> => {
@@ -81,8 +100,20 @@ export const localApp = <E extends HostEnv>(
         return workerText(url);
       }
 
-      if (url.pathname === "/__e2e/r") {
+      if (url.pathname === "/__e2e/r" || url.pathname === "/__e2e/report") {
         return pages.fetch(request, env, ctx);
+      }
+
+      if (url.pathname.startsWith("/__e2e/api/")) {
+        const inner = new URL(url.pathname.slice("/__e2e".length), url.origin);
+
+        return pages.fetch(new Request(inner, request), env, ctx);
+      }
+
+      if (url.pathname.startsWith("/__e2e/mail")) {
+        const inner = new URL(url.pathname.slice("/__e2e/mail".length) || "/", url.origin);
+
+        return resend.pages.fetch(new Request(inner, request));
       }
 
       return app.fetch(request, env, ctx);

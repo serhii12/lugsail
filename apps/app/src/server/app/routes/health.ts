@@ -7,7 +7,7 @@ import { runEffect } from "../run-effect.ts";
 import { settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-export type Needs = Pick<AppDependencies, "signIn" | "botCheck">;
+export type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email">;
 
 // Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
 const PROBE_MS = 3_000;
@@ -65,11 +65,16 @@ const askSometimes = () => {
 
 // Says what a release needs before it can serve. The answers are public, so they never say what is wrong.
 // The log and the trace do.
-export const readinessOf = ({ signIn, botCheck }: Needs) => {
+export const readinessOf = ({ signIn, botCheck, email }: Needs) => {
   const databaseState = askSometimes();
 
   return async (c: Context<AppEnv>) => {
-    const wrong = settingsProblems(c.env, { signIn: signIn !== null, botCheck: botCheck !== null });
+    const wrong = settingsProblems(c.env, {
+      signIn: signIn !== null,
+      botCheck: botCheck !== null,
+      email: email !== null,
+    });
+
     const settings = [...wrong].map((problem) => problem.join(" ")).join(", ") || "ready";
 
     const database = await runEffect(

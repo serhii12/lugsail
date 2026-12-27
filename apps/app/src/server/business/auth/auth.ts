@@ -83,6 +83,10 @@ export interface AuthContract {
   readonly endSessions: (browser: Browser) => Effect.Effect<void>;
   // Ends every session of this user, in every browser.
   readonly endAllSessionsOf: (userId: UserId) => Effect.Effect<void>;
+  // Removes the sessions that ended by themselves.
+  readonly purgeSessions: Effect.Effect<void>;
+  // Removes the sign-ins that nobody finished.
+  readonly purgeAttempts: Effect.Effect<void>;
 }
 
 export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
@@ -109,6 +113,9 @@ export interface SessionStoreContract {
   readonly removeAllOf: (userId: UserId) => Effect.Effect<void>;
   // Removes the session only if nobody used it after `lastSeenAt`.
   readonly removeUnused: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
+  // Removes the sessions last used, or made, at these times or before.
+  readonly purgeSessions: (usedUntil: number, madeUntil: number) => Effect.Effect<void>;
+  readonly purgeAttempts: (expiredBefore: number) => Effect.Effect<void>;
 }
 
 export class SessionStore extends Context.Service<SessionStore, SessionStoreContract>()(

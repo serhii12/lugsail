@@ -55,6 +55,8 @@
     "idempotency-key-reused": "Esto ya se envió con otros datos. Recarga la página e inténtalo de nuevo.",
     "needs-confirmation": "Una persona tiene que hacer esto en la aplicación.",
     "bot-check-failed": "No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.",
+    "payment-required": "Primero hay que pagar esto.",
+    "not-paid": "Esto todavía no está pagado.",
     "session-changed": "Otra persona inició sesión en este navegador. Recarga la página.",
     "version-conflict": "Alguien cambió esto mientras tanto. Vuelve a cargar la página e inténtalo de nuevo.",
     "already-member": "Esta persona ya está aquí.",

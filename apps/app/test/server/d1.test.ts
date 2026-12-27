@@ -58,6 +58,8 @@ describe("migrations", () => {
       "0002_idempotency_answer.sql",
       "0003_tenants.sql",
       "0004_browser_sessions.sql",
+      "0005_orders.sql",
+      "0006_jobs.sql",
       "9999_probe.sql",
     ]);
   });

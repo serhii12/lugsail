@@ -181,6 +181,43 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       expect(Option.isNone(states.removed)).toBe(true);
     });
 
+    it("purges what ended by itself, and nothing else", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const userId = UserId.make("ana");
+
+          yield* store.insert(
+            { idHash: "purge-idle", userId, createdAt: 50, lastSeenAt: 100 },
+            NEW_BROWSER,
+          );
+          yield* store.insert(
+            { idHash: "purge-old", userId, createdAt: 10, lastSeenAt: 200 },
+            NEW_BROWSER,
+          );
+          yield* store.insert(
+            { idHash: "purge-used", userId, createdAt: 11, lastSeenAt: 101 },
+            NEW_BROWSER,
+          );
+          yield* store.saveAttempt(attempt("purge-left", 100), 0);
+          yield* store.saveAttempt(attempt("purge-open", 101), 0);
+
+          yield* store.purgeSessions(100, 10);
+          yield* store.purgeAttempts(101);
+
+          const sessions = yield* Effect.all(
+            ["purge-idle", "purge-old", "purge-used"].map(store.find),
+          );
+
+          const attempts = yield* Effect.all(["purge-left", "purge-open"].map(store.takeAttempt));
+
+          return [...sessions.map(Option.isSome), ...attempts.map(Option.isSome)];
+        }),
+      );
+
+      expect(left).toEqual([false, false, true, false, true]);
+    });
+
     it("keeps the later of two uses, in any order", async () => {
       const seen = await withSessions(
         Effect.gen(function* () {

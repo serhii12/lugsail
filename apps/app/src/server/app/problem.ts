@@ -23,6 +23,13 @@ export type ProblemCode =
   | "rate-limited"
   | "internal";
 
+// For a browser: send the person to `payAt`. Whoever has the `id` may read the order.
+interface PaymentAsk {
+  pay: "checkout";
+  id: string;
+  payAt: string;
+}
+
 export interface ProblemBody {
   type: string;
   status: number;
@@ -30,6 +37,13 @@ export interface ProblemBody {
   code: string;
   errors: FieldIssue[] | null;
   traceId: string;
+}
+
+// The answer to a call that must be paid for first.
+export interface PaymentProblem extends ProblemBody {
+  status: 402;
+  code: "payment-required";
+  payment: PaymentAsk;
 }
 
 interface ProblemInput<Status extends ContentfulStatusCode, Code extends string = ProblemCode> {
@@ -41,22 +55,38 @@ interface ProblemInput<Status extends ContentfulStatusCode, Code extends string 
 
 const PROBLEM_CONTENT_TYPE = "application/problem+json; charset=utf-8";
 
+const bodyOf = <Status extends ContentfulStatusCode, Code extends string>(
+  c: Context<AppEnv>,
+  { status, code, errors }: ProblemInput<Status, Code>,
+) => {
+  c.var.event.set("error_type", code);
+
+  return {
+    type: `https://errors.example.com/${code}`,
+    status,
+    code,
+    errors: errors === undefined ? null : [...errors],
+    traceId: c.var.requestId,
+  };
+};
+
 // Only for a code that may come from an action. Everything else uses problem.
 export const anyProblem = <Status extends ContentfulStatusCode>(
   c: Context<AppEnv>,
   input: ProblemInput<Status, string>,
 ) => {
-  c.var.event.set("error_type", input.code);
-
-  const body: ProblemBody = {
-    type: `https://errors.example.com/${input.code}`,
-    status: input.status,
-    code: input.code,
-    errors: input.errors === undefined ? null : [...input.errors],
-    traceId: c.var.requestId,
-  };
+  const body: ProblemBody = bodyOf(c, input);
 
   return c.json(body, input.status, { ...input.headers, "Content-Type": PROBLEM_CONTENT_TYPE });
+};
+
+export const paymentProblem = (c: Context<AppEnv>, payment: PaymentAsk) => {
+  const body: PaymentProblem = {
+    ...bodyOf(c, { status: 402, code: "payment-required" }),
+    payment,
+  };
+
+  return c.json(body, 402, { "Content-Type": PROBLEM_CONTENT_TYPE });
 };
 
 export const problem = <Status extends ContentfulStatusCode>(

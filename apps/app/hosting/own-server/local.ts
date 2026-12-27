@@ -7,7 +7,7 @@ import type { Program } from "./server.ts";
 export const local: Program = {
   mode: modeOf(import.meta.env.MODE),
   appOn: (host) => {
-    const app = localApp<OwnServerEnv>(host);
+    const app = localApp<OwnServerEnv>({ ...host, email: null, wakeJobs: null });
 
     return {
       fetch: (request, env) =>

@@ -1,6 +1,7 @@
-import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
+import { placeholderProblems } from "../../scripts/placeholders.ts";
 import {
   isBlank,
+  isHostname,
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
@@ -31,9 +32,6 @@ interface ProductionSettings {
     readonly logs?: Export;
   };
 }
-
-const isHostname = (value: string): boolean =>
-  URL.canParse(`https://${value}`) && new URL(`https://${value}`).hostname === value.toLowerCase();
 
 const ENTRY = "./hosting/cloudflare/entry.ts";
 
@@ -69,7 +67,12 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
 // The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
 const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
   const origin = env["APP_ORIGIN"]?.value;
-  const wrong = settingsProblems({ APP_ORIGIN: origin }, { signIn: false, botCheck: false });
+
+  const wrong = settingsProblems(
+    { APP_ORIGIN: origin },
+    { signIn: false, botCheck: false, email: false },
+  );
+
   const isOurs = domains.some((domain) => origin === `https://${domain}`);
 
   return (
@@ -158,19 +161,6 @@ export const secretValues = (
   values: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(secretNames(env).map((name) => [name, values[name] ?? ""]));
-
-export const placeholderProblems = <Setting>(
-  settings: Readonly<Record<string, Setting>>,
-): ReadonlyArray<string> =>
-  Object.entries(settings).flatMap(([name, value]) => {
-    const found = JSON.stringify(value).toLowerCase();
-
-    return PLACEHOLDERS.flatMap((placeholder) =>
-      found.includes(placeholder)
-        ? [`The production setting ${name} still has the placeholder "${placeholder}".`]
-        : [],
-    );
-  });
 
 export const missingValues = (
   names: ReadonlyArray<string>,

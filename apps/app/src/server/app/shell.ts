@@ -19,7 +19,7 @@ import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { deployStatusRoutes } from "./routes/deploy-status.ts";
-import type { Services } from "./services.ts";
+import type { AppServices, EmailFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -27,14 +27,25 @@ export interface SignInMethods {
   readonly identityProvider: (env: SignInEnv) => IdentityProvider;
 }
 
-// `E` is what this host gives the server. The two members that take it are methods, because the shell
-// calls them with the env of the request, which it knows only as a HostEnv.
+// `E` is what this host gives the server. What takes it is a method, because the shell calls it with
+// the env of the request, which it knows only as a HostEnv.
+interface Wakes<E extends HostEnv> {
+  wake(this: void, env: E, request: Pick<Context, "executionCtx">): void;
+}
+
+// Starts a run of the jobs that are due, and does not wait for it.
+export type WakeJobs<E extends HostEnv = HostEnv> = Wakes<E>["wake"];
+
 export interface AppDependencies<E extends HostEnv = HostEnv> {
-  services(this: void, env: E): Layer.Layer<Services>;
+  services(this: void, env: E): Layer.Layer<AppServices>;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
+  // Null for an app that sends no mail.
+  readonly email: EmailFactory | null;
+  // Null when only the schedule runs jobs.
+  readonly wakeJobs: WakeJobs<E> | null;
   // Null when nothing collects traces.
   readonly tracing: HostTracing | null;
   // The address of whoever sent a request, from what the host knows and never from what a caller can
@@ -131,6 +142,7 @@ export const createShell = <
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
   const { services, signIn, botCheck, tracing, callerAddress }: AppDependencies = dependencies;
+  const { email, wakeJobs }: AppDependencies = dependencies;
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent(tracing));
@@ -146,7 +158,7 @@ export const createShell = <
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services, tracing));
+  app.use(requestServices(services, { email, wakeJobs, tracing }));
 
   app.get("/assets/*", assetOr404);
   app.use(limitBody);
@@ -160,7 +172,7 @@ export const createShell = <
     }),
   );
   app.route("/api", api);
-  app.route("/", deployStatusRoutes({ signIn, botCheck }));
+  app.route("/", deployStatusRoutes({ signIn, botCheck, email }));
 
   if (pages !== undefined) {
     refuseSecretsInPath(pages);

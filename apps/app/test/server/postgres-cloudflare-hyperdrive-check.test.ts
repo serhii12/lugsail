@@ -5,7 +5,7 @@ import {
   hyperdriveProblems,
 } from "../../database/postgres/cloudflare/hyperdrive-check.ts";
 import { readOwnerUrl } from "../../database/postgres/cloudflare/owner-url.ts";
-import { placeholderProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import {
   type CloudflareApi,

@@ -41,6 +41,12 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("hosting/cloudflare/entry.ts", 'import { tracing } from "cloudflare:workers";'),
     from("database/any/binding.ts", 'import { env } from "cloudflare:workers";'),
     from("src/server/app/env.ts", 'import type { HostEnv } from "../../../hosting/host.ts";'),
+    from(
+      "src/server/business/orders/internal/stores/sql.ts",
+      'import { startJob } from "../../../jobs/start/sql.ts";',
+    ),
+    from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
+    from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
   ],
   invalid: [
     refused("tracing", BINDING, 'import { tracing as t } from "cloudflare:workers";'),
@@ -55,6 +61,26 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "node:child_process",
       "child_process",
     ].map((source) => refused("host", "src/server/app/x.ts", `import { a } from "${source}";`)),
+    refused(
+      "startJob",
+      "src/server/business/orders/internal/ready.ts",
+      'import { startJob } from "../../jobs/start/sql.ts";',
+    ),
+    refused(
+      "startJob",
+      "src/server/business/orders/internal/stores/other.ts",
+      'import { startJob } from "../../../jobs/start/sql.ts";',
+    ),
+    refused(
+      "jobStore",
+      "src/server/business/orders/internal/ready.ts",
+      'import { JobStore } from "../../jobs/store.ts";',
+    ),
+    refused(
+      "jobStore",
+      "src/server/app/routes/orders.ts",
+      'import { JobStore } from "../../business/jobs/store.ts";',
+    ),
     refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'import { a } from "./../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'export * from "./deep/../../app/app.ts";'),

@@ -13,6 +13,7 @@ const STATUS = {
   "invalid-input": 422,
   "needs-confirmation": 403,
   "not-found": 404,
+  "payment-required": 402,
   "session-changed": 409,
   unauthenticated: 401,
 } as const satisfies Partial<Record<ProblemCode, number>> & Record<GateCode, number>;

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createShell } from "../../src/server/app/shell.ts";
+import { emailLayer } from "../../src/server/business/email/email.ts";
 import { recordSpans } from "../contracts/tracing.ts";
 import { createBoards } from "../support/boards.ts";
 import { SESSION } from "../support/cookies.ts";
@@ -138,5 +139,15 @@ it("is not ready when the check against bots is on and has no secret", async () 
   expect(spans.map(({ name, attributes }) => [name, Object.fromEntries(attributes)])).toEqual([
     ["readiness", { database: "ready", settings: "TURNSTILE_SECRET_KEY is empty" }],
   ]);
+  expect((await ready("set")).status).toBe(200);
+});
+
+it("is not ready when mail is on and has no key", async () => {
+  const app = createApp({ ...off, email: () => emailLayer(null) });
+
+  const ready = (RESEND_API_KEY: string) =>
+    app.request("/api/health/ready", {}, { ...bareEnv(), RESEND_API_KEY });
+
+  expect((await ready(" ")).status).toBe(503);
   expect((await ready("set")).status).toBe(200);
 });

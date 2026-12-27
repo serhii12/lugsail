@@ -21,7 +21,7 @@ const ATTEMPT_COLUMNS =
 // In-flight logins (OIDC state, nonce and PKCE verifier).
 const loginAttempts = (
   db: D1Database,
-): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt"> => ({
+): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt" | "purgeAttempts"> => ({
   // Expired attempts are removed in the same batch, so the table stays small.
   saveAttempt: (attempt, now) =>
     Effect.promise(() =>
@@ -56,6 +56,11 @@ const loginAttempts = (
       Effect.orDie,
       Effect.withSpan("d1.login_attempts.take"),
     ),
+
+  purgeAttempts: (expiredBefore) =>
+    Effect.promise(() =>
+      db.prepare("DELETE FROM login_attempts WHERE expires_at < ?1").bind(expiredBefore).run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.login_attempts.purge")),
 });
 
 const removeAll = (db: D1Database, { sessionHash, idHashes }: BrowserHashes) =>
@@ -69,10 +74,7 @@ const removeAll = (db: D1Database, { sessionHash, idHashes }: BrowserHashes) =>
 // Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
-): Pick<
-  SessionStoreContract,
-  "insert" | "find" | "touch" | "removeAll" | "removeAllOf" | "removeUnused"
-> => ({
+): Pick<SessionStoreContract, "insert" | "find" | "touch" | "removeAll"> => ({
   insert: (session, browser) =>
     Effect.promise(() =>
       db.batch([
@@ -116,7 +118,11 @@ const sessions = (
       Effect.asVoid,
       Effect.withSpan("d1.sessions.remove_all"),
     ),
+});
 
+const endedSessions = (
+  db: D1Database,
+): Pick<SessionStoreContract, "removeAllOf" | "removeUnused" | "purgeSessions"> => ({
   removeAllOf: (userId) =>
     Effect.promise(() =>
       db.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(userId).run(),
@@ -129,7 +135,15 @@ const sessions = (
         .bind(idHash, lastSeenAt)
         .run(),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove_unused")),
+
+  purgeSessions: (usedUntil, madeUntil) =>
+    Effect.promise(() =>
+      db
+        .prepare("DELETE FROM sessions WHERE last_seen_at <= ?1 OR created_at <= ?2")
+        .bind(usedUntil, madeUntil)
+        .run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.purge")),
 });
 
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
-  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db) });
+  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db), ...endedSessions(db) });

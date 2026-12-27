@@ -1,4 +1,4 @@
-import { globSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
@@ -10,9 +10,17 @@ import { SERVER_PATHS } from "../../hosting/host.ts";
 import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
+import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { isMiddleware } from "../../src/server/app/middleware/known.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import {
+  declaredEmails,
+  Email,
+  EmailAddress,
+  emailLayer,
+} from "../../src/server/business/email/email.ts";
+import { declaredJobs } from "../../src/server/business/jobs/jobs.ts";
 import type { MemberStoreContract } from "../../src/server/business/members/members.ts";
 import type { TenantStoreContract } from "../../src/server/business/tenants/tenants.ts";
 import { onceActions } from "../contracts/once-actions.ts";
@@ -25,7 +33,12 @@ import { SESSION } from "../support/cookies.ts";
 // - no token, cookie or secret reaches the logs
 import { jsonOf } from "../support/http.ts";
 import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
-import { signToken as token, testDependencies, testEnv } from "../support/server.ts";
+import {
+  signToken as token,
+  memoryServices,
+  testDependencies,
+  testEnv,
+} from "../support/server.ts";
 
 // The only routes a caller may reach with no credentials. A new public route must be added
 // here on purpose, in review.
@@ -152,6 +165,44 @@ describe("route inventory", () => {
     expectTypeOf<Parameters<MemberStoreContract["add"]>[2]>().toEqualTypeOf<string>();
   });
 
+  it("runs every job, writes every mail, and shows both in docs/system.md", async () => {
+    await loadFeatures();
+
+    const map = readFileSync(join(import.meta.dirname, "../../../../docs/system.md"), "utf8");
+    const mails = [...declaredEmails().values()];
+
+    const names = [
+      ...[...declaredJobs()].map(({ name }) => name),
+      ...mails.map(({ name }) => name),
+    ];
+
+    const sample = emailLayer({
+      from: "a@b.example",
+      replyTo: null,
+      origin: "https://b.example",
+      apiKey: "",
+      request: () => Promise.reject(new Error("Nothing is sent")),
+    });
+
+    expect(() =>
+      createJobRunner({ services: memoryServices(), email: null, tracing: null }, readyJobs),
+    ).not.toThrow();
+    expect(names.filter((name) => !map.includes(`\`${name}\``))).toEqual([]);
+
+    // A text that needs a value which the mail does not name fails here.
+    await Effect.runPromise(
+      Effect.forEach(mails, (kind) =>
+        Email.use((email) =>
+          email.write(kind, {
+            to: EmailAddress.make("reader@b.example"),
+            values: Object.fromEntries(kind.values.map((name) => [name, "1"])),
+            path: "/",
+          }),
+        ),
+      ).pipe(Effect.provide(sample)),
+    );
+  });
+
   // The codes of an action are plain strings, so no type asks for their text.
   it("has a plain text in messages/en.json for every code of an action", async () => {
     await loadFeatures();
@@ -240,6 +291,8 @@ describe("nothing secret reaches the logs or the client", () => {
       removeAll: crash,
       removeAllOf: crash,
       removeUnused: crash,
+      purgeSessions: crash,
+      purgeAttempts: crash,
     });
 
     const response = await createApp(testDependencies(crashing)).request(

@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
 // One file holds every binding, trigger and limit, with types.
@@ -8,7 +8,7 @@ import { databaseFor } from "#database/cloudflare/binding";
 import { SERVER_PATHS } from "./hosting/host.ts";
 import { limitsFor } from "./hosting/limits.ts";
 import { modeOf, ORIGINS } from "./hosting/modes.ts";
-import { BOT_CHECK, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
+import { BOT_CHECK, EMAIL, SIGN_IN, type SignInProvider, TELEMETRY_EXPORT } from "./settings.ts";
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
 // an entry with a fake IdP, so sign-in needs no account. The rest is as in production.
@@ -47,6 +47,10 @@ const signInBindings = (provider: SignInProvider | null, local: boolean) =>
 
 // Off in the local modes: the test keys of Turnstile answer with another hostname and no action.
 const botCheckBindings = (on: boolean) => (on ? { TURNSTILE_SECRET_KEY: bindings.secret() } : {});
+
+// The local modes keep the mail and show it at /__e2e/mail.
+const emailBindings = (on: boolean, local: boolean) =>
+  on || local ? { RESEND_API_KEY: local ? bindings.text("local") : bindings.secret() } : {};
 
 const exportTo = (names: ReadonlyArray<string> | null) =>
   names === null ? {} : { destinations: [...names] };
@@ -92,14 +96,18 @@ export default defineConfig(({ mode }) => {
       domains: settings.domains,
       workersDev: false,
       previewUrls: false,
-      // A ceiling on every invocation. A runaway request cannot burn CPU forever.
-      limits: { cpuMs: 1_000, subrequests: 50 },
+      // Runs the jobs that are due.
+      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      // A ceiling on every invocation. A runaway request cannot burn CPU forever. One cron run may take
+      // a hundred steps, and each makes several calls. Above 50, this needs Workers Paid.
+      limits: { cpuMs: 1_000, subrequests: 1_000 },
       observability: observabilityWith(TELEMETRY_EXPORT),
       env: {
         // The client build, for /assets/*.
         ASSETS: bindings.assets(),
         ...signInBindings(SIGN_IN, local),
         ...botCheckBindings(BOT_CHECK && !local),
+        ...emailBindings(EMAIL !== null, local),
         // The only origin that may use session cookies. Also builds the OIDC redirect URI.
         APP_ORIGIN: bindings.text(ORIGINS[target]),
         // The deployed version ID goes on every wide event, so a bad deploy is one query away.

@@ -38,6 +38,13 @@ const toClaim = (saved: SavedKey, fingerprint: string, claimId: string): Claim =
     : { state: "replay", answer: saved.answer };
 };
 
+// Skips rows that another cleanup holds, so a claim must treat an expired row as free.
+const dropExpired = (sql: SqlClient, now: number) =>
+  sql`DELETE FROM idempotency_keys WHERE (user_id, request_key) IN (
+        SELECT user_id, request_key FROM idempotency_keys
+        WHERE claimed_at < ${timestamp(now - IDEMPOTENCY_TTL_MS)}
+        FOR UPDATE SKIP LOCKED)`;
+
 const claimKey =
   (sql: SqlClient): IdempotencyContract["claim"] =>
   (userId, key, fingerprint, now) =>
@@ -48,10 +55,7 @@ const claimKey =
       const lapsed = timestamp(now - CLAIM_LAPSE_MS);
 
       return oneStep(sql, [
-        // Skips rows that another cleanup holds, so the claim below must treat an expired row as free.
-        sql`DELETE FROM idempotency_keys WHERE (user_id, request_key) IN (
-            SELECT user_id, request_key FROM idempotency_keys WHERE claimed_at < ${expired}
-            FOR UPDATE SKIP LOCKED)`,
+        dropExpired(sql, now),
         // The conflict locks the row even when WHERE is false, so the SELECT below always finds it.
         sql`INSERT INTO idempotency_keys AS saved
             (user_id, request_key, fingerprint, claim_id, claimed_at)
@@ -93,5 +97,12 @@ export const postgresIdempotencyStore: Layer.Layer<IdempotencyStore, never, SqlC
                 WHERE user_id = ${userId} AND request_key = ${key} AND claim_id = ${claimId}
                   AND body IS NULL`,
         ]).pipe(Effect.asVoid, Effect.orDie, Effect.withSpan("postgres.idempotency_keys.release")),
+
+      purge: (now) =>
+        oneStep(sql, [dropExpired(sql, now)]).pipe(
+          Effect.asVoid,
+          Effect.orDie,
+          Effect.withSpan("postgres.idempotency_keys.purge"),
+        ),
     })),
   );

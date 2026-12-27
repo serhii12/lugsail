@@ -148,7 +148,8 @@ describe("readiness", () => {
 
     await dropDatabase(name);
     expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind", status: 503 });
-  });
+    // Making a database copies a template, which takes seconds on a busy machine.
+  }, 30_000);
 
   it.each(UNSAFE)("is not ready as %s", async (_name, url) => {
     const answer = await get(url(), "/api/health/ready");

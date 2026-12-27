@@ -116,6 +116,28 @@ const isSafeAlter = (code: string, created: ReadonlySet<string>): boolean => {
   );
 };
 
+// The start of a part that gives a column its type. The lookaheads keep COLUMN and CONSTRAINT from being
+// read as the name, or a column that is called timestamp would be refused.
+const ADDS = `add (?:column )?${NOT_THERE}(?!(?:column|constraint) )${NAME} ?`;
+const CHANGES = `alter (?:column )?(?!column )${NAME} (?:set data )?type `;
+const TYPED_IN_ALTER = new RegExp(`^(?:${ADDS}|${CHANGES})`, "u");
+const TYPED_IN_CREATE = new RegExp(`^(?!constraint )${NAME} ?`, "u");
+
+const CREATE_COLUMNS = /^create (?:[a-z]+ )*table [^(]+\((.*)\)/u;
+
+// What stands after the name of each column that the statement adds or changes.
+const columnTypesIn = (code: string): ReadonlyArray<string> => {
+  const [, columns] = CREATE_COLUMNS.exec(code) ?? [];
+  const [, , actions = ""] = ALTER_TABLE.exec(code) ?? [];
+  const start = columns === undefined ? TYPED_IN_ALTER : TYPED_IN_CREATE;
+
+  return partsOf(columns ?? actions).flatMap((part) => {
+    const [found] = start.exec(part) ?? [];
+
+    return found === undefined ? [] : [part.slice(found.length)];
+  });
+};
+
 const isSafe = (code: string, created: ReadonlySet<string>): boolean =>
   !HIDES_CODE.test(code) &&
   (CREATE_TABLE.test(code) ||
@@ -174,9 +196,11 @@ const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^do\b/u, "The rules do not read a DO block. Write its statements without it."],
 ];
 
-const problemWith = ({ text, above }: SqlStatement, code: string): string | undefined => {
-  const why = REASONS.find(([pattern]) => pattern.test(code))?.[1] ?? NOT_KNOWN;
-
+const problemWith = (
+  { text, above }: SqlStatement,
+  code: string,
+  why: string,
+): string | undefined => {
   if (actionsIn(code, text) !== 1) {
     return `${text}: ${why} No excuse covers more than one thing, or a DO block that cannot be read. Split it, one statement each.`;
   }
@@ -186,9 +210,15 @@ const problemWith = ({ text, above }: SqlStatement, code: string): string | unde
     : `${text}: ${why} If it is safe, put \`-- allow: <reason>\` on the line directly above it.`;
 };
 
+// Types that a database has and a new column should not, each with what to use instead.
+export type RefusedTypes = ReadonlyArray<readonly [type: RegExp, instead: string]>;
+
 // Old code still runs while a deploy rolls out. So a statement passes only when it has a shape that cannot
 // break that code or make it wait, or when a person gives a reason for that one statement.
-export const migrationProblems = (sql: string): ReadonlyArray<string> => {
+export const migrationProblems = (
+  sql: string,
+  refusedTypes: RefusedTypes = [],
+): ReadonlyArray<string> => {
   if (/\r(?!\n)/u.test(sql)) {
     return ["A line ends with a carriage return alone, which can hide code. Use line feeds."];
   }
@@ -205,7 +235,18 @@ export const migrationProblems = (sql: string): ReadonlyArray<string> => {
   const created = new Set<string>();
 
   return statements.flatMap(({ statement, code }) => {
-    const problem = isSafe(code, created) ? undefined : problemWith(statement, code);
+    const types = columnTypesIn(code);
+
+    const whys = [
+      ...(isSafe(code, created)
+        ? []
+        : [REASONS.find(([pattern]) => pattern.test(code))?.[1] ?? NOT_KNOWN]),
+      ...refusedTypes.flatMap(([type, instead]) =>
+        types.some((written) => type.test(written)) ? [instead] : [],
+      ),
+    ];
+
+    const problem = whys.length === 0 ? undefined : problemWith(statement, code, whys.join(" "));
     const [, isOld, table] = CREATE_TABLE.exec(code) ?? [];
 
     if (isOld === undefined && nameOf(table) !== "") {

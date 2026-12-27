@@ -25,14 +25,23 @@ These rules apply to every change in this repository. Read them before you write
 ## Actions
 
 1. Everything a caller can do is an action in `business/<feature>/<feature>.ts`. Put `implement` in `internal/ready.ts`, and export its result from `business/<feature>/ready.ts` for the routes. `tenants` and `members` show the pattern. Start-up fails on a declaration that breaks a rule.
-2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea()` when `allowed` is `"anyone"`, and in `signedInArea()` if not. Name what the address gives, so that no body can replace it: `path: { userId: "userId" }` for `/members/:userId`, and `query: { after: String, limit: Number }` for `?after=<id>&limit=20`. Without a body, it does not compile until each field has a place. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
+2. Give each action a route with `serve` or `serveJson` from `app/door.ts`. Mount it in `publicArea(signIn)` when `allowed` is `"anyone"`, and in `signedInArea(signIn)` if not. Name what the address gives, so that no body can replace it: `path: { userId: "userId" }` for `/members/:userId`, and `query: { after: String, limit: Number }` for `?after=<id>&limit=20`. Without a body, it does not compile until each field has a place. Wrap your own middleware in `middleware()`. `test/server/contract.test.ts` holds this for every handler.
 3. Read `allowed: "anyone"` twice in a review: `docs/system.md` shows it in bold.
 4. A public action names what it makes with a `PublicId`. Take that ID from `query`, such as `query: { id: String }` for `/result?id=<id>`, or from the body, never from `path`: whoever has it can read the thing, and Cloudflare's traces keep each path. Start-up holds this. A signed-in route may have IDs in its path.
 5. Set `once: true` when a second run does harm. The gate handles the idempotency key, so do not handle it in a route.
 6. The gate can forget a key, so the store of a `once` action saves it too. Put the key on a row of the same step, under a unique index: `(user_id, request_key)`, or `request_key` alone for a public action. If the key is there, write nothing. Return the first result when the input is the same, and refuse with `idempotency-key-reused` when it differs. Add the action to `test/contracts/once-actions.ts`. `test/server/contract.test.ts` fails without it, and `test/contracts/once.ts` holds the rest on every database.
 7. Refuse before you write. A `Refused` frees the key. For a `once` action, give a call for each of its refusals in `test/contracts/once-actions.ts`, and `test/contracts/once.ts` holds that nothing was written. For any other action: (review only).
-8. Call another service, such as Stripe or Resend, after the step has committed. Send only what the saved row holds, with a key that is saved in that row, and save the answer. Save that a try starts before you call. These services forget a key after about a day, so before a second try, ask them what the first one did, by your own ID and with a call that sees new data at once (review only). `test/support/orders.ts` shows the pattern, and `test/contracts/orders.ts` tests it.
-9. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
+8. Call another service, such as Resend, after the step has committed. Send only what the saved row holds, with a key that is saved in that row, and save the answer. Save that a try starts before you call. These services forget a key after about a day, so before a second try, ask them what the first one did, by your own ID and with a call that sees new data at once (review only). `test/support/posters.ts` shows the pattern, and `test/contracts/posters.ts` tests it.
+9. Sell a thing with an action that has a `price`, and never call Stripe for money in a run function. Such an action has no run function: the gate asks for the money and answers 402 until Stripe says that it is paid. The price is in the code, never in the input. Start-up holds the rest, and `test/server/action-price.test.ts` holds the gate. Make and show what was paid for only from `Orders.readPaid`, which gives the input of a paid order and of no other (review only). `test/contracts/payments.ts` holds when an order is paid, on every database.
+10. Put a new gate code in `app/refusals.ts` with its status. It does not compile without one.
+
+## Jobs and mails
+
+1. Work that takes more than a few seconds, or that calls a service after a change, is a job. `docs/modules.md` shows how to add one and how to send a mail.
+2. Declare a job in `jobs` of the interface file and a mail in `emails`. Add a job to `readyJobs` in `app/jobs.ts`. `test/server/contract.test.ts` holds that each one runs, and is in `docs/system.md`.
+3. Add a job with `startJob`, in the same step as the change that causes it. Lint lets only a store of the same database import it, and keeps `business/jobs/store.ts` from features.
+4. Give each call to another service its own step, and give it `key` and `signal` (review only).
+5. Do not put a text of the input in the code of a `StepFailed`: anyone with the ID of the job can read it. A code with other characters than small letters, digits and dashes is not shown. `test/server/jobs.test.ts` holds this.
 
 ## Database
 
@@ -54,6 +63,9 @@ On Postgres:
 3. Do not wait for the network or a user inside a transaction.
 4. All migration files run in one transaction, so do not write `BEGIN`, `COMMIT` or `CONCURRENTLY`. `check:migrations` and `migrate` hold this.
 5. Use no SQL that needs Postgres 16 or newer.
+6. Give a new column `timestamptz`, `text`, an identity, or money as an integer in the smallest unit of its currency. `check:migrations` refuses `timestamp`, `timetz`, `char`, `varchar`, `serial` and `money`, and names what to use.
+7. Give each foreign key an index that starts with its columns, because Postgres makes none. `test/server/postgres-schema.test.ts` holds this.
+8. Say what null means in a unique index on a column that may be null: `NULLS NOT DISTINCT`, `WHERE <column> IS NOT NULL`, or `COMMENT ON INDEX <name> IS 'Many nulls: <reason>'`. `test/server/postgres-schema.test.ts` holds this.
 
 <!-- end -->
 

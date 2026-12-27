@@ -2,16 +2,22 @@ import { deploy } from "#database/cloudflare/deploy";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { costProblems } from "../../scripts/cost-rules.ts";
+import { emailProblems } from "../../scripts/email-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
-import { BOT_CHECK } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, SUPPORT_EMAIL } from "../../settings.ts";
+import { declaredEmails } from "../../src/server/business/email/email.ts";
 import { checkHostname } from "./deploy-hostname.ts";
 import { missingValues, secretNames, settingProblems } from "./deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
+// Reading them also declares their mails.
+const features = await readFeatures(BUSINESS);
+
 const problems = [
   ...settingProblems(worker),
-  ...costProblems(await readFeatures(BUSINESS), BOT_CHECK),
+  ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
+  ...costProblems(features, BOT_CHECK),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

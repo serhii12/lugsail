@@ -53,7 +53,11 @@ const settingProblems = (
     AUTH_CLIENT_SECRET: "set later",
   };
 
-  const wrong = settingsProblems(values, { signIn: provider !== null, botCheck: false });
+  const wrong = settingsProblems(values, {
+    signIn: provider !== null,
+    botCheck: false,
+    email: false,
+  });
 
   return [
     ...unfinished("PRODUCTION_ORIGIN in settings.ts", origin),

@@ -18,6 +18,8 @@ await main(
             ? null
             : { resolveKey: remoteKeyResolver, identityProvider: envIdentityProvider },
         botCheck: BOT_CHECK ? turnstile() : null,
+        email: null,
+        wakeJobs: null,
       }),
   },
   import.meta.dirname,

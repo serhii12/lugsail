@@ -4,6 +4,7 @@ import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
 import { hasCheck, isFinite, isValue, marked } from "./marks.ts";
 import { outputProblems, publicIdProblems } from "./output-rules.ts";
+import { priceProblems } from "./price-rules.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
 const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
@@ -145,6 +146,7 @@ const problemsOf = (action: Action): ReadonlyArray<string> => [
   ...inputProblems(action.input),
   ...outputProblems(action.output),
   ...publicProblems(action),
+  ...priceProblems(action),
   ...(["input", "output"] as const).flatMap((side) => jsonProblems(side, action[side])),
 ];
 

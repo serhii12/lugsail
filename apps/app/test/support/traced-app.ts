@@ -48,10 +48,17 @@ export const tracedApp = ({ callOut, ...wiring }: Wiring) => {
   });
 
   return createShell(
-    { ...wiring, signIn: null, botCheck: null, callerAddress: () => undefined },
+    {
+      ...wiring,
+      signIn: null,
+      botCheck: null,
+      email: null,
+      wakeJobs: null,
+      callerAddress: () => undefined,
+    },
     new Hono<AppEnv>().route(
       "/public",
-      publicArea().post(
+      publicArea(null).post(
         "/ask",
         serveJson(askAround, { respond: (c, answer) => c.json(answer, 200) }),
       ),

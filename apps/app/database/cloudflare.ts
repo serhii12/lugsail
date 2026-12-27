@@ -3,7 +3,7 @@ import type { WorkerConfig } from "cf/config";
 import type { Layer } from "effect";
 
 import type { Mode } from "../hosting/modes.ts";
-import type { Services } from "../src/server/app/services.ts";
+import type { AppServices } from "../src/server/app/services.ts";
 
 // In three files, because the config, the Worker and the scripts must not load each other's code.
 export interface CloudflareDatabase<Binding> {
@@ -14,7 +14,7 @@ export interface CloudflareDatabase<Binding> {
     readonly worker: Pick<WorkerConfig, "compatibilityFlags" | "placement">;
   };
   // cloudflare/composition.ts: gives one request its stores and its readiness check, all on this database.
-  readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<Services>;
+  readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<AppServices>;
   // cloudflare/deploy.ts: what the pipeline runs before a deploy.
   readonly deploy: DatabaseDeploy;
 }

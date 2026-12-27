@@ -23,6 +23,7 @@ const slowStore = () =>
         claim: (...claim) => Effect.delay(store.claim(...claim), STORE_DELAY),
         complete: (...answer) => Effect.delay(store.complete(...answer), STORE_DELAY),
         release: (...claim) => Effect.delay(store.release(...claim), STORE_DELAY),
+        purge: store.purge,
       }),
     ),
   ).pipe(Layer.provide(memoryIdempotencyStore()));

@@ -44,7 +44,14 @@ const serveOn = async (ca: string) => {
   const opened = openServer({
     program: {
       mode: "production",
-      appOn: (host) => createApp<OwnServerEnv>({ ...host, signIn: null, botCheck: null }),
+      appOn: (host) =>
+        createApp<OwnServerEnv>({
+          ...host,
+          signIn: null,
+          botCheck: null,
+          email: null,
+          wakeJobs: null,
+        }),
     },
     settings: readSettings({
       DATABASE_URL: `postgres://app-name:Sesame@localhost:${listener.port}/app?sslmode=require`,
