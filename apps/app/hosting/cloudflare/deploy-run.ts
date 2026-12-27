@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { PLAN_NOT_CHECKED } from "./deploy-plan.ts";
-import { describeRelease, describeStep, refusalOf } from "./deploy-report.ts";
+import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
 import { printWith, target, valuesOf } from "./deploy-target.ts";
 
 // `vp run deploy`: a person deploys the commit that is checked out.
@@ -43,7 +43,7 @@ const isAgreed = async (question: string): Promise<boolean> => {
   return answer.trim() === "yes";
 };
 
-// True when the new version answers.
+// True when every step went well and the new version answers.
 const deploy = async (): Promise<boolean> => {
   const plan = await target.plan(values);
 
@@ -91,7 +91,15 @@ const deploy = async (): Promise<boolean> => {
 
   console.log(describeRelease(released));
 
-  return (released.kind === "released" || released.kind === "uncertain") && verify(commit);
+  if (released.kind === "uncertain") {
+    // Only to show which version answers. It says nothing about the step that failed.
+    verify(commit);
+    console.error(LOOK_FIRST);
+
+    return false;
+  }
+
+  return released.kind === "released" && verify(commit);
 };
 
 if (!(await deploy())) {

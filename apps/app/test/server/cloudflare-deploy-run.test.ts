@@ -77,6 +77,23 @@ describe("a deploy by hand", () => {
 });
 
 describe("a deploy that does not end well", () => {
+  it("fails when the new version is live but its cron or domain is not, though it answers", async () => {
+    product.onCf(
+      "deploy",
+      `echo '{"deployments":[{"versions":[{"version_id":"v2"}]}]}' > "$HERE/deployments"
+echo '[{"id":"v2"},{"id":"v1"}]' > "$HERE/versions"
+exit 1`,
+    );
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(1);
+    expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
+    expect(output).toContain("The stand-in check is ready.");
+    // Last, so that the good news of the check is not the end of it.
+    expect(output.trim().split("\n").at(-1)).toMatch(/cron.+before you try again/u);
+  });
+
   it("fails when Cloudflare refused the upload, though the old version has the same commit", async () => {
     const tag = JSON.stringify({ "workers/tag": product.git("rev-parse", "HEAD") });
 

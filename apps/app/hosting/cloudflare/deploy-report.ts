@@ -33,6 +33,11 @@ export const refusalOf = ({ problems, steps }: Plan): string | undefined => {
   return all.length === 0 ? undefined : notReady(all);
 };
 
+// `cf` uploads, then puts the version in front of visitors, then sets the domains and the cron. One of the
+// last two can fail alone, and the check of the new version sees neither.
+export const LOOK_FIRST =
+  "This deploy failed, also when the version above is ready. The last error of cf names the step: the upload, the domain or the cron. Without the cron no job runs. After a failed upload, new secrets are not live. Repair that step before you try again.";
+
 export const describeRelease = (released: Released): string => {
   if (released.kind === "released") {
     return "Cloudflare took the release.";
