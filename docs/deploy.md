@@ -217,11 +217,11 @@ Create an account API token in the Cloudflare dashboard with only these rights:
 
 <!-- only: d1 -->
 
-- D1 Write. It applies the migrations.
+- D1 Write. Read is not enough, because the deploy applies the migrations. The Workers right does not cover D1.
 
 <!-- end -->
 
-After the first deploy, replace the Workers right with `Editor` on this one Worker.
+After the first deploy, you can lower the Workers right to `Editor`. **Keep it on all Workers.** A right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations), so the next deploy could fail.
 
 ## 5. GitHub environment
 
