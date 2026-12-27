@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { docProblems } from "./doc-rules.ts";
@@ -20,7 +20,9 @@ const main = (): void => {
     { cwd: REPO, encoding: "utf8" },
   )
     .split("\0")
-    .filter((path) => path !== "" && existsSync(join(REPO, path)));
+    .filter((path) => path !== "")
+    // Git also lists a file that is deleted, and a link to a folder.
+    .filter((path) => statSync(join(REPO, path), { throwIfNoEntry: false })?.isFile() === true);
 
   const files = new Map(paths.map((path) => [path, readFileSync(join(REPO, path), "utf8")]));
   const problems = docProblems(files, PROGRAMS);
