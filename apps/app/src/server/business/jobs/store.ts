@@ -63,7 +63,7 @@ export interface Looked {
 export type AgainWindow = "kept" | "new";
 
 // A failed job as a person saw it, and the window that they said yes to.
-export interface Seen extends Pick<Looked, "id" | "step" | "firstTriedAt"> {
+export interface Seen extends Pick<Looked, "id" | "step" | "firstTriedAt" | "failedAt"> {
   readonly window: AgainWindow;
 }
 

@@ -79,12 +79,12 @@ describe("the two statements that run a job again, sent one by one", () => {
       }),
     );
 
-    const seen = { id, step: "ask", firstTriedAt: NOW, window };
+    const seen = { id, step: "ask", firstTriedAt: NOW, failedAt: NOW, window };
 
     return {
       id,
       seen,
-      statements: () => againStatements(database.db, seen, NOW),
+      statements: (other = window) => againStatements(database.db, { ...seen, window: other }, NOW),
       read: () => holdTools.read(id),
       claimed: async () =>
         Option.isSome(await inStore((store) => store.claim(claimOf(name, { now: NOW + 1 })))),
@@ -123,6 +123,29 @@ describe("the two statements that run a job again, sent one by one", () => {
       expect(await read()).toEqual(before);
     },
   );
+
+  it("start only the window that was reset last, when two people act at once", async () => {
+    const { statements, read, claimed } = await setup("kept");
+    const [kept, fresh] = [statements("kept"), statements("new")];
+
+    await kept[0].run();
+    await fresh[0].run();
+    await kept[1].run();
+    expect(await read()).toMatchObject({ status: "failed", firstTriedAt: null });
+
+    await fresh[1].run();
+    expect(await read()).toMatchObject({ status: "waiting", firstTriedAt: null });
+    expect(await claimed()).toBe(true);
+  });
+
+  it("start nothing with the second one of a person who saw an earlier failure", async () => {
+    const { seen, statements, read } = await setup("kept");
+    const earlier = againStatements(database.db, { ...seen, failedAt: NOW - 1 }, NOW);
+
+    await statements()[0].run();
+    await earlier[1].run();
+    expect(await read()).toMatchObject({ status: "failed" });
+  });
 
   it("start nothing when a refund comes between them", async () => {
     const { id, statements, read, claimed } = await setup("new");

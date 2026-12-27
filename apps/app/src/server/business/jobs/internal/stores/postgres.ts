@@ -169,16 +169,17 @@ const operator = (sql: SqlClient): Pick<JobStoreContract, "look" | "runAgain"> =
       Effect.withSpan("postgres.jobs.look"),
     ),
 
-  runAgain: ({ id, step, firstTriedAt, window }, now) =>
+  runAgain: ({ id, step, firstTriedAt, failedAt, window }, now) =>
     oneStep(sql, [
-      // Apart from the change, so that the change sees what a refund or another person did until now.
-      sql`SELECT 1 FROM jobs WHERE id = ${id} FOR NO KEY UPDATE`,
-      // Only the step that failed. The database counts finer than a millisecond, and nobody saw that.
+      // Only the step that failed. After a wait for the job, Postgres reads its row again, so a refund or
+      // another person who came first counts. The database counts finer than a millisecond, and nobody saw that.
       sql`WITH moved AS (
             UPDATE jobs SET status = 'waiting', run_after = ${timestamp(now)},
               failure = NULL, finished_at = NULL
             FROM job_steps s
             WHERE jobs.id = ${id} AND jobs.status = 'failed' AND NOT jobs.held
+              AND date_trunc('milliseconds', jobs.finished_at)
+                IS NOT DISTINCT FROM ${optional(failedAt)}::timestamptz
               AND s.job_id = jobs.id AND s.position = jobs.step AND s.name = ${step}
               AND date_trunc('milliseconds', s.first_tried_at)
                 IS NOT DISTINCT FROM ${optional(firstTriedAt)}::timestamptz
@@ -187,7 +188,7 @@ const operator = (sql: SqlClient): Pick<JobStoreContract, "look" | "runAgain"> =
             first_tried_at = CASE WHEN ${window === "kept"} THEN first_tried_at END
           FROM moved WHERE job_id = moved.id AND position = moved.step RETURNING 1 AS moved`,
     ]).pipe(
-      Effect.map(([, rows = []]) => rows.length > 0),
+      Effect.map(([rows = []]) => rows.length > 0),
       Effect.orDie,
       Effect.withSpan("postgres.jobs.run_again"),
     ),

@@ -188,7 +188,7 @@ const recordMove =
 // whose step the first one reset, and a refund between the two stops it.
 export const againStatements = (
   db: D1Database,
-  { id, step, firstTriedAt, window }: Seen,
+  { id, step, firstTriedAt, failedAt, window }: Seen,
   now: number,
 ): readonly [reset: D1PreparedStatement, move: D1PreparedStatement] => {
   const kept = window === "kept" ? firstTriedAt : null;
@@ -199,19 +199,21 @@ export const againStatements = (
         `UPDATE job_steps SET tries = 0, first_tried_at = CAST(?4 AS INTEGER)
          WHERE job_id = ?1 AND name = ?2 AND first_tried_at IS CAST(?3 AS INTEGER)
            AND position = (
-             SELECT step FROM jobs WHERE id = ?1 AND status = 'failed' AND held = 0)`,
+             SELECT step FROM jobs WHERE id = ?1 AND status = 'failed' AND held = 0
+               AND finished_at IS CAST(?5 AS INTEGER))`,
       )
-      .bind(id, step, firstTriedAt, kept),
+      .bind(id, step, firstTriedAt, kept, failedAt),
     db
       .prepare(
         `UPDATE jobs SET status = 'waiting', run_after = CAST(?4 AS INTEGER), failure = NULL,
            finished_at = NULL
-         WHERE id = ?1 AND status = 'failed' AND held = 0 AND EXISTS (
+         WHERE id = ?1 AND status = 'failed' AND held = 0
+           AND finished_at IS CAST(?5 AS INTEGER) AND EXISTS (
            SELECT 1 FROM job_steps
            WHERE job_id = ?1 AND position = jobs.step AND name = ?2 AND tries = 0
              AND first_tried_at IS CAST(?3 AS INTEGER))`,
       )
-      .bind(id, step, kept, now),
+      .bind(id, step, kept, now, failedAt),
   ];
 };
 

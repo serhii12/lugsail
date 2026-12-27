@@ -188,7 +188,7 @@ const operator = (rows: JobRows): Pick<JobStoreContract, "look" | "runAgain"> =>
       ),
     ),
 
-  runAgain: ({ id, step, firstTriedAt, window }, now) =>
+  runAgain: ({ id, step, firstTriedAt, failedAt, window }, now) =>
     Effect.sync(() => {
       const row = rows.get(id);
 
@@ -196,7 +196,8 @@ const operator = (rows: JobRows): Pick<JobStoreContract, "look" | "runAgain"> =>
         row === undefined ||
         HOLD_MOVES[stateOf(row, now)]["run-again"] === undefined ||
         row.steps[row.step]?.name !== step ||
-        row.firstTriedAt !== firstTriedAt
+        row.firstTriedAt !== firstTriedAt ||
+        row.finishedAt !== failedAt
       ) {
         return false;
       }

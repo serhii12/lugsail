@@ -219,10 +219,11 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
       expect(await run(runJobAgain(seen))).toMatchObject({ outcome: "started" });
     });
 
-    it.each<[string, Partial<Pick<FailedJob, "step" | "firstTriedAt">>]>([
+    it.each<[string, Partial<Pick<FailedJob, "step" | "firstTriedAt" | "failedAt">>]>([
       ["another step", { step: "ask" }],
       ["another first try", { firstTriedAt: 1 }],
       ["no first try", { firstTriedAt: null }],
+      ["another time of the failure", { failedAt: 1 }],
     ])("changes nothing when the person saw %s", async (_case, other) => {
       const id = await failed();
       const seen = { ...(await seenAs(id)), ...other };
@@ -318,6 +319,23 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
 
       expect(await tools.read(id)).toMatchObject({ status: "done" });
       expect({ works, sends }).toEqual({ works: [id], sends: [sent, sent] });
+    });
+
+    it("does not take a yes to an earlier failure, when it failed again since then", async () => {
+      const { id, runJobs, sends } = await failedProbe();
+      const [first, second] = [await seenAs(id), await seenAs(id)];
+
+      goTo(5);
+      expect(await run(runJobAgain(first))).toMatchObject({ outcome: "started" });
+      await runJobs();
+
+      const before = await tools.read(id);
+
+      // The same step, with the same first try.
+      expect(before).toMatchObject({ status: "failed", firstTriedAt: first.firstTriedAt });
+      expect(await run(runJobAgain(second))).toEqual({ outcome: "not-failed" });
+      expect(await tools.read(id)).toEqual(before);
+      expect(sends).toHaveLength(2);
     });
 
     it("still ends a kept step when its 23 hours are over, and starts it new after that", async () => {

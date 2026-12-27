@@ -10,7 +10,6 @@ export interface FailedJob extends Seen {
   // The start of the ID, as in the log. Show this one, because whoever has the whole ID can read the job.
   readonly ref: string;
   readonly name: string;
-  readonly failedAt: number | null;
 }
 
 export interface NotAgain {
