@@ -3,13 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { againStatements, d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
-import { holdJob, releaseJob } from "../../src/server/business/jobs/start/d1.ts";
 import type { AgainWindow } from "../../src/server/business/jobs/store.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
-import { decodeHoldRow, type HoldTools, jobHoldContract } from "../contracts/job-hold.ts";
+import { jobHoldContract } from "../contracts/job-hold.ts";
 import { jobRunAgainContract } from "../contracts/job-run-again.ts";
 import { claimOf, held, job, jobStoreContract, NOW, runWith } from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
+import { holdToolsOn } from "../support/d1-failed-jobs.ts";
 import { d1ReportStore, REPORTS_TABLES } from "../support/d1-reports.ts";
 import { createD1 } from "../support/d1.ts";
 
@@ -37,27 +37,7 @@ jobDatabaseContract(() => d1JobStore(database.db), {
   runner: "hex(randomblob(8))",
 });
 
-const jobWith = (id: string) => ({ find: "SELECT ?", values: [id] });
-
-const inBatch = async (statements: ReadonlyArray<D1PreparedStatement>) => {
-  await database.db.batch([...statements]);
-};
-
-const holdTools: HoldTools = {
-  hold: (id) => inBatch(holdJob(database.db, jobWith(id))),
-  letGo: (id, now) => inBatch(releaseJob(database.db, jobWith(id), now)),
-  read: async (id) =>
-    decodeHoldRow(
-      await database.db
-        .prepare(
-          `SELECT status, held, lease_until AS leaseUntil, tries,
-             first_tried_at AS firstTriedAt
-           FROM jobs JOIN job_steps ON job_id = id AND position = step WHERE id = ?1`,
-        )
-        .bind(id)
-        .first(),
-    ),
-};
+const holdTools = holdToolsOn(() => database.db);
 
 jobHoldContract(() => d1JobStore(database.db), holdTools);
 

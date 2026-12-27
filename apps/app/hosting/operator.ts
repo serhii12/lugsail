@@ -35,6 +35,12 @@ export type OnDatabase =
   // Why this command cannot reach it, in one plain sentence with no secret.
   | { readonly ok: false; readonly problem: string };
 
+// The one error whose text is shown. A way to the database throws it when a person can repair the cause, with
+// one plain sentence of its own and nothing of the first error.
+export class Repairable extends Error {
+  override readonly name = "Repairable";
+}
+
 const stopped = (exitCode: 1 | 2, why: string): Ended => ({
   exitCode,
   stdout: "",
@@ -160,7 +166,7 @@ const usageOf = (command: Command | undefined): string =>
     .map(({ usage }) => usage)
     .join("\n or: ")}`;
 
-// Never shows the text of an error.
+// Never shows the text of an error, except of a Repairable.
 export const operate = async ({ args, ask }: Io, onDatabase: OnDatabase): Promise<Ended> => {
   const [name = "", ...flags] = args;
   const command = COMMANDS.get(name);
@@ -188,7 +194,10 @@ export const operate = async ({ args, ask }: Io, onDatabase: OnDatabase): Promis
 
   try {
     return await command.act({ run: onDatabase.run, ask, refusal });
-  } catch {
-    return stopped(1, command.failed);
+  } catch (error) {
+    return stopped(
+      1,
+      error instanceof Repairable ? `${command.failed}\n${error.message}` : command.failed,
+    );
   }
 };

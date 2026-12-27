@@ -175,9 +175,26 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 After a leak, when someone could have a session that is not theirs. **Run it after the new secrets are live.** Before that, whoever has the old ones can come back in. Each person has to sign in again. It also clears the sign-ins that wait for the person to come back from the provider, so those start again too.
 
+<!-- only: cloudflare -->
+
+Check out the commit that is live. The command asks for a typed `yes`. In your shell, it needs:
+
+<!-- end -->
+
 <!-- only: cloudflare, postgres -->
 
-Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell. The command asks for a typed `yes`:
+- `DATABASE_OWNER_URL`
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`, an API token with D1 Write on that account. It needs no other right, so make one for this and delete it after.
+
+<!-- end -->
+
+<!-- only: cloudflare -->
 
 ```sh
 vp run operator sign-out-everyone
@@ -205,22 +222,7 @@ From your own machine, with the secrets of Kamal loaded, this asks you too: `kam
 
 <!-- end -->
 
-<!-- only: postgres -->
-
 It prints how many sessions and how many waiting sign-ins it cleared. Nothing else keeps a record, so write it down. After `It did not finish`, run it again: it goes on with what is left.
-
-<!-- end -->
-
-<!-- only: d1 -->
-
-`vp run operator sign-out-everyone` cannot reach a D1 database from a terminal yet, and refuses. Until it can, run these two, in this order. They ask nothing:
-
-```sh
-vp exec cf d1 query <database-id> --sql "DELETE FROM login_attempts"
-vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
-```
-
-<!-- end -->
 
 What it does not end:
 
@@ -350,9 +352,9 @@ When a job has failed for good and you fixed the cause, such as a wrong key. The
 1. **Find the whole ID of the job.** For an order, it is `job_id` in the first command of the part above. In the log, `job_ref` has the first 8 characters: `SELECT id, name, failure FROM jobs WHERE id LIKE '<job_ref>%'`. For a job that asks Stripe: `SELECT id, cause, failure FROM jobs WHERE name = 'sync_stripe' AND status = 'failed'`. Keep the ID to yourself, because whoever has it can read the job. A job is removed 30 days after it ended.
 2. **Run the command.** It asks for the ID, shows the job, and asks for a typed `yes`. It never takes the ID as an argument, because other people on the machine can see those. An ID that you type shows on the screen, so when that is shared or recorded, send the ID from a file and add `--yes`. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
 
-<!-- only: cloudflare, postgres -->
+<!-- only: cloudflare -->
 
-Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell:
+Check out the commit that is live. In your shell, set the same values as for "Sign out everyone" above:
 
 ```sh
 vp run operator run-job-again
@@ -377,12 +379,6 @@ docker exec -i <container> node main.js run-job-again --yes < <file-with-the-id>
 ```
 
 From your own machine, with the secrets of Kamal loaded, this asks you too: `kamal app exec -i --reuse 'node main.js run-job-again'`.
-
-<!-- end -->
-
-<!-- only: d1 -->
-
-`vp run operator run-job-again` cannot reach a D1 database from a terminal yet, and refuses. Until it can, tell the buyer and refund. Do not change the row by hand.
 
 <!-- end -->
 

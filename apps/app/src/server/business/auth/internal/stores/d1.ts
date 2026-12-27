@@ -1,6 +1,7 @@
 // business/storage: SessionStore on Cloudflare D1. Parameterized SQL only.
 import { Effect, Layer, Option, Schema } from "effect";
 
+import type { D1OneByOne } from "../../../../foundation/d1.ts";
 import {
   type BrowserHashes,
   type Identity,
@@ -148,19 +149,22 @@ const endedSessions = (
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.purge")),
 });
 
-const operator = (db: D1Database): Pick<SessionStoreContract, "removeSome" | "removeAttempts"> => ({
+const operator = (db: D1OneByOne): Pick<SessionStoreContract, "removeSome" | "removeAttempts"> => ({
   removeSome: (atMost) =>
     Effect.promise(() =>
       db
-        .prepare("DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions LIMIT ?1)")
+        .prepare(
+          `DELETE FROM sessions WHERE id_hash IN (
+             SELECT id_hash FROM sessions LIMIT CAST(?1 AS INTEGER))`,
+        )
         .bind(atMost)
-        .run(),
+        .all(),
     ).pipe(
       Effect.map(({ meta }) => meta.changes),
       Effect.withSpan("d1.sessions.remove_some"),
     ),
 
-  removeAttempts: Effect.promise(() => db.prepare("DELETE FROM login_attempts").run()).pipe(
+  removeAttempts: Effect.promise(() => db.prepare("DELETE FROM login_attempts").all()).pipe(
     Effect.map(({ meta }) => meta.changes),
     Effect.withSpan("d1.login_attempts.remove_all"),
   ),
@@ -173,6 +177,10 @@ export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
     ...endedSessions(db),
     ...operator(db),
   });
+
+// For a person in a terminal. Every other method of the store dies, and sends nothing.
+export const d1SessionOperator = (db: D1OneByOne): Layer.Layer<SessionStore> =>
+  Layer.mock(SessionStore)(operator(db));
 
 const IdentityRow = Schema.Struct({ userId: UserId });
 const decodeFound = Schema.decodeUnknownEffect(Schema.Array(IdentityRow));

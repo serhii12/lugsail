@@ -78,7 +78,7 @@ On Postgres:
 
 <!-- only: d1 -->
 
-On D1, write a step as one `batch`. It is the only transaction that D1 has. Never write `OR REPLACE`: it removes a row and no trigger sees it. `test/contracts/identity-store.ts` holds this for the identities. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. In a change, check the role of the caller again, against `allowed` of the action. `test/server/d1-tenants.test.ts` holds both.
+On D1, write a step as one `batch`. It is the only transaction that D1 has. The commands of a person go over REST, where nothing promises one, so they take a `D1OneByOne`, and each of their statements must be safe alone. `test/server/d1-operator.test.ts` holds this. Never write `OR REPLACE`: it removes a row and no trigger sees it. `test/contracts/identity-store.ts` holds this for the identities. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. In a change, check the role of the caller again, against `allowed` of the action. `test/server/d1-tenants.test.ts` holds both.
 
 <!-- end -->
 

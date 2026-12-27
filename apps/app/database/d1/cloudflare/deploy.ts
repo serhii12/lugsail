@@ -12,6 +12,7 @@ import {
   restorePoint,
 } from "./deploy-checks.ts";
 import { maker } from "./make.ts";
+import { operatorOn } from "./operator.ts";
 
 // Throws on a file that `cf` would leave out in silence.
 const fileNames = (): ReadonlyArray<string> => migrationFiles().map(({ name }) => name);
@@ -126,10 +127,5 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     }
   },
 
-  // The store needs the binding, and only a Worker has it.
-  operator: () => ({
-    ok: false,
-    problem:
-      "This command cannot reach a D1 database from a terminal yet, so nothing changed: docs/operations.md says what to do instead.",
-  }),
+  operator: (values) => operatorOn(id, values),
 });

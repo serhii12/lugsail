@@ -62,7 +62,7 @@ In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generate
 
 <!-- end -->
 
-<!-- only: cloudflare, postgres -->
+<!-- only: cloudflare -->
 
 `vp run operator` is for a bad day, as `docs/operations.md` says.
 
