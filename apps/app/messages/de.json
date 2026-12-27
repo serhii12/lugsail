@@ -63,6 +63,7 @@
     "bot-check-failed": "Wir konnten nicht prüfen, ob Sie eine Person sind. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
     "payment-required": "Das muss zuerst bezahlt werden.",
     "not-paid": "Das ist noch nicht bezahlt.",
+    "order-closed": "Diese Bestellung ist geschlossen. Die Zahlung wurde zurückgegeben oder ist nie angekommen.",
     "session-changed": "In diesem Browser hat sich jemand anderes angemeldet. Laden Sie die Seite neu.",
     "version-conflict": "Jemand hat dies inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
     "already-member": "Diese Person ist schon hier.",

@@ -78,7 +78,7 @@ Locally, no mail leaves the machine. See it at http://localhost:5173/__e2e/mail.
 ## Sell something once
 
 1. Declare the job that makes it, with `input: PaidOrder` from `business/payments/payments.ts`. It may have only `mailSteps`, when the thing is there already.
-2. Its first step calls `Orders.readPaid(action, orderId)`, which gives the input and the email. Fail with `give-up` when it refuses. So an order that was refunded in the meantime makes nothing.
+2. Its first step calls `readPaidInJob(action, orderId)` from `business/orders/ready.ts`, which gives the input and the email. While an order is refunded or in dispute, its job waits and spends no try. When the money is back, such as after a dispute that is won, the job goes on. A job that is done never runs again.
 3. Give the action a `price`, with that job as `makes`. It has no run function. An unpaid call gets a 402 with `payAt`, the page where the buyer pays.
 4. On the page after Checkout, ask `GET /api/public/orders?id=<id>` until the status is `paid`, and then follow its `job` with `GET /api/public/jobs?id=<job>`.
 5. Set `PAYMENTS` in `settings.ts`, and follow `docs/deploy.md`.

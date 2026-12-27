@@ -54,6 +54,11 @@ export const moveAfterFailure = (
 ): JobMove => {
   const wait = WAITS[tries - 1];
 
+  // The hold is what makes it wait. The minute is for a job that was let go in the meantime.
+  if (failed.outcome === "on-hold") {
+    return { to: "back", at: now + MINUTE };
+  }
+
   if (failed.outcome === "not-here") {
     const at = now + (failed.afterMs ?? waitForAnother(firstTriedAt, now));
 

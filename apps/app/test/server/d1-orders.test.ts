@@ -65,12 +65,9 @@ orderStoreContract(
 
 paymentsContract(stores, () => d1IdempotencyStore(database.db), events);
 
-eraseContract(
-  (parts) =>
+eraseContract({
+  inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
+  open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
-  async (statement) => (await database.db.prepare(statement).all()).results,
-  {
-    jobs: `DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE lower(email) = lower('<address>')) OR instr(lower(input), lower('"<address>"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('"<address>"')) > 0)`,
-    orders: `UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('"<address>"')) > 0`,
-  },
-);
+  run: async (statement) => (await database.db.prepare(statement).all()).results,
+});

@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { OrderStore } from "../../src/server/business/orders/orders.ts";
+import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { memoryShop } from "../support/memory-shop.ts";
 import { openPurchases } from "../support/purchases.ts";
 import type { Fetcher } from "../support/shop.ts";
@@ -36,22 +36,73 @@ describe("a page for something that is not paid", () => {
     expect(html).not.toContain(BROKE);
   });
 
-  it("offers no way to pay when the order has none any more", async () => {
+  it.each([
+    ["en", "This order is closed. The payment was returned, or it never arrived."],
+    ["de", "Diese Bestellung ist geschlossen."],
+    ["es", "Este pedido está cerrado."],
+    ["fr", "Cette commande est close."],
+    ["ja", "この注文は終了しています。"],
+  ])("says to a reader of %s that a closed order is closed", async (language, text) => {
     const { ask, bought, openPage, stripe, sync } = setup();
-    const expired = await ask();
-    const refunded = await bought();
+    const [expired, refunded, disputed] = [await ask(), await bought(), await bought()];
 
     stripe.expire(expired.payAt);
     stripe.refund(refunded.session, 1200);
+    stripe.dispute(disputed.session, "lost");
     await sync(refunded.session.id);
+    await sync(disputed.session.id);
+    // Stripe closed it, and this page finds out.
+    expect((await openPage(expired.id, language)).status).toBe(303);
 
-    const pages = await Promise.all([expired, refunded].map(({ id }) => openPage(id, "en")));
+    const pages = await Promise.all(
+      [expired, refunded, disputed].map(({ id }) => openPage(id, language)),
+    );
+
     const texts = await Promise.all(pages.map((page) => page.text()));
 
-    expect(pages.map(({ status }) => status)).toEqual([409, 409]);
-    expect(texts.map((html) => html.includes("not paid yet"))).toEqual([true, true]);
-    expect(texts.join("")).not.toContain("Pay now");
+    expect(pages.map(({ status }) => status)).toEqual([409, 409, 409]);
+    expect(texts.map((html) => html.includes(text))).toEqual([true, true, true]);
+    expect(texts.join("")).not.toMatch(/checkout\.stripe|not paid yet/u);
   });
+
+  it("asks Stripe once for three page loads in a row, as the guide builds the page", async () => {
+    const asked: string[] = [];
+
+    const { ask, openGuidePage } = setup((fetcher) => (url, init) => {
+      asked.push(url);
+
+      return fetcher(url, init);
+    });
+
+    const { id, payAt } = await ask();
+
+    asked.length = 0;
+
+    const first = await (await openGuidePage(id)).text();
+    const second = await openGuidePage(id);
+    const third = await openGuidePage(id);
+
+    expect(first).toContain(payAt);
+    expect([second.status, third.status]).toEqual([409, 409]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it.each(["openPage", "openGuidePage"] as const)(
+    "never says that it is not paid when the same request finds the payment, in %s",
+    async (open) => {
+      const { ask, savedStatus, stripe, ...shop } = setup();
+      const { id, payAt } = await ask();
+
+      stripe.pay(payAt);
+
+      const answer = await shop[open](id, "en");
+      const shown = answer.status === 303 ? await shop[open](id, "en") : answer;
+
+      expect(await savedStatus(id)).toBe("paid");
+      expect(shown.status).toBe(200);
+      expect([null, `/r?id=${id}`]).toContain(answer.headers.get("location"));
+    },
+  );
 
   it("says that it is not paid also when Stripe does not answer", async () => {
     let isDown = false;

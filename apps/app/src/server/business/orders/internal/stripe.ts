@@ -1,8 +1,9 @@
 import { Data, Effect, Redacted, Schema } from "effect";
 
 import { PublicId } from "../../../foundation/ids.ts";
-import { type SavedOrder, StripeUnreachable } from "../orders.ts";
+import { type SavedOrder } from "../store.ts";
 import { CheckoutSession, Dispute, paymentOf, type Reading, Refund } from "./moves.ts";
+import { StripeUnreachable } from "./stripe-news.ts";
 
 // What this file asks the network to send.
 interface StripeRequest {
@@ -51,10 +52,13 @@ class StripeRefused extends Error {
   }
 }
 
-const refusedWith = (status: number, body: string) =>
+// For a right that the key does not have, the name says of what: checkout, refunds or disputes. Never the
+// rest of the path, which can hold an ID.
+const refusedWith = (status: number, body: string, path: string) =>
   Schema.decodeUnknownEffect(ErrorBody)(body).pipe(
     Effect.map(({ error }) => error.type),
     Effect.orElseSucceed(() => "unknown"),
+    Effect.map((type) => (status === 403 ? (path.split("/")[0] ?? type) : type)),
     Effect.flatMap((type) => Effect.die(new StripeRefused(status, type))),
   );
 
@@ -129,7 +133,7 @@ const ask = <A>(
           return Effect.fail(new SavedFailure());
         }
 
-        return isBusy(status) ? Effect.fail(unreachable()) : refusedWith(status, body);
+        return isBusy(status) ? Effect.fail(unreachable()) : refusedWith(status, body, path);
       },
     ),
   );

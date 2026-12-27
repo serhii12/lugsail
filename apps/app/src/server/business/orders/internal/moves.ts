@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
-import type { OrderStatus, SavedOrder } from "../orders.ts";
+import type { OrderStatus } from "../orders.ts";
+import type { SavedOrder } from "../store.ts";
 
 const SessionStatus = Schema.Literals(["open", "complete", "expired"]);
 const PaymentStatus = Schema.Literals(["paid", "unpaid", "no_payment_required"]);

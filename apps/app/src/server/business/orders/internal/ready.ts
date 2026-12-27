@@ -1,10 +1,14 @@
 import { Clock, Effect, Option } from "effect";
 
 import { sha256Hex } from "../../../foundation/crypto.ts";
-import { implement, Refused } from "../../action/action.ts";
-import { Email } from "../../email/email.ts";
+import type { PublicId } from "../../../foundation/ids.ts";
+import { type Action, implement, Refused } from "../../action/action.ts";
+import { Email, EmailAddress } from "../../email/email.ts";
 import { implementJob, JobWake, newJob, StepFailed } from "../../jobs/jobs.ts";
-import { actions, emails, jobs, Orders, type OrdersContract, OrderStore } from "../orders.ts";
+import type { Price } from "../../payments/payments.ts";
+import { actions, emails, jobs, Orders } from "../orders.ts";
+import { OrderStore } from "../store.ts";
+import { StripeNews, type StripeNewsContract } from "./stripe-news.ts";
 
 const failed = {
   StripeUnreachable: () =>
@@ -19,18 +23,28 @@ const inSmallLetters = (address: string): string =>
 const DAY_MS = 24 * 60 * 60_000;
 
 export const orders = implement(actions, {
-  // Whether the address is known stays in the store, so no answer can tell it. The cause keeps a second
-  // mail of the day out, whatever key the call has.
+  // The mail goes to the addresses that are saved on the orders, never to what the caller typed. The answer
+  // does not say whether there are any. The cause keeps a second mail of the day out, whatever key the call
+  // has.
   resendLinks: (_call, { email }) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const address = inSmallLetters(email);
-      const hash = yield* Effect.promise(() => sha256Hex(address));
-      const cause = `${hash}/${Math.floor(now / DAY_MS)}`;
+      const store = yield* OrderStore;
+      const saved = yield* store.savedAddresses(inSmallLetters(email));
 
-      yield* OrderStore.use((store) =>
-        store.startLinks(address, newJob(jobs.sendOrderLinks, { email }, { cause, now })),
+      const mails = yield* Effect.forEach(saved, (address) =>
+        Effect.map(
+          Effect.promise(() => sha256Hex(address)),
+          (hash) =>
+            newJob(
+              jobs.sendOrderLinks,
+              { email: EmailAddress.make(address) },
+              { cause: `${hash}/${Math.floor(now / DAY_MS)}`, now },
+            ),
+        ),
       );
+
+      yield* store.startJobs(mails);
       yield* JobWake.use((wake) => wake.soon);
 
       return null;
@@ -46,8 +60,8 @@ export const orders = implement(actions, {
     ),
 });
 
-const catchUp = (...asked: Parameters<OrdersContract["catchUp"]>) =>
-  Orders.use((service) => service.catchUp(...asked)).pipe(
+const catchUp = (...asked: Parameters<StripeNewsContract["catchUp"]>) =>
+  StripeNews.use((service) => service.catchUp(...asked)).pipe(
     Effect.catchTag("StripeUnreachable", failed.StripeUnreachable),
     Effect.as(null),
   );
@@ -55,7 +69,7 @@ const catchUp = (...asked: Parameters<OrdersContract["catchUp"]>) =>
 export const orderJobs = [
   implementJob(jobs.syncStripe, {
     ask_stripe: ({ input, note }) =>
-      Orders.use((service) => service.sync(input)).pipe(
+      StripeNews.use((service) => service.sync(input)).pipe(
         Effect.tap((said) =>
           Effect.sync(() => {
             if (said === "second-payment") {
@@ -67,12 +81,14 @@ export const orderJobs = [
         Effect.as(null),
       ),
   }),
+];
+
+// A release with payments off leaves these to one that has them on.
+export const saleJobs = [
   implementJob(jobs.sendOrderLinks, {
     write_mail: ({ input: { email: to } }) =>
       Effect.gen(function* () {
-        const [path, ...morePaths] = yield* OrderStore.use((store) =>
-          store.paidPages(inSmallLetters(to)),
-        );
+        const [path, ...morePaths] = yield* OrderStore.use((store) => store.paidPages(to));
 
         return path === undefined
           ? null
@@ -94,3 +110,19 @@ export const orderJobs = [
     disputes: ({ jobId }) => catchUp("disputes", jobId),
   }),
 ];
+
+// What was paid for, for the first step of the job that makes it. While the payment is held, the job waits
+// and uses up no try. It gives up on an order whose input was erased.
+export const readPaidInJob = <A extends Action & { readonly price: Price }>(
+  sold: A,
+  orderId: PublicId,
+): Effect.Effect<
+  { readonly input: A["input"]["Type"]; readonly email: string | null },
+  StepFailed,
+  Orders
+> =>
+  Orders.use((service) => service.readPaid(sold, orderId)).pipe(
+    Effect.mapError(
+      ({ code }) => new StepFailed({ outcome: code === "not-found" ? "give-up" : "on-hold", code }),
+    ),
+  );

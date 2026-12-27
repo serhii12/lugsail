@@ -2,16 +2,11 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { Statement } from "effect/sql/Statement";
 
+import type { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
-import { startJob } from "../../../jobs/start/postgres.ts";
-import {
-  MAX_LINKS,
-  MAX_UNSETTLED,
-  OrderStore,
-  type OrderStoreContract,
-  SavedOrder,
-  TURN_MS,
-} from "../../orders.ts";
+import { holdJob, releaseJob, startJob } from "../../../jobs/start/postgres.ts";
+import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
+import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
 
 const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
@@ -74,6 +69,13 @@ const takeTurn =
           RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
+// Only when the order has this status now, so it is also right for a try that lost to another one.
+const jobAfter = (sql: SqlClient, id: PublicId, status: Move["status"], now: number) => {
+  const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}`;
+
+  return status === "paid" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
+};
+
 const move =
   (sql: SqlClient): OrderStoreContract["move"] =>
   ({ id, version }, { status, paymentId, email, job }, now) =>
@@ -93,6 +95,7 @@ const move =
       ...(job === null
         ? []
         : [startJob(sql, job, sql`SELECT 1 FROM orders WHERE id = ${id} AND job_id = ${job.id}`)]),
+      ...jobAfter(sql, id, status, now),
     ]).pipe(Effect.map(([moved = []]) => moved.length === 1));
 
 const confirm =
@@ -121,6 +124,23 @@ const noteSecondPayment =
           FROM noted RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
+const decodeAddresses = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ email: Schema.String })),
+);
+
+const savedAddresses =
+  (sql: SqlClient): OrderStoreContract["savedAddresses"] =>
+  (address) =>
+    step(sql, "savedAddresses", [
+      sql`SELECT DISTINCT email FROM orders
+          WHERE status = 'paid' AND lower(email COLLATE "C") = ${address}
+          ORDER BY email LIMIT ${MAX_ADDRESSES}`,
+    ]).pipe(
+      Effect.flatMap(decodeAddresses),
+      Effect.map((rows) => rows.map(({ email }) => email)),
+      Effect.orDie,
+    );
+
 const decodePages = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ page: Schema.String })),
 );
@@ -129,7 +149,7 @@ const paidPages =
   (sql: SqlClient): OrderStoreContract["paidPages"] =>
   (address) =>
     step(sql, "paidPages", [
-      sql`SELECT page FROM orders WHERE status = 'paid' AND lower(email COLLATE "C") = ${address}
+      sql`SELECT page FROM orders WHERE status = 'paid' AND lower(email COLLATE "C") = lower(${address} COLLATE "C") AND email = ${address}
           ORDER BY paid_at DESC LIMIT ${MAX_LINKS}`,
     ]).pipe(
       Effect.flatMap(decodePages),
@@ -178,15 +198,7 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     confirm: confirm(sql),
     noteSecondPayment: noteSecondPayment(sql),
     paidPages: paidPages(sql),
-    startLinks: (address, job) =>
-      run(sql, "startLinks", [
-        startJob(
-          sql,
-          job,
-          sql`SELECT 1 FROM orders
-              WHERE status = 'paid' AND lower(email COLLATE "C") = ${address}`,
-        ),
-      ]).pipe(Effect.asVoid),
+    savedAddresses: savedAddresses(sql),
     startJobs: (jobs) =>
       run(
         sql,

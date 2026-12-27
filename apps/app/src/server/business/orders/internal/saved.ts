@@ -1,7 +1,8 @@
 import { Effect, Option, Schema } from "effect";
 
 import { Refused } from "../../action/action.ts";
-import type { Order, OrdersContract, OrderStoreContract, SavedOrder } from "../orders.ts";
+import type { Order, OrdersContract } from "../orders.ts";
+import type { OrderStoreContract, SavedOrder } from "../store.ts";
 
 export const publicPart = ({ id, status, amount, currency, jobId }: SavedOrder): Order => ({
   id,
@@ -35,7 +36,9 @@ export const readPaid =
 
       if (order.status !== "paid") {
         return yield* Effect.fail(
-          new Refused("not-paid", { payFor: canStillPay(order) ? id : null }),
+          order.status === "open"
+            ? new Refused("not-paid", { payFor: canStillPay(order) ? id : null })
+            : new Refused("order-closed"),
         );
       }
 

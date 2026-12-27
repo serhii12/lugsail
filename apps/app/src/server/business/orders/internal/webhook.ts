@@ -2,7 +2,8 @@ import { Clock, Effect, Option, Redacted, Schema } from "effect";
 
 import { hmacSha256Hex } from "../../../foundation/crypto.ts";
 import { JobWake, newJob } from "../../jobs/jobs.ts";
-import { jobs, type OrdersContract, type StripePointer } from "../orders.ts";
+import { jobs, type OrdersContract } from "../orders.ts";
+import { type StripePointer } from "./stripe-news.ts";
 import type { Shop } from "./sync.ts";
 
 // As long as Stripe's own libraries accept.

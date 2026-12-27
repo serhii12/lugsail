@@ -45,17 +45,11 @@ const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.
 
 paymentsContract(stores, keys, events);
 
-eraseContract(
-  (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
-  (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
-  {
-    jobs: `DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE lower(email) = lower('<address>'))
-  OR strpos(lower(input), lower('"<address>"')) > 0
-  OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0)`,
-    orders: `UPDATE orders SET email = NULL, input = '{}'
-WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0`,
-  },
-);
+eraseContract({
+  inGuide: /^```sql\n([^]*?);\n```$/gmu,
+  open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
+  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+});
 
 it("gives the app no right to touch what a buyer typed", async () => {
   const id = newPublicId();

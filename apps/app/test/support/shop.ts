@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { Hono } from "hono";
 
 import type { HostEnv } from "../../hosting/host.ts";
@@ -6,163 +6,31 @@ import { publicArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
-import { pagesAt, showPage } from "../../src/server/app/pages.ts";
+import { orderLinkRoutes } from "../../src/server/app/routes/order-links.ts";
 import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
-import { action, implement } from "../../src/server/business/action/action.ts";
-import { Email, EmailAddress, mailSteps } from "../../src/server/business/email/email.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
-import { implementJob, job, StepFailed } from "../../src/server/business/jobs/jobs.ts";
-import type { JobStore } from "../../src/server/business/jobs/store.ts";
+import type { JobWake } from "../../src/server/business/jobs/jobs.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
+import { StripeNews } from "../../src/server/business/orders/internal/stripe-news.ts";
 import { STRIPE_VERSION } from "../../src/server/business/orders/internal/stripe.ts";
-import { Orders, OrderStore } from "../../src/server/business/orders/orders.ts";
-import { PaidOrder, Sold } from "../../src/server/business/payments/payments.ts";
+import { readPaidInJob } from "../../src/server/business/orders/ready.ts";
+import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { createFakeResend } from "../../src/server/e2e/fake-resend.ts";
 import { createFakeStripe } from "../../src/server/e2e/fake-stripe.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 import { withEnv, runOnce } from "./jobs.ts";
-import { emailThrough, reportReady, type Send } from "./mails.ts";
+import { emailThrough, type Send } from "./mails.ts";
 import { requestsTo } from "./requests.ts";
 import { memoryServices, testApp } from "./server.ts";
-
-const Text = Schema.String.check(Schema.isMaxLength(20));
-
-const sale = {
-  allowed: "anyone",
-  once: true,
-  costs: true,
-  input: Schema.Struct({ text: Text, size: Schema.optionalKey(Schema.Int) }),
-  output: Sold,
-  refuses: [],
-} as const;
-
-const page = (id: PublicId) => `/r?id=${id}`;
-
-const makeResult = job({
-  name: "make_result",
-  does: "Make what was paid for and send its link.",
-  input: PaidOrder,
-  steps: {
-    make: { output: Schema.Struct({ text: Text, email: EmailAddress }), timeoutMs: 5_000 },
-    ...mailSteps,
-  },
-});
-
-// What was paid for is there already, so the job only sends its link.
-const sendPoster = job({
-  name: "send_poster",
-  does: "Send the link of a poster.",
-  input: PaidOrder,
-  steps: mailSteps,
-});
-
-const actions = {
-  buyResult: action({
-    ...sale,
-    name: "buy_result",
-    does: "Buy a ticket.",
-    price: {
-      amount: 1200,
-      currency: "usd",
-      title: "Ticket",
-      page,
-      backTo: "/",
-      makes: makeResult,
-    },
-  }),
-  buyPoster: action({
-    ...sale,
-    name: "buy_poster",
-    does: "Buy a poster.",
-    input: Schema.Struct({ text: Schema.optionalKey(Text) }),
-    price: {
-      amount: 100,
-      currency: "eur",
-      title: "Poster",
-      page,
-      backTo: "/posters?all=1",
-      makes: sendPoster,
-    },
-  }),
-  readResult: action({
-    name: "read_full_result",
-    does: "Read a ticket.",
-    allowed: "anyone",
-    input: Schema.Struct({ id: PublicId }),
-    output: Schema.Struct({ text: Text, email: Schema.NullOr(Schema.String) }),
-    refuses: ["not-found", "not-paid"],
-  }),
-};
-
-const ready = implement(actions, {
-  readResult: (_call, { id }) =>
-    Orders.use((orders) => orders.readPaid(actions.buyResult, id)).pipe(
-      Effect.map(({ input, email }) => ({ text: input.text, email })),
-    ),
-});
-
-export const { buyResult } = ready;
-
-const shopJobs = [
-  implementJob(makeResult, {
-    make: ({ input: { orderId } }) =>
-      Orders.use((orders) => orders.readPaid(actions.buyResult, orderId)).pipe(
-        Effect.mapError(({ code }) => new StepFailed({ outcome: "give-up", code })),
-        Effect.map(({ input, email }) => ({
-          text: input.text,
-          email: EmailAddress.make(email ?? ""),
-        })),
-      ),
-    write_mail: ({ input: { orderId }, made }) => {
-      const { text, email: to } = made("make");
-
-      return Email.use((mails) =>
-        mails.write(reportReady, { to, values: { name: text }, path: page(orderId) }),
-      );
-    },
-    send_mail: ({ made, key }) =>
-      Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
-  }),
-  implementJob(sendPoster, {
-    write_mail: ({ input: { orderId } }) =>
-      Effect.gen(function* () {
-        const { email } = yield* Orders.use((orders) =>
-          orders.readPaid(actions.buyPoster, orderId),
-        ).pipe(Effect.mapError(({ code }) => new StepFailed({ outcome: "give-up", code })));
-
-        const mail = {
-          to: EmailAddress.make(email ?? ""),
-          values: { name: "Poster" },
-          path: page(orderId),
-        };
-
-        return yield* Email.use((mails) => mails.write(reportReady, mail));
-      }),
-    send_mail: ({ made, key }) =>
-      Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
-  }),
-];
-
-// Without JSX, because the text of a page is no concern here.
-const resultPages = pagesAt("/r").get(
-  "/",
-  serve(ready.readResult, {
-    query: { id: String },
-    respond: (c, { text }) =>
-      showPage(c, {
-        name: "result",
-        language: "en",
-        draw: () => ({ title: text, description: text, content: text }),
-      }),
-  }),
-);
+import { buyResult, ready, resultPages, shopJobs } from "./shop-products.ts";
 
 const shopRoutes = (signIn: AppDependencies["signIn"]) =>
   new Hono<AppEnv>().route(
     "/public",
     publicArea(signIn)
-      .post("/results", serveJson(buyResult, { respond: (c, sold) => c.json(sold, 201) }))
+      .post("/results", serveJson(ready.buyResult, { respond: (c, sold) => c.json(sold, 201) }))
       .post("/posters", serveJson(ready.buyPoster, { respond: (c, sold) => c.json(sold, 201) }))
       .get(
         "/result",
@@ -171,7 +39,8 @@ const shopRoutes = (signIn: AppDependencies["signIn"]) =>
           respond: (c, result) => c.json(result, 200),
         }),
       )
-      .route("/orders", orderRoutes),
+      .route("/orders", orderRoutes)
+      .route("/orders/links", orderLinkRoutes),
   );
 
 export const STRIPE_ENV = {
@@ -240,6 +109,31 @@ export const openShop = ({
     [...readyJobs, ...shopJobs],
   );
 
+  const askStripe = <A, E>(use: (news: StripeNews["Service"]) => Effect.Effect<A, E, JobWake>) =>
+    withEnv(
+      (env) =>
+        Effect.runPromise(
+          Effect.provide(
+            StripeNews.use(use),
+            Layer.merge(payments.layer(env).pipe(Layer.provide(stores)), noWake),
+          ),
+        ),
+      STRIPE_ENV,
+    );
+
+  // As the first step of a job gets what was paid for.
+  const outcomeInJob = (id: string) =>
+    withEnv(
+      (env) =>
+        Effect.runPromise(
+          readPaidInJob(buyResult.action, PublicId.make(id)).pipe(
+            Effect.match({ onSuccess: () => "made", onFailure: ({ outcome }) => outcome }),
+            Effect.provide(payments.layer(env).pipe(Layer.provide(stores))),
+          ),
+        ),
+      STRIPE_ENV,
+    );
+
   const { send: sendTo, signedIn } = requestsTo(app, idp);
   const send: typeof sendTo = (path, sent) => sendTo(path, { env: STRIPE_ENV, ...sent });
 
@@ -281,6 +175,21 @@ export const openShop = ({
           stores,
         ),
       ),
+    // The status of the job that makes what was paid for.
+    jobOf: async (id: string) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const order = Option.getOrThrow(
+            yield* OrderStore.use((store) => store.find(PublicId.make(id))),
+          );
+
+          const found = yield* JobStore.use((store) =>
+            store.find(order.jobId ?? PublicId.make(id)),
+          );
+
+          return Option.getOrThrow(found).status;
+        }).pipe(Effect.provide(stores)),
+      ),
     eventsOf: async (id: string) => events?.(PublicId.make(id)),
     // As Stripe tells the app that something happened.
     tell: async (...news: Parameters<typeof stripe.event>) => {
@@ -294,17 +203,11 @@ export const openShop = ({
     readOrder: (id: string) => send(`/api/public/orders?id=${id}`),
     openPage: (id: string, language: string) =>
       send(`/r?id=${id}`, { headers: { "accept-language": language } }),
+    openGuidePage: (id: string) => send(`/t?id=${id}`),
     readResult: (id: string) => send(`/api/public/result?id=${id}`),
-    sync: (id: string) =>
-      withEnv(
-        (env) =>
-          Effect.runPromise(
-            Effect.provide(
-              Orders.use((service) => service.sync({ kind: "checkout-session", id })),
-              Layer.merge(payments.layer(env).pipe(Layer.provide(stores)), noWake),
-            ),
-          ),
-        STRIPE_ENV,
-      ),
+    sync: (id: string) => askStripe((news) => news.sync({ kind: "checkout-session", id })),
+    outcomeInJob,
+    catchUp: (part: Parameters<StripeNews["Service"]["catchUp"]>[0]) =>
+      askStripe((news) => news.catchUp(part, crypto.randomUUID())),
   };
 };

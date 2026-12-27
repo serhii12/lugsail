@@ -2,6 +2,9 @@
 -- has no foreign key, because an ended job is deleted after 30 days and must not start again.
 ALTER TABLE orders ADD COLUMN makes text, ADD COLUMN job_id text COLLATE "C";
 
+-- Set while the payment of its order is held. No runner takes such a job.
+ALTER TABLE jobs ADD COLUMN held boolean NOT NULL DEFAULT false;
+
 CREATE FUNCTION guard_order_job() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.makes IS NULL THEN
@@ -66,3 +69,5 @@ CREATE INDEX orders_open ON orders (created_at) WHERE status = 'open';
 CREATE INDEX orders_paid_by ON orders (lower(email COLLATE "C")) WHERE status = 'paid';
 
 GRANT UPDATE (job_id), DELETE ON orders TO lugsail_app;
+
+GRANT UPDATE (held) ON jobs TO lugsail_app;

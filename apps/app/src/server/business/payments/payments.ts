@@ -5,7 +5,7 @@ import { PublicId } from "../../foundation/ids.ts";
 import type { Job, JobWake } from "../jobs/jobs.ts";
 
 // The input of a job that makes what was paid for: the ID of the order. Its first step gets the rest with
-// `readPaid`, so it makes nothing for an order that was refunded in the meantime.
+// `readPaidInJob`, so it waits while the order is refunded or in dispute.
 export const PaidOrder = Schema.Struct({ orderId: PublicId });
 
 interface PaidJob extends Job {

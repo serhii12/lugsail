@@ -3,14 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
-import {
-  MAX_UNSETTLED,
-  ORDER_MOVES,
-  OrderStatus,
-  OrderStore,
-  type OrderStoreContract,
-  TURN_MS,
-} from "../../src/server/business/orders/orders.ts";
+import { MAX_UNSETTLED, TURN_MS } from "../../src/server/business/orders/internal/kept.ts";
+import { ORDER_MOVES, OrderStatus } from "../../src/server/business/orders/orders.ts";
+import { OrderStore, type OrderStoreContract } from "../../src/server/business/orders/store.ts";
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
 import {
   HOUR,
@@ -56,6 +51,9 @@ export const orderStoreContract = (
 
     return Option.getOrThrow(await run((store) => store.findBySession(session)));
   };
+
+  const inJobs = <A>(use: (store: JobStore["Service"]) => Effect.Effect<A>) =>
+    Effect.runPromise(JobStore.use(use).pipe(Effect.provide(services())));
 
   // Which of these jobs were started.
   const started = (jobs: ReadonlyArray<NewJob>) =>
@@ -150,6 +148,56 @@ export const orderStoreContract = (
       await run((store) => store.move(refunded, { ...paid, job: late }, NOW));
       expect(await found(order.id)).toMatchObject({ status: "paid", jobId: job?.id });
       expect(await started([late])).toEqual([]);
+    });
+
+    it("puts the job on hold with the order, also while it runs, and lets it go on after", async () => {
+      const order = await opened();
+      const job = { ...newJob(), name: crypto.randomUUID() };
+
+      const claimAt = async (now: number) =>
+        Option.getOrNull(
+          await inJobs((store) =>
+            store.claim({
+              names: [job.name],
+              fitsMs: 60_000,
+              maxRunning: 1_000,
+              now,
+              anyDueBefore: 0,
+            }),
+          ),
+        );
+
+      const moveNow = async (status: "paid" | "refunded" | "disputed", now: number) => {
+        const move = { ...moveTo(status), job: null };
+
+        await run((store) =>
+          Effect.flatMap(store.find(order.id), (saved) =>
+            store.move(Option.getOrThrow(saved), move, now),
+          ),
+        );
+      };
+
+      await run((store) => store.move(order, { ...moveTo("paid"), job }, NOW));
+
+      const running = await claimAt(NOW);
+
+      await moveNow("disputed", NOW + 1);
+      // From one hold to another.
+      await moveNow("refunded", NOW + 2);
+      await inJobs((store) => store.record(running!, { to: "back", at: NOW + 3 }, NOW + 3));
+
+      expect(running).toMatchObject({ id: job.id, tries: 1 });
+      expect(await claimAt(NOW + 30 * HOUR)).toBeNull();
+
+      await moveNow("paid", NOW + 30 * HOUR);
+
+      const again = await claimAt(NOW + 30 * HOUR);
+
+      expect(again).toMatchObject({ id: job.id, tries: 1, firstTriedAt: NOW + 30 * HOUR });
+      await inJobs((store) => store.record(again!, { to: "done" }, NOW + 31 * HOUR));
+      await moveNow("refunded", NOW + 32 * HOUR);
+      await moveNow("paid", NOW + 33 * HOUR);
+      expect(await claimAt(NOW + 34 * HOUR)).toBeNull();
     });
 
     it("is not paid without its job", async () => {

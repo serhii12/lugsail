@@ -83,7 +83,7 @@ A mail that Resend refuses is tried 8 times in 23 hours. The log line of each tr
 Only for an app with an action that has a price. `deploy:check` refuses a price while `PAYMENTS` is `null`, and `PAYMENTS` when nothing has a price. The price is in the code of the action, so a new price is a deploy.
 
 1. In `apps/app/settings.ts`, set `PAYMENTS` to `{}`. Payments also need the check against bots and mail, above.
-2. In the Stripe Dashboard, create a [secret key with custom permissions](https://docs.stripe.com/keys/restricted-api-keys), and give it only these: Checkout Sessions **Write**, PaymentIntents **Read**, Refunds **Read**, Disputes **Read**. It starts with `rk_live_`. A key that starts with `sk_live_` can move money, so with one of those `/api/health/ready` answers 503. `deploy:check` cannot see the secrets.
+2. In the Stripe Dashboard, create a [secret key with custom permissions](https://docs.stripe.com/keys/restricted-api-keys), and give it only these: Checkout Sessions **Write**, PaymentIntents **Read**, Charges **Read** (this one lists the refunds), Disputes **Read**. It starts with `rk_live_`. A key that starts with `sk_live_` can move money, so with one of those `/api/health/ready` answers 503. `deploy:check` cannot see the secrets.
 3. Under [Webhooks](https://docs.stripe.com/webhooks), add an endpoint in this account with the address `https://<domain>/api/stripe/webhook`. Take snapshot events, not thin ones, and exactly these:
    - `checkout.session.completed`
    - `checkout.session.async_payment_succeeded`
@@ -101,15 +101,15 @@ Only for an app with an action that has a price. `deploy:check` refuses a price 
 
 What the owner does in Stripe, and what the app does then:
 
-- **A full refund** closes the order, and the buyer can no longer open what they bought. A partial refund changes nothing.
-- **A dispute** closes the order until it is won. An inquiry (`warning_...`) does not.
+- **A full refund** closes the order, and the buyer can no longer open what they bought. A job that still makes it waits. A partial refund changes nothing.
+- **A dispute** closes the order until it is won. An inquiry (`warning_...`) does not. When the dispute is won, a job that waited goes on.
 - **A second payment for one order** has `job_note: "second-payment"` in the log, and the event `order.second_payment` in `order_events` with the payment. Refund it in the Dashboard. The key of the app has no right to.
 
-A buyer who lost the page asks for the links again: `POST /api/public/orders/links` with `{"email": "..."}` and a new `idempotency-key`. The answer is always the same. One mail a day goes to that address, with its paid orders. A public page that offers this needs the check against bots.
+A buyer who lost the page asks for the links again: `POST /api/public/orders/links` with `{"email": "..."}` and a new `idempotency-key`. The answer is always the same. The links go to the address that was used at Checkout, as it was typed there, at most one mail a day. A public page that offers this needs the check against bots.
 
-If no webhook arrives, the page after Checkout and a job that runs every hour ask Stripe too. The job looks at open orders older than 10 minutes, and at the refunds and disputes that were made in the last three days. It does not see an older one that changes later, such as a dispute that is won after a month, so that needs the webhook.
+If no webhook arrives, the page after Checkout and a job that runs every hour ask Stripe too. The job looks at open orders older than 10 minutes, and at the refunds and disputes that were made in the last three days. It does not see an older one that changes later, such as a dispute that is won after a month, so that needs the webhook. Nor does it see a refund that waits for more than three days and then goes through.
 
-Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there. Such a key is for tests, so it starts with rk_test in place of rk_live. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
+Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there. When Stripe answers 403, the key misses a right. The error of Stripe usually names it, and `error_name` in the log line says which part it was, such as `StripeRefused/403/refunds`. Such a key is for tests, so it starts with rk_test in place of rk_live. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
 
 ```sh
 stripe listen --all-snapshot --forward-to localhost:5173/api/stripe/webhook

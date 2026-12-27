@@ -2,13 +2,13 @@ import { type Effect, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
+import type { OrderStatus } from "../../src/server/business/orders/orders.ts";
 import type {
   Move,
   NewOrder,
-  OrderStatus,
   OrderStoreContract,
   SavedOrder,
-} from "../../src/server/business/orders/orders.ts";
+} from "../../src/server/business/orders/store.ts";
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
 
 export const NOW = Date.UTC(2026, 11, 26);

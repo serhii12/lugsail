@@ -147,7 +147,7 @@ it("gives each run of the jobs a trace of its own, also when a request starts it
 
   const lines = heard().filter((line) => "job_name" in line);
 
-  expect(lines).toHaveLength(8);
+  expect(lines).toHaveLength(5);
   expect(new Set(lines.map((line) => line.host_trace_id))).toEqual(new Set([trace]));
 });
 

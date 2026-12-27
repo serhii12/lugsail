@@ -104,7 +104,7 @@ The ID is the order ID. It is in the query string and never in the path, because
 1. Declare a second public action, one that takes the ID and shows the ticket. Give it no price.
 2. In its run function, call `Orders.read` first. While the order is open, it asks Stripe. Then call `Orders.readPaid`. It gives back the input of a paid order, and nothing for any other.
 3. Make the ticket from that input.
-4. List `not-paid` in `refuses`, and let `Orders.readPaid` refuse. The page then says in the language of the reader that the order is not paid yet, and links to Checkout as long as the order can still be paid.
+4. List `not-paid` and `order-closed` in `refuses`, and let `Orders.readPaid` refuse. The page then says in the language of the reader that the order is not paid yet, and links to Checkout as long as the order can still be paid. An order that was refunded, is in dispute or has expired says so, with no link to pay.
 5. Draw the page with `pagesAt` and `showPage`. The part "Add a page made from data" in `docs/rules/public-pages.md` has the steps.
 
 The ticket is made from the order each time, so there is no table for tickets. Add a table only for a thing that cannot be made again, such as a text from an AI model.
@@ -126,7 +126,7 @@ const sendTicket = job({
 
 - List the job in `jobs` of the feature, with `mailSteps` as its last steps. `docs/modules.md` shows how.
 - Name the job in the price, as `makes`. The step that marks the order as paid adds the job, so there is never a paid order without its job. Its input is `PaidOrder`, which holds the order ID.
-- Call `Orders.readPaid` in the first step. Then a refunded order makes nothing. It also gives the `email` that the buyer typed at Stripe.
+- Call `readPaidInJob` in the first step. While an order is refunded or in dispute, its job waits. It also gives the `email` that the buyer typed at Stripe.
 - If something slow has to be made first, that is one more step in front of the mail, and a step that saves the result.
 
 ### 6. Send the link by mail
@@ -135,7 +135,7 @@ Declare the mail in `emails` of the feature. Its `path` is `/t?id=<id>`. Send th
 
 Stripe sends the receipt. Your mail sends only the link.
 
-A buyer who lost the mail types their address and gets the links again, with the action `resend_links`. It sends one mail a day to an address.
+A buyer who lost the mail types their address and gets the links again, with the action `resend_links`. The mail goes to the address that was used at Checkout, not to the typed one, and at most once a day.
 
 ### 7. When Stripe is late
 

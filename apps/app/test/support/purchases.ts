@@ -39,5 +39,5 @@ export const openPurchases = (parts: ShopParts) => {
     return { id, session };
   };
 
-  return { ...shop, ask, askFor, bought, savedStatus, statusOf };
+  return { ...shop, ask, askIn, askFor, bought, savedStatus, statusOf };
 };

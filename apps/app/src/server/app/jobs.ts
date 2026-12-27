@@ -8,14 +8,16 @@ import { sendEmail } from "../business/email/ready.ts";
 import {
   type Budget,
   declaredJobs,
+  type Job,
   JobWake,
   type ReadyJob,
   runDueJobs,
   type StepEnd,
 } from "../business/jobs/jobs.ts";
 import type { JobStore } from "../business/jobs/store.ts";
-import type { Orders, OrderStore } from "../business/orders/orders.ts";
-import { orderJobs } from "../business/orders/ready.ts";
+import type { Orders } from "../business/orders/orders.ts";
+import { orderJobs, saleJobs, type StripeNews } from "../business/orders/ready.ts";
+import type { OrderStore } from "../business/orders/store.ts";
 import type { Payments } from "../business/payments/payments.ts";
 import { summarizeFailure } from "../foundation/failure.ts";
 import { attempt } from "../foundation/guard.ts";
@@ -27,6 +29,7 @@ import { allServices, type HostParts, type Services } from "./services.ts";
 export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [
   ...Object.values(cleanup),
   ...orderJobs,
+  ...saleJobs,
   sendEmail,
 ];
 
@@ -69,7 +72,9 @@ interface JobDependencies<E, R> extends HostParts {
 // Makes what a host calls, on a schedule and after a request, to run the jobs that are due.
 export const createJobRunner = <E, R>(
   { services, email, payments, tracing }: JobDependencies<E, R>,
-  jobs: ReadonlyArray<ReadyJob<R | Email | JobStore | JobWake | Orders | OrderStore | Payments>>,
+  jobs: ReadonlyArray<
+    ReadyJob<R | Email | JobStore | JobWake | Orders | OrderStore | Payments | StripeNews>
+  >,
 ): RunJobs<E> => {
   const missing = declaredJobs().difference(new Set(jobs.map(({ job }) => job)));
 
@@ -78,6 +83,9 @@ export const createJobRunner = <E, R>(
 
     throw new Error(`Nothing runs these jobs: ${names}. Add them to readyJobs in app/jobs.ts.`);
   }
+
+  const onlyForSales: ReadonlySet<Job> = new Set(saleJobs.map(({ job }) => job));
+  const mine = payments === null ? jobs.filter(({ job }) => !onlyForSales.has(job)) : jobs;
 
   return async (env, budget, ending) => {
     // Now, because the host may not know the trace any more when a step ends.
@@ -99,7 +107,7 @@ export const createJobRunner = <E, R>(
     );
 
     const exit = await runtime.runPromiseExit(
-      runDueJobs(jobs, {
+      runDueJobs(mine, {
         ...budget,
         maxRunning: MAX_RUNNING_JOBS,
         closing: ending?.closing,

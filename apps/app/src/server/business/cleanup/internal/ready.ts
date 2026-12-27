@@ -4,7 +4,7 @@ import { Auth } from "../../auth/auth.ts";
 import { IdempotencyStore } from "../../idempotency/idempotency.ts";
 import { implementJob } from "../../jobs/jobs.ts";
 import { JobStore } from "../../jobs/store.ts";
-import { OrderStore } from "../../orders/orders.ts";
+import { OrderStore } from "../../orders/store.ts";
 import { jobs, JOBS_KEPT_MS, UNPAYABLE_AFTER_MS } from "../cleanup.ts";
 
 const now = Clock.currentTimeMillis;

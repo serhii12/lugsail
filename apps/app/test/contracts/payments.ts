@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import type { JobStore } from "../../src/server/business/jobs/store.ts";
-import type { OrderStore } from "../../src/server/business/orders/orders.ts";
+import type { OrderStore } from "../../src/server/business/orders/store.ts";
 import { askIn, openPurchases } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
 import type { ShopParts } from "../support/shop.ts";

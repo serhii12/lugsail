@@ -1,7 +1,8 @@
-import { Clock, Effect } from "effect";
+import { Array, Clock, Effect } from "effect";
 
 import { newJob } from "../../jobs/jobs.ts";
-import { jobs, type OrdersContract, type StripePointer } from "../orders.ts";
+import { jobs } from "../orders.ts";
+import type { StripeNewsContract, StripePointer } from "./stripe-news.ts";
 import { changedSince } from "./stripe.ts";
 import type { Shop } from "./sync.ts";
 
@@ -11,6 +12,9 @@ const OPEN_FOR_MS = 10 * 60_000;
 // As long as Stripe tries to deliver an event. Each run looks at the same days again, and the cause of a
 // job keeps out what an earlier run found.
 const LOOK_BACK_MS = 3 * 24 * 60 * 60_000;
+
+// How many jobs go into one step of the database.
+const AT_ONCE = 50;
 
 interface Missed {
   readonly pointer: StripePointer;
@@ -36,7 +40,7 @@ const changedPayments = ({ stripe }: Shop, path: "refunds" | "disputes", now: nu
   );
 
 export const catchUp =
-  (shop: Shop): OrdersContract["catchUp"] =>
+  (shop: Shop): StripeNewsContract["catchUp"] =>
   (part, run) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -45,7 +49,10 @@ export const catchUp =
         ? openOrders(shop, run, now)
         : changedPayments(shop, part, now);
 
-      yield* shop.store.startJobs(
-        missed.map(({ pointer, cause }) => newJob(jobs.syncStripe, pointer, { cause, now })),
+      const asks = missed.map(({ pointer, cause }) =>
+        newJob(jobs.syncStripe, pointer, { cause, now }),
       );
+
+      // One after the other. When one breaks, the next try starts only the jobs that are not there yet.
+      yield* Effect.forEach(Array.chunksOf(asks, AT_ONCE), shop.store.startJobs, { discard: true });
     });

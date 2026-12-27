@@ -173,7 +173,6 @@ describe("the jobs of the own server", () => {
       "purge_orders",
       "purge_sessions",
       "purge_sign_ins",
-      "repair_orders",
     ];
 
     await until(async () =>

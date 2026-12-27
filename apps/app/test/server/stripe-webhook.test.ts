@@ -5,20 +5,27 @@ import { inspect } from "node:util";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { noWake } from "../../src/server/app/jobs.ts";
-import { type Email, emailLayer } from "../../src/server/business/email/email.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import type { JobRows } from "../../src/server/business/jobs/internal/stores/memory.ts";
-import { type JobWake, type ReadyJob, runDueJobs } from "../../src/server/business/jobs/jobs.ts";
+import { type JobWake, runDueJobs, type StepEnd } from "../../src/server/business/jobs/jobs.ts";
 import { STRIPE_EVENTS } from "../../src/server/business/orders/internal/webhook.ts";
-import { type Orders, OrderStore } from "../../src/server/business/orders/orders.ts";
-import { orderJobs, ordersWithoutPayments } from "../../src/server/business/orders/ready.ts";
+import { type Orders } from "../../src/server/business/orders/orders.ts";
+import {
+  orderJobs,
+  ordersWithoutPayments,
+  type StripeNews,
+} from "../../src/server/business/orders/ready.ts";
+import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { signEvent } from "../../src/server/e2e/sign-event.ts";
 import { recordSpans } from "../contracts/tracing.ts";
-import { BUDGET } from "../support/jobs.ts";
+import { BUDGET, runOnce } from "../support/jobs.ts";
 import { captureEvents } from "../support/logs.ts";
 import { memoryShop } from "../support/memory-shop.ts";
 import { openPurchases } from "../support/purchases.ts";
+import { memoryServices, testDependencies, testEnv } from "../support/server.ts";
+import { shopJobs } from "../support/shop-products.ts";
 import { type ShopParts, STRIPE_ENV } from "../support/shop.ts";
 
 const NOW = 1_798_243_200_000;
@@ -53,8 +60,10 @@ const setup = (parts: Partial<ShopParts> = {}) => {
     return { status: response.status, body: await response.text() };
   };
 
-  return { ...shop, stores, send, asked: () => [...jobs.values()].map(({ cause }) => cause) };
+  return { ...shop, jobs, stores, send, asked: () => [...jobs.values()].map(({ cause }) => cause) };
 };
+
+type OldRelease = JobWake | Orders | OrderStore | StripeNews;
 
 const HEARD = { status: 200, body: "" };
 const REFUSED = { status: 400, body: "" };
@@ -210,30 +219,108 @@ describe("the webhook of Stripe", () => {
 });
 
 describe("an event during a deploy", () => {
-  it.each<[string, ReadonlyArray<ReadyJob<Orders | OrderStore | Email | JobWake>>]>([
-    ["does not know the job", []],
-    ["has payments off", orderJobs],
-  ])("waits for the new release when the old one %s", async (_case, known) => {
-    const { ask, runJobs, savedStatus, stores, stripe, tell } = setup();
+  const BACK = { step: "ask_stripe", outcome: "back", code: "payments-are-off", error: null };
+
+  it.each<[string, Parameters<typeof runDueJobs<OldRelease>>[0], ReadonlyArray<object>]>([
+    ["does not know the job", [], []],
+    ["has payments off", orderJobs, [BACK]],
+  ])("waits for the new release when the old one %s", async (_case, known, ended) => {
+    const { ask, runJobs, savedStatus, stores, stripe, tell, jobs } = setup();
     const { id, payAt } = await ask();
+    const seen: StepEnd[] = [];
 
     await tell("checkout.session.completed", stripe.pay(payAt));
     await Effect.runPromise(
-      runDueJobs(known, BUDGET).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            ordersWithoutPayments.pipe(Layer.provideMerge(stores)),
-            noWake,
-            emailLayer(null),
-          ),
-        ),
+      runDueJobs(known, { ...BUDGET, tell: (end) => seen.push(end) }).pipe(
+        Effect.provide(Layer.merge(ordersWithoutPayments.pipe(Layer.provideMerge(stores)), noWake)),
       ),
     );
+
+    expect(seen).toMatchObject(ended);
+    // The new release has all the tries of the step.
+    expect([...jobs.values()].map(({ status, tries }) => [status, tries])).toEqual([
+      ["waiting", 0],
+    ]);
     expect(await savedStatus(id)).toBe("open");
     vi.setSystemTime(NOW + 60 * SECOND);
     await runJobs();
     expect(await savedStatus(id)).toBe("paid");
   });
+
+  it("leaves the hourly repair and the links to the release with payments on", async () => {
+    const { ask, runJobs, savedStatus, stores, stripe } = setup();
+    const { id, payAt } = await ask();
+    const events = captureEvents();
+
+    const off = {
+      ...testDependencies(),
+      services: () => Layer.merge(memoryServices()(), stores),
+      payments: null,
+    };
+
+    stripe.pay(payAt);
+    vi.setSystemTime(NOW + 20 * 60 * SECOND);
+    await runOnce(createJobRunner(off, [...readyJobs, ...shopJobs]));
+    expect(events.text()).toContain('"job_name":"purge_orders"');
+    expect(events.text()).not.toContain("repair_orders");
+
+    const app = createApp(off);
+
+    const links = await app.request(
+      "/api/public/orders/links",
+      { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      testEnv(),
+    );
+
+    const order = await app.request(`/api/public/orders?id=${id}`, {}, testEnv());
+
+    expect([links.status, order.status]).toEqual([404, 200]);
+    // In the same hour.
+    await runJobs();
+    expect(await savedStatus(id)).toBe("paid");
+  });
+});
+
+it("starts the jobs of a long repair in parts, and starts all of them", async () => {
+  const sizes: number[] = [];
+
+  const counting = Layer.effect(OrderStore)(
+    Effect.map(OrderStore, (store) => ({
+      ...store,
+      startJobs: (jobs) => {
+        sizes.push(jobs.length);
+
+        return store.startJobs(jobs);
+      },
+    })),
+  ).pipe(Layer.provideMerge(memoryShop()));
+
+  const { bought, catchUp, stripe } = setup({ stores: counting });
+  const { session } = await bought();
+
+  for (let count = 0; count < 120; count += 1) {
+    stripe.refund(session, 1);
+  }
+
+  await catchUp("refunds");
+  expect(sizes).toEqual([50, 50, 20]);
+});
+
+it("names a right that the key does not have in the log", async () => {
+  const events = captureEvents();
+
+  const { ask, runJobs, stripe, tell } = setup({
+    between: (fetcher) => (url, init) =>
+      url.includes("/v1/refunds")
+        ? Promise.resolve(
+            Response.json({ error: { type: "invalid_request_error" } }, { status: 403 }),
+          )
+        : fetcher(url, init),
+  });
+
+  await tell("checkout.session.completed", stripe.pay((await ask()).payAt));
+  await runJobs();
+  expect(events.text()).toContain('"error_name":"StripeRefused/403/refunds"');
 });
 
 // The template has a guide for each host, and a project has one.

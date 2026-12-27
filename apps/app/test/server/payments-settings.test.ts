@@ -5,7 +5,8 @@ import { createApp } from "../../src/server/app/app.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
 import { captureEvents } from "../support/logs.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
-import { buyResult, STRIPE_ENV } from "../support/shop.ts";
+import { buyResult } from "../support/shop-products.ts";
+import { STRIPE_ENV } from "../support/shop.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();

@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { captureEvents } from "../support/logs.ts";
 import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
+import type { ShopParts } from "../support/shop.ts";
 
 const address = () => `${crypto.randomUUID()}@reader.example`;
 
 // How the app hears of a payment when nobody looks at the page.
-export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
+export const newsContract = (
+  open: (parts?: Pick<ShopParts, "sendMail">) => ReturnType<typeof openPurchases>,
+) => {
   // Apart, so that the clock of these tests is not the clock of the others in the file.
   describe("when Stripe or the buyer comes later", () => {
     const { goTo } = ownTimes();
@@ -106,28 +110,87 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
     });
 
     describe("what was paid for", () => {
-      it("makes what was paid for once, also when it is paid again after a refund", async () => {
-        const { bought, mailsFor, runJobs, statusOf, stripe, sync } = open();
+      it("waits while the payment is held, and is made once when the money is there again", async () => {
+        const { bought, jobOf, mailsFor, runJobs, statusOf, stripe, sync } = open();
+        const early = await bought();
+
+        // Before the first step of its job.
+        const dispute = stripe.dispute(early.session, "needs_response");
+
+        await sync(early.session.id);
+        await runJobs();
+        expect([mailsFor(early.id), await jobOf(early.id)]).toEqual([0, "waiting"]);
+
+        const late = await bought();
+
+        await runJobs();
+        expect(mailsFor(late.id)).toBe(1);
+
+        const refund = stripe.refund(late.session, 1200);
+
+        await sync(late.session.id);
+        // Far beyond the time that a step has for all of its tries.
+        goTo(3 * 24 * 60);
+        await runJobs();
+        expect([mailsFor(early.id), await jobOf(early.id)]).toEqual([0, "waiting"]);
+
+        dispute.status = "won";
+        refund.status = "failed";
+        await Promise.all([early, late].map(({ session }) => sync(session.id)));
+        await runJobs();
+
+        for (const { id } of [early, late]) {
+          expect(mailsFor(id)).toBe(1);
+        }
+
+        expect([await statusOf(early.id), await jobOf(early.id)]).toEqual(["paid", "done"]);
+        expect([await statusOf(late.id), await jobOf(late.id)]).toEqual(["paid", "done"]);
+      });
+
+      // The refund comes after a runner took the job, and before its step reads the order.
+      it("gives nothing to a step that runs while the payment goes, and lets it wait", async () => {
+        const { bought, outcomeInJob, stripe, sync } = open();
         const { id, session } = await bought();
+
+        expect(await outcomeInJob(id)).toBe("made");
+        stripe.refund(session, 1200);
+        await sync(session.id);
+        expect(await outcomeInJob(id)).toBe("on-hold");
+        expect(await outcomeInJob(newPublicId())).toBe("give-up");
+      });
+
+      it("goes on at the step where it was held, with all of its tries", async () => {
+        let isDown = true;
+        const sent: string[] = [];
+
+        const { bought, jobOf, runJobs, stripe, sync } = open({
+          sendMail: async (_url, init) => {
+            if (isDown) {
+              return Response.json({}, { status: 500 });
+            }
+
+            sent.push(await new Response(init.body).text());
+
+            return Response.json({ id: "1" });
+          },
+        });
+
+        const { id, session } = await bought();
+
+        await runJobs();
+
         const refund = stripe.refund(session, 1200);
 
-        await Promise.all([sync(session.id), sync(session.id)]);
-        // The job was there before the refund, and its first step sees it.
+        await sync(session.id);
+        isDown = false;
+        goTo(30 * 60);
         await runJobs();
-        expect(mailsFor(id)).toBe(0);
+        expect([sent, await jobOf(id)]).toEqual([[], "waiting"]);
 
-        const other = await bought();
-
+        refund.status = "failed";
+        await sync(session.id);
         await runJobs();
-        expect(mailsFor(other.id)).toBe(1);
-
-        const again = stripe.refund(other.session, 1200);
-
-        await sync(other.session.id);
-        [refund.status, again.status] = ["failed", "failed"];
-        await sync(other.session.id);
-        await runJobs();
-        expect([await statusOf(other.id), mailsFor(other.id)]).toEqual(["paid", 1]);
+        expect([sent.length, await jobOf(id)]).toEqual([1, "done"]);
       });
     });
 
@@ -160,12 +223,46 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
         await resendLinks(mine);
         await runJobs();
 
-        const sent = mailsTo(mine.toUpperCase()).concat(mailsTo(mine).slice(before));
+        const sent = mailsTo(mine).slice(before);
 
         expect(sent).toHaveLength(1);
         links.push(...(sent[0]?.match(/id=[\w-]{43}/gu) ?? []));
         expect(new Set(links)).toEqual(new Set([`id=${first.id}`, `id=${second.id}`]));
         expect(sent[0]).not.toContain(theirs.id);
+      });
+
+      it("mails each saved address its own links only, and never what the caller typed", async () => {
+        const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
+        const rest = address();
+        const [large, one] = [`Ana.${rest}`, `ana.${rest}`];
+        const typed = one.toUpperCase();
+
+        const buy = async (email: string) => {
+          const { id, payAt } = await ask();
+
+          await sync(stripe.pay(payAt, email).id);
+
+          return id;
+        };
+
+        const ids = [await buy(large), await buy(one)];
+
+        await runJobs();
+
+        const before = [large, one].map((to) => mailsTo(to).length);
+
+        await resendLinks(typed);
+        await runJobs();
+        await resendLinks(large);
+        await runJobs();
+
+        const mails = [large, one].map((to, index) => mailsTo(to).slice(before[index]));
+
+        expect(mails.map((each) => each.length)).toEqual([1, 1]);
+        expect(mails.map(([text]) => ids.filter((id) => text?.includes(id)))).toEqual(
+          ids.map((id) => [id]),
+        );
+        expect(mailsTo(typed)).toEqual([]);
       });
 
       it("answers the same for an address that bought nothing, and mails nothing", async () => {

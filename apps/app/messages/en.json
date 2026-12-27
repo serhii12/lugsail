@@ -63,6 +63,7 @@
     "bot-check-failed": "We could not check that you are a person. Reload the page and try again.",
     "payment-required": "This has to be paid for first.",
     "not-paid": "This is not paid yet.",
+    "order-closed": "This order is closed. The payment was returned, or it never arrived.",
     "session-changed": "Someone else signed in with this browser. Reload the page.",
     "version-conflict": "Someone changed this in the meantime. Reload the page and try again.",
     "already-member": "This person is already in here.",

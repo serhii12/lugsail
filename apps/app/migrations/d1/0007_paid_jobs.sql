@@ -4,6 +4,9 @@ ALTER TABLE orders ADD COLUMN makes TEXT;
 
 ALTER TABLE orders ADD COLUMN job_id TEXT;
 
+-- Set while the payment of its order is held. No runner takes such a job.
+ALTER TABLE jobs ADD COLUMN held INTEGER NOT NULL DEFAULT 0;
+
 -- allow: payments could not be turned on before this release, so no running release writes an order
 CREATE TRIGGER orders_makes BEFORE INSERT ON orders
 WHEN NEW.makes IS NULL OR NEW.input = '{}'

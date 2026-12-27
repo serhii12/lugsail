@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { newPublicId, type PublicId } from "../../../foundation/ids.ts";
 import { newJob } from "../../jobs/jobs.ts";
 import type { Sale } from "../../payments/payments.ts";
-import type { SavedOrder } from "../orders.ts";
+import type { SavedOrder } from "../store.ts";
 
 const SavedJob = Schema.fromJsonString(
   Schema.Struct({

@@ -10,7 +10,8 @@ import { jsonOf } from "../support/http.ts";
 import { memoryShop } from "../support/memory-shop.ts";
 import { askIn } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
-import { buyResult, openShop } from "../support/shop.ts";
+import { buyResult } from "../support/shop-products.ts";
+import { openShop } from "../support/shop.ts";
 
 const setup = (passesBotCheck = true) =>
   openShop({

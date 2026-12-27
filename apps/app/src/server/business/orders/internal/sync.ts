@@ -1,16 +1,11 @@
 import { Clock, Effect, Option } from "effect";
 
 import { JobWake } from "../../jobs/jobs.ts";
-import {
-  type Move,
-  ORDER_MOVES,
-  type OrdersContract,
-  type OrderStoreContract,
-  type SavedOrder,
-  type StripeUnreachable,
-} from "../orders.ts";
+import { ORDER_MOVES } from "../orders.ts";
+import { type Move, type OrderStoreContract, type SavedOrder } from "../store.ts";
 import { isForOrder, paymentOf, type Reading, statusFrom } from "./moves.ts";
 import { jobOf } from "./paid-job.ts";
+import type { StripeNewsContract, StripeUnreachable } from "./stripe-news.ts";
 import { orderNamedBy, readSession, type StripeSettings } from "./stripe.ts";
 
 // Somebody has to look at the next two: money may have moved, and the order cannot say so.
@@ -82,13 +77,11 @@ const save = (store: OrderStoreContract, order: SavedOrder, reading: Reading) =>
       return Option.none();
     }
 
-    if (move.job === null) {
-      return Option.some({ ...order, status });
+    if (status === "paid") {
+      yield* JobWake.use((wake) => wake.soon);
     }
 
-    yield* JobWake.use((wake) => wake.soon);
-
-    return Option.some({ ...order, status, jobId: move.job.id });
+    return Option.some({ ...order, status, jobId: move.job?.id ?? order.jobId });
   });
 
 // Asks Stripe about a session and moves its order. Gives nothing for a session that is not ours.
@@ -162,7 +155,7 @@ const syncStray = (shop: Shop, sessionId: string) =>
   });
 
 export const sync =
-  (shop: Shop): OrdersContract["sync"] =>
+  (shop: Shop): StripeNewsContract["sync"] =>
   ({ kind, id }) =>
     Effect.gen(function* () {
       if (kind === "payment-intent") {

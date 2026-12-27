@@ -1,17 +1,10 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { type JobRows, startJob } from "../../../jobs/start/memory.ts";
-import {
-  MAX_LINKS,
-  MAX_UNSETTLED,
-  type Move,
-  ORDER_MOVES,
-  OrderStore,
-  type OrderStoreContract,
-  type SavedOrder,
-  TURN_MS,
-} from "../../orders.ts";
+import { holdJob, type JobRows, releaseJob, startJob } from "../../../jobs/start/memory.ts";
+import { ORDER_MOVES } from "../../orders.ts";
+import { type Move, OrderStore, type OrderStoreContract, type SavedOrder } from "../../store.ts";
+import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder } from "../kept.ts";
 
 interface Row {
@@ -174,6 +167,8 @@ const move =
 
       if (row.order.jobId === null && to.job !== null) {
         startJob(jobs, to.job);
+      } else if (row.order.jobId !== null) {
+        (to.status === "paid" ? releaseJob : holdJob)(jobs, row.order.jobId, now);
       }
 
       return Effect.succeed(true);
@@ -279,17 +274,21 @@ export const memoryOrderStore = (
     paidPages: (address) =>
       Effect.sync(() =>
         [...rows.values()]
-          .filter((row) => isPaidBy(row, address))
+          .filter(({ order }) => order.status === "paid" && order.email === address)
           .toSorted((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
           .slice(0, MAX_LINKS)
           .map(({ order }) => order.page),
       ),
-    startLinks: (address, job) =>
-      Effect.sync(() => {
-        if ([...rows.values()].some((row) => isPaidBy(row, address))) {
-          startJob(jobs, job);
-        }
-      }),
+    savedAddresses: (address) =>
+      Effect.sync(() =>
+        [
+          ...new Set(
+            [...rows.values()].flatMap((row) =>
+              isPaidBy(row, address) && row.order.email !== null ? [row.order.email] : [],
+            ),
+          ),
+        ].slice(0, MAX_ADDRESSES),
+      ),
     startJobs: (added) =>
       Effect.sync(() => {
         for (const job of added) {

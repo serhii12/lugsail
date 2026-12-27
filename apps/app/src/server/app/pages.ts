@@ -4,7 +4,7 @@ import { assets } from "virtual:site";
 
 import { pickLanguage } from "../../language/language.ts";
 import { type DataPage, drawPage, drawRefusal } from "../../site/site.ts";
-import { Orders } from "../business/orders/orders.ts";
+import { Orders, type WayToPay } from "../business/orders/orders.ts";
 import type { AppEnv } from "./env.ts";
 import { middleware } from "./middleware/known.ts";
 import { rateLimit } from "./middleware/rate-limit.ts";
@@ -35,32 +35,26 @@ const languagesOf = (c: Context<AppEnv>): ReadonlyArray<string> =>
     .split(",")
     .map((entry) => entry.split(";")[0]?.trim() ?? "");
 
-// Null too when it breaks. The page then only says that the order is not paid.
-const payAtOf = async (c: Context<AppEnv>): Promise<string | null> => {
+const PAY_NOWHERE: WayToPay = { isOpen: true, payAt: null };
+
+// When it breaks, the page only says that the order is not paid.
+const wayToPayOf = async (c: Context<AppEnv>): Promise<WayToPay> => {
   const { unpaidOrder: id } = c.var;
 
   return id === undefined
-    ? null
+    ? PAY_NOWHERE
     : runEffect(
         c,
-        Orders.use((orders) => orders.payAt(id)),
+        Orders.use((orders) => orders.wayToPay(id)),
       ).catch(() => {
         c.var.event.set("pay_at_failed", true);
 
-        return null;
+        return PAY_NOWHERE;
       });
 };
 
-const refusalOf = async (c: Context<AppEnv>) => {
-  const problem = Option.getOrNull(decodeProblem(await c.res.clone().text()));
-
-  return {
-    status: c.res.status,
-    code: problem?.code ?? "unknown",
-    payAt: await payAtOf(c),
-    language: pickLanguage(languagesOf(c)),
-  };
-};
+const codeOf = async (response: Response): Promise<string> =>
+  Option.getOrNull(decodeProblem(await response.text()))?.code ?? "unknown";
 
 // Outermost, so that a refusal of the limit or the action is a page too.
 const asPage = middleware(async (c, next) => {
@@ -69,8 +63,26 @@ const asPage = middleware(async (c, next) => {
   const { status, headers } = c.res;
   const page = c.var.page;
 
+  const { isOpen, payAt } = await wayToPayOf(c);
+
+  // It was paid or closed while this page was made, so the page is made again.
+  if (!isOpen) {
+    const { pathname, search } = new URL(c.req.url);
+
+    c.res = undefined;
+    c.res = new Response(null, {
+      status: 303,
+      headers: { Location: `${pathname}${search}`, "Cache-Control": "no-store" },
+    });
+
+    return;
+  }
+
   const html = await (page === undefined
-    ? drawRefusal(await refusalOf(c), assets)
+    ? drawRefusal(
+        { status, code: await codeOf(c.res), payAt, language: pickLanguage(languagesOf(c)) },
+        assets,
+      )
     : drawPage(page, assets));
 
   const response = new Response(html, { status, headers });

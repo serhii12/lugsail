@@ -7,8 +7,9 @@ import { serve, serveJson } from "../app/door.ts";
 import type { AppEnv } from "../app/env.ts";
 import { action, implement } from "../business/action/action.ts";
 import { Email, email, EmailAddress, mailSteps } from "../business/email/email.ts";
-import { implementJob, job, StepFailed } from "../business/jobs/jobs.ts";
+import { implementJob, job } from "../business/jobs/jobs.ts";
 import { Orders } from "../business/orders/orders.ts";
+import { readPaidInJob } from "../business/orders/ready.ts";
 import { PaidOrder, Sold } from "../business/payments/payments.ts";
 import { PublicId } from "../foundation/ids.ts";
 import type { createFakeStripe } from "./fake-stripe.ts";
@@ -53,7 +54,7 @@ const actions = {
     allowed: "anyone",
     input: Schema.Struct({ id: PublicId }),
     output: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
-    refuses: ["not-found", "not-paid"],
+    refuses: ["not-found", "not-paid", "order-closed"],
   }),
 };
 
@@ -76,15 +77,10 @@ const { buyPrint, readPrint } = implement(actions, {
     ),
 });
 
-const paid = (id: PublicId) =>
-  Orders.use((orders) => orders.readPaid(actions.buyPrint, id)).pipe(
-    Effect.mapError(({ code }) => new StepFailed({ outcome: "give-up", code })),
-  );
-
 export const localPrint = implementJob(makePrint, {
   press: ({ input: { orderId } }) =>
     Effect.gen(function* () {
-      const { input, email: to } = yield* paid(orderId);
+      const { input, email: to } = yield* readPaidInJob(actions.buyPrint, orderId);
 
       // Slow enough for the page to say so.
       yield* Effect.sleep("2 seconds");

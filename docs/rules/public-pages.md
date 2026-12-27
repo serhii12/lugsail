@@ -63,7 +63,7 @@ The app puts neither in its traces and its log. kamal-proxy has a log of its own
 
 <!-- end -->
 
-When the action refuses, the page shows the text of the code in `messages/`, in the language of the reader's browser. For `not-paid` it also links to Checkout, as long as the order can still be paid. Only a real failure says that something broke.
+When the action refuses, the page shows the text of the code in `messages/`, in the language of the reader's browser. For `not-paid` it also links to Checkout, as long as the order can still be paid. `order-closed` is for an order that was refunded, is in dispute or has expired, and has no link. Only a real failure says that something broke.
 
 `src/server/e2e/result-page.tsx` is a complete example. Such a page is never cached, never in a search engine and has the rate limit of the API.
 

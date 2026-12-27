@@ -1,14 +1,9 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
-import { startJob } from "../../../jobs/start/d1.ts";
-import {
-  MAX_LINKS,
-  MAX_UNSETTLED,
-  OrderStore,
-  type OrderStoreContract,
-  SavedOrder,
-  TURN_MS,
-} from "../../orders.ts";
+import type { PublicId } from "../../../../foundation/ids.ts";
+import { holdJob, releaseJob, startJob } from "../../../jobs/start/d1.ts";
+import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
+import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
 
 const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
@@ -104,6 +99,16 @@ const takeTurn =
       Effect.withSpan("d1.orders.takeTurn"),
     );
 
+// Only when the order has this status now, so it is also right for a try that lost to another one.
+const jobAfter = (db: D1Database, id: PublicId, status: Move["status"], now: number) => {
+  const ofOrder = {
+    find: "SELECT job_id FROM orders WHERE id = ? AND status = ?",
+    values: [id, status],
+  };
+
+  return status === "paid" ? releaseJob(db, ofOrder, now) : holdJob(db, ofOrder);
+};
+
 const move =
   (db: D1Database): OrderStoreContract["move"] =>
   ({ id, version }, { status, paymentId, email, job }, now) =>
@@ -132,6 +137,7 @@ const move =
               find: "SELECT 1 FROM orders WHERE id = ? AND job_id = ?",
               values: [id, job.id],
             })),
+        ...jobAfter(db, id, status, now),
       ]),
     ).pipe(
       Effect.map(([moved]) => moved?.meta.changes === 1),
@@ -187,6 +193,28 @@ const startJobs =
           db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
         ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startJobs"));
 
+const decodeAddresses = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ email: Schema.String })),
+);
+
+const savedAddresses =
+  (db: D1Database): OrderStoreContract["savedAddresses"] =>
+  (address) =>
+    Effect.promise(() =>
+      db
+        .prepare(
+          `SELECT DISTINCT email FROM orders WHERE status = 'paid' AND lower(email) = ?1
+           ORDER BY email LIMIT ?2`,
+        )
+        .bind(address, MAX_ADDRESSES)
+        .all(),
+    ).pipe(
+      Effect.flatMap(({ results }) => decodeAddresses(results)),
+      Effect.map((rows) => rows.map(({ email }) => email)),
+      Effect.orDie,
+      Effect.withSpan("d1.orders.savedAddresses"),
+    );
+
 const decodePages = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ page: Schema.String })),
 );
@@ -197,7 +225,7 @@ const paidPages =
     Effect.promise(() =>
       db
         .prepare(
-          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = ?1
+          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(?1) AND email = ?1
            ORDER BY paid_at DESC LIMIT ?2`,
         )
         .bind(address, MAX_LINKS)
@@ -258,15 +286,7 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     confirm: confirm(db),
     noteSecondPayment: noteSecondPayment(db),
     paidPages: paidPages(db),
-    startLinks: (address, job) =>
-      Effect.promise(() =>
-        db.batch([
-          ...startJob(db, job, {
-            find: "SELECT 1 FROM orders WHERE status = 'paid' AND lower(email) = ?",
-            values: [address],
-          }),
-        ]),
-      ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startLinks")),
+    savedAddresses: savedAddresses(db),
     startJobs: startJobs(db),
     takeUnsettled: takeUnsettled(db),
     purge: (openedBefore) =>

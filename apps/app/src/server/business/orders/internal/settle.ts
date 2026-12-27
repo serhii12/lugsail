@@ -8,7 +8,7 @@ import {
   type PaymentsContract,
   type Sale,
 } from "../../payments/payments.ts";
-import type { SavedOrder } from "../orders.ts";
+import type { SavedOrder } from "../store.ts";
 import { saleJob } from "./paid-job.ts";
 import { textOfInput } from "./saved.ts";
 import { createSession, expireSession } from "./stripe.ts";
