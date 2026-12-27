@@ -18,7 +18,7 @@ const textFor = (part: string | undefined): string => {
 export const accountsSql = (
   marks: ReadonlyArray<string>,
   holes: Readonly<Record<string, string>>,
-  part?: "postgres" | "d1",
+  part?: string,
 ): string => {
   const blocks = [...textFor(part).matchAll(/^```sql\n([^]*?)^```$/gmu)].flatMap(([, sql = ""]) =>
     marks.every((mark) => sql.includes(mark)) ? [sql] : [],

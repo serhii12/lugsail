@@ -11,7 +11,8 @@ import { requestsTo } from "../support/requests.ts";
 import { testApp } from "../support/server.ts";
 
 export interface OldDatabase {
-  readonly part: "postgres" | "d1";
+  // Its name in the marks of the guide.
+  readonly part: string;
   readonly services: ServicesFactory;
   // Past every rule of the app role and of the row security.
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
