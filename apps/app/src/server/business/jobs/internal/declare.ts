@@ -1,14 +1,12 @@
 import { Result, Schema } from "effect";
 
 import { newPublicId } from "../../../foundation/ids.ts";
+import { NAME, SENTENCE } from "../../../foundation/wording.ts";
 import type { Job } from "../jobs.ts";
 import type { NewJob } from "../store.ts";
 
-const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
-
 // Never a number: an object lists those first, whatever the order in the code.
 const STEP_NAME = /^[a-z]+(?:_[a-z0-9]+)*$/u;
-const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 const MAX_NAME = 64;
 const MAX_TIMEOUT_MS = 10 * 60_000;
 
