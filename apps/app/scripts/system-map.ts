@@ -81,11 +81,13 @@ const sortKeys = (_key: string, held: Json) =>
     : held;
 
 // The actions as the API serves them, with sign-in on, so the file never depends on a setting.
-// The routes load the business, so they load here, after the features are read. Then the registry
-// of the features holds only the features of the folder that is read.
+// The routes load the whole business. Only the app's own folder loads them, so that a test folder
+// keeps a registry of its own actions.
 const loadManifest = async (): Promise<Manifest> => {
-  const { manifestOf } = await import("../src/server/app/manifest.ts");
-  const { actionApi } = await import("../src/server/app/routes/actions.ts");
+  const [{ manifestOf }, { actionApi }] = await Promise.all([
+    import("../src/server/app/manifest.ts"),
+    import("../src/server/app/routes/actions.ts"),
+  ]);
 
   return manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
 };
@@ -282,17 +284,22 @@ const main = async (): Promise<void> => {
     },
   });
 
-  const features = await readFeatures(values.business);
-  const manifest = await loadManifest();
+  const [features, manifest] = await Promise.all([
+    readFeatures(values.business),
+    values.business === BUSINESS ? loadManifest() : null,
+  ]);
 
   const routes = new Map(
-    manifest.actions.map(({ name, route }) => [name, `${route.method} ${route.path}`] as const),
+    (manifest?.actions ?? []).map(
+      ({ name, route }) => [name, `${route.method} ${route.path}`] as const,
+    ),
   );
 
-  const outputs = new Map([
-    [values.page, systemMap(features, routes)],
-    [values.actions, actionsJson(manifest)],
-  ]);
+  const outputs = new Map([[values.page, systemMap(features, routes)]]);
+
+  if (manifest !== null) {
+    outputs.set(values.actions, actionsJson(manifest));
+  }
 
   if (!values.check) {
     for (const [path, text] of outputs) {

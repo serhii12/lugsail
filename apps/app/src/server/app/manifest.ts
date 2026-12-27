@@ -29,7 +29,7 @@ export type Place =
   // In the JSON body, under the name of the field.
   | { readonly in: "body" };
 
-export interface Route {
+interface Route {
   readonly method: Method;
   // As OpenAPI writes it: /api/v1/tenants/{tenantId}/members/{userId}.
   readonly path: string;

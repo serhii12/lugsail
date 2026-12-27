@@ -17,9 +17,9 @@ export interface About extends Texts {
 }
 
 // A value of the document. A schema of the action is one of these too.
-export type Json = boolean | number | string | null | ReadonlyArray<Json> | JsonObject | WireSchema;
+type Json = boolean | number | string | null | ReadonlyArray<Json> | JsonObject | WireSchema;
 
-export interface JsonObject {
+interface JsonObject {
   readonly [key: string]: Json;
 }
 
