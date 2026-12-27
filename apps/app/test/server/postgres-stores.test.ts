@@ -1,4 +1,4 @@
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
@@ -53,9 +53,23 @@ identityDatabaseContract(() => ({
   keepsLinksFromApp: true,
 }));
 
-signInRaceContract(() => () => servicesOn(postgresClient(database.app)));
+signInRaceContract(() => ({
+  services,
+  authStores: Layer.mergeAll(postgresIdentityStore, postgresSessionStore).pipe(
+    Layer.provide(client()),
+  ),
+}));
 
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));
+
+// One after another on one connection, as in psql.
+const runEach = (url: string, statements: string) =>
+  withConnection(url, (sql) =>
+    Effect.forEach(
+      statements.split(";\n").filter((statement) => statement.trim() !== ""),
+      (statement) => sql.unsafe<object>(statement),
+    ).pipe(Effect.map((results) => results.flat())),
+  );
 
 describe("a project from before our own user IDs", () => {
   let old: Awaited<ReturnType<typeof createPostgres>>;
@@ -69,8 +83,10 @@ describe("a project from before our own user IDs", () => {
   userIdConversionContract(() => ({
     services: () => servicesOn(postgresClient(old.app)),
     run: (statement) => withConnection(old.superuser, (sql) => sql.unsafe<object>(statement)),
+    runAsOwner: (sql) => runEach(old.owner, sql),
     now: "now()",
-    mark: "gen_random_uuid()",
+    later: "now() + interval '1 day'",
+    part: "postgres",
     convert: (sql) => migrate(old.owner, [...migrationFiles(), { name: "9000_user_ids.sql", sql }]),
     addTenants: (own, shared) =>
       asSuperuser(old.superuser, [

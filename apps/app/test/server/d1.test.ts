@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 
-import { Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/d1/cloudflare/composition.ts";
@@ -52,7 +52,10 @@ identityDatabaseContract(() => ({
   keepsLinksFromApp: false,
 }));
 
-signInRaceContract(() => () => liveServices({ DB: database.db }));
+signInRaceContract(() => ({
+  services,
+  authStores: Layer.merge(d1IdentityStore(database.db), d1SessionStore(database.db)),
+}));
 
 idempotencyStoreContract(() => d1IdempotencyStore(database.db));
 
@@ -70,8 +73,10 @@ describe("a project from before our own user IDs", () => {
   userIdConversionContract(() => ({
     services: () => liveServices({ DB: old.db }),
     run: async (statement) => (await old.db.prepare(statement).all()).results,
+    runAsOwner: async (statement) => (await old.db.prepare(statement).all()).results,
     now: "unixepoch() * 1000",
-    mark: "DROP TRIGGER",
+    later: "(unixepoch() + 86400) * 1000",
+    part: "d1",
     convert: (sql) =>
       applyMigrations(old.db, [...migrationFiles(), { name: "9000_user_ids.sql", sql }]),
     addTenants: async (own, shared) => {

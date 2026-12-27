@@ -1,10 +1,14 @@
+import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import type { Fetcher } from "../../src/server/app/oidc.ts";
 import type { ServicesFactory } from "../../src/server/app/services.ts";
+import { IdentityStore, type SessionStore } from "../../src/server/business/auth/auth.ts";
+import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { cookieJar, SESSION } from "../support/cookies.ts";
-import { jsonOf } from "../support/http.ts";
+import { jsonOf, redirectOf } from "../support/http.ts";
+import { captureEvents } from "../support/logs.ts";
 import { requestsTo } from "../support/requests.ts";
 import { signToken, testApp } from "../support/server.ts";
 
@@ -39,8 +43,8 @@ const openBrowser = (services: ServicesFactory) => {
   // Sent now, with the cookies of now. The browser gets the answer later.
   const start = () => send("/auth/login", { headers: { cookie: jar.header() } });
 
-  const comeBack = (login: Response) => {
-    const back = idp.approve(new URL(login.headers.get("location") ?? ""), "ana");
+  const comeBack = async (login: Response) => {
+    const back = idp.approve(await redirectOf(login), "ana");
 
     return send(`${back.pathname}${back.search}`, { headers: { cookie: jar.header() } });
   };
@@ -103,25 +107,63 @@ const runRound = async (services: ServicesFactory, race: typeof startsInTurn) =>
   };
 };
 
-const firstCalls = async (services: ServicesFactory) => {
-  const { dependencies, idp } = testApp(undefined, inPairs);
+export interface RacedDatabase {
+  readonly services: ServicesFactory;
+  // The stores under `Auth` of these services.
+  readonly authStores: Layer.Layer<IdentityStore | SessionStore>;
+}
 
-  const { send, signIn } = requestsTo(createApp({ ...dependencies, services }), idp);
+// The same database, but nobody goes on until this many calls found no user. So all of them miss, and
+// all of them then make one.
+const missTogether = ({ services, authStores }: RacedDatabase, calls: number): ServicesFactory => {
+  const allMissed = Promise.withResolvers<void>();
+  let missed = 0;
+
+  const held = Layer.effect(IdentityStore)(
+    IdentityStore.use(({ find, make }) =>
+      Effect.succeed({
+        make,
+        find: (identity) =>
+          Effect.tap(find(identity), (found) => {
+            if (Option.isSome(found)) {
+              return Effect.void;
+            }
+
+            missed += 1;
+
+            if (missed === calls) {
+              allMissed.resolve();
+            }
+
+            return Effect.promise(() => allMissed.promise);
+          }),
+      }),
+    ),
+  );
+
+  const auth = authLayer.pipe(
+    Layer.provide(Layer.merge(authStores, held.pipe(Layer.provide(authStores)))),
+  );
+
+  return (env) => Layer.merge(services(env), auth);
+};
+
+const firstCalls = async (database: RacedDatabase) => {
+  const { dependencies, idp } = testApp(undefined, inPairs);
+  const services = missTogether(database, 4);
+  const { send, signIn, whoIs } = requestsTo(createApp({ ...dependencies, services }), idp);
 
   const subject = `person|${crypto.randomUUID()}`;
   const byToken = { authorization: `Bearer ${await signToken(subject)}` };
 
-  const idBy = async (headers: Readonly<Record<string, string>>) =>
-    (await jsonOf<{ userId: string }>(await send("/api/v1/me", { headers }))).userId;
-
   const [one, two, ...ids] = await Promise.all([
     signIn(subject),
     signIn(subject),
-    idBy(byToken),
-    idBy(byToken),
+    whoIs(byToken),
+    whoIs(byToken),
   ]);
 
-  ids.push(await idBy({ cookie: one.jar.header() }), await idBy({ cookie: two.jar.header() }));
+  ids.push(await whoIs({ cookie: one.jar.header() }), await whoIs({ cookie: two.jar.header() }));
 
   const { tenants } = await jsonOf<{ tenants: ReadonlyArray<object> }>(
     await send("/api/v1/tenants", { headers: byToken }),
@@ -130,8 +172,23 @@ const firstCalls = async (services: ServicesFactory) => {
   return { ids: ids.filter((id) => id === ids[0]).length, tenants: tenants.length };
 };
 
+// Many requests run at once, so a failure alone does not say which one the server could not answer, or
+// why. The log does.
+const withServerErrors = async <A>(rounds: () => Promise<A>): Promise<A> => {
+  const events = captureEvents();
+
+  try {
+    return await rounds();
+  } catch (error) {
+    const lines = events.text().split("\n");
+    const failed = lines.filter((line) => /"(?:error_name|auth_error)"/u.test(line));
+
+    throw new Error(`${String(error)}\n${failed.join("\n")}`, { cause: error });
+  }
+};
+
 // Every adapter runs these same tests, on its real database.
-export const signInRaceContract = (services: () => ServicesFactory) => {
+export const signInRaceContract = (database: () => RacedDatabase) => {
   describe("two sign-ins that end at the same moment in one browser", () => {
     it.each([
       ["both starts were answered", startsInTurn],
@@ -139,8 +196,8 @@ export const signInRaceContract = (services: () => ServicesFactory) => {
     ])(
       "leave one session, and none after sign-out, when %s",
       async (_case, race) => {
-        const rounds = await Promise.all(
-          Array.from({ length: ROUNDS }, () => runRound(services(), race)),
+        const rounds = await withServerErrors(() =>
+          Promise.all(Array.from({ length: ROUNDS }, () => runRound(database().services, race))),
         );
 
         expect(rounds).toEqual(
@@ -156,8 +213,10 @@ export const signInRaceContract = (services: () => ServicesFactory) => {
   });
 
   it("make one user with one workspace, when the first sign-ins and token calls come at once", async () => {
-    expect(await Promise.all(Array.from({ length: ROUNDS }, () => firstCalls(services())))).toEqual(
-      Array.from({ length: ROUNDS }, () => ({ ids: 4, tenants: 1 })),
+    const rounds = await withServerErrors(() =>
+      Promise.all(Array.from({ length: ROUNDS }, () => firstCalls(database()))),
     );
+
+    expect(rounds).toEqual(Array.from({ length: ROUNDS }, () => ({ ids: 4, tenants: 1 })));
   }, 60_000);
 };

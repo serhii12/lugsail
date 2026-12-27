@@ -6,7 +6,7 @@ The app keeps no passwords, no email and no name. The sign-in provider says who 
 
 A session ends after 8 hours without a request, and 7 days after the sign-in at the latest. The app does not ask the provider again before that. So a person who is only disabled there keeps their access for up to 7 days.
 
-1. Disable the person at the sign-in provider first. If not, they sign in again.
+1. Disable the person at the sign-in provider first. If not, they sign in again. While `SIGN_IN` has two providers, disable them at **both**: each one can let them in, and the API takes the tokens of both.
 2. End their sessions, with the command below. The next request of each browser gets a 401.
 3. Take them out of the tenants that they share, with `remove_member` or `remove_owner`.
 
@@ -48,17 +48,45 @@ Each entry of `SIGN_IN` in `settings.ts` is one provider. The API takes tokens o
 
 1. Export the people from A, with their ID at A and their email. Outside of the app, join that list with `identities`, on the issuer of A and the ID at A. Now you have our user ID beside each email. The email only carries it from one export to the other.
 2. Create the people at B from that list, and keep our user ID beside each one there. Read back the pairs: our user ID, and the ID at B.
-3. Add B as the second entry, with `linked`, and deploy. Tie the pairs with the statement below, as the role that owns the tables. A second person checks the list first. Then call the API with a token of B for a test account, and see that it gets the old user.
+3. Add B as the second entry, with `linked`, and deploy. Then tie the pairs, as the role that owns the tables:
+   - A second person compares each pair with the two exports: the same email at A and at B. No query can see that two people were swapped.
+   - Run the check of the pairs below. It must find nobody. Only then run the statement that ties them.
+   - Call `GET /api/v1/me` and `GET /api/v1/tenants` for a test account, with a token of A and one of B. The answers must be the same.
 4. The flip. Keep it short, because nobody new can sign up during it.
-   - Set A to `linked` and deploy.
+   - Set A to `linked` and deploy. Now both are `linked`.
    - Do steps 1 to 3 again for the people who came since.
-   - Put B first, with `open`. Set `AUTH_CLIENT_SECRET` to the secret of B, and deploy. Sessions from before go on. A sign-in that is under way at that moment fails, and the person starts again.
+   - Run the check for missing people below. It must find nobody.
+   - Put B first, and leave it `linked`. Set `AUTH_CLIENT_SECRET` to the secret of B, and deploy. Sessions from before go on. A sign-in that is under way at that moment fails, and the person starts again.
+   - Sign in with the test account in a browser, and compare the same two answers again.
+   - Look in the log for `auth_error` with `not-linked`, and tie who is there. Run the check for missing people a last time. Only when it finds nobody, set B to `open` and deploy.
 5. Move the agents to tokens of B. `auth_provider` in the log shows who still uses A: it is the start of the SHA-256 of the issuer, from `printf %s '<issuer>' | shasum -a 256 | cut -c1-8`.
 6. Take A out and deploy. Its tokens get a 401 from then on. Its rows stay.
 
+While B is `linked`, someone who was missed only sees that the sign-in failed, and you can still tie them. **Once B is `open`, the same person gets a new and empty account**, and the statement below refuses to tie them. That is why B stays `linked` until nobody is missing.
+
 To go back before step 6, put the old list and the old secret back. The ties stay. Someone who first came at B has no account at A, so export those people the other way first.
 
-The statement of step 3, with one line for each person:
+An ID can hold an apostrophe. In each statement here, write it two times: `person|o'hara` becomes `'person|o''hara'`.
+
+The check of the pairs, before you tie them, with one line for each person. It lists a pair whose user never came through A, a pair with someone who is tied to B already, and a user or an ID that is in the list two times:
+
+```sql
+WITH pairs (user_id, subject) AS (
+  VALUES
+    ('<user-id>', '<ID at B>')
+)
+SELECT user_id, subject FROM pairs AS wrong
+WHERE NOT EXISTS (
+  SELECT 1 FROM identities WHERE issuer = '<issuer of A>' AND user_id = wrong.user_id
+) OR EXISTS (
+  SELECT 1 FROM identities
+  WHERE issuer = '<issuer of B>' AND (user_id = wrong.user_id OR subject = wrong.subject)
+) OR 1 < (
+  SELECT count(*) FROM pairs WHERE user_id = wrong.user_id OR subject = wrong.subject
+);
+```
+
+The statement of step 3, with the same lines:
 
 ```sql
 WITH pairs (user_id, subject) AS (
@@ -69,7 +97,22 @@ INSERT INTO identities (issuer, subject, user_id, link_note)
 SELECT '<issuer of B>', subject, user_id, '<who checked it>' FROM pairs;
 ```
 
-It writes all lines or none. It stops when one subject is there already, such as someone who signed in at B while B was `open`: that person has a second user, and you decide which one stays. Afterwards, this must find nobody. It lists the ties to a user who does not exist:
+It writes all lines or none. A row can never be changed or removed later, so a wrong tie stays.
+
+**When it stops because a subject is there already, nothing was written. Do not run it again, and do not only take that line out.** The person came to B while B was `open`, and has two accounts. Look at what each one holds, and ask the person. Then choose, with a second person: go back to a backup from before B was `open`, or write a repair for this one case, and try it on a copy first. The app has no way to join two accounts.
+
+The check for missing people. It lists everyone who came through A and is not tied to B:
+
+```sql
+SELECT subject, user_id FROM identities AS missing
+WHERE issuer = '<issuer of A>' AND NOT EXISTS (
+  SELECT 1 FROM identities WHERE issuer = '<issuer of B>' AND user_id = missing.user_id
+);
+```
+
+Someone who left, and whom you did not create at B, stays on this list. Compare it with the people that you left out on purpose.
+
+As a last look, this lists the ties to a user who does not exist. It must find nobody:
 
 ```sql
 SELECT subject, user_id FROM identities AS tie
@@ -77,8 +120,6 @@ WHERE link_note IS NOT NULL AND NOT EXISTS (
   SELECT 1 FROM identities AS own WHERE own.user_id = tie.user_id AND own.link_note IS NULL
 );
 ```
-
-Someone who was missed sees that the sign-in failed, and `auth_error` in the log is `not-linked`. Tie them with the same statement.
 
 A new `clientId` can be a change of provider too: some providers give each client its own ID for a person.
 
@@ -114,11 +155,33 @@ A ready-made provider with its own sign-in pages, such as Keycloak, Authentik or
 
 Skip this when nobody had signed in before the table `identities` came. Until then, `user_id` was the ID at the provider. The new release finds nobody by it, so everyone would start with an empty account.
 
-Add the file below as the next migration, right after the one that makes `identities`, and put in your issuer exactly as in `SIGN_IN`. Deploy both together with the new release, at a quiet time: from the migration until the new release serves, the old one finds nobody. Try it on a copy of the database first.
-
-It makes a user ID for each old one, and puts it in `members.user_id` and `tenants.personal_of`. It ends all sessions and forgets the idempotency keys, whose saved answers hold old IDs too. So a request that was sent before and is retried after can run again.
+It makes a user ID for each old one, and puts it in `members.user_id` and `tenants.personal_of`. It ends all sessions, and forgets the sign-ins under way and the idempotency keys, whose saved answers hold old IDs too.
 
 `audit_events` never changes. It keeps the old IDs, in `user_id` and also in `details`, where a change of a member names that member. To read them, look the old ID up as `subject` in `identities`.
+
+**This needs a time when the app is off. It is not safe while the old release runs.** The old release still takes tokens, makes workspaces and starts sessions with the ID of the provider. What it writes after the conversion belongs to nobody.
+
+1. Try all of it on a copy of the database first.
+2. Tell the people, and stop the agents. A call that an agent sent before and sends again after runs a second time, because its key is gone. So let each one finish first.
+3. Stop the old release, everywhere, as the lines after this list say. Nothing may answer at `/version.json`, and the log must have no new line for 15 minutes, because one run of the jobs can take that long.
+4. Make a backup now, and restore it once into another database. `docs/database.md` says how.
+5. Run the check of the old IDs below. It lists the ones that the new release refuses, because they hold more than plain ASCII or are too long. Those people could never sign in again. If it finds one, start the old release again, and decide what happens with each of them before you try a second time.
+6. Add the file below as the next migration, after the one that makes `identities`, and put in your issuer exactly as in `SIGN_IN`. Deploy both together with the new release. Only the new release may start.
+7. Before you tell the people: run the check of the new IDs below, which must find nobody. Sign in with a test account that had a tenant, and see it.
+
+<!-- only: cloudflare -->
+
+To stop it in step 3, take the domain and the cron trigger off the Worker in the dashboard. The deploy puts both back.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+To stop it in step 3, stop the containers of the app on the server. The deploy starts the new ones.
+
+<!-- end -->
+
+To go back, stop the new release, restore the backup of step 4, and only then start the old one. **Never go back with the code alone**: the old release finds nobody by the new IDs, and gives each person an empty account. The restore also takes away what people did since step 6, so decide early.
 
 <!-- only: postgres -->
 
@@ -160,6 +223,34 @@ ALTER TABLE members FORCE ROW LEVEL SECURITY;
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 ```
 
+The two checks open the tables in the same way, and `ROLLBACK` closes them again. Run them as the role that owns the tables, with the app off. The check of the old IDs, for step 5:
+
+```sql
+BEGIN;
+ALTER TABLE members NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY;
+SELECT refused.subject FROM (
+  SELECT user_id AS subject FROM members
+  UNION SELECT personal_of FROM tenants WHERE personal_of IS NOT NULL
+) AS refused
+WHERE refused.subject COLLATE "C" !~ '^[ -~]{1,255}$';
+ROLLBACK;
+```
+
+The check of the new IDs, for step 7:
+
+```sql
+BEGIN;
+ALTER TABLE members NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenants NO FORCE ROW LEVEL SECURITY;
+SELECT unknown.user_id FROM (
+  SELECT user_id FROM members
+  UNION SELECT personal_of FROM tenants WHERE personal_of IS NOT NULL
+) AS unknown
+WHERE NOT EXISTS (SELECT 1 FROM identities WHERE identities.user_id = unknown.user_id);
+ROLLBACK;
+```
+
 <!-- end -->
 
 <!-- only: d1 -->
@@ -199,6 +290,26 @@ DELETE FROM sessions;
 DELETE FROM login_attempts;
 -- allow: the keys belong to the old IDs
 DELETE FROM idempotency_keys;
+```
+
+The check of the old IDs, for step 5:
+
+```sql
+SELECT refused.subject FROM (
+  SELECT user_id AS subject FROM members
+  UNION SELECT personal_of FROM tenants WHERE personal_of IS NOT NULL
+) AS refused
+WHERE refused.subject GLOB '*[^ -~]*' OR length(refused.subject) NOT BETWEEN 1 AND 255;
+```
+
+The check of the new IDs, for step 7:
+
+```sql
+SELECT unknown.user_id FROM (
+  SELECT user_id FROM members
+  UNION SELECT personal_of FROM tenants WHERE personal_of IS NOT NULL
+) AS unknown
+WHERE NOT EXISTS (SELECT 1 FROM identities WHERE identities.user_id = unknown.user_id);
 ```
 
 <!-- end -->
