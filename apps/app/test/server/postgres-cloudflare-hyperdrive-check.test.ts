@@ -7,10 +7,7 @@ import {
 import { readOwnerUrl } from "../../database/postgres/cloudflare/owner-url.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
-import {
-  type CloudflareApi,
-  startCloudflareApi,
-} from "../support/postgres-cloudflare-hyperdrive-api.ts";
+import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 
 const ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
 const ROLE = "lugsail_app";
