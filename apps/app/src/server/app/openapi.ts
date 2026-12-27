@@ -125,7 +125,7 @@ const parameterOf = (
   const name = place.in === "path" ? place.name : field;
   const required = place.in === "path" || requiredOf(action.input).includes(field);
 
-  return { name, in: place.in, required, schema };
+  return { name, in: place.in, required, schema, "x-field": field };
 };
 
 const headersOf = (action: ListedAction): ReadonlyArray<JsonObject> => {
@@ -268,6 +268,25 @@ const operationOf = (action: ListedAction, components: Components, about: About)
 
     if (parameter !== undefined) {
       parameters.push(parameter);
+    }
+  }
+
+  // The tenant of a role route comes from the address, and is no field of the input.
+  const named = new Set(
+    Object.values(action.route.fields).flatMap((place) =>
+      place.in === "path" ? [place.name] : [],
+    ),
+  );
+
+  for (const [, name = ""] of action.route.path.matchAll(/\{(\w+)\}/gu)) {
+    if (!named.has(name)) {
+      parameters.push({
+        name,
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+        description: "The tenant of the address. It is no field of the input.",
+      });
     }
   }
 
