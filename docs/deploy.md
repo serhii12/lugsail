@@ -343,7 +343,9 @@ In the dashboard:
 1. Run `vp run edge --print`. It needs no token, and prints the name, the action and the expression of each rule.
 2. Make [a custom rule](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/) for each one, and paste the expression in the expression editor.
 
-**Free has room for [five custom rules](https://developers.cloudflare.com/waf/custom-rules/).** Three are taken at the start, and all five with both settings on. Then none is left for a rule of your own.
+**Free has room for [five custom rules](https://developers.cloudflare.com/waf/custom-rules/).** The limit is for all rules of the zone, also the ones that are off. So a rule whose setting is off is removed, not turned off. That makes room for the rules of one app on each Free zone: three at the start, with two left for you, or all five with both settings on.
+
+**More than one app on a zone.** Each rule counts only for the hostnames of its app, and its `ref` on the zone ends with the name of the app, such as `edge_scanners_harbor`. The command changes only rules with the name of this app. So give each app a name of its own in `cloudflare.config.ts`. If you change that name later, remove the rules with the old name by hand: for the command they are now rules of a person.
 
 **The two settings** are in `EDGE` in `apps/app/settings.ts`. An empty list means no rule. Think twice before you fill one:
 
@@ -353,7 +355,7 @@ In the dashboard:
 
 **When you add a page or a route,** `test/server/cloudflare-edge-rules.test.ts` asks the rules about its address. If it says `blocked`, cut the word that hits it out of `apps/app/hosting/cloudflare/edge/internal/rules.ts`, and put the rules on the zone again before you deploy. A visitor who is blocked never reaches the app, so its log shows nothing: look in Security Events of the zone.
 
-A file in `public/` whose name matches the scanner list, such as a `.zip` to download, is blocked too, and `test/server/cloudflare-production-build.test.ts` names it.
+A file in the `public` folder of the app whose name matches the scanner list, such as a `.zip` to download, is blocked too, and `test/server/cloudflare-production-build.test.ts` names it.
 
 ## 8. Watch the deploy
 
