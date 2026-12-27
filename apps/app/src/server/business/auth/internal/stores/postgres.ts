@@ -15,6 +15,7 @@ import {
 
 const firstAttempt = Schema.decodeUnknownEffect(Schema.Array(LoginAttempt));
 const firstSession = Schema.decodeUnknownEffect(Schema.Array(SavedSession));
+const decodeCount = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ n: Schema.Int })]));
 
 const loginAttempts = (
   sql: SqlClient,
@@ -123,16 +124,23 @@ const operator = (sql: SqlClient): Pick<SessionStoreContract, "removeSome" | "re
     oneStep(sql, [
       // FOR UPDATE waits for a sign-out or a cleanup at the same moment, and then takes other rows in place
       // of the ones that are gone. Without it, a step could end fewer while sessions are left.
-      sql`WITH picked AS MATERIALIZED (SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE)
-          DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM picked) RETURNING 1`,
+      sql`WITH picked AS MATERIALIZED (SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE),
+          deleted AS (
+            DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM picked) RETURNING 1)
+          SELECT count(*)::int AS n FROM deleted`,
     ]).pipe(
-      Effect.map(([rows]) => rows?.length ?? 0),
+      Effect.flatMap(([rows]) => decodeCount(rows)),
+      Effect.map(([{ n }]) => n),
       Effect.orDie,
       Effect.withSpan("postgres.sessions.remove_some"),
     ),
 
-  removeAttempts: oneStep(sql, [sql`DELETE FROM login_attempts RETURNING 1`]).pipe(
-    Effect.map(([rows]) => rows?.length ?? 0),
+  removeAttempts: oneStep(sql, [
+    sql`WITH deleted AS (DELETE FROM login_attempts RETURNING 1)
+        SELECT count(*)::int AS n FROM deleted`,
+  ]).pipe(
+    Effect.flatMap(([rows]) => decodeCount(rows)),
+    Effect.map(([{ n }]) => n),
     Effect.orDie,
     Effect.withSpan("postgres.login_attempts.remove_all"),
   ),
