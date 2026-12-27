@@ -64,7 +64,13 @@ The browser needs the logic for the free result. The server needs it for the pai
 
 <!-- only: own-server -->
 
-On your own server, add one line to the `Dockerfile`: a `--mount` for `packages/<name>/package.json`, next to the one for `apps/app/package.json`. The image is right without it too, but then each build installs all packages again.
+On your own server, add this line to the `Dockerfile`, below the same line for `apps/app/package.json`. Add one for each new package:
+
+```dockerfile
+    --mount=type=bind,source=packages/<name>/package.json,target=packages/<name>/package.json \
+```
+
+The first install then knows the package. Without the line, that install leaves it out, and the build step after it has to install everything a second time. We tried it: the image still builds, but each change of code takes longer.
 
 <!-- end -->
 

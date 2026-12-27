@@ -2,7 +2,9 @@
 
 > A secure web app in TypeScript. One server gives the API and the pages, on one origin. Hono for HTTP, Effect on the server, React in the browser.
 
-It is a base to build a product on. It has sign-in, tenants and roles, background jobs, mail, one-time payments, public pages and five languages. Each feature has one interface file that says what it offers. Checks hold the rules.
+It is a base to build a product on. It has sign-in, tenants and roles, background jobs, mail, public pages and five languages. Each feature has one interface file that says what it offers. Checks hold the rules.
+
+It is not finished. The code for one-time payments through Stripe Checkout is there, but you cannot turn payments on yet: their settings and the webhook are still missing.
 
 If you are an agent, start here, in this order:
 
@@ -16,6 +18,13 @@ If you are an agent, start here, in this order:
 - [docs/modules.md](docs/modules.md): jobs, mails, when you outgrow the job runner, and how to build what is not here
 - [docs/accounts.md](docs/accounts.md): when a person leaves, and how to change the sign-in provider
 - [docs/deploy.md](docs/deploy.md): the first deploy, and how to roll back
+
+<!-- only: template -->
+
+- [own-server/docs/deploy.md](own-server/docs/deploy.md): the same for your own server. The one above is for Cloudflare
+
+<!-- end -->
+
 - [docs/launch.md](docs/launch.md): the list to go through before going live
 
 ## Rules by area

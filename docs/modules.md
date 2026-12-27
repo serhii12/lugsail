@@ -46,8 +46,28 @@ A failed job has `job_failed: true` in its log line, with the code in `job_code`
 Mails are in English. The text is in `messages/en.json`, and every other language needs the key too.
 
 1. Declare the mail in `emails` of the feature, with `email({ name, does, values, subject, paragraphs, link })`.
-2. In a job, spread `mailSteps` last. `write_mail` returns `email.write(kind, { to, values, path })`, and `send_mail` returns `email.send(made("write_mail"), key)`.
+2. In a job, spread `mailSteps` last. `write_mail` writes the text, and `send_mail` hands it to Resend. End `send_mail` with `Effect.as(null)`, because a step with nothing to hand on gives null. The sample below has both.
 3. For a mail with no other work, give `newMailJob(kind, mail, { cause, now })` to `startJob`.
+
+The steps of the job from the start of this page. `reportReady` is the mail of step 1, and `workOut`, `askAi` and `saveReport` are functions of your own:
+
+```ts
+export const makeReport = implementJob(jobs.makeReport, {
+  work_out: workOut,
+  ask_ai: ({ made, key, signal }) => askAi(made("work_out"), { key, signal }),
+  save: ({ input, made }) => saveReport(input.reportId, made("ask_ai")).pipe(Effect.as(null)),
+  write_mail: ({ input }) =>
+    Email.use((mails) =>
+      mails.write(reportReady, {
+        to: input.email,
+        values: {},
+        path: `/r?id=${input.reportId}`,
+      }),
+    ),
+  send_mail: ({ made, key }) =>
+    Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
+});
+```
 
 The sender is the name of the product, `app.name` in the messages, with the address in `EMAIL`. A text that needs the support address gets it as a value, from `SUPPORT_EMAIL` in `settings.ts`.
 

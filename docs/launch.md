@@ -58,7 +58,17 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 
 ## The database
 
-- [ ] The app cannot do more in the database than it needs. **Held by** `/api/health/ready` while the app runs.
+<!-- only: postgres -->
+
+- [ ] The role of the app cannot do more in the database than it needs. **Held by** `/api/health/ready` while the app runs. It answers 503 when the role can do too much, or when the newest migration did not run.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+- [ ] The newest migration ran on D1. **Held by** `/api/health/ready`, and that is all that it checks there: D1 has no roles. Each statement has to keep the tenants apart itself, and `test/server/d1-tenants.test.ts` holds that.
+
+<!-- end -->
 
 <!-- only: cloudflare, postgres -->
 
@@ -149,9 +159,14 @@ On your own server, two logs are on the disk. The app's own has only IDs. The on
 For a buyer with no account, run this in the production database, as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
 
 ```sql
-UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>');
-DELETE FROM jobs WHERE strpos(lower(input), lower('<address>')) > 0;
+UPDATE orders SET email = NULL, input = '{}'
+WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
+
+DELETE FROM jobs WHERE strpos(lower(input), lower('"<address>"')) > 0
+  OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0);
 ```
+
+Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
 
 The link of that order stops working after this. Tell the person first.
 
@@ -159,11 +174,22 @@ The link of that order stops working after this. Tell the person first.
 
 <!-- only: d1 -->
 
-A trigger keeps the input of an order as it is, so that a buyer gets what they paid for. So this takes a migration that drops `orders_terms`, clears `email` and `input` of the orders, and makes the trigger again. Take the text of the trigger from the migration that made it. Try it on a copy first.
+For a buyer with no account, run this in `apps/app`. It keeps the order, because you need the amount for your books, and takes out the address:
+
+```sh
+vp exec cf d1 query <database-id> --sql "UPDATE orders SET email = NULL WHERE lower(email) = lower('<address>'); DELETE FROM jobs WHERE instr(lower(input), lower('\"<address>\"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('\"<address>\"')) > 0)"
+```
+
+Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+
+The command leaves what the buyer typed, in `input` of the order. D1 refuses to change that today. Clearing it becomes a part of this same command.
+Lands with payments part 2.
 
 <!-- end -->
 
 At Stripe, a buyer who has no account with you is a guest. Stripe [removes the data of a guest when you ask its support](https://docs.stripe.com/privacy/redaction). A payment without its data can no longer be refunded, so refund first.
+
+Do the refund before you clean the database too. When Stripe reports a refund or a dispute, the app writes the address from Stripe into the order again. If that happens later, run the command again.
 
 ## Mail
 
