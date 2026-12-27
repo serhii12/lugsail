@@ -7,6 +7,7 @@ import type { Plugin } from "vite-plus";
 
 import { appUrl } from "../../database/postgres/local.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
+import { addressIn } from "../addresses.ts";
 import type { Host } from "../host.ts";
 import type { Mode } from "../modes.ts";
 import { isServerAddress } from "../serving.ts";
@@ -55,7 +56,7 @@ const serveInDev = (server: ViteDevServer): void => {
   );
 
   server.middlewares.use((request, response, next) => {
-    if (isServerAddress(new URL(request.url ?? "/", "http://localhost").pathname)) {
+    if (isServerAddress(addressIn(`http://localhost${request.url ?? "/"}`))) {
       void listener(request, response);
     } else {
       next();

@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 
 import { getMimeType } from "hono/utils/mime";
 
-import { fileAt, matcherOf, missingAt, type Place } from "../addresses.ts";
+import { addressIn, fileAt, matcherOf, missingAt, type Place } from "../addresses.ts";
 import type { HostEnv, ServingRules } from "../host.ts";
 
 const REVALIDATE = "public, max-age=0, must-revalidate";
@@ -34,15 +34,6 @@ const listFiles = async (folder: string): Promise<ReadonlyMap<string, string>> =
       }),
     ),
   );
-};
-
-const decoded = (address: string): string => {
-  try {
-    return decodeURIComponent(address);
-  } catch {
-    // Not an address of a file, and no file has this name.
-    return "/%";
-  }
 };
 
 const headersFor = (rules: ServingRules) => {
@@ -80,8 +71,8 @@ export const staticFiles = async (
 
   return {
     fetch: async ({ url, method, headers: asked }) => {
-      const { pathname, search } = new URL(url);
-      const headers = headersAt(pathname);
+      const address = addressIn(url);
+      const headers = headersAt(address);
 
       if (method !== "GET" && method !== "HEAD") {
         headers.set("Allow", "GET, HEAD");
@@ -89,10 +80,10 @@ export const staticFiles = async (
         return new Response(null, { status: 405, headers });
       }
 
-      const place = placeOf(decoded(pathname));
+      const place = placeOf(address);
 
       if (place.status === 307) {
-        headers.set("Location", encodeURI(place.location) + search);
+        headers.set("Location", encodeURI(place.location) + new URL(url).search);
 
         return new Response(null, { status: 307, headers });
       }

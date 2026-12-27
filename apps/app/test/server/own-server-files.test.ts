@@ -58,6 +58,10 @@ describe("the files of the build", () => {
     ["/nothing", 404, "missing"],
     ["/es/deep/nothing", 404, "falta"],
     ["/%zz", 404, "missing"],
+    // A part that cannot be decoded does not take the folder away.
+    ["/es/%zz", 404, "falta"],
+    // Decoded one time only.
+    ["/blog/ink.%256dd", 404, "missing"],
     ["/.vite/manifest.json", 404, "missing"],
     // The parser of an address takes out the plain forms. A coded slash stays.
     ["/../secret.txt", 404, "missing"],
@@ -84,6 +88,17 @@ describe("the files of the build", () => {
     },
   );
 
+  it.each([
+    ["/blog/ink.%6dd", "/blog/ink.md"],
+    ["/%73ite/view.js", "/site/view.js"],
+    ["/%62log/ink", "/blog/ink"],
+  ])("are the same file with the same headers at %s and %s", async (coded, plain) => {
+    const [first, second] = [await ask(coded), await ask(plain)];
+
+    expect([first.status, first.text]).toEqual([200, second.text]);
+    expect([...first.response.headers]).toEqual([...second.response.headers]);
+  });
+
   it("have the headers of every rule that fits, and a type", async () => {
     const markdown = (await ask("/blog/ink.md")).response.headers;
     const script = (await ask("/site/view.js")).response.headers;
@@ -108,5 +123,13 @@ describe("the files of the build", () => {
     expect(other.status).toBe(200);
     expect([head.status, head.text]).toEqual([200, ""]);
     expect(post.status).toBe(405);
+  });
+
+  it("stay missing for a browser that has the page of a missing file", async () => {
+    const etag = (await ask("/nothing")).response.headers.get("etag") ?? "";
+    const again = await ask("/nothing", { headers: { "if-none-match": etag } });
+
+    expect(etag).not.toBe("");
+    expect([again.status, again.text]).toEqual([404, "missing"]);
   });
 });

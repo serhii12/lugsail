@@ -164,11 +164,19 @@ describe("the program of the own server", () => {
     // Longer than a proxy waits before it uses a connection again.
     expect(up?.headers.get("keep-alive")).toBe("timeout=65");
     expect(await page?.text()).toContain('lang="es"');
+  });
 
-    const script = /src="(\/assets\/[^"]+)"/u.exec(await (await ask("/signin")).text())?.[1];
+  it("keeps a hashed file in the browser for a year, however its address is written", async () => {
+    const { ask } = await serve();
+    const script = /src="(\/assets\/[^"]+)"/u.exec(await (await ask("/signin")).text())?.[1] ?? "";
+    const coded = script.replace("/a", "/%61");
+    const answers = await Promise.all([script, coded, "/assets/none.js"].map(ask));
 
-    expect((await ask(script ?? "")).headers.get("cache-control")).toContain("immutable");
-    expect((await ask("/assets/none.js")).headers.get("cache-control")).toBe("no-store");
+    expect(answers.map(({ status, headers }) => [status, headers.get("cache-control")])).toEqual([
+      [200, "public, max-age=31536000, immutable"],
+      [200, "public, max-age=31536000, immutable"],
+      [404, "no-store"],
+    ]);
   });
 
   it("limits each visitor by the address that the proxies saw", async () => {

@@ -5,6 +5,7 @@ import { servicesOn } from "../../database/postgres/composition.ts";
 import type { AppDependencies } from "../../src/server/app/shell.ts";
 import type { OwnServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { addressIn } from "../addresses.ts";
 import type { HostEnv } from "../host.ts";
 import type { Mode } from "../modes.ts";
 import { isServerAddress } from "../serving.ts";
@@ -56,7 +57,7 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
   return {
     // `peer` is the address of the other end of the connection.
     answer: async (request: Request, peer: string | undefined): Promise<Response> => {
-      if (!isServerAddress(new URL(request.url).pathname)) {
+      if (!isServerAddress(addressIn(request.url))) {
         return files.fetch(request);
       }
 
