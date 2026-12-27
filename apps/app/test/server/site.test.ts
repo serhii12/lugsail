@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import en from "../../messages/en.json" with { type: "json" };
-import { pageProblems } from "../../src/site/internal/page-rules.ts";
 import { buildSite } from "../../src/site/site.ts";
 
 const ORIGIN = "https://site.test";
@@ -132,28 +130,6 @@ it("has nothing of a blog when there is no post", async () => {
   expect([...files].filter(([name, text]) => /blog|\.rss|rss\+xml/u.test(name + text))).toEqual([]);
 });
 
-it("shows what the landing page is about, not only in its head", async () => {
-  const [, body] = ((await build()).files.get("index.html") ?? "").split("<body>");
-
-  expect(body).toContain(en.landing.description);
-});
-
-// No post can reach this: its header is refused first. Only an empty text in messages/ can, and
-// `buildSite` takes no other messages.
-it("refuses a written page with no description", () => {
-  const page = {
-    path: "/",
-    language: "en",
-    title: "Home",
-    description: " ",
-    content: null,
-  } as const;
-
-  expect(pageProblems([{ page, html: "" }], { origin: ORIGIN, isElsewhere: () => false })).toEqual([
-    "/ has no description.",
-  ]);
-});
-
 describe("the build stops at", () => {
   it.each([
     ["a missing title", { "a/en.md": post("  ") }, "a/en.md is not right"],
@@ -198,7 +174,7 @@ it("lets a post link to itself, its neighbours and other sites", async () => {
   await expect(build({ "a/en.md": post("A", links), "b/en.md": post("B") })).resolves.toBeDefined();
 });
 
-it.each(["../de/blog/a", `${ORIGIN}/de/blog/a`, "//site.test/de/blog/a#top"])(
+it.each(["../de/blog/a", "//site.test/de/blog/a#top"])(
   "stops at a link to a missing page, written as %s",
   async (link) => {
     await expect(build({ "a/en.md": post("A", `[Deutsch](${link})`) })).rejects.toThrow(

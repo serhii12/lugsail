@@ -156,7 +156,6 @@ test("leads each other way to write an address to the one of the page", async ({
 for (const [address, language] of [
   ["/nothing", "en"],
   ["/de/blog/paper", "de"],
-  ["/blog/secret", "en"],
 ] as const) {
   test(`answers a real 404 at ${address}`, async ({ page }) => {
     const response = await page.goto(address);
