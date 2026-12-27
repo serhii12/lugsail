@@ -119,7 +119,7 @@ export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
 export const isPageOf = (userId: UserId, pageUser: string | undefined): boolean =>
   pageUser === encodeURIComponent(userId);
 
-// Open redirect defense: only a path on this origin. "//evil.com" and "/\\evil.com" fail.
+// Open redirect defense: only a path on this origin. "//evil.example" and "/\\evil.example" fail.
 // A control character would make the Location header invalid, after the session has started.
 // The client has the same pattern in routes/signin.tsx.
 export const safeReturnTo = (raw: string | undefined): string =>
