@@ -1,32 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
 
-const APP = join(import.meta.dirname, "../..");
-
-const PARTS = [
-  "scripts",
-  "database",
-  "hosting",
-  "migrations",
-  "src",
-  // only: cloudflare
-  "cloudflare.config.ts",
-  // end
-  "settings.ts",
-  "package.json",
-];
+import { copyApp } from "../support/app-copy.ts";
 
 const COSTLY_ACTION = `import { Schema } from "effect";
 import { action } from "../action/action.ts";
@@ -47,13 +25,7 @@ export const actions = {
 let app: string;
 
 beforeEach(() => {
-  app = mkdtempSync(join(tmpdir(), "deploy-check-"));
-
-  for (const part of PARTS) {
-    cpSync(join(APP, part), join(app, part), { recursive: true });
-  }
-
-  symlinkSync(join(APP, "node_modules"), join(app, "node_modules"));
+  app = copyApp();
   mkdirSync(join(app, "src/server/business/probe"));
   writeFileSync(join(app, "src/server/business/probe/probe.ts"), COSTLY_ACTION);
 });

@@ -42,7 +42,7 @@ const FINISHED = {
   workersDev: false,
   previewUrls: false,
   env: ENV,
-  observability: { redactQueryString: true },
+  observability: { enabled: true, issues: { enabled: true }, redactQueryString: true },
 };
 
 const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
@@ -273,7 +273,7 @@ describe("where the traces and logs go", () => {
 
   it("may not be nowhere, and may not be one destination two times", () => {
     const observability = {
-      redactQueryString: true,
+      ...FINISHED.observability,
       traces: { persist: false },
       logs: { destinations: ["a", " a"] },
     };

@@ -14,6 +14,7 @@ import { envIdentityProvider } from "../../src/server/app/oidc.ts";
 import { cloudflareTracing } from "../../src/server/foundation/cloudflare-tracing.ts";
 import { callerAddress } from "./caller-address.ts";
 import { cloudflareJobs } from "./jobs.ts";
+import { releaseCheck } from "./release-check.ts";
 
 const host = {
   services: liveServices,
@@ -23,7 +24,15 @@ const host = {
   callerAddress,
 };
 
-const jobs = cloudflareJobs<Env>(createJobRunner(host, readyJobs));
+const jobs = cloudflareJobs<Env>({
+  run: createJobRunner(host, readyJobs),
+  isReady: releaseCheck<Env>(liveServices, {
+    signIn: SIGN_IN !== null,
+    botCheck: BOT_CHECK,
+    email: EMAIL !== null,
+    payments: host.payments !== null,
+  }),
+});
 
 const app = createApp<Env>({
   ...host,

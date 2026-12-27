@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { cloudflareJobs } from "../../hosting/cloudflare/jobs.ts";
+import { releaseCheck } from "../../hosting/cloudflare/release-check.ts";
+import type { HostEnv } from "../../hosting/host.ts";
 import { publicArea } from "../../src/server/app/areas.ts";
 import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -14,6 +16,10 @@ import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import { JobWake, newJob, StepFailed } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
+import {
+  DatabaseProbe,
+  type DatabaseProbeContract,
+} from "../../src/server/foundation/database-probe.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
 import { runOnce } from "../support/jobs.ts";
 import { captureEvents } from "../support/logs.ts";
@@ -21,6 +27,15 @@ import { Ai, makeReport, memoryReports, reportJob } from "../support/reports.ts"
 import { memoryServices, testEnv } from "../support/server.ts";
 
 const TOPIC = "Marked-Topic";
+
+const OFF = { signIn: false, botCheck: false, email: false, payments: false };
+
+// The line of each run that did not start, because the release was not ready.
+const held = (events: ReturnType<typeof captureEvents>) =>
+  events
+    .text()
+    .split("\n")
+    .filter((line) => line.includes('"job_outcome":"not-ready"'));
 
 const { startReport } = implement(
   {
@@ -56,12 +71,24 @@ afterEach(() => {
 const start = (
   sessions = memorySessionStore(),
   answer: Effect.Effect<string, StepFailed> = Effect.succeed("Marked answer"),
+  check: DatabaseProbeContract["check"] = Effect.succeed("ready"),
 ) => {
   const background: Promise<unknown>[] = [];
   const ai = Layer.succeed(Ai)({ ask: () => answer });
-  const services = Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai);
+  const probe = Layer.succeed(DatabaseProbe)({ check });
+
+  // The probe of the test comes last, so it takes the place of the one that memoryServices gives.
+  const services = Layer.merge(
+    Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai),
+    probe,
+  );
+
   const host = { services: () => services, email: null, payments: null, tracing: null };
-  const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, reportJob]));
+
+  const jobs = cloudflareJobs({
+    run: createJobRunner(host, [...readyJobs, reportJob]),
+    isReady: releaseCheck(host.services, OFF),
+  });
 
   const cron = { cron: "* * * * *", scheduledTime: 0, noRetry: () => {} };
 
@@ -90,7 +117,8 @@ const start = (
   };
 
   return {
-    order: async () => {
+    // `extra` changes the settings of the release that takes the order.
+    order: async (extra: Partial<HostEnv> = {}) => {
       const response = await app.request(
         "/api/public/reports",
         {
@@ -98,7 +126,7 @@ const start = (
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ topic: TOPIC }),
         },
-        testEnv(),
+        { ...testEnv(), ...extra },
         context,
       );
 
@@ -107,7 +135,8 @@ const start = (
     see: async (jobId: string) =>
       (await app.request(`/api/public/jobs?id=${jobId}`, {}, testEnv())).json(),
     kicked: () => Promise.all(background),
-    tick: () => app.request("/api/cron", { method: "POST" }, testEnv()),
+    tick: (extra: Partial<HostEnv> = {}) =>
+      app.request("/api/cron", { method: "POST" }, { ...testEnv(), ...extra }),
   };
 };
 
@@ -191,6 +220,58 @@ describe("jobs on Cloudflare", () => {
     expect(events.errors()).toEqual([
       expect.objectContaining({ job_outcome: "run-broke", error_name: "TypeError" }),
     ]);
+  });
+
+  it.each(["schema-behind", "unsafe-role"] as const)(
+    "run no job while the database is %s, and run them once it is ready",
+    async (state) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+
+      const events = captureEvents();
+      let answer: "ready" | "schema-behind" | "unsafe-role" = state;
+
+      const { order, see, kicked, tick } = start(
+        memorySessionStore(),
+        undefined,
+        Effect.sync(() => answer),
+      );
+
+      const { jobId } = await order();
+
+      await kicked();
+      await tick();
+
+      expect(events.text()).not.toContain('"job_name"');
+      expect(held(events)).toEqual([
+        expect.stringContaining(`"database":"${state}","settings":"ready"`),
+        expect.stringContaining(`"database":"${state}","settings":"ready"`),
+      ]);
+      // Cloudflare Issues reads only errors, and nobody else says that the jobs stand still.
+      expect(events.errors()).toHaveLength(2);
+      expect(await see(jobId)).toMatchObject({ status: "waiting" });
+
+      answer = "ready";
+      vi.setSystemTime(1_000);
+      await tick();
+
+      expect(await see(jobId)).toMatchObject({ status: "done" });
+    },
+  );
+
+  it("run no job while a setting is empty, and say which one", async () => {
+    const events = captureEvents();
+    const { order, see, kicked, tick } = start();
+    const { jobId } = await order({ APP_ORIGIN: "" });
+
+    await kicked();
+    await tick({ APP_ORIGIN: "" });
+
+    expect(events.text()).not.toContain('"job_name"');
+    expect(held(events)).toEqual([
+      expect.stringContaining('"database":"ready","settings":"APP_ORIGIN is empty"'),
+      expect.stringContaining('"database":"ready","settings":"APP_ORIGIN is empty"'),
+    ]);
+    expect(await see(jobId)).toMatchObject({ status: "waiting" });
   });
 
   it("stop the start-up when nothing runs one of them", () => {
