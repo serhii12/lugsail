@@ -37,9 +37,23 @@ export interface DatabaseState {
   readonly migrateTo: string | undefined;
 }
 
+// Makes the production database. The name is the one of the Worker.
+export interface Maker {
+  // What stands in the way, such as a database that has the name already. Changes nothing.
+  readonly look: (
+    name: string,
+    values: Values,
+  ) => Promise<Pick<DatabaseState, "problems" | "notes">>;
+  // Makes one, and writes its ID to made.json. It makes none when the name is taken, and takes none
+  // over. Says what a person does next. What `cf` says goes to `print`.
+  readonly make: (name: string, values: Values, print: Print) => Promise<string>;
+}
+
 export interface DatabaseDeploy {
   // What nobody made yet. A wrong ID is a problem, and not missing: a second one must not be made.
   readonly missing: Missing | undefined;
+  // Undefined when only a person can make it.
+  readonly maker?: Maker;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
   // Changes nothing, and prints nothing.

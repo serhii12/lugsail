@@ -4,6 +4,10 @@ import type { PlanAnswer } from "../../hosting/cloudflare/deploy-plan.ts";
 import type { Cloud, Database, Version } from "../../hosting/cloudflare/deploy/cloud.ts";
 
 export type Fault =
+  // Cloudflare refuses to make the database.
+  | "make"
+  // It makes the database, and its answer is lost.
+  | "after-make"
   // The migration fails and changes nothing.
   | "migrate"
   // Cloudflare refuses the upload.
@@ -44,6 +48,7 @@ export const memoryCloud = ({
   let versions: ReadonlyArray<Version> = [{ id: "v0", commit: "older", live: true }];
   let { migrateTo } = database;
   let fault: Fault | undefined;
+  let isMade = false;
 
   const failAt = (...faults: ReadonlyArray<Fault>) => {
     if (fault !== undefined && faults.includes(fault)) {
@@ -57,7 +62,13 @@ export const memoryCloud = ({
     breakAt: (next) => {
       fault = next;
     },
-    findDatabase: () => Promise.resolve({ ...database, migrateTo }),
+    // A made one stays missing, because the ID in the commit is the old one.
+    findDatabase: () =>
+      Promise.resolve({
+        ...database,
+        problems: [...database.problems, ...(isMade ? [`It is there already. ${says}`] : [])],
+        migrateTo,
+      }),
     findAccount: () => {
       const { problems, notes } = judgePlan(plan);
 
@@ -66,10 +77,13 @@ export const memoryCloud = ({
         notes: [...notes, ...address.notes],
       });
     },
-    make: (what) => {
-      writes.push(`make ${what}`);
+    make: async () => {
+      writes.push("make");
+      failAt("make");
+      isMade = true;
+      failAt("after-make");
 
-      return Promise.resolve();
+      return `Commit the new ID. ${says}`;
     },
     migrate: async () => {
       writes.push("migrate");

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
+import { CF as REAL_CF } from "../../hosting/cloudflare/cf.ts";
 
 const APP = join(import.meta.dirname, "../..");
 
@@ -57,13 +58,15 @@ export interface Product {
   readonly git: (...args: ReadonlyArray<string>) => string;
   readonly write: (path: string, text: string) => void;
   // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
-  // $SECRETS the file with the secrets.
-  readonly onCf: (command: "build" | "deploy", script: string) => void;
+  // $SECRETS the file with the secrets. For "d1" it runs after the real `cf`, which wrote $HERE/answer
+  // and ended with $STATUS.
+  readonly onCf: (command: "build" | "deploy" | "d1", script: string) => void;
   // The versions that answer visitors now.
   readonly live: (...ids: ReadonlyArray<string>) => void;
   // The database is not made yet.
   readonly withoutDatabase: () => void;
-  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`.
+  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`. Of the
+  // commands for D1, only the ones that change something: `d1 create <flags>`, `d1 migrations <flags>`.
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
@@ -111,6 +114,14 @@ case "$1 $2" in
   "workers deployments") cat "$HERE/deployments"; exit 0;;
   "workers versions") cat "$HERE/versions"; exit 0;;
 esac
+if [ "$1" = d1 ]; then
+  case "$2" in create|migrations) echo "$*" >> "$HERE/calls";; esac
+  "${REAL_CF}" "$@" > "$HERE/answer"
+  STATUS=$?
+  if [ -f "$HERE/on-d1" ]; then . "$HERE/on-d1"; fi
+  cat "$HERE/answer"
+  exit $STATUS
+fi
 echo "$*" >> "$HERE/calls"
 if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
 `;
@@ -124,8 +135,12 @@ console.log("The stand-in check is ready.");
 
 // `account` is the environment of a fake Cloudflare.
 // The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
-// check are stand-ins, so nothing leaves the machine.
-export const createProduct = (account: Readonly<Record<string, string>>): Product => {
+// check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the real
+// `cf` asks the fake Cloudflare about it.
+export const createProduct = (
+  account: Readonly<Record<string, string>>,
+  database = "standin",
+): Product => {
   const folder = mkdtempSync(join(tmpdir(), "product-"));
   const app = join(folder, "app");
   const programs = join(app, "node_modules/.bin");
@@ -159,11 +174,15 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
   }
 
   edit("package.json", (text) =>
-    text.replace(/"\.\/database\/[a-z0-9]+\/\*\.ts"/u, '"./database/standin/*.ts"'),
+    text.replace(/"\.\/database\/[a-z0-9]+\/\*\.ts"/u, `"./database/${database}/*.ts"`),
   );
-  write("database/standin/cloudflare/binding.ts", BINDING);
-  write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
-  write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
+
+  if (database === "standin") {
+    write("database/standin/cloudflare/binding.ts", BINDING);
+    write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+    write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
+  }
+
   write("hosting/cloudflare/deploy-verify.ts", VERIFY(folder));
   write(".gitignore", "node_modules\n");
 

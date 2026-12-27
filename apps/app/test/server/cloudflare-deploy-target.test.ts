@@ -16,6 +16,8 @@ const app = (...problems: ReadonlyArray<string>) => ({
 });
 
 const FAULTS = {
+  make: "make",
+  "lost-make": "after-make",
   migrate: "migrate",
   ship: "ship",
   "half-done": "after-ship",
@@ -27,6 +29,7 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
   const cloud = memoryCloud({
     database: {
       missing: missing ? { ...MISSING, fix: `${MISSING.fix} Not ${leaks}.` } : undefined,
+      canMake: true,
       problems: [],
       notes: [`Not checked: the database, with ${leaks}.`],
       migrateTo: "0002_add_notes.sql",
@@ -51,16 +54,26 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
 
 deployTargetContract("Cloudflare", rigWith);
 
-const READY = { missing: undefined, problems: [], notes: [], migrateTo: "0002_add_notes.sql" };
+const READY = {
+  missing: undefined,
+  canMake: false,
+  problems: [],
+  notes: [],
+  migrateTo: "0002_add_notes.sql",
+};
 
 const NO_RIGHT = { plan: "not-checked", reason: "No right.", tryAgain: false } as const;
 
 describe("the Cloudflare target", () => {
-  it("does not make a missing database for a person either, and says how", async () => {
+  it("does not make what only a person can make by hand, and says how", async () => {
     const cloud = memoryCloud({ database: { ...READY, missing: MISSING } });
     const target = targetOn(cloud, app());
 
-    expect((await target.plan({})).notes).toEqual([MISSING.fix]);
+    expect(await target.plan({})).toMatchObject({
+      problems: ["Not made yet: database, for harbor."],
+      notes: [MISSING.fix],
+      steps: [{ kind: "migrate" }, { kind: "ship" }],
+    });
     expect(await target.release("abc", {}, "person")).toEqual({
       kind: "not-ready",
       problems: [MISSING.fix],

@@ -22,6 +22,8 @@ export interface CloudflareApi {
   readonly answer: (path: string, result: Json, holding?: string) => void;
   // Refuses each request for this path with an HTTP status, until a newer answer.
   readonly fail: (path: string, status: number) => void;
+  // Runs this before each answer to a request for this path, so that one request can change the others.
+  readonly when: (path: string, run: () => void) => void;
   // The end of each path that was asked for, after the ID of the account.
   readonly asked: () => ReadonlyArray<string>;
   readonly stop: () => Promise<void>;
@@ -31,11 +33,16 @@ export interface CloudflareApi {
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
   const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
+  const hooks: { path: string; run: () => void }[] = [];
 
   const reply = async (request: IncomingMessage, response: ServerResponse) => {
     asked.push(request.url?.split(`/accounts/${ACCOUNT}`)[1] ?? "");
 
     const body = await text(request);
+
+    for (const { run } of hooks.filter(({ path }) => request.url?.endsWith(path))) {
+      run();
+    }
 
     // The newest answer wins.
     const answer = answers.findLast(
@@ -77,6 +84,9 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
     },
     fail: (path, status) => {
       answers.push({ path, result: null, holding: "", status });
+    },
+    when: (path, run) => {
+      hooks.push({ path, run });
     },
     asked: () => asked,
     stop: () =>

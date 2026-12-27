@@ -4,6 +4,8 @@ import type { Verdict } from "../deploy-api.ts";
 
 export interface Database extends DatabaseState {
   readonly missing: Missing | undefined;
+  // Whether `make` can make it. If not, a person does it by hand.
+  readonly canMake: boolean;
 }
 
 export interface Version {
@@ -21,7 +23,8 @@ export interface Cloud {
   readonly findDatabase: (values: Values) => Promise<Database>;
   // Whether the account can take the Worker, at its hostnames.
   readonly findAccount: (values: Values) => Promise<Verdict>;
-  readonly make: (what: string, name: string, values: Values) => Promise<void>;
+  // Makes the missing database, never a second one of this name, and says what a person does next.
+  readonly make: (name: string, values: Values) => Promise<string>;
   readonly migrate: (values: Values) => Promise<void>;
   // Uploads the build that is on disk, and puts it in front of visitors.
   readonly ship: (commit: string, values: Values) => Promise<void>;

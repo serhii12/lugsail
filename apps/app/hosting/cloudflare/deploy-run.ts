@@ -5,7 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
-import { questionAfter } from "./deploy-question.ts";
+import { questionAfter, questionToMake } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
 import { hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
 
@@ -77,7 +77,7 @@ const deploy = async (): Promise<boolean> => {
     console.log(note);
   }
 
-  const refusal = refusalOf(plan);
+  const refusal = refusalOf(plan, "person");
 
   if (refusal !== undefined) {
     console.error(refusal);
@@ -98,8 +98,16 @@ const deploy = async (): Promise<boolean> => {
     "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
   );
 
-  // Built before the migrations, so a build that fails changes nothing.
-  if (!(await isBuilt(commit, questionAfter(plan.notes, hostnames)))) {
+  const missing = plan.steps.find((step) => step.kind === "provision");
+
+  // Built before the migrations, so a build that fails changes nothing. A run that makes the database
+  // ends after that, so it needs no build.
+  const isReady =
+    missing === undefined
+      ? await isBuilt(commit, questionAfter(plan.notes, hostnames))
+      : (await isAgreed(questionToMake(missing))) && isStill(commit);
+
+  if (!isReady) {
     console.error("Nothing was deployed.");
 
     return false;

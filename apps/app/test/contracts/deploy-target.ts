@@ -14,15 +14,17 @@ interface Rig {
   // The commit of each build that the host was given.
   readonly shipped: () => ReadonlyArray<string>;
   // The next runs meet this fault. "none" repairs the host. "half-done": the build is live, and what the
-  // host does after that fails.
-  readonly breakAt: (fault: "migrate" | "ship" | "half-done" | "lost-answer" | "none") => void;
+  // host does after that fails. "lost-make": the missing thing is made, and nobody hears of it.
+  readonly breakAt: (
+    fault: "make" | "lost-make" | "migrate" | "ship" | "half-done" | "lost-answer" | "none",
+  ) => void;
 }
 
 // A host whose app is ready, with one migration to run.
 export type RigWith = (state: {
   // A setting that a person must fix.
   readonly problem?: string;
-  // Something that the app needs is not there yet.
+  // Something that the app needs is not there yet, and the host can make it.
   readonly missing?: boolean;
   // Every text of the host holds this value, which is one of the secrets.
   readonly leaks?: string;
@@ -85,6 +87,57 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         steps: steps.slice(0, 1),
       });
       expect(writes()).toEqual([]);
+    });
+
+    it("makes a missing thing for a person, and ends there", async () => {
+      const { target, values, writes, shipped } = rigWith({ missing: true });
+      const { steps } = await target.plan(values);
+
+      expect(writes()).toEqual([]);
+
+      const released = await target.release("abc", values, "person");
+
+      // Never "released": the commit does not hold the ID of the new thing.
+      expect(released).toMatchObject({ kind: "failed", at: steps[1], done: steps.slice(0, 1) });
+      expect(writes()).toEqual(["provision"]);
+      expect(shipped()).toEqual([]);
+    });
+
+    it.each(["none", "lost-make"] as const)(
+      "never makes a second one, with the fault %s in the first run",
+      async (fault) => {
+        const { target, values, writes, breakAt } = rigWith({ missing: true });
+
+        breakAt(fault);
+
+        const first = await target.release("abc", values, "person");
+
+        breakAt("none");
+
+        expect(first).toMatchObject({
+          kind: "failed",
+          at: { kind: fault === "none" ? "migrate" : "provision" },
+        });
+        expect((await target.release("abc", values, "person")).kind).toBe("not-ready");
+        expect(writes()).toEqual(["provision"]);
+      },
+    );
+
+    it("makes it in the second run when the host refused the first", async () => {
+      const { target, values, writes, breakAt } = rigWith({ missing: true });
+
+      breakAt("make");
+
+      expect(await target.release("abc", values, "person")).toMatchObject({
+        kind: "failed",
+        at: { kind: "provision" },
+        done: [],
+      });
+
+      breakAt("none");
+
+      expect(doneOf(await target.release("abc", values, "person"))).toEqual(["provision"]);
+      expect(writes()).toEqual(["provision", "provision"]);
     });
 
     it("ships nothing after a migration that failed, and a second run goes on", async () => {
@@ -152,6 +205,7 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       const leaks = "planted-secret-value";
       const { target, values, breakAt } = rigWith({ leaks });
       const missing = rigWith({ leaks, missing: true });
+      const unmade = rigWith({ leaks, missing: true });
       const refused = rigWith({ leaks, problem: `The value ${leaks} is wrong.` });
 
       const spies = (["log", "error", "warn", "info"] as const).map((method) =>
@@ -163,8 +217,10 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       const migrated = await target.release("abc", values, "person");
 
       breakAt("ship");
+      unmade.breakAt("make");
 
       const texts = [
+        await unmade.target.release("abc", values, "person"),
         migrated,
         await target.release("abc", values, "person"),
         await target.plan(values),

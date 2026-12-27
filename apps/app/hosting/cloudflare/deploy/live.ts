@@ -6,7 +6,7 @@ import { Option, Schema } from "effect";
 
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
-import { askCf, type Print, runCf } from "../cf.ts";
+import { askCf, canAsk, type Print, runCf } from "../cf.ts";
 import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
@@ -60,15 +60,29 @@ const decodeNotFound = Schema.decodeUnknownOption(
   }),
 );
 
-const findDatabase = async (database: DatabaseDeploy, values: Values): Promise<Database> => {
-  const { missing } = database;
+const findDatabase = async ({ worker, database }: Parts, values: Values): Promise<Database> => {
+  const { missing, maker } = database;
+  const known = { missing, canMake: maker !== undefined };
 
   try {
-    return { missing, ...(await database.check(values)) };
+    const state = await database.check(values);
+
+    if (missing === undefined || maker === undefined || !canAsk(values)) {
+      return { ...known, ...state };
+    }
+
+    const { problems, notes } = await maker.look(worker.name, values);
+
+    return {
+      ...known,
+      ...state,
+      problems: [...state.problems, ...problems],
+      notes: [...state.notes, ...notes],
+    };
   } catch (error) {
     const problem = error instanceof Error ? error.message : "The database check failed.";
 
-    return { missing, problems: [problem], notes: [], migrateTo: undefined };
+    return { ...known, problems: [problem], notes: [], migrateTo: undefined };
   }
 };
 
@@ -148,13 +162,17 @@ const readVersions = async (
 };
 
 export const liveCloud = (parts: Parts): Cloud => ({
-  findDatabase: (values) => findDatabase(parts.database, values),
+  findDatabase: (values) => findDatabase(parts, values),
 
   findAccount: (values) => checkAccount(parts.worker, values),
 
-  // `cf` can make it, but no release asks for that yet.
-  make: (what, name) =>
-    Promise.reject(new Error(`No command makes the ${what} ${name} yet. See docs/deploy.md.`)),
+  make: (name, values) => {
+    const { missing, maker } = parts.database;
+
+    return missing === undefined || maker === undefined
+      ? Promise.reject(new Error(missing?.fix ?? "The database is made already."))
+      : maker.make(name, values, printFor(parts, values));
+  },
 
   migrate: (values) => parts.database.migrate(values, printFor(parts, values)),
 

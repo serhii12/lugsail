@@ -29,12 +29,13 @@ const decodeRows = Schema.decodeUnknownSync(
 const ask = (values: Values, ...args: ReadonlyArray<string>): Promise<string> =>
   askCf(values, ["d1", ...args]);
 
-// All zeros is the value before a database exists.
+// All zeros is the value before a database exists. Any other text is a mistake: a release that took it
+// for "none yet" would make a second database.
 export const missingDatabase = (id: string): Missing | undefined =>
-  /^[0\s-]*$/u.test(id)
+  /^0{8}(?:-0{4}){3}-0{12}$/u.test(id)
     ? {
         what: "D1 database",
-        fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
+        fix: "The production D1 ID is empty. Run `vp run deploy` on your own machine to make the database, then commit database/d1/cloudflare/made.json.",
       }
     : undefined;
 
