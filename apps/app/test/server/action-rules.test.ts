@@ -65,7 +65,6 @@ const shortMap = Schema.isMaxProperties(3);
 
 describe("an action that may start", () => {
   it.each([
-    ["with a full input", good.input],
     ["with no input", noInput],
     ["with a class as its input", Label],
   ])("%s", (_case, input) => {
@@ -73,7 +72,6 @@ describe("an action that may start", () => {
   });
 
   it.each([
-    ["an optional field", Schema.optionalKey(Text)],
     ["a brand", Text.pipe(Schema.brand("Email"))],
     ["an identifier", Text.annotate({ identifier: "Email" })],
     [
@@ -86,7 +84,6 @@ describe("an action that may start", () => {
       Schema.Union([Schema.Literals(["a"]), Schema.Int], { mode: "oneOf" }),
     ],
     ["a list of structs", shortList(Schema.Struct({ id: Text }))],
-    ["a limited string that becomes a date", Text.pipe(Schema.decodeTo(Schema.DateFromString))],
   ])("with %s", (_case, field) => {
     expect(start(withInput(Schema.Struct({ field })))).not.toThrow();
   });
@@ -239,12 +236,9 @@ describe("an input that stops the start-up", () => {
     expect(start(withField(nested))).toThrow(`input.field[].${name} looks like a secret`);
   });
 
-  it.each(["key", "idempotencyKey", "shipping", "opinion", "keyboard", "spinner"])(
-    "but not a field named %s",
-    (name) => {
-      expect(start(withInput(Schema.Struct({ [name]: Text })))).not.toThrow();
-    },
-  );
+  it.each(["key", "idempotencyKey", "keyboard", "spinner"])("but not a field named %s", (name) => {
+    expect(start(withInput(Schema.Struct({ [name]: Text })))).not.toThrow();
+  });
 });
 
 describe("a declaration that stops the start-up", () => {

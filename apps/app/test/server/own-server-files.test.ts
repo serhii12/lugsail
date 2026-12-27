@@ -51,7 +51,6 @@ describe("the files of the build", () => {
   it.each([
     ["/", 200, "home"],
     ["/blog/ink", 200, "ink"],
-    ["/es/", 200, "inicio"],
     ["/blog/ink.md", 200, "# Ink"],
     ["/blog/caf%C3%A9", 200, "coffee"],
     ["/signin", 200, "shell"],

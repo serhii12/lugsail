@@ -209,8 +209,8 @@ it.each([
   [[]],
   [["new", "--limit", "Infinity"]],
   [["new", "--limit", "-1"]],
-  [["new", "--origin", "app.dev"]],
-  [["new", "--origin", "ftp://app.dev"]],
+  [["new", "--origin", "app.example"]],
+  [["new", "--origin", "ftp://app.example"]],
 ])("refuses the arguments %j", async (args) => {
   const { code, output } = await verify(args);
 

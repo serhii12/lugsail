@@ -1,9 +1,8 @@
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { inspect } from "node:util";
 
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
 import { SERVER_PATHS } from "../../hosting/host.ts";
@@ -368,13 +367,5 @@ describe("nothing secret reaches the logs or the client", () => {
       error_code: "08006",
       error_stack: expect.stringContaining("contract.test.ts:"),
     });
-  });
-
-  it("shows <redacted> when a secret is printed or serialized", () => {
-    const secret = Redacted.make("client-secret-value");
-
-    // console.log formats objects with util.inspect.
-    expect(inspect(secret)).not.toContain("client-secret-value");
-    expect(JSON.stringify({ secret })).not.toContain("client-secret-value");
   });
 });

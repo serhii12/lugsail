@@ -10,7 +10,7 @@ import { traceHeaders } from "./telemetry.ts";
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export const createApi = (baseUrl = "/api", fetcher: Fetcher = fetch) =>
+export const createApi = (baseUrl: string, fetcher: Fetcher) =>
   hc<AppType>(baseUrl, {
     fetch: (input: RequestInfo | URL, init?: RequestInit) =>
       fetcher(input, { ...init, credentials: "same-origin" }),
@@ -20,8 +20,7 @@ export const createApi = (baseUrl = "/api", fetcher: Fetcher = fetch) =>
 export type Api = ReturnType<typeof createApi>;
 
 // The typed client for this page, which sends the id of the page user with each call.
-export const pageApi = (pageUser: PageUser, baseUrl = "/api"): Api =>
-  createApi(baseUrl, pageUser.send(fetch));
+export const pageApi = (pageUser: PageUser): Api => createApi("/api", pageUser.send(fetch));
 
 // One error type for the UI. The problem body is the server's RFC 9457 shape.
 export class ApiError extends Error {

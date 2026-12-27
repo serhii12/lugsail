@@ -1,7 +1,5 @@
+import { NAME, SENTENCE } from "../../../foundation/wording.ts";
 import type { EmailKind } from "../email.ts";
-
-const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
-const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
 
 const declared = new Map<string, EmailKind>();
 
