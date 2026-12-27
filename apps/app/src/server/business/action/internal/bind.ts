@@ -1,6 +1,7 @@
 import { Effect, type Exit, Schema } from "effect";
 
 import type { IdempotencyStore } from "../../idempotency/idempotency.ts";
+import type { JobWake } from "../../jobs/jobs.ts";
 import { type PaymentRequired, Payments, type Price } from "../../payments/payments.ts";
 import type { Action, Call, GateCode } from "../action.ts";
 import { admit, type Admitted, type CallerFor, checkBots } from "./gate.ts";
@@ -58,7 +59,7 @@ type Services<F> = F extends (...args: never) => Effect.Effect<unknown, unknown,
   : never;
 
 export type Implemented<As extends Actions, Rs extends Runs<As>> = {
-  readonly [K in keyof As]: Ready<As[K], K extends keyof Rs ? Services<Rs[K]> : Payments>;
+  readonly [K in keyof As]: Ready<As[K], K extends keyof Rs ? Services<Rs[K]> : Payments | JobWake>;
 };
 
 // The log keeps the name and drops the message, so the code is in the name.
@@ -99,7 +100,7 @@ type Work<R> = (
 ) => Effect.Effect<Exit.Exit<string>, Refused | PaymentRequired, R>;
 
 const sell =
-  (action: Action, price: Price): Work<Payments> =>
+  (action: Action, price: Price): Work<Payments | JobWake> =>
   ({ idempotencyKey, payment }, _admitted, input) =>
     idempotencyKey === null
       ? Effect.fail(new Refused("idempotency-key-required"))

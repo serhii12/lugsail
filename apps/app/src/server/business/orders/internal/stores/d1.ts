@@ -1,5 +1,6 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
+import { startJob } from "../../../jobs/start/d1.ts";
 import { OrderStore, type OrderStoreContract, SavedOrder, TURN_MS } from "../../orders.ts";
 import { sameOrder, sessionOf } from "../moves.ts";
 
@@ -8,7 +9,7 @@ const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
 const orderBy = (db: D1Database, column: "id" | "request_key" | "checkout_session_id") =>
   db.prepare(
     `SELECT id, action, input, title, page, back_to AS backTo, amount, currency, status, version,
-       checkout_session_id AS checkoutSessionId, email
+       checkout_session_id AS checkoutSessionId, email, makes, job_id AS jobId
      FROM orders WHERE ${column} = ?1`,
   );
 
@@ -26,8 +27,9 @@ const open =
         db
           .prepare(
             `INSERT INTO orders
-               (id, request_key, action, input, title, page, back_to, amount, currency, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (request_key) DO NOTHING`,
+               (id, request_key, action, input, title, page, back_to, amount, currency, created_at,
+                makes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (request_key) DO NOTHING`,
           )
           .bind(
             order.id,
@@ -40,6 +42,7 @@ const open =
             order.amount,
             order.currency,
             now,
+            order.makes,
           ),
         orderBy(db, "request_key").bind(requestKey),
       ]),
@@ -93,17 +96,17 @@ const takeTurn =
 
 const move =
   (db: D1Database): OrderStoreContract["move"] =>
-  ({ id, version }, { status, paymentId, email }, now) =>
+  ({ id, version }, { status, paymentId, email, job }, now) =>
     Effect.promise(() =>
       db.batch([
         db
           .prepare(
             `UPDATE orders SET status = ?3, version = version + 1, email = coalesce(email, ?5),
-               payment_id = coalesce(payment_id, ?4),
+               payment_id = coalesce(payment_id, ?4), job_id = coalesce(job_id, ?7),
                paid_at = coalesce(paid_at, CASE WHEN ?4 IS NULL THEN NULL ELSE ?6 END)
              WHERE id = ?1 AND version = ?2`,
           )
-          .bind(id, version, status, paymentId, email, now),
+          .bind(id, version, status, paymentId, email, now, job?.id ?? null),
         db
           .prepare(
             `INSERT INTO order_events (order_id, version, name, details)
@@ -111,6 +114,13 @@ const move =
              FROM orders WHERE id = ?1 AND changes() = 1`,
           )
           .bind(id),
+        // The ID is new for each try, so only the try that moved the order finds its row.
+        ...(job === null
+          ? []
+          : startJob(db, job, {
+              find: "SELECT 1 FROM orders WHERE id = ? AND job_id = ?",
+              values: [id, job.id],
+            })),
       ]),
     ).pipe(
       Effect.map(([moved]) => moved?.meta.changes === 1),

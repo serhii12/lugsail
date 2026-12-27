@@ -1,6 +1,8 @@
 import { Effect, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
 import {
   type Move,
   type NewOrder,
@@ -13,6 +15,7 @@ import {
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
 
 const NOW = Date.UTC(2026, 11, 26);
+const HOUR = 60 * 60_000;
 
 const newOrder = (): NewOrder => ({
   id: newPublicId(),
@@ -24,12 +27,23 @@ const newOrder = (): NewOrder => ({
   backTo: "/",
   amount: 1200,
   currency: "usd",
+  makes: "{}",
+});
+
+const newJob = (steps: NewJob["steps"] = [{ name: "make", timeoutMs: 1_000 }]): NewJob => ({
+  id: newPublicId(),
+  name: "make_result",
+  cause: crypto.randomUUID(),
+  input: "{}",
+  steps,
+  now: NOW,
 });
 
 const moveTo = (status: Move["status"]): Move => ({
   status,
   paymentId: status === "expired" ? null : `pi_${crypto.randomUUID()}`,
   email: status === "expired" ? null : "ana@example.com",
+  job: status === "paid" ? newJob() : null,
 });
 
 type Columns = Readonly<Record<string, string | number>>;
@@ -49,7 +63,7 @@ export interface RawOrders {
 
 // `raw` is null for a store that is not a database.
 export const orderStoreContract = (
-  services: () => Layer.Layer<OrderStore>,
+  services: () => Layer.Layer<OrderStore | JobStore>,
   rows: OrderRows,
   raw: RawOrders | null,
 ) => {
@@ -66,6 +80,14 @@ export const orderStoreContract = (
 
     return Option.getOrThrow(await run((store) => store.findBySession(session)));
   };
+
+  // Which of these jobs were started.
+  const started = (jobs: ReadonlyArray<NewJob>) =>
+    Effect.runPromise(
+      JobStore.use((store) =>
+        Effect.filter(jobs, ({ id }) => Effect.map(store.find(id), Option.isSome)),
+      ).pipe(Effect.provide(services())),
+    );
 
   const found = async (id: PublicId) => Option.getOrThrow(await run((store) => store.find(id)));
 
@@ -127,6 +149,50 @@ export const orderStoreContract = (
       expect(await run((store) => store.move(order, moveTo("expired"), NOW))).toBe(false);
       expect(await found(order.id)).toMatchObject({ status: "paid", version: order.version + 1 });
       expect(await rows.events(order.id)).toEqual(["order.opened", "order.paid"]);
+    });
+
+    it("starts the job of the call that moved it, and never a second one", async () => {
+      const order = await opened();
+      const paid = moveTo("paid");
+      const jobs = [newJob(), newJob(), newJob()];
+
+      await Promise.all(
+        jobs.map((job) => run((store) => store.move(order, { ...paid, job }, NOW))),
+      );
+
+      const [job, ...more] = await started(jobs);
+      const after = await found(order.id);
+
+      expect(more).toEqual([]);
+      expect(after.jobId).toBe(job?.id);
+
+      await run((store) => store.move(after, moveTo("refunded"), NOW));
+
+      const refunded = await found(order.id);
+      const late = newJob();
+
+      await run((store) => store.move(refunded, { ...paid, job: late }, NOW));
+      expect(await found(order.id)).toMatchObject({ status: "paid", jobId: job?.id });
+      expect(await started([late])).toEqual([]);
+    });
+
+    it("is not paid without its job", async () => {
+      const order = await opened();
+
+      await expect(
+        run((store) => store.move(order, { ...moveTo("paid"), job: null }, NOW)),
+      ).rejects.toBeInstanceOf(Error);
+      expect((await found(order.id)).status).toBe("open");
+    });
+
+    it.runIf(raw !== null)("stays open when its job cannot be saved", async () => {
+      const order = await opened();
+      const job = newJob([{ name: "make", timeoutMs: 0 }]);
+
+      await expect(
+        run((store) => store.move(order, { ...moveTo("paid"), job }, NOW)),
+      ).rejects.toBeInstanceOf(Error);
+      expect((await found(order.id)).status).toBe("open");
     });
 
     it("keeps the first payment and email when the order moves on", async () => {
@@ -212,6 +278,8 @@ export const orderStoreContract = (
         ["a second payment", "paid", { payment_id: "pi_other" }],
         ["another amount", "open", { amount: 1 }],
         ["another input", "paid", { input: "{}" }],
+        ["another job to start", "open", { makes: '{"name":"other"}' }],
+        ["a second job", "paid", { job_id: "other" }],
         ["another way back", "open", { back_to: "/other" }],
       ])("against %s", async (_case, status, columns) => {
         const { id } = await inStatus(status);
@@ -219,11 +287,19 @@ export const orderStoreContract = (
         await expect(raw?.set(id, columns)).rejects.toBeInstanceOf(Error);
       });
 
-      it("against the removal of an order, also of one that nobody can pay yet", async () => {
-        const order = newOrder();
+      it("against the removal of an order, but for an old one with no place to pay", async () => {
+        const [young, old, sold] = [newOrder(), newOrder(), newOrder()];
+        const longAgo = Date.now() - 25 * HOUR;
 
-        await run((store) => store.open(order, NOW));
-        await expect(raw?.remove(order.id)).rejects.toBeInstanceOf(Error);
+        await run((store) => store.open(young, Date.now() - 23 * HOUR));
+        await run((store) => store.open(old, longAgo));
+        await run((store) => store.open(sold, longAgo));
+        await run((store) => store.attach(sold.id, `cs_${sold.id}`));
+
+        await expect(raw?.remove(young.id)).rejects.toThrow(/./u);
+        await expect(raw?.remove(sold.id)).rejects.toThrow(/./u);
+        await raw?.remove(old.id);
+        expect(await run((store) => store.find(old.id))).toEqual(Option.none());
       });
     });
   });

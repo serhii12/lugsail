@@ -168,12 +168,22 @@ describe("a production build", () => {
 
 // It sells through the route of the orders, as a product would.
 const PRICED = `
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Hono } from "hono";
 import { action, implement } from "../../business/action/action.ts";
-import { Sold } from "../../business/payments/payments.ts";
+import { implementJob, job } from "../../business/jobs/jobs.ts";
+import { PaidOrder, Sold } from "../../business/payments/payments.ts";
 import { serveJson } from "../door.ts";
 import type { AppEnv } from "../env.ts";
+
+const makeIt = job({
+  name: "make_it",
+  does: "Make it.",
+  input: PaidOrder,
+  steps: { make: { output: Schema.Null, timeoutMs: 1000 } },
+});
+
+export const madeIt = implementJob(makeIt, { make: () => Effect.succeed(null) });
 
 const { buyIt } = implement({
   buyIt: action({
@@ -182,7 +192,7 @@ const { buyIt } = implement({
     allowed: "anyone",
     once: true,
     costs: true,
-    price: { amount: 100, currency: "usd", title: "It", page: (id) => "/r?id=" + id, backTo: "/" },
+    price: { amount: 100, currency: "usd", title: "It", page: (id) => "/r?id=" + id, backTo: "/", makes: makeIt },
     input: Schema.Struct({ size: Schema.Int }),
     output: Sold,
     refuses: [],
@@ -196,13 +206,23 @@ export const orderRoutes = new Hono<AppEnv>()
 describe("a production build that sells something", () => {
   it("starts in the runtime of Cloudflare, which allows less than Node outside a request", async () => {
     const routes = join(copy, "src/server/app/routes/orders.ts");
-    const original = readFileSync(routes, "utf8");
+    const jobs = join(copy, "src/server/app/jobs.ts");
+    const originals = [routes, jobs].map((file) => [file, readFileSync(file, "utf8")] as const);
 
     writeFileSync(routes, PRICED);
+    writeFileSync(
+      jobs,
+      readFileSync(jobs, "utf8")
+        .replace("sendEmail]", "sendEmail, madeIt]")
+        .concat('import { madeIt } from "./routes/orders.ts";\n'),
+    );
 
     const { status, output } = build("production");
 
-    writeFileSync(routes, original);
+    for (const [file, original] of originals) {
+      writeFileSync(file, original);
+    }
+
     expect({ status, output }).toMatchObject({ status: 0 });
 
     const limiter = bindings.rateLimit({ namespace: "1", simple: { limit: 100, period: 60 } });

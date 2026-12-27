@@ -3,6 +3,7 @@ import { afterAll, beforeAll } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
+import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { orderStoreContract } from "../contracts/order-store.ts";
@@ -26,12 +27,14 @@ const decodePayment = Schema.decodeUnknownSync(
 );
 
 const client = () => postgresClient(database.app);
-const store = () => postgresOrderStore.pipe(Layer.provide(client()), Layer.orDie);
 
-paymentsContract(store, () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie));
+const stores = () =>
+  Layer.merge(postgresOrderStore, postgresJobStore).pipe(Layer.provide(client()), Layer.orDie);
+
+paymentsContract(stores, () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie));
 
 orderStoreContract(
-  store,
+  stores,
   {
     events: (id) =>
       withConnection(database.app, (sql) =>

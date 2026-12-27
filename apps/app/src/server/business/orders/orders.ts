@@ -3,6 +3,7 @@ import { Context, Data, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
 import { type Action, action, type Refused } from "../action/action.ts";
+import type { JobWake, NewJob } from "../jobs/jobs.ts";
 import type { OrderKeyReused, Price } from "../payments/payments.ts";
 
 // open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
@@ -26,6 +27,8 @@ export const Order = Schema.Struct({
   status: OrderStatus,
   amount: Schema.Int,
   currency: Schema.String,
+  // The one that makes what was paid for, for read_job. Null until the order is paid.
+  job: Schema.NullOr(PublicId),
 });
 
 export type Order = typeof Order.Type;
@@ -55,7 +58,7 @@ export class StripeUnreachable extends Data.TaggedError("StripeUnreachable") {}
 export interface OrdersContract {
   // While the order is open, asks Stripe first, at most once in five seconds. When Stripe does not
   // answer, gives the order as it is saved.
-  readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>>;
+  readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>, never, JobWake>;
   // What was ordered, only while the order is paid. Nothing else gives the input back, so make and show
   // what was paid for from here. `email` is what the buyer gave to Stripe.
   readonly readPaid: <A extends Priced>(
@@ -67,7 +70,7 @@ export interface OrdersContract {
   >;
   // Asks Stripe about the order behind the pointer, and saves what it says. Safe to repeat, in any
   // order and at once. Does nothing for a session that is not ours.
-  readonly sync: (pointer: StripePointer) => Effect.Effect<void, StripeUnreachable>;
+  readonly sync: (pointer: StripePointer) => Effect.Effect<void, StripeUnreachable, JobWake>;
 }
 
 export class Orders extends Context.Service<Orders, OrdersContract>()("Orders") {}
@@ -90,13 +93,17 @@ export const SavedOrder = Schema.Struct({
   version: Schema.Int,
   checkoutSessionId: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
+  // JSON of the job to start when it is paid, as it was on sale.
+  makes: Schema.String,
+  // Null until that job was started. It stays when the job itself is deleted.
+  jobId: Schema.NullOr(PublicId),
 });
 
 export type SavedOrder = typeof SavedOrder.Type;
 
 export interface NewOrder extends Pick<
   SavedOrder,
-  "id" | "action" | "input" | "title" | "page" | "backTo" | "amount" | "currency"
+  "id" | "action" | "input" | "title" | "page" | "backTo" | "amount" | "currency" | "makes"
 > {
   readonly requestKey: string;
 }
@@ -106,6 +113,8 @@ export interface Move {
   // The PaymentIntent, null only for an order that expired. The first one stays.
   readonly paymentId: string | null;
   readonly email: string | null;
+  // Starts in the same step. The database takes no paid order that never started one.
+  readonly job: NewJob | null;
 }
 
 // Where orders are kept. Each method is one atomic step, and `now` is in Unix milliseconds.

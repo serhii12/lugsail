@@ -1,6 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
+import { type JobRows, startJob } from "../../../jobs/start/memory.ts";
 import {
   type Move,
   ORDER_MOVES,
@@ -39,6 +40,7 @@ const open =
         version: 1,
         checkoutSessionId: null,
         email: null,
+        jobId: null,
       };
 
       if (earlier === undefined) {
@@ -101,8 +103,12 @@ const takeTurn =
       return true;
     });
 
+const lacksJob = ({ order }: Row, { status, job }: Move): boolean =>
+  status === "paid" && order.jobId === null && job === null;
+
 // What the constraints and triggers of the databases refuse.
-const problemWith = (rows: Rows, { order, paymentId }: Row, move: Move): string | null => {
+const problemWith = (rows: Rows, row: Row, move: Move): string | null => {
+  const { order, paymentId } = row;
   const payment = paymentId ?? move.paymentId;
 
   if (move.status !== order.status && !ORDER_MOVES[order.status].includes(move.status)) {
@@ -117,13 +123,30 @@ const problemWith = (rows: Rows, { order, paymentId }: Row, move: Move): string 
     return "Only an expired order has no payment";
   }
 
-  return payment !== null && isTaken(rows, order.id, (row) => row.paymentId === payment)
+  if (lacksJob(row, move)) {
+    return "A paid order has started its job";
+  }
+
+  return payment !== null && isTaken(rows, order.id, (other) => other.paymentId === payment)
     ? "Another order has this payment"
     : null;
 };
 
+const moved = ({ order, paymentId, ...row }: Row, to: Move): Row => ({
+  ...row,
+  paymentId: paymentId ?? to.paymentId,
+  order: {
+    ...order,
+    status: to.status,
+    version: order.version + 1,
+    email: order.email ?? to.email,
+    jobId: order.jobId ?? to.job?.id ?? null,
+  },
+  events: [...row.events, `order.${to.status}`],
+});
+
 const move =
-  (rows: Rows): OrderStoreContract["move"] =>
+  (rows: Rows, jobs: JobRows): OrderStoreContract["move"] =>
   ({ id, version }, to) =>
     Effect.suspend(() => {
       const row = rows.get(id);
@@ -138,17 +161,11 @@ const move =
         return refuse(problem);
       }
 
-      rows.set(id, {
-        ...row,
-        paymentId: row.paymentId ?? to.paymentId,
-        order: {
-          ...row.order,
-          status: to.status,
-          version: version + 1,
-          email: row.order.email ?? to.email,
-        },
-        events: [...row.events, `order.${to.status}`],
-      });
+      rows.set(id, moved(row, to));
+
+      if (row.order.jobId === null && to.job !== null) {
+        startJob(jobs, to.job);
+      }
 
       return Effect.succeed(true);
     });
@@ -168,7 +185,10 @@ const confirm =
       return true;
     });
 
-export const memoryOrderStore = (rows: Rows = new Map()): Layer.Layer<OrderStore> =>
+export const memoryOrderStore = (
+  rows: Rows = new Map(),
+  jobs: JobRows = new Map(),
+): Layer.Layer<OrderStore> =>
   Layer.succeed(OrderStore)({
     open: open(rows),
     find: (id) => Effect.sync(() => Option.fromNullishOr(rows.get(id)?.order)),
@@ -180,6 +200,6 @@ export const memoryOrderStore = (rows: Rows = new Map()): Layer.Layer<OrderStore
       ),
     attach: attach(rows),
     takeTurn: takeTurn(rows),
-    move: move(rows),
+    move: move(rows, jobs),
     confirm: confirm(rows),
   });

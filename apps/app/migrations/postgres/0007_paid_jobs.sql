@@ -1,0 +1,52 @@
+-- makes is the job that an order starts when it is paid, as JSON, and job_id says that it was started. It
+-- has no foreign key, because an ended job is deleted after 30 days and must not start again.
+ALTER TABLE orders ADD COLUMN makes text, ADD COLUMN job_id text COLLATE "C";
+
+CREATE FUNCTION guard_order_job() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.makes IS NULL THEN
+    RAISE EXCEPTION 'An order names the job that makes what was paid for.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  IF NEW.status = 'paid' AND NEW.job_id IS NULL THEN
+    RAISE EXCEPTION 'A paid order has started its job.' USING ERRCODE = 'check_violation';
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND OLD.job_id IS NOT NULL AND NEW.job_id IS DISTINCT FROM OLD.job_id THEN
+    RAISE EXCEPTION 'An order starts one job.' USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NEW;
+END
+$$;
+
+-- allow: payments could not be turned on before this release, so no running release writes an order
+CREATE TRIGGER orders_job BEFORE INSERT OR UPDATE ON orders
+  FOR EACH ROW EXECUTE FUNCTION guard_order_job();
+
+-- Only an order that never got a place to pay may go. Stripe closes a session after a day at the latest,
+-- so by then nobody can pay for it.
+CREATE FUNCTION guard_order_removal() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status <> 'open' OR OLD.checkout_session_id IS NOT NULL
+    OR OLD.created_at > now() - interval '24 hours' THEN
+    RAISE EXCEPTION 'Only an old order with no place to pay is removed.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN OLD;
+END
+$$;
+
+-- allow: no release could remove an order before
+CREATE TRIGGER orders_removal BEFORE DELETE ON orders
+  FOR EACH ROW EXECUTE FUNCTION guard_order_removal();
+
+-- allow: the table is empty, because payments could not be turned on before this release
+CREATE INDEX orders_open ON orders (created_at) WHERE status = 'open';
+
+-- allow: the table is empty, because payments could not be turned on before this release
+CREATE INDEX orders_paid_by ON orders (lower(email)) WHERE status = 'paid';
+
+GRANT UPDATE (job_id), DELETE ON orders TO lugsail_app;

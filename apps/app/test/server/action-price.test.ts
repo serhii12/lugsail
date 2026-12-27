@@ -5,15 +5,15 @@ import { readProblem } from "../../src/client/problem.ts";
 import type { PaymentProblem } from "../../src/server/app/problem.ts";
 import { type Action, action, implement } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import { type Price, Sold } from "../../src/server/business/payments/payments.ts";
+import { memoryShop } from "../support/memory-shop.ts";
 import { askIn } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
 import { buyResult, openShop } from "../support/shop.ts";
 
 const setup = (passesBotCheck = true) =>
   openShop({
-    orders: memoryOrderStore(),
+    stores: memoryShop(),
     keys: memoryIdempotencyStore(),
     botCheck: () => Promise.resolve(passesBotCheck),
   });

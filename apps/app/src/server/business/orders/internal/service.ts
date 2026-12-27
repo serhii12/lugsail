@@ -1,8 +1,9 @@
 import { Clock, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 import { sha256Hex } from "../../../foundation/crypto.ts";
-import { newPublicId } from "../../../foundation/ids.ts";
+import { newPublicId, type PublicId } from "../../../foundation/ids.ts";
 import { Refused } from "../../action/action.ts";
+import { JobWake, newJob } from "../../jobs/jobs.ts";
 import {
   OrderKeyReused,
   PaymentRequired,
@@ -11,6 +12,7 @@ import {
   type Sale,
 } from "../../payments/payments.ts";
 import {
+  type Move,
   type Order,
   ORDER_MOVES,
   Orders,
@@ -44,6 +46,29 @@ class ImpossibleMove extends Error {
   }
 }
 
+const SavedJob = Schema.fromJsonString(
+  Schema.Struct({
+    name: Schema.String,
+    cause: Schema.String,
+    input: Schema.String,
+    steps: Schema.Array(Schema.Struct({ name: Schema.String, timeoutMs: Schema.Int })),
+  }),
+);
+
+// Decided when the order is opened, so any release that sees the payment can start it.
+const saleJob = ({ makes }: Sale["price"], orderId: PublicId): string => {
+  const { name, cause, input, steps } = newJob(makes, { orderId }, { cause: orderId, now: 0 });
+
+  return JSON.stringify({ name, cause, input, steps } satisfies typeof SavedJob.Type);
+};
+
+// With an ID that no other try has.
+const jobOf = ({ makes }: SavedOrder, now: number) =>
+  Schema.decodeUnknownEffect(SavedJob)(makes).pipe(
+    Effect.map((job) => ({ ...job, id: newPublicId(), now })),
+    Effect.orDie,
+  );
+
 interface Shop {
   readonly store: OrderStoreContract;
   readonly stripe: StripeSettings;
@@ -64,24 +89,45 @@ const checkSession = (...[order, session]: Parameters<typeof isForOrder>) =>
 // once, one is done in each round.
 const MAX_ROUNDS = 10;
 
-// Saves what Stripe said about an order. Gives false when another call saved an answer first.
+const moveFor = (order: SavedOrder, { session }: Reading, status: Move["status"], now: number) =>
+  Effect.gen(function* () {
+    const paymentId = paymentOf(session);
+    const email = paymentId === null ? null : (session.customer_details?.email ?? null);
+    const job = status === "paid" && order.jobId === null ? yield* jobOf(order, now) : null;
+
+    return { status, paymentId, email, job } satisfies Move;
+  });
+
+// Saves what Stripe said about an order. Gives nothing when another call saved an answer first.
 const save = (store: OrderStoreContract, order: SavedOrder, reading: Reading) =>
   Effect.gen(function* () {
     const status = statusFrom(reading);
 
     if (status === order.status) {
       // Stripe never makes a session open again, so no older answer can undo this one.
-      return status === "open" || (yield* store.confirm(order));
+      const isSaved = status === "open" || (yield* store.confirm(order));
+
+      return isSaved ? Option.some(order) : Option.none();
     }
 
     if (status === "open" || !ORDER_MOVES[order.status].includes(status)) {
       return yield* Effect.die(new ImpossibleMove(order.status, status));
     }
 
-    const paymentId = paymentOf(reading.session);
-    const email = paymentId === null ? null : (reading.session.customer_details?.email ?? null);
+    const now = yield* Clock.currentTimeMillis;
+    const move = yield* moveFor(order, reading, status, now);
 
-    return yield* store.move(order, { status, paymentId, email }, yield* Clock.currentTimeMillis);
+    if (!(yield* store.move(order, move, now))) {
+      return Option.none();
+    }
+
+    if (move.job === null) {
+      return Option.some({ ...order, status });
+    }
+
+    yield* JobWake.use((wake) => wake.soon);
+
+    return Option.some({ ...order, status, jobId: move.job.id });
   });
 
 // Asks Stripe about a session and moves its order. Gives nothing for a session that is not ours.
@@ -89,7 +135,7 @@ const syncSession = (
   shop: Shop,
   sessionId: string,
   round = 1,
-): Effect.Effect<Option.Option<Synced>, StripeUnreachable> =>
+): Effect.Effect<Option.Option<Synced>, StripeUnreachable, JobWake> =>
   Effect.gen(function* () {
     const { store, stripe } = shop;
     const found = yield* store.findBySession(sessionId);
@@ -107,12 +153,14 @@ const syncSession = (
 
     yield* checkSession(order, session);
 
-    if (yield* save(store, order, reading)) {
+    const saved = yield* save(store, order, reading);
+
+    if (Option.isSome(saved)) {
       if (!reading.isWhole) {
         return yield* Effect.die(new TooMuchToRead("Stripe has too many refunds or disputes"));
       }
 
-      return Option.some({ order: { ...order, status: statusFrom(reading) }, url: session.url });
+      return Option.some({ order: saved.value, url: session.url });
     }
 
     return round < MAX_ROUNDS
@@ -143,6 +191,7 @@ const openOrder = ({ store }: Shop, { action, input, price, requestKey }: Sale) 
         backTo: price.backTo,
         amount: price.amount,
         currency: price.currency,
+        makes: saleJob(price, id),
       },
       yield* Clock.currentTimeMillis,
     );
@@ -196,11 +245,12 @@ const settle =
       );
     });
 
-const publicPart = ({ id, status, amount, currency }: SavedOrder): Order => ({
+const publicPart = ({ id, status, amount, currency, jobId }: SavedOrder): Order => ({
   id,
   status,
   amount,
   currency,
+  job: jobId,
 });
 
 const read =

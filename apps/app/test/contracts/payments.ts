@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import type { JobStore } from "../../src/server/business/jobs/store.ts";
 import type { OrderStore } from "../../src/server/business/orders/orders.ts";
 import { askIn, openPurchases } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
@@ -12,11 +13,11 @@ import { afterwardsContract } from "./payments-afterwards.ts";
 // From the click to the paid result, against a fake Stripe. The stores are read late, because a real
 // database is opened in beforeAll.
 export const paymentsContract = (
-  orders: () => Layer.Layer<OrderStore>,
+  stores: () => Layer.Layer<OrderStore | JobStore>,
   keys: () => Layer.Layer<IdempotencyStore>,
 ) => {
-  const open = (parts: Partial<Omit<ShopParts, "orders">> = {}) =>
-    openPurchases({ keys: keys(), ...parts, orders: orders() });
+  const open = (parts: Partial<Omit<ShopParts, "stores">> = {}) =>
+    openPurchases({ keys: keys(), ...parts, stores: stores() });
 
   // Each call runs, as if the claim of the one before had lapsed.
   const lapsed = () => Layer.provide(forgetsKeys, keys());
@@ -46,6 +47,7 @@ export const paymentsContract = (
           id,
           status: "paid",
           ...price,
+          job: expect.stringMatching(/^[\w-]{43}$/u),
         });
       },
     );
@@ -67,6 +69,7 @@ export const paymentsContract = (
         status: "paid",
         amount: 1200,
         currency: "usd",
+        job: expect.stringMatching(/^[\w-]{43}$/u),
       });
       expect(await (await readResult(id)).json()).toEqual({
         text: "hello",
