@@ -8,8 +8,10 @@
 // Settings: API_ORIGIN (https, or a loopback address), API_TOKEN and API_IDEMPOTENCY_KEY. A token
 // and a key never come from an argument, so they stay out of the shell history.
 
-// Exit 0: done, with JSON on stdout. 1: the server refused, with the problem on stderr.
-// 2: nothing was sent, or no answer came, with { "code" } on stderr.
+import { text as textOf } from "node:stream/consumers";
+
+// Exit 0: done, with JSON on stdout, for `list` and `describe` too. 1: the server refused, with the
+// problem on stderr. 2: nothing was sent, or no answer came, with { "code" } on stderr.
 export interface Io {
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<
@@ -26,62 +28,34 @@ export interface Ended {
   readonly stderr: string;
 }
 
-// A value of the input. Path and query values are sent as text. The body is sent as it is, and the
-// server checks its types, so a list or an object in it is never read here.
-type Scalar = boolean | number | string | null;
+type Json = boolean | number | string | null | ReadonlyArray<Json> | JsonObject;
 
-interface Input {
-  readonly [key: string]: Scalar;
+interface JsonObject {
+  readonly [key: string]: Json;
 }
 
-interface Schema {
-  readonly properties?: Readonly<Record<string, Schema>>;
+interface Content {
+  readonly content?: { readonly "application/json": { readonly schema: JsonObject } };
 }
 
-interface Parameter {
+interface Parameter extends JsonObject {
   readonly name: string;
-  readonly in: "path" | "query" | "header";
-  readonly required?: boolean;
-  readonly "x-field"?: string;
+  readonly in: string;
 }
 
 interface Operation {
   readonly operationId: string;
   readonly summary: string;
-  readonly security: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>;
-  readonly parameters?: ReadonlyArray<Parameter>;
-  readonly requestBody?: {
-    readonly content: { readonly "application/json": { readonly schema: Schema } };
-  };
-  readonly "x-action": {
-    readonly allowed: string | ReadonlyArray<string>;
-    readonly confirm: boolean;
-    readonly once: boolean;
-    readonly costs: boolean;
-    readonly price: { readonly amount: number; readonly currency: string } | null;
-    readonly refuses: ReadonlyArray<{
-      readonly code: string;
-      readonly status: number;
-      readonly text: string;
-    }>;
-  };
+  readonly security: ReadonlyArray<JsonObject>;
+  readonly parameters: ReadonlyArray<Parameter>;
+  readonly requestBody?: Content;
+  readonly responses: { readonly "2XX": Content };
+  readonly "x-action": JsonObject;
 }
 
 interface Document {
   readonly paths: Readonly<Record<string, Readonly<Record<string, Operation>>>>;
-}
-
-interface Found {
-  readonly method: string;
-  readonly path: string;
-  readonly operation: Operation;
-}
-
-// Where the input of a call goes. Path and query values are sent as text.
-interface Places {
-  readonly path: ReadonlyMap<string, string>;
-  readonly query: ReadonlyMap<string, string>;
-  readonly body: Readonly<Record<string, Scalar>>;
+  readonly components: { readonly schemas: JsonObject };
 }
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -92,7 +66,14 @@ const failure = (code: string): Ended => ({
   stderr: `${JSON.stringify({ code })}\n`,
 });
 
-// Only https, or plain http to this machine. Nothing but the origin: no path, query or user name.
+const done = (answer: Json): Ended => ({
+  exitCode: 0,
+  stdout: `${JSON.stringify(answer, null, 2)}\n`,
+  stderr: "",
+});
+
+// Only https, or plain http to this machine. Nothing but the origin: no path, query, hash, user name
+// or password.
 const originOf = (value: string | undefined): URL | null => {
   if (value === undefined || !URL.canParse(value)) {
     return null;
@@ -103,117 +84,157 @@ const originOf = (value: string | undefined): URL | null => {
   const safe =
     url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname));
 
-  return safe && url.pathname === "/" && url.search === "" && url.username === "" ? url : null;
+  return safe && url.href === `${url.origin}/` ? url : null;
 };
 
-const foundOf = ({ paths }: Document): ReadonlyArray<Found> =>
-  Object.entries(paths).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, operation]) => ({
-      method: method.toUpperCase(),
-      path,
-      operation,
-    })),
-  );
+const isText = (value: Json | undefined): value is string =>
+  value !== undefined && JSON.stringify(value).startsWith('"');
 
-const whoMay = ({ allowed }: Operation["x-action"]): string => {
-  if (allowed === "anyone") {
-    return "anyone";
+const schemaIn = ({ content }: Content): JsonObject | null =>
+  content === undefined ? null : { ...content["application/json"].schema };
+
+// The field of the input that gives a value of the address, which may have another name there.
+const fieldOf = (parameter: Parameter): Json => parameter["x-field"] ?? parameter.name;
+
+// An action, as the document describes it. `body` and `output` are JSON Schemas, or null for nothing.
+const listedOf = (method: string, path: string, operation: Operation) => {
+  const { operationId: name, summary: does, security, requestBody, responses } = operation;
+  const parameters = [...operation.parameters];
+  const texts = parameters.flatMap((held) => [held.name, held.in, fieldOf(held)]);
+
+  if (![name, does, ...texts].every(isText)) {
+    throw new TypeError("Not the document of an API that this command knows");
   }
 
-  return allowed === "signed-in" ? "anyone signed in" : [allowed].flat().join(", ");
+  return {
+    name,
+    does,
+    method: method.toUpperCase(),
+    path,
+    takesToken: security.some((rule) => Object.hasOwn(rule, "bearer")),
+    parameters,
+    body: requestBody === undefined ? null : schemaIn(requestBody),
+    output: schemaIn(responses["2XX"]),
+    rules: { ...operation["x-action"] },
+  };
 };
 
-const flagsOf = ({ "x-action": action }: Operation): ReadonlyArray<string> => {
-  const price =
-    action.price === null ? [] : [`price ${action.price.amount} ${action.price.currency}`];
+type Listed = ReturnType<typeof listedOf>;
 
-  return [
-    ...(action.once ? ["once"] : []),
-    ...(action.confirm ? ["needs a person"] : []),
-    ...price,
-  ];
+// Reads everything that a command uses, so a document of another shape throws here and nowhere later.
+const contractOf = ({ paths, components }: Document) => ({
+  actions: Object.entries(paths).flatMap(([path, methods]) =>
+    Object.entries(methods).map(([method, operation]) => listedOf(method, path, operation)),
+  ),
+  schemas: { ...components.schemas },
+});
+
+type Contract = ReturnType<typeof contractOf>;
+
+const summaryOf = ({ name, does, method, path, rules }: Listed): JsonObject => ({
+  name,
+  does,
+  allowed: rules["allowed"] ?? null,
+  method,
+  path,
+  once: rules["once"] === true,
+  confirm: rules["confirm"] === true,
+  price: rules["price"] ?? null,
+});
+
+const REF = /"\$ref":"#\/components\/schemas\/([^"]+)"/gu;
+
+// The named schemas that a value refers to, and those that they refer to.
+const schemasFor = (value: Json, schemas: JsonObject): JsonObject => {
+  const used = new Map<string, Json>();
+  const waiting = [value];
+
+  for (const held of waiting) {
+    for (const [, name = ""] of JSON.stringify(held).matchAll(REF)) {
+      const schema = schemas[name];
+
+      if (schema !== undefined && !used.has(name)) {
+        used.set(name, schema);
+        waiting.push(schema);
+      }
+    }
+  }
+
+  return Object.fromEntries(used);
 };
 
-const bodyFieldsOf = (operation: Operation): ReadonlyArray<string> =>
-  Object.keys(operation.requestBody?.content["application/json"].schema.properties ?? {});
+// All that a caller needs, so that it reads nothing else. The schemas are as the document has them, and
+// a $ref in them points into `components` here.
+const describeOf = (action: Listed, { schemas }: Contract): JsonObject => {
+  const { parameters, body, output, rules, takesToken } = action;
 
-const listOf = (found: ReadonlyArray<Found>): string =>
-  found
-    .map(({ method, path, operation }) => {
-      const flags = flagsOf(operation);
-      const tail = flags.length === 0 ? "" : ` (${flags.join(", ")})`;
-
-      return `${operation.operationId}: ${operation.summary} ${whoMay(operation["x-action"])}. ${method} ${path}${tail}`;
-    })
-    .join("\n");
-
-const describeOf = ({ method, path, operation }: Found): string => {
-  const parameters = (operation.parameters ?? [])
-    .filter((parameter) => parameter.in !== "header")
-    .map((parameter) => {
-      const required = parameter.required === true ? " (required)" : "";
-
-      return `  ${parameter.in} ${parameter["x-field"] ?? parameter.name}${required}`;
-    });
-
-  const body = bodyFieldsOf(operation).map((field) => `  body ${field}`);
-
-  const codes = operation["x-action"].refuses.map(
-    ({ code, status, text }) => `  ${status} ${code}: ${text}`,
-  );
-
-  const flags = flagsOf(operation);
-
-  return [
-    `${operation.operationId}: ${operation.summary}`,
-    `${method} ${path}`,
-    `Who may: ${whoMay(operation["x-action"])}${flags.length === 0 ? "" : `. ${flags.join(", ")}`}`,
-    "Input:",
-    ...parameters,
-    ...body,
-    "Can refuse with:",
-    ...codes,
-  ].join("\n");
+  return {
+    ...summaryOf(action),
+    costs: rules["costs"] === true,
+    takesToken,
+    parameters,
+    body,
+    output,
+    refuses: rules["refuses"] ?? [],
+    components: { schemas: schemasFor([...parameters, body, output], schemas) },
+  };
 };
-
-const parameterOf = (operation: Operation, key: string): Parameter | undefined =>
-  (operation.parameters ?? []).find(
-    (parameter) => parameter.in !== "header" && (parameter["x-field"] ?? parameter.name) === key,
-  );
 
 // Each key of the input goes to the address, the query or the body, by the name the document gives.
 // Null when a key is none of them, or when the address lacks a value.
-const placesOf = (operation: Operation, input: Input): Places | null => {
+const placesOf = (action: Listed, input: JsonObject) => {
+  const placed = action.parameters.filter((parameter) => parameter.in !== "header");
+  const fields = Object.keys(Object(action.body?.["properties"]));
   const path = new Map<string, string>();
   const query = new Map<string, string>();
-  const body: Record<string, Scalar> = {};
+  const body = new Map<string, Json>();
 
   for (const [key, value] of Object.entries(input)) {
-    const parameter = parameterOf(operation, key);
+    const parameter = placed.find((held) => fieldOf(held) === key);
 
-    if (parameter?.in === "path") {
-      path.set(parameter.name, String(value));
-    } else if (parameter?.in === "query") {
-      query.set(parameter.name, String(value));
-    } else if (bodyFieldsOf(operation).includes(key)) {
-      body[key] = value;
+    if (parameter !== undefined) {
+      (parameter.in === "path" ? path : query).set(
+        parameter.name,
+        isText(value) ? value : JSON.stringify(value),
+      );
+    } else if (fields.includes(key)) {
+      body.set(key, value);
     } else {
       return null;
     }
   }
 
-  const addressNames = (operation.parameters ?? []).filter((held) => held.in === "path");
-
-  return addressNames.every((held) => path.has(held.name)) ? { path, query, body } : null;
+  return placed.every((held) => held.in !== "path" || path.has(held.name))
+    ? { path, query, body: Object.fromEntries(body) }
+    : null;
 };
 
-const addressOf = (template: string, values: ReadonlyMap<string, string>): string =>
-  template.replaceAll(/\{(\w+)\}/gu, (_all, name: string) =>
-    encodeURIComponent(values.get(name) ?? ""),
+// The address of a call, or null when it is not exactly this path on this origin: a URL parser takes
+// "//other.example/x" for another host, and drops the step before "..". The token goes to this address.
+const addressOf = (
+  origin: URL,
+  template: string,
+  { path, query }: NonNullable<ReturnType<typeof placesOf>>,
+): URL | null => {
+  const address = template.replaceAll(/\{(\w+)\}/gu, (_all, name: string) =>
+    encodeURIComponent(path.get(name) ?? ""),
   );
 
+  const url = new URL(address, origin);
+
+  if (url.origin !== origin.origin || url.pathname !== address) {
+    return null;
+  }
+
+  for (const [name, value] of query) {
+    url.searchParams.set(name, value);
+  }
+
+  return url;
+};
+
 // The input must be one JSON object. A text that does not start with { is refused before parsing.
-const inputOf = (text: string): Input | null => {
+const inputOf = (text: string): JsonObject | null => {
   const trimmed = text.trim() === "" ? "{}" : text.trim();
 
   if (!trimmed.startsWith("{")) {
@@ -221,7 +242,7 @@ const inputOf = (text: string): Input | null => {
   }
 
   try {
-    const value: Input = JSON.parse(trimmed);
+    const value: JsonObject = JSON.parse(trimmed);
 
     return value;
   } catch {
@@ -229,13 +250,16 @@ const inputOf = (text: string): Input | null => {
   }
 };
 
-const documentOf = async (io: Io, origin: URL): Promise<Document | null> => {
-  try {
-    const response = await io.fetch(new URL("/api/openapi.json", origin), { redirect: "manual" });
+const documentOf = async (io: Io, origin: URL): Promise<Contract | Ended> => {
+  const sent = await io
+    .fetch(new URL("/api/openapi.json", origin), { redirect: "manual" })
+    .then((response) => (response.ok ? response.text() : null))
+    .catch(() => null);
 
-    return response.ok ? await response.json() : null;
+  try {
+    return sent === null ? failure("network") : contractOf(JSON.parse(sent));
   } catch {
-    return null;
+    return failure("malformed-document");
   }
 };
 
@@ -252,75 +276,70 @@ const answerOf = async (response: Response): Promise<Ended> => {
   }
 
   const seconds = Number(response.headers.get("retry-after"));
-  const body = inputOf(text);
+  const body = Number.isInteger(seconds) && seconds > 0 ? inputOf(text) : null;
 
-  if (Number.isInteger(seconds) && seconds > 0 && body !== null) {
-    return {
-      exitCode: 1,
-      stdout: "",
-      stderr: `${JSON.stringify({ ...body, retryAfterSeconds: seconds })}\n`,
-    };
-  }
+  const problem = body === null ? text : JSON.stringify({ ...body, retryAfterSeconds: seconds });
 
-  return { exitCode: 1, stdout: "", stderr: `${text}\n` };
+  return { exitCode: 1, stdout: "", stderr: `${problem}\n` };
 };
 
+// What a header may hold here. Anything else makes `Headers` throw, with the whole value in the text.
+const VISIBLE = /^[!-~]+$/u;
+
 // The key of a call. A once action needs one, and a call that says --key sends the one in the env.
-const headersOf = (io: Io, operation: Operation): Headers | Ended => {
+const headersOf = ({ args, env }: Io, { rules, takesToken }: Listed): Headers | Ended => {
   const headers = new Headers();
-  const wantsKey = io.args.includes("--key");
+  const { API_TOKEN: token = "", API_IDEMPOTENCY_KEY: key = "" } = env;
 
-  if (operation["x-action"].once && !wantsKey) {
-    return failure("key-required");
-  }
-
-  if (wantsKey) {
-    const key = io.env.API_IDEMPOTENCY_KEY;
-
-    if (key === undefined || key === "") {
-      return failure("no-key");
+  if (args.includes("--key")) {
+    if (!VISIBLE.test(key)) {
+      return failure(key === "" ? "no-key" : "malformed-key");
     }
 
     headers.set("idempotency-key", key);
+  } else if (rules["once"] === true) {
+    return failure("key-required");
   }
 
-  if (io.env.API_TOKEN !== undefined && operation.security.some((rule) => "bearer" in rule)) {
-    headers.set("authorization", `Bearer ${io.env.API_TOKEN}`);
+  if (takesToken && token !== "") {
+    if (!VISIBLE.test(token)) {
+      return failure("malformed-token");
+    }
+
+    headers.set("authorization", `Bearer ${token}`);
   }
 
   return headers;
 };
 
-const sendOf = async (io: Io, origin: URL, found: Found, input: Input): Promise<Ended> => {
-  const { operation, method, path } = found;
-  const places = placesOf(operation, input);
-  const headers = headersOf(io, operation);
+const sendOf = async (io: Io, origin: URL, action: Listed, input: JsonObject): Promise<Ended> => {
+  const places = placesOf(action, input);
 
   if (places === null) {
     return failure("unknown-field");
   }
 
+  const headers = headersOf(io, action);
+
   if (!(headers instanceof Headers)) {
     return headers;
   }
 
-  const url = new URL(addressOf(path, places.path), origin);
+  const url = addressOf(origin, action.path, places);
 
-  for (const [name, value] of places.query) {
-    url.searchParams.set(name, value);
+  if (url === null) {
+    return failure("address-refused");
   }
 
-  const hasBody = operation.requestBody !== undefined;
-
-  if (hasBody) {
+  if (action.body !== null) {
     headers.set("content-type", "application/json");
   }
 
   try {
     const response = await io.fetch(url, {
-      method,
+      method: action.method,
       headers,
-      body: hasBody ? JSON.stringify(places.body) : null,
+      body: action.body === null ? null : JSON.stringify(places.body),
       redirect: "manual",
     });
 
@@ -330,21 +349,21 @@ const sendOf = async (io: Io, origin: URL, found: Found, input: Input): Promise<
   }
 };
 
-const runWith = async (io: Io, origin: URL, found: ReadonlyArray<Found>): Promise<Ended> => {
+const runWith = async (io: Io, origin: URL, contract: Contract): Promise<Ended> => {
   const [command, name, ...rest] = io.args;
 
   if (command === "list" && name === undefined) {
-    return { exitCode: 0, stdout: `${listOf(found)}\n`, stderr: "" };
+    return done(contract.actions.map(summaryOf));
   }
 
-  const action = found.find((held) => held.operation.operationId === name);
+  const action = contract.actions.find((held) => held.name === name);
 
   if (action === undefined) {
     return failure("unknown-action");
   }
 
   if (command === "describe" && rest.length === 0) {
-    return { exitCode: 0, stdout: `${describeOf(action)}\n`, stderr: "" };
+    return done(describeOf(action, contract));
   }
 
   if (command !== "call" || !rest.every((flag) => flag === "--key")) {
@@ -356,16 +375,21 @@ const runWith = async (io: Io, origin: URL, found: ReadonlyArray<Found>): Promis
   return input === null ? failure("malformed-input") : sendOf(io, origin, action, input);
 };
 
+// Never fails, and never shows the text of an exception, which can hold a token or a key.
 export const runCli = async (io: Io): Promise<Ended> => {
-  const origin = originOf(io.env.API_ORIGIN);
+  try {
+    const origin = originOf(io.env.API_ORIGIN);
 
-  if (origin === null) {
-    return failure("origin-refused");
+    if (origin === null) {
+      return failure("origin-refused");
+    }
+
+    const contract = await documentOf(io, origin);
+
+    return "exitCode" in contract ? contract : await runWith(io, origin, contract);
+  } catch {
+    return failure("unexpected");
   }
-
-  const document = await documentOf(io, origin);
-
-  return document === null ? failure("network") : runWith(io, origin, foundOf(document));
 };
 
 if (import.meta.main) {
@@ -376,15 +400,7 @@ if (import.meta.main) {
       API_TOKEN: process.env["API_TOKEN"],
       API_IDEMPOTENCY_KEY: process.env["API_IDEMPOTENCY_KEY"],
     },
-    stdin: async () => {
-      let text = "";
-
-      for await (const chunk of process.stdin) {
-        text += String(chunk);
-      }
-
-      return text;
-    },
+    stdin: () => textOf(process.stdin),
     fetch: globalThis.fetch,
   });
 

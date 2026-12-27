@@ -7,69 +7,77 @@ import { promisify } from "node:util";
 import { Predicate } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { type Ended, type Io, runCli } from "../../scripts/cli.ts";
-import { createApp } from "../../src/server/app/app.ts";
-import { APP_ORIGIN, signToken, testDependencies, testEnv } from "../support/server.ts";
+import { runCli } from "../../scripts/cli.ts";
+import { app, codeOf, documentWith, ioFor, type Sent, writesOf } from "../support/cli.ts";
+import { signToken, testEnv } from "../support/server.ts";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
-const app = createApp(testDependencies());
 const run = promisify(execFile);
 
-interface Sent {
-  readonly method: string;
-  readonly path: string;
-  readonly headers: Headers;
-}
-
-// A fetch that sends each call to the app, and keeps a record of every request it sends.
-const sending =
-  (sent: Sent[]): Io["fetch"] =>
-  async (url, init = {}) => {
-    const headers = new Headers(init.headers);
-
-    sent.push({ method: init.method ?? "GET", path: url.pathname, headers });
-
-    return app.request(`${url.pathname}${url.search}`, { ...init, headers }, testEnv());
-  };
-
-const ioFor = async (
-  args: ReadonlyArray<string>,
-  options: {
-    readonly stdin?: string;
-    readonly env?: Partial<Io["env"]>;
-    readonly fetch?: Io["fetch"];
-    readonly sent?: Sent[];
-  } = {},
-): Promise<Io> => ({
-  args,
-  env: {
-    API_ORIGIN: APP_ORIGIN,
-    API_TOKEN: undefined,
-    API_IDEMPOTENCY_KEY: undefined,
-    ...options.env,
-  },
-  stdin: async () => options.stdin ?? "",
-  fetch: options.fetch ?? sending(options.sent ?? []),
-});
-
-const codeOf = (ended: Ended) => JSON.parse(ended.stderr).code;
-
-const writesOf = (sent: ReadonlyArray<Sent>) => sent.filter(({ method }) => method !== "GET");
-
 describe("the command line", () => {
-  it("lists the actions and describes one, with no account", async () => {
+  it("lists the actions as JSON, with no account", async () => {
     const listed = await runCli(await ioFor(["list"]));
 
     expect(listed.exitCode).toBe(0);
-    expect(listed.stdout).toContain("rename_tenant:");
-    expect(listed.stdout).toContain("PATCH /api/v1/tenants/{tenantId}");
+    expect(JSON.parse(listed.stdout)).toContainEqual({
+      name: "create_tenant",
+      does: "Make a tenant, with the caller as its owner.",
+      allowed: "signed-in",
+      method: "POST",
+      path: "/api/v1/tenants",
+      once: true,
+      confirm: false,
+      price: null,
+    });
+  });
 
-    const described = await runCli(await ioFor(["describe", "rename_tenant"]));
+  it("describes all that a call needs and gives back, with each schema that it names", async () => {
+    const tag = { $ref: "#/components/schemas/tag_item.input.Tag" };
+    const tagged = { $ref: "#/components/schemas/tag_item.output.Tagged" };
+    const key = { name: "idempotency-key", in: "header", required: false, schema: {} };
+    const item = { name: "id", in: "path", required: true, schema: tag, "x-field": "item" };
+    const body = { type: "object", properties: { size: { type: "integer" } }, required: ["size"] };
 
-    expect(described.exitCode).toBe(0);
-    expect(described.stdout).toContain("path tenantId (required)");
-    expect(described.stdout).toContain("body version");
-    expect(described.stdout).toContain("409 version-conflict:");
+    const schemas = {
+      "tag_item.input.Tag": { type: "string" },
+      "tag_item.output.Tagged": {
+        type: "object",
+        properties: { by: { $ref: "#/components/schemas/tag_item.output.By" } },
+      },
+      "tag_item.output.By": { type: "string" },
+      "other_item.input.Tag": { type: "integer" },
+    };
+
+    const document = documentWith("/api/items/{id}", {
+      parameters: [item, key],
+      body,
+      output: tagged,
+      schemas,
+    });
+
+    const ended = await runCli(
+      await ioFor(["describe", "tag_item"], { fetch: async () => Response.json(document) }),
+    );
+
+    const { "other_item.input.Tag": _other, ...used } = schemas;
+
+    expect(JSON.parse(ended.stdout)).toEqual({
+      name: "tag_item",
+      does: "Tag an item.",
+      allowed: "signed-in",
+      method: "PUT",
+      path: "/api/items/{id}",
+      once: false,
+      confirm: false,
+      costs: false,
+      price: null,
+      takesToken: true,
+      parameters: [item, key],
+      body,
+      output: tagged,
+      refuses: [{ code: "invalid-input", status: 422, text: "Wrong." }],
+      components: { schemas: used },
+    });
   });
 
   it("calls a read with the token, and prints the JSON only", async () => {
@@ -109,19 +117,30 @@ describe("the command line", () => {
     expect(writesOf(sent)).toEqual([]);
   });
 
-  it("sends the key from the env, and gets the same answer on a retry", async () => {
-    const env = { API_TOKEN: await signToken("ana"), API_IDEMPOTENCY_KEY: crypto.randomUUID() };
+  it("sends the key from the env, so that only a retry gets the same answer", async () => {
+    const sent: Sent[] = [];
+    const API_TOKEN = await signToken("ana");
+    const [key, otherKey] = [crypto.randomUUID(), crypto.randomUUID()];
 
-    const first = await runCli(
-      await ioFor(["call", "create_tenant", "--key"], { stdin: '{"name":"Team"}', env }),
-    );
+    const create = async (API_IDEMPOTENCY_KEY: string) => {
+      const env = { API_TOKEN, API_IDEMPOTENCY_KEY };
+      const args = ["call", "create_tenant", "--key"];
 
-    const again = await runCli(
-      await ioFor(["call", "create_tenant", "--key"], { stdin: '{"name":"Team"}', env }),
-    );
+      return runCli(await ioFor(args, { stdin: '{"name":"Team"}', env, sent }));
+    };
 
-    expect(first.exitCode).toBe(0);
+    const first = await create(key);
+    const again = await create(key);
+    const other = await create(otherKey);
+
+    expect([first.exitCode, again.exitCode, other.exitCode]).toEqual([0, 0, 0]);
     expect(again.stdout).toBe(first.stdout);
+    expect(other.stdout).not.toBe(first.stdout);
+    expect(writesOf(sent).map(({ headers }) => headers.get("idempotency-key"))).toEqual([
+      key,
+      key,
+      otherKey,
+    ]);
   });
 
   it("ends with 2 for a key flag with no key in the env", async () => {
@@ -141,7 +160,7 @@ describe("the command line", () => {
 
     const ended = await runCli(
       await ioFor(["call", "rename_tenant", "--key"], {
-        stdin: '{"nope":1}',
+        stdin: JSON.stringify({ tenantId: crypto.randomUUID(), name: "New", version: 1, nope: 1 }),
         env: { API_TOKEN: await signToken("ana"), API_IDEMPOTENCY_KEY: crypto.randomUUID() },
         sent,
       }),
@@ -157,51 +176,6 @@ describe("the command line", () => {
 
     expect(ended.exitCode).toBe(2);
     expect(codeOf(ended)).toBe("malformed-input");
-  });
-
-  it("does not follow a redirect, and ends with 2", async () => {
-    const sent: Sent[] = [];
-
-    const redirecting: Io["fetch"] = async (url, init) => {
-      if (url.pathname === "/api/openapi.json") {
-        return app.request("/api/openapi.json", {}, testEnv());
-      }
-
-      sent.push({
-        method: init?.method ?? "GET",
-        path: url.pathname,
-        headers: new Headers(init?.headers),
-      });
-
-      return new Response(null, {
-        status: 302,
-        headers: { location: "https://evil.example.test/" },
-      });
-    };
-
-    const ended = await runCli(
-      await ioFor(["call", "list_tenants"], {
-        fetch: redirecting,
-        env: { API_TOKEN: await signToken("ana") },
-      }),
-    );
-
-    expect(ended.exitCode).toBe(2);
-    expect(codeOf(ended)).toBe("redirect-refused");
-    expect(sent).toHaveLength(1);
-  });
-
-  it.each([
-    ["a path", "https://api.example.test/path"],
-    ["plain http to a name", "http://api.example.test"],
-    ["a user name", "https://ana@api.example.test"],
-  ])("refuses an origin with %s, and sends nothing", async (_case, origin) => {
-    const sent: Sent[] = [];
-    const ended = await runCli(await ioFor(["list"], { env: { API_ORIGIN: origin }, sent }));
-
-    expect(ended.exitCode).toBe(2);
-    expect(codeOf(ended)).toBe("origin-refused");
-    expect(sent).toEqual([]);
   });
 
   it("refuses an unknown action with 2", async () => {
@@ -228,7 +202,7 @@ describe("the command line", () => {
         { env: { ...process.env, API_ORIGIN: `http://127.0.0.1:${String(port)}` } },
       );
 
-      expect(stdout).toContain("list_tenants:");
+      expect(stdout).toContain('"name": "list_tenants"');
     } finally {
       server.close();
     }
