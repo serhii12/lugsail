@@ -91,6 +91,26 @@ Everything that differs between the hosts is behind `apps/app/hosting/host.ts`: 
 
 To try the other host here, change `cloudflare` to `own-server` in the `#hosting/*` line in `apps/app/package.json`, and run `vp run @lugsail/app#e2e`.
 
+## Call it from a script or an agent
+
+`apps/app/scripts/cli.ts` reads `/api/openapi.json` from a running app, and calls what is in there. It needs Node.js and no package.
+
+```sh
+export API_ORIGIN=https://app.example
+node apps/app/scripts/cli.ts list
+node apps/app/scripts/cli.ts describe create_tenant
+
+# API_TOKEN is an access token of your sign-in provider. The input is one JSON object on stdin.
+export API_IDEMPOTENCY_KEY=$(node -p 'crypto.randomUUID()')
+echo '{"name":"Team"}' | node apps/app/scripts/cli.ts call create_tenant --key
+```
+
+- **Address:** `API_ORIGIN` is `https`, or `http` on this machine. The token and the key go nowhere else, and only from the environment.
+- **Key:** `--key` sends `API_IDEMPOTENCY_KEY`. An action with `"once": true` needs one. Make a new key for each new call. If no answer came, run the same call again with the same key: it does the work once, and gives the first answer.
+- **Exit 0:** done. The answer is JSON on stdout. `list` and `describe` print JSON too.
+- **Exit 1:** the server refused. Its problem is on stderr: read `code`, and wait `retryAfterSeconds` if it is there.
+- **Exit 2:** nothing was sent, or no answer came. `{ "code": "..." }` on stderr says why.
+
 ## Database
 
 Postgres is the default. D1 fits a small app or an internal tool, on Cloudflare only. `docs/database.md` helps you choose. The setup script removes the one that you do not keep.
