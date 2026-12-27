@@ -73,8 +73,18 @@ eraseContract({
   run: async (statement) => (await database.db.prepare(statement).all()).results,
 });
 
+const inBatch = async (statements: ReadonlyArray<string>) =>
+  (await database.db.batch(statements.map((each) => database.db.prepare(each)))).map(
+    ({ results }) => results.map((row) => Object(row)),
+  );
+
 operationsContract({
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
-  open: () => openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events }),
-  run: async (statement) => (await database.db.prepare(statement).all()).results,
+  commands: 13,
+  open: (parts) =>
+    openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
+  roles: { "the one role": inBatch },
+  admin: inBatch,
+  seed: inBatch,
+  now: "1",
 });

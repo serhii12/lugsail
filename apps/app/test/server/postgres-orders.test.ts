@@ -52,10 +52,28 @@ eraseContract({
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
 });
 
+// As psql does it: one connection for all of them, so BEGIN, the setting and COMMIT hold.
+const inOneSession = (url: string, statements: ReadonlyArray<string>) =>
+  withConnection(url, (sql) =>
+    Effect.scoped(
+      Effect.flatMap(sql.reserve, (session) =>
+        Effect.forEach(statements, (each) => session.executeUnprepared(each, [], undefined)),
+      ),
+    ),
+  );
+
 operationsContract({
   inGuide: /^```sql\n([^]*?);\n```$/gmu,
-  open: () => openPurchases({ stores: stores(), keys: keys(), events }),
-  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+  commands: 16,
+  open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
+  roles: {
+    "the app role": (statements) => inOneSession(database.app, statements),
+    "the owner role": (statements) => inOneSession(database.owner, statements),
+    "the superuser": (statements) => inOneSession(database.superuser, statements),
+  },
+  admin: (statements) => inOneSession(database.superuser, statements),
+  seed: (statements) => inOneSession(database.superuser, ["BEGIN", ...statements, "COMMIT"]),
+  now: "now()",
 });
 
 it("gives the app no right to touch what a buyer typed", async () => {
