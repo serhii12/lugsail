@@ -46,15 +46,16 @@ const write = (target: string, files: Files): void => {
   }
 };
 
-const nextSteps = ({ database, host }: Answers, target: string): string => {
+const nextSteps = ({ on, database, host }: Answers, target: string): string => {
   const postgres = database === "postgres";
+  const needsHost = postgres && on === "cloudflare";
 
   return `
 Done. It is a new Git repo with no commit yet. Next:
   cd ${target}
   mise install && vp install (with no mise, https://mise.jdx.dev: pnpm install)
   ${postgres ? "docker compose up -d --wait (needs Docker)\n  " : ""}vp run check (with no mise: pnpm exec vp run check)
-To deploy, ${postgres ? `get a Postgres database${host === "later" ? "" : ` at ${host}`} and ` : ""}follow docs/deploy.md`;
+To deploy, ${needsHost ? `get a Postgres database${host === "later" ? "" : ` at ${host}`} and ` : ""}follow docs/deploy.md`;
 };
 
 const run = async (flags: ReturnType<typeof readFlags>, ask?: Ask): Promise<void> => {
@@ -63,7 +64,9 @@ const run = async (flags: ReturnType<typeof readFlags>, ask?: Ask): Promise<void
   const target = targetOf(resolve(answers.to ?? join(TEMPLATE, "..", answers.name)));
   const files = projectFrom(template, answers);
 
-  console.log(`\n${answers.name} with ${answers.database}: ${files.size} files to ${target}`);
+  console.log(
+    `\n${answers.name} on ${answers.on} with ${answers.database}: ${files.size} files to ${target}`,
+  );
 
   if (flags["dry-run"]) {
     console.log(`${[...files.keys()].join("\n")}\n\nDry run. Nothing was written.`);

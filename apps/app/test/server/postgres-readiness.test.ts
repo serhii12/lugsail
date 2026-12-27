@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
-import { roleProblems } from "../../database/postgres/deploy-checks.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { appUrl, ownerUrl } from "../../database/postgres/local.ts";
 import { newestMigration } from "../../database/postgres/migrations.ts";
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
+import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { SESSION } from "../support/cookies.ts";
 import { startFrozenPostgres } from "../support/postgres-frozen.ts";
 import { asSuperuser, createPostgres, createUnsafeRoles } from "../support/postgres.ts";
@@ -61,17 +62,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const get = async (connectionString: string, path: string, headers: HeadersInit = {}) => {
+const get = async (
+  connectionString: string,
+  path: string,
+  headers: HeadersInit = {},
+  env: Partial<HostEnv> = {},
+) => {
   const lines: string[] = [];
 
   vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
 
   const app = createApp({
     ...testDependencies(),
-    services: () => liveServices({ DB: { connectionString } }),
+    services: () => servicesOn(postgresClient(connectionString)),
   });
 
-  const response = await app.request(path, { headers }, testEnv());
+  const response = await app.request(path, { headers }, { ...testEnv(), ...env });
 
   return { status: response.status, body: await response.text(), log: lines.join("\n") };
 };
@@ -167,7 +173,6 @@ describe("readiness", () => {
 
     // A direct connection, because the pooler keeps connections from before the change.
     const answer = await get(urlAs(APP_ROLE, "dev-only-app"), READY);
-    const problems = await roleProblems(database.owner, APP_ROLE);
 
     await asSuperuser(database.superuser, [
       `ALTER ROLE ${APP_ROLE} IN DATABASE ${databaseName()} RESET role`,
@@ -175,7 +180,6 @@ describe("readiness", () => {
     ]);
 
     expect(answer.status).toBe(503);
-    expect(problems.join()).toContain("switches to another role");
   });
 
   // Neither role is unsafe, and no setting of a role shows it.
@@ -241,6 +245,25 @@ describe("readiness", () => {
     expect(answer.status).toBe(503);
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
   });
+});
+
+const stateAt = async (url: string, path: string) => {
+  const { status, log } = await get(url, path, {}, { AUTH_CLIENT_SECRET: "" });
+
+  return [status, JSON.parse(log).database, JSON.parse(log).settings];
+};
+
+it("/up answers for the database only, because a deploy kit sets nothing else", async () => {
+  const settings = "AUTH_CLIENT_SECRET is empty";
+
+  expect(await stateAt(database.app, "/up")).toEqual([200, "ready", settings]);
+  expect(await stateAt(database.app, READY)).toEqual([503, "ready", settings]);
+  expect(await stateAt(urlAs(`${role}_bypass`, "test"), "/up")).toEqual([
+    503,
+    "unsafe-role",
+    settings,
+  ]);
+  expect(await stateAt(urlAs(plain, "test"), "/up")).toEqual([503, "schema-behind", settings]);
 });
 
 // The start message of a connection names its user, and the first query of the check reads pg_roles.

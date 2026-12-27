@@ -1,6 +1,6 @@
 # lugsail
 
-A template for a secure web app on Cloudflare Workers, in TypeScript. One Worker serves the API and the client on one origin.
+A template for a secure web app in TypeScript, on Cloudflare Workers or on your own server. One server gives the API and the client on one origin.
 
 It is for people who build apps with coding agents. Each feature has one interface file that a person reads. Lint and checks hold the rules, so an agent cannot skip them.
 
@@ -21,7 +21,7 @@ It is not finished. Tenants and roles, payments, public pages and an MCP door ar
 
 ## Stack
 
-Cloudflare Workers, Postgres through Hyperdrive (or D1), Hono, Effect (server only), React, TanStack Router and Query, StyleX, Vite+, pnpm. All versions are in the `catalog` in `pnpm-workspace.yaml`.
+Cloudflare Workers with Postgres through Hyperdrive (or D1), or Node.js in Docker with Postgres. Then Hono, Effect (server only), React, TanStack Router and Query, StyleX, Vite+, pnpm. All versions are in the `catalog` in `pnpm-workspace.yaml`.
 
 ## Make a project
 
@@ -29,18 +29,19 @@ You need Git and Node.js 26.15.1 or newer.
 
 ```sh
 git clone https://github.com/serhii12/lugsail
-node lugsail/scripts/init.ts my-app --db postgres
+lugsail/init.sh my-app
 ```
 
-The script writes a new folder, `my-app`, next to the template. It never changes the template. It keeps one database and removes the files of the other. Then it prints the next steps.
+The script writes a new folder, `my-app`, next to the template. It never changes the template. It asks where the app runs and which database it has, and removes the files of the others. Then it prints the next steps. With flags it asks nothing: `node lugsail/scripts/init.ts my-app --on cloudflare --db postgres --yes`.
 
-| Option              | Does                                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| `--db postgres\|d1` | The database to keep                                                 |
-| `--host <host>`     | `planetscale`, `supabase`, `neon`, `other` or `later`. Postgres only |
-| `--to <folder>`     | A new or empty folder for the project. Default: `../<name>`          |
-| `--yes`             | Ask nothing, and write                                               |
-| `--dry-run`         | Show what it would write, and write nothing                          |
+| Option              | Does                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `--on <host>`       | `cloudflare` or `own-server`: where the app runs. Default: `cloudflare`            |
+| `--db postgres\|d1` | The database to keep. Your own server runs Postgres                                |
+| `--host <host>`     | `planetscale`, `supabase`, `neon`, `other` or `later`. Postgres on Cloudflare only |
+| `--to <folder>`     | A new or empty folder for the project. Default: `../<name>`                        |
+| `--yes`             | Ask nothing, and write                                                             |
+| `--dry-run`         | Show what it would write, and write nothing                                        |
 
 In a terminal and without `--yes`, it asks for what you leave out.
 
@@ -58,17 +59,26 @@ You need Node.js 26.15.1 or newer, pnpm, and Docker for the local Postgres. `mis
 
 The fake provider is in the dev and e2e modes only. A test holds it out of production builds.
 
-For the first deploy and for a rollback, follow `docs/deploy.md`.
+For the first deploy on Cloudflare and for a rollback, follow `docs/deploy.md`. For your own server, follow `own-server/docs/deploy.md`.
+
+## Where it runs
+
+Everything that differs between the hosts is behind `apps/app/hosting/host.ts`: how the build is made and its files are sent, the limits on calls, the caller's address and the traces. Lint keeps a host's packages out of `src/`.
+
+- **Cloudflare**: a Worker, with `cloudflare.config.ts`.
+- **Your own server**: a container on Node.js with Postgres next to it. The deploy files are from [Slipway](https://github.com/serhii12/slipway), which uses Docker and Kamal. `own-server/` holds what a project gets at its root.
+
+To try the other host here, change `cloudflare` to `own-server` in the `#hosting/*` line in `apps/app/package.json`, and run `vp run @lugsail/app#e2e`.
 
 ## Database
 
-Postgres is the default. D1 fits small, internal or single-tenant apps. It has no row-level security, runs one query at a time, and holds 10 GB at most.
+Postgres is the default. D1 fits small, internal or single-tenant apps, on Cloudflare only. It has no row-level security, runs one query at a time, and holds 10 GB at most.
 
 To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
 
 The setup script removes the database that you do not keep.
 
-In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the database does not have the newest migration, when a setting is empty, or when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
+In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the database does not have the newest migration, when a setting is empty, or when the Worker connects as a role that can do more than read and write rows, or that signed in as another role. `/up` says the same for a deploy kit, without the settings.
 
 ## Languages
 
@@ -92,13 +102,14 @@ The landing page, a blog from Markdown files and pages made from data are finish
 | `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                                                                     |
 | `vp run @lugsail/app#routes`   | Generate the route tree                                                                                  |
 | `vp run @lugsail/app#messages` | Check the message files and list the languages                                                           |
-| `vp run template:check`        | Make a project with each database and run its checks                                                     |
+| `vp run template:check`        | Make a project, on Cloudflare with Postgres if you give no flag, and run its checks                      |
 
 ## Layout
 
 ```
 compose.yaml              Local Postgres and pooler.
-scripts/init.ts           Makes a project from the template.
+init.sh                   Makes a project from the template, with scripts/init.ts.
+own-server/               What a project on your own server has at its root: Dockerfile, deploy files, guide.
 docs/                     The first deploy, the rules by area, and the generated system page.
 .github/                  The CI workflow, and the rules for the main branch.
 vite.config.ts            Lint, format and pre-commit rules for the whole repo.
@@ -107,17 +118,17 @@ apps/app/
   database/               One folder for each database adapter. package.json picks one.
   migrations/             SQL for each database. Later files only add.
   messages/               The text of the app, one file for each language.
-  hosting/                What a host has to do with the built files, and how Cloudflare is told.
+  hosting/                host.ts says what a host gives the app. One folder for each host.
   src/site/               Public pages. site.ts says how to declare one.
   src/language/           Picks the language, loads its text, writes numbers and dates.
   src/server/app/         HTTP: middleware, routes, error bodies, sign-in, cookies.
   src/server/business/    One folder for each feature. <feature>.ts says what it offers.
                           internal/ has the logic and the stores. No HTTP.
   src/server/foundation/  Plumbing that imports nothing from the project.
-  src/server/e2e/         dev and e2e modes only: entry and fake identity provider.
+  src/server/e2e/         dev and e2e modes only: the app with a fake identity provider.
   src/client/             Typed client, routes, styles and UI primitives.
   test/                   Server, store and UI tests.
-  e2e/                    Playwright tests against the built Worker.
+  e2e/                    Playwright tests against the built server.
 tools/oxlint/anti-slop/   Vendored lint plugin (MIT).
 ```
 
@@ -125,4 +136,4 @@ The rules for changes are in `AGENTS.md`.
 
 ## License
 
-Apache-2.0. See `LICENSE`. The lint rules in `tools/oxlint/anti-slop` come from other projects and keep their own MIT license files.
+Apache-2.0. See `LICENSE`. The lint rules in `tools/oxlint/anti-slop` come from other projects and keep their own MIT license files. The deploy files in `own-server/` come from Slipway, with its license in `own-server/LICENSE-slipway`.

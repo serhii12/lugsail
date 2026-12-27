@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { liveServices } from "../../database/postgres/composition.ts";
+import { servicesOn } from "../../database/postgres/composition.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { onceActions } from "../contracts/once-actions.ts";
 import { type FindKey, onceContract } from "../contracts/once.ts";
@@ -20,7 +20,7 @@ afterAll(async () => {
   await database.dispose();
 });
 
-const live = () => liveServices({ DB: { connectionString: database.app } });
+const live = () => servicesOn(postgresClient(database.app));
 const findKey: FindKey = (key) => findKeyIn(database.superuser)(key);
 
 onceActions.forEach((action) => {

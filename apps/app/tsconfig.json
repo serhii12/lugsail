@@ -20,7 +20,7 @@
         },
         "overrides": [
           {
-            // The Worker: config comes from bindings, and outside calls go through one place.
+            // The server: config comes from bindings, and outside calls go through one place.
             "include": ["src/server/**/*.ts", "database/*/composition.ts"],
             "options": {
               "diagnosticSeverity": {

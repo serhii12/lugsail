@@ -37,7 +37,7 @@ const setup = (answer: (probe: number) => Promise<State>) => {
   });
 
   return {
-    ask: async () => (await app.request("/api/health/ready", {}, testEnv())).status,
+    ask: async (path = "/api/health/ready") => (await app.request(path, {}, testEnv())).status,
     probes: () => probes,
   };
 };
@@ -47,11 +47,29 @@ it("asks the database once for ten readiness checks in a second, and again after
 
   await ask();
   vi.setSystemTime(999);
-  expect(new Set(await Promise.all(Array.from({ length: 9 }, ask)))).toEqual(new Set([200]));
+  expect(new Set(await Promise.all(Array.from({ length: 9 }, () => ask())))).toEqual(
+    new Set([200]),
+  );
   expect(probes()).toBe(1);
 
   vi.setSystemTime(5_000);
   await ask();
+  expect(probes()).toBe(2);
+});
+
+it("gives one kept answer at both addresses, so that they never disagree", async () => {
+  const { ask, probes } = setup((probe) =>
+    Promise.resolve(probe === 1 ? "ready" : "schema-behind"),
+  );
+
+  expect(await ask("/up")).toBe(200);
+
+  vi.setSystemTime(4_999);
+  expect([await ask(), await ask("/up")]).toEqual([200, 200]);
+  expect(probes()).toBe(1);
+
+  vi.setSystemTime(5_000);
+  expect([await ask(), await ask("/up")]).toEqual([503, 503]);
   expect(probes()).toBe(2);
 });
 
@@ -73,7 +91,7 @@ it("sees a second after a failed check that the release is ready again", async (
 it("asks the database once for ten checks at the same moment on a new instance", async () => {
   const answer = Promise.withResolvers<State>();
   const { ask, probes } = setup(() => answer.promise);
-  const asked = Promise.all(Array.from({ length: 10 }, ask));
+  const asked = Promise.all(Array.from({ length: 10 }, () => ask()));
 
   await vi.advanceTimersByTimeAsync(200);
   answer.resolve("ready");
@@ -83,7 +101,7 @@ it("asks the database once for ten checks at the same moment on a new instance",
   expect(probes()).toBe(1);
 });
 
-// What Workers may do when a caller goes away: nothing of its request ever runs again.
+// What a host may do when a caller goes away: nothing of its request ever runs again.
 const askAndGoAway = async (ask: () => Promise<number>) => {
   void ask();
   await vi.advanceTimersByTimeAsync(10);

@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { liveServices } from "../../database/d1/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { onceActions } from "../contracts/once-actions.ts";
 import { type FindKey, onceContract } from "../contracts/once.ts";

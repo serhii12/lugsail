@@ -1,9 +1,11 @@
+import type { Layer } from "effect";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { HonoBase } from "hono/hono-base";
 import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
@@ -16,7 +18,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { EmailFactory, ServicesFactory } from "./services.ts";
+import type { AppServices, EmailFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -24,11 +26,17 @@ export interface SignInMethods {
   readonly identityProvider: (env: SignInEnv) => IdentityProvider;
 }
 
-// Starts a run of the jobs that are due, and does not wait for it.
-export type WakeJobs = (c: Context<AppEnv>) => void;
+// `E` is what this host gives the server. What takes it is a method, because the shell calls it with
+// the env of the request, which it knows only as a HostEnv.
+interface Wakes<E extends HostEnv> {
+  wake(this: void, env: E, request: Pick<Context, "executionCtx">): void;
+}
 
-export interface AppDependencies {
-  readonly services: ServicesFactory;
+// Starts a run of the jobs that are due, and does not wait for it.
+export type WakeJobs<E extends HostEnv = HostEnv> = Wakes<E>["wake"];
+
+export interface AppDependencies<E extends HostEnv = HostEnv> {
+  services(this: void, env: E): Layer.Layer<AppServices>;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
@@ -36,9 +44,12 @@ export interface AppDependencies {
   // Null for an app that sends no mail.
   readonly email: EmailFactory | null;
   // Null when only the schedule runs jobs.
-  readonly wakeJobs: WakeJobs | null;
+  readonly wakeJobs: WakeJobs<E> | null;
   // Null when nothing collects traces.
   readonly tracing: HostTracing | null;
+  // The address of whoever sent a request, from what the host knows and never from what a caller can
+  // write. Undefined when the host does not know it.
+  callerAddress(this: void, request: Request, env: E): string | undefined;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -58,8 +69,8 @@ const refuseSignedInActions = (app: Hono<AppEnv>): void => {
   }
 };
 
-// The ID in the address of such a page is all that it takes to read it. Cloudflare's traces keep the
-// path of each request, and `redactQueryString` in cloudflare.config.ts keeps out only the query.
+// The ID in the address of such a page is all that it takes to read it. Traces and logs can
+// keep the path of each request, and a host may be able to leave out only the query.
 const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   for (const route of pages.routes) {
     if (!isMiddleware(route) && /[:*]/u.test(route.path)) {
@@ -70,10 +81,13 @@ const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   }
 };
 
+// 304 means that the browser has the answer already, and that these headers count for it from now on.
+const isFine = ({ ok, status }: Response): boolean => ok || status === 304;
+
 const noStore = middleware(async (c, next) => {
   await next();
 
-  if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
+  if (!isFine(c.res) || !c.res.headers.has("Cache-Control")) {
     c.header("Cache-Control", "no-store");
   }
 });
@@ -89,12 +103,19 @@ const assetOr404 = async (c: Context<AppEnv>) => {
 
   const response = new Response(asset.body, asset);
 
-  if (asset.status === 200) {
+  if (isFine(asset)) {
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
   }
 
   return response;
 };
+
+const limitBody = middleware(
+  bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
+  }),
+);
 
 const NO_CONTENT = "default-src 'none'; frame-ancestors 'none'";
 
@@ -109,11 +130,18 @@ const strictPolicy = middleware(async (c, next) => {
 
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
-export const createShell = <S extends Schema, P extends Schema, Path extends string>(
-  { services, signIn, botCheck, email, wakeJobs, tracing }: AppDependencies,
+export const createShell = <
+  S extends Schema,
+  P extends Schema,
+  Path extends string,
+  E extends HostEnv = HostEnv,
+>(
+  dependencies: AppDependencies<E>,
   api: HonoBase<AppEnv, S>,
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
+  const { services, signIn, botCheck, tracing, callerAddress }: AppDependencies = dependencies;
+  const { email, wakeJobs }: AppDependencies = dependencies;
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent(tracing));
@@ -132,18 +160,12 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   app.use(requestServices(services, { email, wakeJobs, tracing }));
 
   app.get("/assets/*", assetOr404);
-  app.use(
-    middleware(
-      bodyLimit({
-        maxSize: MAX_BODY_BYTES,
-        onError: (c) => problem(c, { status: 413, code: "body-too-large" }),
-      }),
-    ),
-  );
+  app.use(limitBody);
 
   app.use(
     middleware(async (c, next) => {
       c.set("botCheck", botCheck);
+      c.set("callerAddress", callerAddress(c.req.raw, c.env));
 
       return next();
     }),

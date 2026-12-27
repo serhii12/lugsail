@@ -1,19 +1,19 @@
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { liveServices } from "../../database/d1/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { applyMigrations, migrationFiles } from "../../database/d1/migrations.ts";
 import { cloudflareTracingContract } from "../contracts/cloudflare-tracing.ts";
 import { tracingContract } from "../contracts/tracing.ts";
+import { startTraced, type Traced } from "../support/cloudflare-traces.ts";
 import { createD1 } from "../support/d1.ts";
 import { testEnv } from "../support/server.ts";
-import { startTraced, type Traced } from "../support/traces.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 let traced: Traced;
 
 beforeAll(async () => {
   database = await createD1();
-  traced = await startTraced("database/d1/composition.ts", { type: "d1", id: "traced" });
+  traced = await startTraced("database/d1/cloudflare/composition.ts", { type: "d1", id: "traced" });
   await applyMigrations(await traced.miniflare.getD1Database("DB"), migrationFiles());
 }, 60_000);
 

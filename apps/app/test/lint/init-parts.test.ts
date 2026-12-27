@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { readAnswers, readFlags } from "../../../../scripts/init/answers.ts";
 import { withoutPackages } from "../../../../scripts/init/lockfile.ts";
-import { keepPart } from "../../../../scripts/init/markers.ts";
+import { keepParts } from "../../../../scripts/init/markers.ts";
 
 // Types these lines one after the other, and records what was asked.
 const person = (...lines: string[]) => {
@@ -28,16 +28,25 @@ describe("the questions", () => {
 
   it.each([
     [
-      ["acme-notes", "postgres", "neon", "/tmp/x"],
+      ["acme-notes", "cloudflare", "postgres", "neon", "/tmp/x"],
       ["acme-notes", "--db", "postgres", "--host", "neon", "--to", "/tmp/x"],
     ],
     [
-      ["acme-notes", "", "", ""],
+      ["acme-notes", "", "", "", ""],
       ["acme-notes", "--db", "postgres"],
     ],
     [
-      ["acme-notes", "D1", ""],
+      ["acme-notes", "", "D1", ""],
       ["acme-notes", "--db", "d1"],
+    ],
+    // Your own server runs Postgres, so nothing asks for a database.
+    [
+      ["acme-notes", "own-server", ""],
+      ["acme-notes", "--on", "own-server"],
+    ],
+    [
+      ["acme-notes", "own-server", ""],
+      ["acme-notes", "--on", "own-server", "--db", "postgres"],
     ],
   ])("give the same answers as flags: %j", async (lines, args) => {
     const { ask, asked } = person(...lines);
@@ -49,10 +58,11 @@ describe("the questions", () => {
   });
 
   it("leave out what a flag answered, and come again after a bad answer", async () => {
-    const { ask, asked } = person("mysql", "d1", "");
+    const { ask, asked } = person("", "mysql", "d1", "");
 
     expect(await readAnswers(readFlags(["acme"]), ask)).toMatchObject({ database: "d1" });
     expect(asked).toEqual([
+      expect.stringContaining("Where it runs"),
       expect.stringContaining("Database"),
       expect.stringContaining("Database"),
       expect.stringContaining("../acme"),
@@ -79,10 +89,13 @@ describe("the markers", () => {
     ],
     ["a.sql", "-- only: postgres\nSELECT 1;\n-- end\n", ""],
     ["a.md", "One.\n\n<!-- only: postgres -->\n\nTwo.\n\n<!-- end -->\n", "One.\n"],
+    ["a.yml", "a: 1\n# only: cloudflare, d1\nb: 2\n# end\nc: 3\n", "a: 1\nb: 2\nc: 3\n"],
+    ["a.yml", "a: 1\n# only: cloudflare, postgres\nb: 2\n# end\nc: 3\n", "a: 1\nc: 3\n"],
+    ["a.yml", "a: 1\n# only: own-server\nb: 2\n# end\nc: 3\n", "a: 1\nc: 3\n"],
     ["a.ts", "\n\n\na();\n\n\n", "\n\n\na();\n\n\n"],
     ["a.yml", "# only: d1\nrun: |\n  a\n\n\n  b\n# end\n", "run: |\n  a\n\n\n  b\n"],
   ])("keep one part of %s: %j", (path, text, expected) => {
-    expect(keepPart(path, text, "d1")).toBe(expected);
+    expect(keepParts(path, text, ["d1", "cloudflare"])).toBe(expected);
   });
 
   it.each([
@@ -100,14 +113,16 @@ describe("the markers", () => {
     ["written with a capital", "a.yml", "# Only: d1\na: 1\n"],
     ["behind code", "a.ts", "a(); // only: d1\nb();\n// end\n"],
   ])("stop the script when one is %s", (_case, path, text) => {
-    expect(() => keepPart(path, text, "d1")).toThrow(`${path} has a broken marker`);
+    expect(() => keepParts(path, text, ["d1", "cloudflare"])).toThrow(
+      `${path} has a broken marker`,
+    );
   });
 
   it("take no line that is more than a comment", () => {
     const text = 'const a = "# end";\n// only: d1\nconst b = "// end";\n// end\n';
 
-    expect(keepPart("a.ts", text, "d1")).toBe('const a = "# end";\nconst b = "// end";\n');
-    expect(() => keepPart("a.ts", 'const a = "// only: d1";\n', "d1")).toThrow("broken marker");
+    expect(keepParts("a.ts", text, ["d1"])).toBe('const a = "# end";\nconst b = "// end";\n');
+    expect(() => keepParts("a.ts", 'const a = "// only: d1";\n', ["d1"])).toThrow("broken marker");
   });
 });
 

@@ -7,8 +7,9 @@ import { parseArgs } from "node:util";
 
 const TEMPLATE = join(import.meta.dirname, "../..");
 
-const { db, only, shard } = parseArgs({
+const { on, db, only, shard } = parseArgs({
   options: {
+    on: { type: "string", default: "cloudflare" },
     db: { type: "string", default: "postgres" },
     only: { type: "string", default: "all" },
     shard: { type: "string" },
@@ -51,7 +52,7 @@ const runChecks = (): void => {
     } catch {
       staticFailed = true;
     }
-  } else {
+  } else if (on === "cloudflare") {
     run("pnpm exec vp run -r types");
   }
 
@@ -63,7 +64,7 @@ const runChecks = (): void => {
 };
 
 try {
-  run(`node scripts/init.ts ${name} --db ${db} --to ${project} --yes`, TEMPLATE);
+  run(`node scripts/init.ts ${name} --on ${on} --db ${db} --to ${project} --yes`, TEMPLATE);
 
   // The template's own containers and servers can stay up.
   const port = randomInt(20_000, 30_000);
@@ -92,9 +93,13 @@ try {
   if (only !== "check") {
     // With CI set, Playwright starts its own server and never uses one that is already there.
     run("cd apps/app && CI=true pnpm exec vp run e2e");
+
+    if (on === "own-server") {
+      run("node apps/app/hosting/own-server/check-image.ts");
+    }
   }
 
-  console.log(`\nA new project with ${db} passes.`);
+  console.log(`\nA new project on ${on} with ${db} passes.`);
 } finally {
   if (globSync("compose.yaml", { cwd: project }).length > 0) {
     run(`${compose} down --volumes`);

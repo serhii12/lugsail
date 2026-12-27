@@ -4,7 +4,7 @@ export const EVENTS = ["page_viewed", "app_opened"] as const;
 
 export type EventName = (typeof EVENTS)[number];
 
-// Pages that the Worker makes from data. Their address has an ID, so they report this name.
+// Pages that the server makes from data. Their address has an ID, so they report this name.
 export const DATA_PAGES = ["result"] as const;
 
 export type DataPageName = (typeof DATA_PAGES)[number];

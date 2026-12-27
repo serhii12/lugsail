@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { liveServices } from "../../database/d1/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
 import { createD1 } from "../support/d1.ts";
 

@@ -1,6 +1,8 @@
-// Browser tests against the built Worker in e2e mode: real assets, real headers (CSP),
-// real cookies and database, a fake IdP. One Chromium, so CI stays fast.
 import { defineConfig, devices } from "@playwright/test";
+
+// Browser tests against the built server in e2e mode: real assets, real headers (CSP),
+// real cookies and database, a fake IdP. One Chromium, so CI stays fast.
+import { host } from "#hosting/build";
 
 const PORT = 4173;
 const BUILD = process.env["E2E_PREBUILT"] === "1" ? "" : "vp build --mode e2e && ";
@@ -20,7 +22,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `node scripts/database.ts prepare e2e && ${BUILD}vp preview --mode e2e --port ${PORT} --strictPort`,
+    command: `node scripts/database.ts prepare e2e && ${BUILD}${host.startCommand(PORT)}`,
     url: `http://localhost:${PORT}/api/health/ready`,
     reuseExistingServer: process.env["CI"] === undefined,
     timeout: 120_000,

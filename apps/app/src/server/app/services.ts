@@ -1,5 +1,6 @@
 import type { Layer } from "effect";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import type { Auth } from "../business/auth/auth.ts";
 import type { Email } from "../business/email/email.ts";
 import type { IdempotencyStore } from "../business/idempotency/idempotency.ts";
@@ -24,6 +25,6 @@ export type AppServices =
 
 export type Services = AppServices | Email | JobWake;
 
-export type ServicesFactory = (env: Env) => Layer.Layer<AppServices>;
+export type ServicesFactory = (env: HostEnv) => Layer.Layer<AppServices>;
 
-export type EmailFactory = (env: Env) => Layer.Layer<Email>;
+export type EmailFactory = (env: HostEnv) => Layer.Layer<Email>;

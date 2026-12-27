@@ -7,6 +7,7 @@ import { type Action, action, implement } from "../../src/server/business/action
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import { type Price, Sold } from "../../src/server/business/payments/payments.ts";
+import { jsonOf } from "../support/http.ts";
 import { askIn } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
 import { buyResult, openShop } from "../support/shop.ts";
@@ -73,7 +74,7 @@ describe("an action with a price", () => {
 
   it("says where to pay in the 402 only, and the page believes no other answer", async () => {
     const { buy } = setup();
-    const unpaid = await (await buy()).json<PaymentProblem>();
+    const unpaid = await jsonOf<PaymentProblem>(await buy());
     const invalid = await (await buy(undefined, { text: "hello", amount: 1 })).json();
 
     expect(invalid).not.toHaveProperty("payment");

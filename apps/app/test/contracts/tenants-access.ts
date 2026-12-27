@@ -7,6 +7,7 @@ import {
   type MemberStoreContract,
 } from "../../src/server/business/members/members.ts";
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
+import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
 import { type Database, openApp } from "../support/tenants-app.ts";
 
@@ -52,7 +53,7 @@ export const tenantsAccessContract = (database: () => Database) =>
       { as, membersOf }: Pick<ReturnType<typeof openApp>, "as" | "membersOf">,
       id: string,
     ) => ({
-      tenant: await (await as(ana, `/${id}`)).json<Tenant>(),
+      tenant: await jsonOf<Tenant>(await as(ana, `/${id}`)),
       members: await membersOf(ana, id),
       events: await database().events(id),
     });

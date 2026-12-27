@@ -75,7 +75,7 @@ interface OidcClient {
 const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
   let known: oauth.AuthorizationServer | undefined;
 
-  // Never share the promise between requests. Workers can drop the calls of a request whose caller
+  // Never share the promise between requests. A host can drop the calls of a request whose caller
   // went away, and then the promise never settles for the others either.
   const discover = async (signal: AbortSignal): Promise<oauth.AuthorizationServer> => {
     if (known === undefined) {
@@ -175,7 +175,7 @@ export const oidcProvider = (
   };
 };
 
-// Production wiring: one provider per isolate, built from the Worker's bindings.
+// Production wiring: one provider per isolate, built from the server's bindings.
 let cached: { readonly key: string; readonly provider: IdentityProvider } | undefined;
 
 export const envIdentityProvider = (env: SignInEnv): IdentityProvider => {

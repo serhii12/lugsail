@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // Made at test time, so the repo holds no private key. Pass `file` as NODE_EXTRA_CA_CERTS to
 // trust it.
-export const createCertificate = (hostname: string) => {
+export const createCertificate = (hostname: string, { hasAltName = true } = {}) => {
   const folder = mkdtempSync(join(tmpdir(), "certificate-"));
   const [keyFile, file] = [join(folder, "key.pem"), join(folder, "cert.pem")];
 
@@ -13,7 +13,8 @@ export const createCertificate = (hostname: string) => {
     " ",
   );
 
-  const name = ["-subj", `/CN=${hostname}`, "-addext", `subjectAltName=DNS:${hostname}`];
+  const altName = hasAltName ? ["-addext", `subjectAltName=DNS:${hostname}`] : [];
+  const name = ["-subj", `/CN=${hostname}`, ...altName];
 
   execFileSync("openssl", [...options, ...name, "-keyout", keyFile, "-out", file], {
     stdio: "ignore",

@@ -75,8 +75,8 @@ export const sendMail = (
             authorization: `Bearer ${apiKey}`,
             "content-type": "application/json",
             "idempotency-key": key,
-            // Resend refuses a request without one, and a Worker sends none by itself. Encoded, because a
-            // header takes no name such as Café.
+            // Resend refuses a request without one, and not every host sends one by itself. Encoded, because
+            // a header takes no name such as Café.
             "user-agent": `${encodeURIComponent(messages.app.name)}/1.0`,
           },
           body: JSON.stringify({

@@ -1,25 +1,26 @@
 // /assets/*: a real file passes through untouched, a missing one is a 404 problem body.
 import { describe, expect, it } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
-const assetsServing = (body: string, contentType: string, status = 200): Fetcher =>
-  ({
-    fetch: () =>
-      Promise.resolve(
-        new Response(body, {
-          status,
-          // What the binding sends: its own default cache header, no _headers rules.
-          headers: { "content-type": contentType, "cache-control": "public, max-age=0" },
-        }),
-      ),
-    connect: () => {
-      throw new Error("not used");
-    },
-  }) satisfies Fetcher;
+const assetsServing = (
+  body: string | null,
+  contentType: string,
+  status = 200,
+): HostEnv["ASSETS"] => ({
+  fetch: () =>
+    Promise.resolve(
+      new Response(body, {
+        status,
+        // What the host sends: its own default cache header.
+        headers: { "content-type": contentType, "cache-control": "public, max-age=0" },
+      }),
+    ),
+});
 
-const request = (assets: Fetcher, path: string) =>
+const request = (assets: HostEnv["ASSETS"], path: string) =>
   createApp(testDependencies()).request(path, {}, { ...testEnv(), ASSETS: assets });
 
 const STRICT_HEADERS = {
@@ -39,6 +40,13 @@ describe("hashed assets", () => {
     expect(await response.text()).toBe("export {}");
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(headersOf(response)).toEqual(STRICT_HEADERS);
+  });
+
+  it("keeps the one-year cache when the browser has the file already", async () => {
+    const response = await request(assetsServing(null, "text/javascript", 304), "/assets/app.js");
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
   });
 
   it.each([500])("never caches a failed asset answer (%i)", async (status) => {

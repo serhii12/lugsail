@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { pagesAt } from "../../src/server/app/pages.ts";
 import { createShell } from "../../src/server/app/shell.ts";
@@ -11,10 +12,10 @@ import { APP_ORIGIN, deny, testApp, testDependencies, testEnv } from "../support
 const { dependencies, idp } = testApp();
 const app = createShell(dependencies, new Hono<AppEnv>(), resultPages);
 
-const openWith = (query: string, init: RequestInit = {}, env: Partial<Env> = {}) =>
+const openWith = (query: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   app.request(`/__e2e/r${query}`, init, { ...testEnv(), ...env });
 
-const open = (id: string, init: RequestInit = {}, env: Partial<Env> = {}) =>
+const open = (id: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   openWith(`?id=${id}`, init, env);
 
 const signIn = async () => {

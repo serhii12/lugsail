@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { requestsTo } from "../support/requests.ts";
 import { testApp } from "../support/server.ts";
@@ -28,7 +29,7 @@ it("ends every session of the caller, in each browser, and nobody else's", async
   expect(await Promise.all([laptop, phone, other].map(statusOf))).toEqual([401, 401, 200]);
 });
 
-const oncePerKey = (): Pick<Env, "AUTH_LIMITER"> => {
+const oncePerKey = (): Pick<HostEnv, "AUTH_LIMITER"> => {
   const seen = new Set<string>();
 
   return {
