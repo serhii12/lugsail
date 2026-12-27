@@ -6,7 +6,12 @@ import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
-import { TenantId, type TenantScope, UserId } from "../../src/server/foundation/ids.ts";
+import {
+  newUserId,
+  TenantId,
+  type TenantScope,
+  type UserId,
+} from "../../src/server/foundation/ids.ts";
 import {
   asUser,
   inTenant,
@@ -20,7 +25,7 @@ let database: Awaited<ReturnType<typeof createPostgres>>;
 
 const A = TenantId.make(randomUUID());
 const B = TenantId.make(randomUUID());
-const ANA = UserId.make("ana");
+const ANA = newUserId();
 
 const POLICY = "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid";
 
@@ -82,7 +87,7 @@ describe("tenant isolation, as the app role", () => {
       (sql) => sql`SELECT coalesce(current_setting('app.user_id', true), '') AS body`,
     );
 
-    expect(await request(as(A, currentUser))).toEqual(Exit.succeed([{ body: "ana" }]));
+    expect(await request(as(A, currentUser))).toEqual(Exit.succeed([{ body: ANA }]));
     expect(await request(Effect.andThen(as(A, Effect.void), currentUser))).toEqual(
       Exit.succeed([{ body: "" }]),
     );

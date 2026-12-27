@@ -9,7 +9,6 @@ import {
   type Principal,
   SESSION_POLICY,
   SessionStore,
-  UserId,
 } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import {
@@ -17,8 +16,9 @@ import {
   memorySessionStore,
 } from "../../src/server/business/auth/internal/stores/memory.ts";
 import { sha256Hex } from "../../src/server/foundation/crypto.ts";
+import { userNamed } from "../support/people.ts";
 
-const ana: Principal = { userId: UserId.make("ana") };
+const ana: Principal = { userId: userNamed("ana") };
 const laptop = { sessionToken: undefined, ids: ["laptop"] };
 
 const run = <A, E>(program: Effect.Effect<A, E, Auth>) =>

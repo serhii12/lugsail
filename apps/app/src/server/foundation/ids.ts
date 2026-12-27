@@ -7,11 +7,10 @@ export const TenantId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("
 
 export type TenantId = typeof TenantId.Type;
 
+// Made by this app: a random UUID in lower case, and never the `sub` of a provider. Not a secret.
 export const UserId = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(128),
-  // Not every database can store a zero character.
-  Schema.isPattern(/^\P{Cc}*$/u),
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u),
+  Schema.isMaxLength(36),
 ).pipe(Schema.brand("UserId"));
 
 export type UserId = typeof UserId.Type;

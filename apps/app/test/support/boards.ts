@@ -1,5 +1,5 @@
 // A small product that exists only in tests: public results, boards of a user, pages of a tenant.
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Hono } from "hono";
 
 import { publicArea, signedInArea } from "../../src/server/app/areas.ts";
@@ -15,8 +15,10 @@ import {
   Refused,
   type Role,
 } from "../../src/server/business/action/action.ts";
-import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
+import { Auth } from "../../src/server/business/auth/auth.ts";
+import { newPublicId, PublicId, UserId } from "../../src/server/foundation/ids.ts";
 import { TENANT } from "./calls.ts";
+import { PROVIDER } from "./idp.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(20));
 const Result = Schema.Struct({ id: PublicId, text: Text });
@@ -61,7 +63,7 @@ export const actions = {
     does: "List my boards.",
     allowed: "signed-in",
     input: noInput,
-    output: Schema.Struct({ owner: Text }),
+    output: Schema.Struct({ owner: UserId }),
     refuses: [],
   }),
   renameBoard: action({
@@ -83,6 +85,7 @@ export const actions = {
   }),
 };
 
+// By the name that the provider has for each user.
 const ROLES = new Map<string, Role>([
   ["olga", "owner"],
   ["adam", "admin"],
@@ -90,7 +93,23 @@ const ROLES = new Map<string, Role>([
 ]);
 
 const findRole: FindRole = (userId, tenantId) =>
-  Effect.succeed(tenantId === TENANT ? (ROLES.get(userId) ?? null) : null);
+  Effect.gen(function* () {
+    if (tenantId !== TENANT) {
+      return null;
+    }
+
+    for (const [subject, role] of ROLES) {
+      const user = yield* Auth.use((auth) =>
+        auth.userOf({ issuer: PROVIDER.issuer, subject }, false),
+      );
+
+      if (Option.contains(user, userId)) {
+        return role;
+      }
+    }
+
+    return null;
+  });
 
 export interface Plans {
   // Runs inside rename_board, with the number of the run: 1 for the first.

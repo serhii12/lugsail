@@ -30,6 +30,8 @@ import { rateLimit } from "../middleware/rate-limit.ts";
 import type { IdentityProvider } from "../oidc.ts";
 import { problems } from "../problem.ts";
 import { runEffect } from "../run-effect.ts";
+import { signInEnv } from "../sign-in-env.ts";
+import { userOf } from "../user-of.ts";
 
 const SIGN_IN_PATH = "/signin";
 
@@ -147,7 +149,13 @@ export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider)
         return signInFailed(c, outcome.reason);
       }
 
-      const { userId } = outcome.principal;
+      const user = await userOf(c, signInEnv(c.env).providers[0], outcome.identity);
+
+      if (Option.isNone(user)) {
+        return signInFailed(c, "not-linked");
+      }
+
+      const userId = user.value;
 
       // Before the session, so nobody is signed in without a workspace.
       await runEffect(
@@ -155,7 +163,7 @@ export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider)
         TenantStore.use((store) => store.openPersonal(userId)),
       );
 
-      const token = await withAuth(c, (auth) => auth.startSession(outcome.principal, browser));
+      const token = await withAuth(c, (auth) => auth.startSession({ userId }, browser));
 
       setCookie(c, SESSION_COOKIE, token, cookieOptions(seconds(SESSION_POLICY.absoluteTimeout)));
       c.var.event.set("user_id", userId);

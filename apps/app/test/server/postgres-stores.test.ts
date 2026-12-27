@@ -1,8 +1,9 @@
 import { Layer } from "effect";
-import { afterAll, beforeAll } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
+import { migrate, migrationFiles } from "../../database/postgres/migrations.ts";
 import {
   postgresIdentityStore,
   postgresSessionStore,
@@ -12,9 +13,11 @@ import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
 import { identityDatabaseContract } from "../contracts/identity-database.ts";
 import { identityStoreContract } from "../contracts/identity-store.ts";
-import { sessionStoreContract } from "../contracts/session-store.ts";
+import { providerSwitchContract } from "../contracts/provider-switch.ts";
+import { oldSessionContract, sessionStoreContract } from "../contracts/session-store.ts";
 import { signInRaceContract } from "../contracts/sign-in-races.ts";
-import { createPostgres } from "../support/postgres.ts";
+import { userIdConversionContract } from "../contracts/user-id-conversion.ts";
+import { asSuperuser, createPostgres } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -32,6 +35,19 @@ sessionStoreContract(() => postgresSessionStore.pipe(Layer.provide(client())));
 
 identityStoreContract(() => postgresIdentityStore.pipe(Layer.provide(client())));
 
+const services = () => servicesOn(postgresClient(database.app));
+
+oldSessionContract(() => ({
+  services,
+  run: (statement) => withConnection(database.app, (sql) => sql.unsafe<object>(statement)),
+  now: "now()",
+}));
+
+providerSwitchContract(() => ({
+  services,
+  runAsOwner: (statement) => withConnection(database.owner, (sql) => sql.unsafe<object>(statement)),
+}));
+
 identityDatabaseContract(() => ({
   run: (statement) => withConnection(database.app, (sql) => sql.unsafe<object>(statement)),
   keepsLinksFromApp: true,
@@ -40,3 +56,40 @@ identityDatabaseContract(() => ({
 signInRaceContract(() => () => servicesOn(postgresClient(database.app)));
 
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));
+
+describe("a project from before our own user IDs", () => {
+  let old: Awaited<ReturnType<typeof createPostgres>>;
+
+  beforeAll(async () => {
+    old = await createPostgres();
+  });
+
+  afterAll(() => old.dispose());
+
+  userIdConversionContract(() => ({
+    services: () => servicesOn(postgresClient(old.app)),
+    run: (statement) => withConnection(old.superuser, (sql) => sql.unsafe<object>(statement)),
+    now: "now()",
+    mark: "gen_random_uuid()",
+    convert: (sql) => migrate(old.owner, [...migrationFiles(), { name: "9000_user_ids.sql", sql }]),
+    addTenants: (own, shared) =>
+      asSuperuser(old.superuser, [
+        `WITH made AS (INSERT INTO tenants (id, name, personal_of)
+           VALUES ('${own}', NULL, 'old|ana'), ('${shared}', 'Shared', NULL) RETURNING id),
+         joined AS (INSERT INTO members SELECT id, 'old|ana', 'owner' FROM made
+           UNION ALL SELECT '${shared}', 'old|bob', 'member')
+         INSERT INTO audit_events (tenant_id, user_id, name, details)
+         SELECT id, 'old|ana', 'tenant.created', '{}' FROM made`,
+      ]),
+  }));
+
+  it("has its row security back", async () => {
+    const open = await withConnection(
+      old.owner,
+      (sql) => sql`SELECT relname FROM pg_class
+        WHERE relname IN ('members', 'tenants', 'audit_events') AND NOT relforcerowsecurity`,
+    );
+
+    expect(open).toEqual([]);
+  });
+});

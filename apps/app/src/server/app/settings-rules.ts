@@ -104,7 +104,9 @@ const recordProblems = (record: ProviderRecord, index: number) => [
     return wrong === undefined ? [] : [[providerField(index, field), wrong] as const];
   }),
   ...Object.keys(record).flatMap((field) =>
-    field in FIELD_RULES ? [] : [[providerField(index, field), "is not a field"] as const],
+    Object.hasOwn(FIELD_RULES, field)
+      ? []
+      : [[providerField(index, field), "is not a field"] as const],
   ),
 ];
 

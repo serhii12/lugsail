@@ -6,12 +6,12 @@
 import { Option, Redacted, Schema } from "effect";
 import * as oauth from "oauth4webapi";
 
-import { Principal } from "../business/auth/auth.ts";
+import { Identity } from "../business/auth/auth.ts";
 import type { LoginAttempt } from "../business/auth/auth.ts";
 import type { SignInEnv } from "./sign-in-env.ts";
 
 type LoginOutcome =
-  | { readonly ok: true; readonly principal: Principal }
+  | { readonly ok: true; readonly identity: Identity }
   | { readonly ok: false; readonly reason: string };
 
 export interface IdentityProvider {
@@ -24,7 +24,7 @@ export interface IdentityProvider {
   ) => Promise<LoginOutcome>;
 }
 
-const decodePrincipal = Schema.decodeUnknownOption(Principal);
+const decodeIdentity = Schema.decodeUnknownOption(Identity);
 
 const reasonOf = (error: Error): string =>
   error instanceof oauth.OperationProcessingError ? (error.code ?? error.name) : error.name;
@@ -56,6 +56,7 @@ const httpOptions = (fetcher: Fetcher, limit: AbortSignal) => ({
 });
 
 interface OidcClient {
+  readonly issuer: string;
   readonly redirectUri: string;
   readonly client: oauth.Client;
   readonly clientAuth: oauth.ClientAuth;
@@ -83,6 +84,7 @@ const createOidcClient = (
   };
 
   return {
+    issuer: provider.issuer,
     redirectUri: new URL("/auth/callback", appOrigin).href,
     client: {
       client_id: provider.clientId,
@@ -150,10 +152,16 @@ const completeLogin = async (
 
     const claims = oauth.getValidatedIdTokenClaims(result);
 
-    const principal = decodePrincipal({ userId: claims?.sub });
+    // The discovery takes an issuer with another last slash, and the check of an access token does not.
+    // Without this, one person could be two users.
+    if (claims?.iss !== oidc.issuer) {
+      return { ok: false, reason: "issuer" };
+    }
 
-    return Option.isSome(principal)
-      ? { ok: true, principal: principal.value }
+    const identity = decodeIdentity({ issuer: oidc.issuer, subject: claims.sub });
+
+    return Option.isSome(identity)
+      ? { ok: true, identity: identity.value }
       : { ok: false, reason: "claims" };
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? reasonOf(error) : "unknown" };

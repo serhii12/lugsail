@@ -4,6 +4,7 @@ import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
 import { SIGN_IN } from "../settings.ts";
 import { SESSION } from "../test/support/cookies.ts";
+import { userIdOf } from "./user-id.ts";
 
 const problems = new Map<Page, string[]>();
 
@@ -77,7 +78,7 @@ test("signs in through the IdP and returns to the page it started on", async ({ 
   await signIn(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-  await expect(page.getByText("Signed in as e2e-user")).toBeVisible();
+  await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
 });
 
 test("keeps the session in a __Host- cookie that scripts cannot read", async ({
@@ -97,7 +98,7 @@ test("reloads a deep link (SPA fallback)", async ({ page }) => {
   await page.reload();
 
   await expect(page).toHaveURL("/home");
-  await expect(page.getByText("Signed in as e2e-user")).toBeVisible();
+  await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
 });
 
 test("signs out, and a copy of the old cookie stops working", async ({

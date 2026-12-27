@@ -4,8 +4,9 @@ import { createApp } from "../../src/server/app/app.ts";
 import type { Fetcher } from "../../src/server/app/oidc.ts";
 import type { ServicesFactory } from "../../src/server/app/services.ts";
 import { cookieJar, SESSION } from "../support/cookies.ts";
+import { jsonOf } from "../support/http.ts";
 import { requestsTo } from "../support/requests.ts";
-import { testApp } from "../support/server.ts";
+import { signToken, testApp } from "../support/server.ts";
 
 const ROUNDS = 20;
 
@@ -32,7 +33,7 @@ const inPairs = (fetcher: Fetcher): Fetcher => {
 
 const openBrowser = (services: ServicesFactory) => {
   const { dependencies, idp } = testApp(undefined, inPairs);
-  const { send } = requestsTo(createApp({ ...dependencies, services }), idp);
+  const { send, idOf } = requestsTo(createApp({ ...dependencies, services }), idp);
   const jar = cookieJar();
 
   // Sent now, with the cookies of now. The browser gets the answer later.
@@ -44,7 +45,7 @@ const openBrowser = (services: ServicesFactory) => {
     return send(`${back.pathname}${back.search}`, { headers: { cookie: jar.header() } });
   };
 
-  const signOut = () =>
+  const signOut = async () =>
     send("/auth/logout", {
       method: "POST",
       headers: {
@@ -52,7 +53,7 @@ const openBrowser = (services: ServicesFactory) => {
         "sec-fetch-site": "same-origin",
         "content-type": "application/x-www-form-urlencoded",
       },
-      form: "page-user=ana",
+      form: `page-user=${await idOf("ana")}`,
     });
 
   const statusOf = async (response: Response) => {
@@ -102,8 +103,35 @@ const runRound = async (services: ServicesFactory, race: typeof startsInTurn) =>
   };
 };
 
+const firstCalls = async (services: ServicesFactory) => {
+  const { dependencies, idp } = testApp(undefined, inPairs);
+
+  const { send, signIn } = requestsTo(createApp({ ...dependencies, services }), idp);
+
+  const subject = `person|${crypto.randomUUID()}`;
+  const byToken = { authorization: `Bearer ${await signToken(subject)}` };
+
+  const idBy = async (headers: Readonly<Record<string, string>>) =>
+    (await jsonOf<{ userId: string }>(await send("/api/v1/me", { headers }))).userId;
+
+  const [one, two, ...ids] = await Promise.all([
+    signIn(subject),
+    signIn(subject),
+    idBy(byToken),
+    idBy(byToken),
+  ]);
+
+  ids.push(await idBy({ cookie: one.jar.header() }), await idBy({ cookie: two.jar.header() }));
+
+  const { tenants } = await jsonOf<{ tenants: ReadonlyArray<object> }>(
+    await send("/api/v1/tenants", { headers: byToken }),
+  );
+
+  return { ids: ids.filter((id) => id === ids[0]).length, tenants: tenants.length };
+};
+
 // Every adapter runs these same tests, on its real database.
-export const signInRaceContract = (services: () => ServicesFactory) =>
+export const signInRaceContract = (services: () => ServicesFactory) => {
   describe("two sign-ins that end at the same moment in one browser", () => {
     it.each([
       ["both starts were answered", startsInTurn],
@@ -126,3 +154,10 @@ export const signInRaceContract = (services: () => ServicesFactory) =>
       60_000,
     );
   });
+
+  it("make one user with one workspace, when the first sign-ins and token calls come at once", async () => {
+    expect(await Promise.all(Array.from({ length: ROUNDS }, () => firstCalls(services())))).toEqual(
+      Array.from({ length: ROUNDS }, () => ({ ids: 4, tenants: 1 })),
+    );
+  }, 60_000);
+};

@@ -19,10 +19,22 @@ const bearer = (value: string): RequestInit => ({ headers: { authorization: `Bea
 
 describe("authentication", () => {
   it("accepts a token for this API and says who the caller is", async () => {
-    const response = await request("/api/v1/me", bearer(await token("ana")));
+    const app = createApp(testDependencies());
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ userId: "ana" });
+    const whoIs = async (user: string) => {
+      const response = await app.request("/api/v1/me", bearer(await token(user)), testEnv());
+
+      return { status: response.status, body: await response.json() };
+    };
+
+    const ana = await whoIs("ana");
+
+    expect(ana).toEqual({
+      status: 200,
+      body: { userId: expect.stringMatching(/^[\da-f-]{36}$/u) },
+    });
+    expect(await whoIs("ana")).toEqual(ana);
+    expect(await whoIs("raj")).not.toEqual(ana);
   });
 
   it("rejects a request without a token, with a problem body", async () => {

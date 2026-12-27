@@ -6,13 +6,12 @@ import {
   type Identity,
   IdentityStore,
   LoginAttempt,
-  SessionRecord,
   SessionStore,
   type SessionStoreContract,
   UserId,
 } from "../../auth.ts";
+import { readSession } from "../session-row.ts";
 
-const decodeSession = Schema.decodeUnknownEffect(SessionRecord);
 const decodeAttempt = Schema.decodeUnknownEffect(LoginAttempt);
 
 const SESSION_COLUMNS =
@@ -99,10 +98,13 @@ const sessions = (
 
   find: (idHash) =>
     Effect.promise(() =>
-      db.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id_hash = ?1`).bind(idHash).first(),
+      db.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id_hash = ?1`).bind(idHash).all(),
     ).pipe(
-      Effect.flatMap((row) =>
-        row === null ? Effect.succeed(Option.none()) : Effect.map(decodeSession(row), Option.some),
+      Effect.flatMap(({ results }) =>
+        readSession(
+          results,
+          Effect.promise(() => removeAll(db, { sessionHash: idHash, idHashes: [] }).run()),
+        ),
       ),
       Effect.orDie,
       Effect.withSpan("d1.sessions.find"),

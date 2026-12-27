@@ -31,7 +31,7 @@ describe("typed client", () => {
     const me = await response.json();
 
     expectTypeOf(me).toEqualTypeOf<{ userId: string }>();
-    expect(me).toEqual({ userId: "ana" });
+    expect(me).toEqual({ userId: expect.stringMatching(/^[\da-f-]{36}$/u) });
   });
 
   it("asks for the page of a list as text, and knows what is on it", async () => {

@@ -130,6 +130,7 @@ export interface SessionStoreContract {
   // Also removes the other sessions of this browser. Keeps the new one under the first ID, and one ID
   // never has two sessions.
   readonly insert: (session: SessionRecord, browser: BrowserHashes) => Effect.Effect<void>;
+  // Also removes a session whose user ID is not one of ours, as a release before this one could save.
   readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
   // Records a use. An earlier time than the saved one changes nothing.
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;

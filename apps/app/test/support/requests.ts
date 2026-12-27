@@ -15,7 +15,12 @@ export interface Sent {
   readonly env?: Partial<HostEnv>;
 }
 
-export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["idp"]) => {
+export const requestsTo = (
+  app: Hono<AppEnv>,
+  idp: ReturnType<typeof testApp>["idp"],
+  settings: Partial<HostEnv> = {},
+  sign: (user: string) => Promise<string> = signToken,
+) => {
   const send = async (
     path: string,
     { method = "GET", json, form, headers = {}, env = {} }: Sent = {},
@@ -27,15 +32,18 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
         headers: { ...(json && { "content-type": "application/json" }), ...headers },
         body: json === undefined ? (form ?? null) : JSON.stringify(json),
       },
-      { ...testEnv(), ...env },
+      { ...testEnv(), ...settings, ...env },
     );
 
-  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
-  const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
-    if (how === "token") {
-      return { authorization: `Bearer ${await signToken(user)}` };
-    }
+  // The ID that the app gave this user, by the name that the provider has for them.
+  const idOf = async (user: string): Promise<string> => {
+    const headers = { authorization: `Bearer ${await sign(user)}` };
 
+    return (await jsonOf<{ userId: string }>(await send("/api/v1/me", { headers }))).userId;
+  };
+
+  // One new browser that goes through the whole sign-in. `answer` is where that ends.
+  const signIn = async (user: string) => {
     const jar = cookieJar();
 
     jar.store(await send("/auth/login"));
@@ -46,12 +54,31 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
 
     const back = idp.approve(new URL(login.headers.get("location") ?? ""), user);
 
-    jar.store(await send(`${back.pathname}${back.search}`, { headers: { cookie: jar.header() } }));
+    const answer = await send(`${back.pathname}${back.search}`, {
+      headers: { cookie: jar.header() },
+    });
 
-    return { cookie: jar.header(), "sec-fetch-site": "same-origin", "x-page-user": user };
+    jar.store(answer);
+
+    return { answer, jar };
   };
 
-  return { send, signedIn };
+  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
+  const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
+    if (how === "token") {
+      return { authorization: `Bearer ${await sign(user)}` };
+    }
+
+    const { jar } = await signIn(user);
+
+    return {
+      cookie: jar.header(),
+      "sec-fetch-site": "same-origin",
+      "x-page-user": await idOf(user),
+    };
+  };
+
+  return { send, signIn, signedIn, idOf };
 };
 
 export const codeOf = async (response: Response): Promise<string> => {

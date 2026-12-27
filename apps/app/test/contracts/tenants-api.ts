@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
-import { type Database, openApp } from "../support/tenants-app.ts";
+import { type Database, newPeople, openApp } from "../support/tenants-app.ts";
 import { tenantsAccessContract } from "./tenants-access.ts";
 
 // As if every claim had lapsed or expired, so each request runs, also a repeated one.
@@ -27,10 +27,8 @@ export const tenantsApiContract = (database: () => Database) => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
 
     // New people for each test, so the tests share a database but no rows.
-    beforeEach(() => {
-      const run = crypto.randomUUID();
-
-      [ana, bob, cleo, zoe] = [`ana-${run}`, `bob-${run}`, `cleo-${run}`, `zoe-${run}`];
+    beforeEach(async () => {
+      [ana, bob, cleo, zoe] = await newPeople(database());
     });
 
     it("shares a tenant between two people, and hides it from a third", async () => {
@@ -232,9 +230,9 @@ export const tenantsApiContract = (database: () => Database) => {
     });
 
     it("makes one personal workspace at the first sign-in, which its user never leaves", async () => {
-      const { as, add, signedIn, tenantsOf } = openApp(database());
+      const { as, add, signInAs, tenantsOf } = openApp(database());
 
-      await Promise.all([signedIn(ana, "session"), signedIn(ana, "session")]);
+      await Promise.all([signInAs(ana), signInAs(ana)]);
 
       const mine = await tenantsOf(ana);
       const id = mine[0]?.id ?? "";
@@ -267,13 +265,15 @@ export const tenantsApiContract = (database: () => Database) => {
         post("", { name: " " }),
         post("", { name: "a\u0000b" }),
         post(`/${id}/members`, { userId: "a\u0000b", role: "member" }),
+        post(`/${id}/members`, { userId: "person|ana", role: "member" }),
+        post(`/${id}/members`, { userId: bob.toUpperCase(), role: "member" }),
         as(ana, "?after=not-an-id"),
         as(ana, "?limit=many"),
         as(ana, "?limit=1&limit=2"),
         as(ana, "?owner=true"),
       ]);
 
-      expect(responses.map(({ status }) => status)).toEqual(Array(7).fill(422));
+      expect(responses.map(({ status }) => status)).toEqual(Array(9).fill(422));
       expect((await as(ana, `/${id}/members/a%00b`, { method: "DELETE" })).status).toBe(404);
     });
 

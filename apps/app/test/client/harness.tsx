@@ -15,6 +15,7 @@ import { createAppRouter } from "../../src/client/router.tsx";
 import { LanguageProvider } from "../../src/client/ui/language-provider.tsx";
 import { loadCatalog } from "../../src/language/language.ts";
 import { createApp } from "../../src/server/app/app.ts";
+import { jsonOf } from "../support/http.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -95,9 +96,18 @@ export const renderApp = async (
     );
   });
 
+  const me = async (): Promise<string> => {
+    const headers = { authorization: authorization ?? "" };
+    const response = await server.request("/api/v1/me", { headers }, testEnv());
+
+    return (await jsonOf<{ userId: string }>(response)).userId;
+  };
+
   return {
     container,
     router,
+    // The ID of the user that `renderApp` got.
+    userId: user === null ? "" : await me(),
     unmount: () => {
       act(() => root.unmount());
       container.remove();

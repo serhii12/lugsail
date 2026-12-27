@@ -2,6 +2,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { SIGN_IN } from "../settings.ts";
+import { userIdOf } from "./user-id.ts";
 
 test.skip(SIGN_IN === null, "Sign-in is off");
 
@@ -15,9 +16,15 @@ const startSignIn = async (context: BrowserContext, user: string): Promise<strin
   return idp.href;
 };
 
-const expectHomeOf = async (page: Page, user: string) => {
+// The user ID that the server knows now, once the page shows it.
+const homeOf = async (page: Page): Promise<string> => {
   await expect(page).toHaveURL("/home");
-  await expect(page.getByRole("banner")).toContainText(user);
+
+  const userId = await userIdOf(page);
+
+  await expect(page.getByRole("banner")).toContainText(userId);
+
+  return userId;
 };
 
 // One flow and not two, because /auth takes 20 requests a minute from all tests together.
@@ -29,9 +36,14 @@ test("finishes two sign-ins that were open at once, then tells the old tab about
   const adam = await startSignIn(context, "adam");
 
   await old.goto(olga);
-  await expectHomeOf(old, "olga");
+
+  const olgaId = await homeOf(old);
+
   await other.goto(adam);
-  await expectHomeOf(other, "adam");
+
+  const adamId = await homeOf(other);
+
+  expect(adamId).not.toBe(olgaId);
 
   // What the browser sends when a person comes back to a tab. Headless tabs are always visible.
   await old.evaluate(() =>
@@ -39,8 +51,8 @@ test("finishes two sign-ins that were open at once, then tells the old tab about
   );
 
   await expect(old.getByRole("heading", { level: 1 })).toHaveText("Someone else signed in");
-  await expect(old.getByText(/olga|adam/u)).toHaveCount(0);
+  await expect(old.getByText(new RegExp(`${olgaId}|${adamId}`, "u"))).toHaveCount(0);
 
   await old.getByRole("button", { name: "Reload the page" }).click();
-  await expectHomeOf(old, "adam");
+  expect(await homeOf(old)).toBe(adamId);
 });

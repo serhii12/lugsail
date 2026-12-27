@@ -19,7 +19,7 @@ import {
 
 import type { SignInProvider } from "../../../../settings.ts";
 import type { SignIn } from "../../business/action/action.ts";
-import { Auth, Principal } from "../../business/auth/auth.ts";
+import { Auth, Identity, type Principal } from "../../business/auth/auth.ts";
 import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
@@ -27,6 +27,7 @@ import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
 import { ALGORITHMS } from "../settings-rules.ts";
 import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
+import { userOf } from "../user-of.ts";
 import { middleware } from "./known.ts";
 
 // The keys of one provider, so that no other one can sign for it.
@@ -51,7 +52,7 @@ export const remoteKeyResolver: KeyResolver = ({ jwksUrl }) => {
   return resolver;
 };
 
-const decodePrincipal = Schema.decodeUnknownOption(Principal);
+const decodeIdentity = Schema.decodeUnknownOption(Identity);
 
 const reasonOf = (error: Error): string =>
   error instanceof errors.JOSEError ? error.code : "invalid";
@@ -92,7 +93,12 @@ const verify = (
 const isIdTokenAudience = (payload: JWTPayload, clientId: string): boolean =>
   [payload.aud ?? []].flat().includes(clientId);
 
-const fromBearer = async (env: SignInEnv, header: string, resolveKey: KeyResolver) => {
+const fromBearer = async (
+  c: Context<AppEnv>,
+  env: SignInEnv,
+  header: string,
+  resolveKey: KeyResolver,
+) => {
   if (!header.startsWith("Bearer ")) {
     return { ok: false, reason: "scheme" } as const;
   }
@@ -114,11 +120,17 @@ const fromBearer = async (env: SignInEnv, header: string, resolveKey: KeyResolve
     return { ok: false, reason: "id_token" } as const;
   }
 
-  const principal = decodePrincipal({ userId: verified.payload.sub });
+  const identity = decodeIdentity({ issuer: provider.issuer, subject: verified.payload.sub });
 
-  return Option.isSome(principal)
-    ? ({ ok: true, principal: principal.value } as const)
-    : ({ ok: false, reason: "claims" } as const);
+  if (Option.isNone(identity)) {
+    return { ok: false, reason: "claims" } as const;
+  }
+
+  const user = await userOf(c, provider, identity.value);
+
+  return Option.isSome(user)
+    ? ({ ok: true, principal: { userId: user.value } } as const)
+    : ({ ok: false, reason: "not-linked" } as const);
 };
 
 // `signedInWith` comes from the credential that was checked, never from what the client says.
@@ -134,7 +146,7 @@ export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEn
     const header = c.req.header("authorization");
 
     if (header !== undefined) {
-      const result = await fromBearer(signInEnv(c.env), header, resolveKey);
+      const result = await fromBearer(c, signInEnv(c.env), header, resolveKey);
 
       if (result.ok) {
         signIn(c, result.principal, "token");
@@ -152,7 +164,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
     const header = c.req.header("authorization");
 
     if (header !== undefined) {
-      const result = await fromBearer(env, header, resolveKey);
+      const result = await fromBearer(c, env, header, resolveKey);
 
       if (!result.ok) {
         // The reason goes to the log only. The client always gets the same 401.

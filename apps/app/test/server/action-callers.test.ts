@@ -12,6 +12,7 @@ import {
 } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { publicCall, TENANT, userCalled } from "../support/calls.ts";
+import { userNamed } from "../support/people.ts";
 
 const says = {
   input: noInput,
@@ -125,7 +126,7 @@ describe("what a run function learns", () => {
 
   it("is the user and no tenant in a signed-in action", async () => {
     expect(await run("list", call)).toEqual({
-      caller: { door: "http", user: { userId: "ana", signedInWith: "session" } },
+      caller: { door: "http", user: { userId: userNamed("ana"), signedInWith: "session" } },
     });
   });
 

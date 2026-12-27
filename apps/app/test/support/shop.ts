@@ -1,9 +1,10 @@
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { Hono } from "hono";
 
-import { publicArea } from "../../src/server/app/areas.ts";
+import { publicArea, signedInArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
+import { meRoutes } from "../../src/server/app/routes/me.ts";
 import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
@@ -63,7 +64,7 @@ const ready = implement(actions, {
 export const { buyResult } = ready;
 
 const shopRoutes = (signIn: AppDependencies["signIn"]) =>
-  new Hono<AppEnv>().route(
+  new Hono<AppEnv>().route("/v1/me", signedInArea(signIn).route("/", meRoutes)).route(
     "/public",
     publicArea(signIn)
       .post("/results", serveJson(buyResult, { respond: (c, sold) => c.json(sold, 201) }))

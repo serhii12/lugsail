@@ -19,8 +19,10 @@ import { d1IdempotencyStore } from "../../src/server/business/idempotency/intern
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
 import { identityDatabaseContract } from "../contracts/identity-database.ts";
 import { identityStoreContract } from "../contracts/identity-store.ts";
-import { sessionStoreContract } from "../contracts/session-store.ts";
+import { providerSwitchContract } from "../contracts/provider-switch.ts";
+import { oldSessionContract, sessionStoreContract } from "../contracts/session-store.ts";
 import { signInRaceContract } from "../contracts/sign-in-races.ts";
+import { userIdConversionContract } from "../contracts/user-id-conversion.ts";
 import { createD1, tablesWithoutScope } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
@@ -37,14 +39,61 @@ sessionStoreContract(() => d1SessionStore(database.db));
 
 identityStoreContract(() => d1IdentityStore(database.db));
 
+const run = async (statement: string) => (await database.db.prepare(statement).all()).results;
+
+const services = () => liveServices({ DB: database.db });
+
+oldSessionContract(() => ({ services, run, now: "unixepoch() * 1000" }));
+
+providerSwitchContract(() => ({ services, runAsOwner: run }));
+
 identityDatabaseContract(() => ({
-  run: async (statement) => (await database.db.prepare(statement).all()).results,
+  run,
   keepsLinksFromApp: false,
 }));
 
 signInRaceContract(() => () => liveServices({ DB: database.db }));
 
 idempotencyStoreContract(() => d1IdempotencyStore(database.db));
+
+describe("a project from before our own user IDs", () => {
+  let old: Awaited<ReturnType<typeof createD1>>;
+
+  beforeAll(async () => {
+    old = await createD1();
+  }, 30_000);
+
+  afterAll(async () => {
+    await old.dispose();
+  });
+
+  userIdConversionContract(() => ({
+    services: () => liveServices({ DB: old.db }),
+    run: async (statement) => (await old.db.prepare(statement).all()).results,
+    now: "unixepoch() * 1000",
+    mark: "DROP TRIGGER",
+    convert: (sql) =>
+      applyMigrations(old.db, [...migrationFiles(), { name: "9000_user_ids.sql", sql }]),
+    addTenants: async (own, shared) => {
+      await old.db.batch(
+        [
+          `INSERT INTO tenants (id, personal_of) VALUES ('${own}', 'old|ana')`,
+          `INSERT INTO tenants (id, name) VALUES ('${shared}', 'Shared')`,
+          `INSERT INTO members VALUES ('${own}', 'old|ana', 'owner'),
+             ('${shared}', 'old|ana', 'owner'), ('${shared}', 'old|bob', 'member')`,
+          `INSERT INTO audit_events (tenant_id, user_id, name, details)
+           VALUES ('${own}', 'old|ana', 'tenant.created', '{}')`,
+        ].map((statement) => old.db.prepare(statement)),
+      );
+    },
+  }));
+
+  it("has the guard on its members back", async () => {
+    await expect(old.db.prepare("UPDATE members SET role = 'member'").run()).rejects.toThrow(
+      "never changes",
+    );
+  });
+});
 
 describe("migrations", () => {
   it("records each file and applies only files it has not seen", async () => {

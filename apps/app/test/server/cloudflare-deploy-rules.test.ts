@@ -146,6 +146,7 @@ describe("each provider of the list", () => {
     ["no client ID", { clientId: undefined }, "clientId"],
     ["an unknown way in", { registration: "closed" }, "registration"],
     ["a field that it does not have", { secret: "x" }, "secret"],
+    ["a field that every object has", { valueOf: "x" }, "valueOf"],
   ])("fails with %s", (_name, change, field) => {
     const wrong = [withProviders(change), withProviders({}, change)].map((settings) =>
       settingProblems(settings).map((problem) => problem.split(" ")[3]),

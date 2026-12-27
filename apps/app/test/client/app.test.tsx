@@ -66,10 +66,10 @@ describe("signed out", () => {
 
 describe("signed in", () => {
   it("shows the user ID on the home page", async () => {
-    const { container } = await open("/home", "ana");
+    const { container, userId } = await open("/home", "ana");
 
     await eventually(() => expect(container.querySelector("h1")?.textContent).toBe("Home"));
-    expect(container.querySelector("main")?.textContent).toContain("Signed in as ana");
+    expect(container.querySelector("main")?.textContent).toContain(`Signed in as ${userId}`);
   });
 
   it("signs out with a real form POST, so the browser sends the CSRF headers", async () => {
@@ -108,16 +108,16 @@ describe("signed out in another tab", () => {
     ["the page asks for something else", askForTenants],
   ])("drops the user and goes to sign-in when %s", async (_when, learn) => {
     const tab: Outage = { down: false };
-    const { container, router } = await open("/home", "ana", tab);
+    const { container, router, userId } = await open("/home", "ana", tab);
 
-    await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+    await eventually(() => expect(container.textContent).toContain(`Signed in as ${userId}`));
 
     tab.signedOut = true;
     await learn(router);
 
     await eventually(() => expect(router.state.location.pathname).toBe("/signin"));
     expect(router.state.location.search).toEqual({ returnTo: "/home" });
-    await eventually(() => expect(container.textContent).not.toContain("ana"));
+    await eventually(() => expect(container.textContent).not.toContain(userId));
 
     await act(() => router.navigate({ to: "/home" }));
     expect(router.state.location.pathname).toBe("/signin");
@@ -125,10 +125,10 @@ describe("signed out in another tab", () => {
 
   it("does not believe an answer that was on its way during the sign-out", async () => {
     const tab: Outage = { down: false };
-    const { container, router } = await open("/home", "ana", tab);
+    const { container, router, userId } = await open("/home", "ana", tab);
     const { promise, resolve } = Promise.withResolvers<void>();
 
-    await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+    await eventually(() => expect(container.textContent).toContain(`Signed in as ${userId}`));
 
     tab.late = promise;
     await comeBack();
@@ -142,7 +142,7 @@ describe("signed out in another tab", () => {
     await act(() => router.navigate({ to: "/home" }));
 
     expect(router.state.location.pathname).toBe("/signin");
-    expect(container.textContent).not.toContain("ana");
+    expect(container.textContent).not.toContain(userId);
   });
 });
 
@@ -166,7 +166,7 @@ describe("sign-in turned off", () => {
 describe("errors", () => {
   it("shows an error screen and loads the page again on Try again", async () => {
     const outage: Outage = { down: true };
-    const { container } = await open("/home", "ana", outage);
+    const { container, userId } = await open("/home", "ana", outage);
 
     await eventually(() => expect(container.textContent).toContain("Something went wrong"));
 
@@ -180,7 +180,7 @@ describe("errors", () => {
       retry?.click();
     });
 
-    await eventually(() => expect(container.textContent).toContain("Signed in as ana"));
+    await eventually(() => expect(container.textContent).toContain(`Signed in as ${userId}`));
   });
 
   const answer = { type: "a", status: 503, code: "not-found", errors: null, traceId: "t-1" };

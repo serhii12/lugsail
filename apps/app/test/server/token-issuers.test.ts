@@ -63,7 +63,10 @@ it.each([
     "for the audience of the other provider",
     () => quay.signToken("ana", { audience: harbor.provider.audience }),
   ],
-  ["that is an ID token of the first", () => harbor.signToken("ana", { audience: "lugsail" })],
+  [
+    "that is an ID token of the first",
+    () => harbor.signToken("ana", { audience: PROVIDER.clientId }),
+  ],
   [
     "that is an ID token of the second, also when it names the API",
     () => quay.signToken("ana", { audience: ["quay-api", "quay-web"] }),
