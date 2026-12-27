@@ -27,6 +27,22 @@ const listOf = (items: ReadonlyArray<string>): string => [...new Set(items)].toS
 
 const quoted = (items: ReadonlyArray<string>): string => listOf(items.map((item) => `"${item}"`));
 
+type Ref =
+  | "edge_scanners"
+  | "edge_empty_user_agent"
+  | "edge_machines"
+  | "edge_countries"
+  | "edge_networks";
+
+// Keep the name of a rule that is gone, or it stays on the zones that have it.
+export const REFS: ReadonlySet<string> = new Set<Ref>([
+  "edge_scanners",
+  "edge_empty_user_agent",
+  "edge_machines",
+  "edge_countries",
+  "edge_networks",
+]);
+
 const FROM = "From the repo: change it in hosting/cloudflare/edge/internal/rules.ts.";
 
 // The rules of this app. A rule counts for the whole zone, so each one names the hostnames of the app.
@@ -37,7 +53,7 @@ export const edgeRules = (
   const names = hostnames.map((name) => name.toLowerCase());
   const ours = names.length === 1 ? `eq "${names.join("")}"` : `in {${quoted(names)}}`;
 
-  const rule = (kind: EdgeRule["kind"], ref: string, does: string, when: string): EdgeRule => ({
+  const rule = (kind: EdgeRule["kind"], ref: Ref, does: string, when: string): EdgeRule => ({
     kind,
     ref,
     does: `${does} ${FROM}`,
