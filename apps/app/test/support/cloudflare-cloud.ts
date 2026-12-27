@@ -1,10 +1,7 @@
-import type {
-  AccountPlan,
-  Cloud,
-  Database,
-  Findings,
-  Version,
-} from "../../hosting/cloudflare/deploy/cloud.ts";
+import { judgePlan } from "../../hosting/cloudflare/deploy-account.ts";
+import type { Verdict } from "../../hosting/cloudflare/deploy-api.ts";
+import type { PlanAnswer } from "../../hosting/cloudflare/deploy-plan.ts";
+import type { Cloud, Database, Version } from "../../hosting/cloudflare/deploy/cloud.ts";
 
 export type Fault =
   // The migration fails and changes nothing.
@@ -29,8 +26,8 @@ export interface MemoryCloud extends Cloud {
 
 interface Start {
   readonly database: Database;
-  readonly address?: Findings;
-  readonly plan?: AccountPlan;
+  readonly address?: Verdict;
+  readonly plan?: PlanAnswer;
   // What an Error of Cloudflare says, for a test of what comes back.
   readonly says?: string;
 }
@@ -39,7 +36,7 @@ interface Start {
 export const memoryCloud = ({
   database,
   address = { problems: [], notes: [] },
-  plan = "paid",
+  plan = { plan: "paid" },
   says = "Cloudflare refused.",
 }: Start): MemoryCloud => {
   const writes: string[] = [];
@@ -61,8 +58,14 @@ export const memoryCloud = ({
       fault = next;
     },
     findDatabase: () => Promise.resolve({ ...database, migrateTo }),
-    findAddress: () => Promise.resolve(address),
-    findPlan: () => Promise.resolve(plan),
+    findAccount: () => {
+      const { problems, notes } = judgePlan(plan);
+
+      return Promise.resolve({
+        problems: [...problems, ...address.problems],
+        notes: [...notes, ...address.notes],
+      });
+    },
     make: (what) => {
       writes.push(`make ${what}`);
 

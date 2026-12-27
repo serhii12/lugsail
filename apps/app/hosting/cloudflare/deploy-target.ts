@@ -5,9 +5,8 @@ import cloudflareConfig from "../../cloudflare.config.ts";
 import { featureProblems } from "../../scripts/feature-problems.ts";
 import { checkMigrations } from "../../scripts/migration-check.ts";
 import type { DeployTarget, Values } from "../deploy.ts";
-import { canAsk, CF, type Print, valuesFrom } from "./cf.ts";
+import { CF, type Print, valuesFrom } from "./cf.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
-import type { AccountPlan } from "./deploy/cloud.ts";
 import { liveCloud } from "./deploy/live.ts";
 import { targetOn } from "./deploy/release.ts";
 import { hidden } from "./hide.ts";
@@ -32,15 +31,16 @@ export const printWith =
     console.log(hidden(line, secrets, values));
   };
 
-// The check of the account reads the plan, once there is one to ask.
-const readPlan = (values: Values): Promise<AccountPlan> =>
-  Promise.resolve(canAsk(values) ? "paid" : "not-checked");
-
 export const target: DeployTarget = targetOn(
-  liveCloud({ worker, database, readPlan, secrets, print: console.log, cf: CF }),
+  liveCloud({
+    worker: { ...worker, needsPaidPlan: worker.limits !== undefined },
+    database,
+    secrets,
+    print: console.log,
+    cf: CF,
+  }),
   {
     name: worker.name,
-    hasLimits: worker.limits !== undefined,
     problems: (values) => [
       ...settingProblems(worker),
       ...features,

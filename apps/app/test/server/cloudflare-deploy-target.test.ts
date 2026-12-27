@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { questionAfter } from "../../hosting/cloudflare/deploy/account-plan.ts";
+import { questionAfter } from "../../hosting/cloudflare/deploy-question.ts";
 import { targetOn } from "../../hosting/cloudflare/deploy/release.ts";
 import { deployTargetContract, type RigWith } from "../contracts/deploy-target.ts";
 import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
@@ -11,7 +11,6 @@ const MISSING = { what: "database", fix: "Create the database, then put its ID i
 
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
-  hasLimits: true,
   problems: () => problems,
   secrets: ["SESSION_SECRET"],
 });
@@ -53,6 +52,8 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
 deployTargetContract("Cloudflare", rigWith);
 
 const READY = { missing: undefined, problems: [], notes: [], migrateTo: "0002_add_notes.sql" };
+
+const NO_RIGHT = { plan: "not-checked", reason: "No right.", tryAgain: false } as const;
 
 describe("the Cloudflare target", () => {
   it("does not make a missing database for a person either, and says how", async () => {
@@ -119,7 +120,7 @@ describe("the Cloudflare target", () => {
   });
 
   it("migrates nothing on Workers Free, which would refuse the build", async () => {
-    const cloud = memoryCloud({ database: READY, plan: "free" });
+    const cloud = memoryCloud({ database: READY, plan: { plan: "free" } });
 
     expect(await targetOn(cloud, app()).release("abc", {}, "pipeline")).toEqual({
       kind: "not-ready",
@@ -129,21 +130,16 @@ describe("the Cloudflare target", () => {
   });
 
   it("leaves a plan that it cannot see to a person, in a note and in the question", async () => {
-    const plan = await targetOn(memoryCloud({ database: READY, plan: "not-checked" }), app()).plan(
-      {},
-    );
+    const plan = await targetOn(memoryCloud({ database: READY, plan: NO_RIGHT }), app()).plan({});
 
     expect(plan.problems).toEqual([]);
     expect(plan.notes).toEqual([expect.stringContaining("Not checked: whether the account")]);
     expect(questionAfter(plan.notes)).toContain("need Workers Paid");
   });
 
-  it.each([
-    ["on Workers Paid", "paid", true],
-    ["for a Worker with no limits", "free", false],
-  ] as const)("says nothing of the plan %s", async (_name, plan, hasLimits) => {
-    const cloud = memoryCloud({ database: READY, plan });
-    const { problems, notes } = await targetOn(cloud, { ...app(), hasLimits }).plan({});
+  it("says nothing of the plan on Workers Paid", async () => {
+    const cloud = memoryCloud({ database: READY, plan: { plan: "paid" } });
+    const { problems, notes } = await targetOn(cloud, app()).plan({});
 
     expect({ problems, notes }).toEqual({ problems: [], notes: [] });
     expect(questionAfter(notes)).not.toContain("Workers Paid");

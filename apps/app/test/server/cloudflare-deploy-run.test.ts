@@ -6,6 +6,7 @@ import { createProduct, type Product, SECRETS } from "../support/cloudflare-prod
 // Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000 });
 
+const PLANS = "/subscriptions?per_page=50";
 const DOMAINS = "/workers/domains?hostname=app.harbor.invalid";
 
 let api: CloudflareApi;
@@ -189,11 +190,58 @@ describe("what a deploy shows and hands on", () => {
 });
 
 describe("the plan of the account", () => {
+  it.each([
+    ["on Workers Free", () => api.answer(PLANS, []), "has no Workers Paid plan"],
+    ["while Cloudflare is down", () => api.fail(PLANS, 503), "Try again in a few minutes."],
+  ])("lets nothing migrate or ship %s, with the same words in both", async (_name, set, why) => {
+    set();
+
+    const deploy = await product.run("deploy-run", { args: ["--yes"] });
+    const check = await product.run("deploy-check");
+
+    expect(deploy.status).toBe(1);
+    expect(deploy.output).toContain("Not ready to deploy");
+    expect(deploy.output).toContain(why);
+    expect(check).toEqual(deploy);
+    expect(product.calls()).toEqual([]);
+  });
+
+  it("is no topic on Workers Paid", async () => {
+    api.answer(PLANS, [{ state: "Paid", rate_plan: { public_name: "Workers Paid" } }]);
+
+    const { status, output } = await product.run("deploy-run", { typed: "yes" });
+
+    expect(status).toBe(0);
+    expect(output).not.toContain("Workers Paid");
+  });
+
   it("is in the question when the token cannot see it", async () => {
     const { output } = await product.run("deploy-run", { typed: "no" });
 
     expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
     expect(output).toMatch(/need Workers Paid.*Type yes/u);
+  });
+});
+
+describe("the hostname", () => {
+  it("lets nothing migrate or ship while Cloudflare cannot say who has it", async () => {
+    api.fail(DOMAINS, 503);
+
+    const deploy = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(deploy.status).toBe(1);
+    expect(deploy.output).toContain("whether app.harbor.invalid is in use");
+    expect(await product.run("deploy-check")).toEqual(deploy);
+    expect(product.calls()).toEqual([]);
+  });
+
+  it("is not in the question when this Worker has it", async () => {
+    api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-1" }]);
+
+    const { status, output } = await product.run("deploy-run", { typed: "yes" });
+
+    expect(status).toBe(0);
+    expect(output).not.toContain("takes it over");
   });
 });
 

@@ -1,18 +1,10 @@
 import type { DatabaseState, Missing } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
+import type { Verdict } from "../deploy-api.ts";
 
 export interface Database extends DatabaseState {
   readonly missing: Missing | undefined;
 }
-
-export interface Findings {
-  readonly problems: ReadonlyArray<string>;
-  // What the token could not see.
-  readonly notes: ReadonlyArray<string>;
-}
-
-// Workers Free takes no limits: Cloudflare refuses the upload with the code 100328.
-export type AccountPlan = "paid" | "free" | "not-checked";
 
 export interface Version {
   readonly id: string;
@@ -27,9 +19,8 @@ export interface Version {
 export interface Cloud {
   // Read only. An answer that is refused is a problem, and never "missing".
   readonly findDatabase: (values: Values) => Promise<Database>;
-  readonly findAddress: (values: Values) => Promise<Findings>;
-  // "not-checked" when the token cannot see it.
-  readonly findPlan: (values: Values) => Promise<AccountPlan>;
+  // Whether the account can take the Worker, at its hostnames.
+  readonly findAccount: (values: Values) => Promise<Verdict>;
   readonly make: (what: string, name: string, values: Values) => Promise<void>;
   readonly migrate: (values: Values) => Promise<void>;
   // Uploads the build that is on disk, and puts it in front of visitors.

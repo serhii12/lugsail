@@ -12,6 +12,7 @@ import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-ap
 const worker = {
   name: "harbor",
   domains: [],
+  needsPaidPlan: true,
   env: { SESSION_SECRET: { type: "secret" }, APP_ORIGIN: { type: "text", value: "x" } },
 };
 
@@ -28,7 +29,6 @@ let printed: string[];
 const parts = {
   worker,
   database,
-  readPlan: () => Promise.resolve("paid" as const),
   secrets: ["SESSION_SECRET"],
   print: (line: string) => void printed.push(line),
   cf: CF,

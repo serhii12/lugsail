@@ -5,9 +5,9 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
+import { questionAfter } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
 import { printWith, target, valuesOf } from "./deploy-target.ts";
-import { questionAfter } from "./deploy/account-plan.ts";
 
 // `vp run deploy`: a person deploys the commit that is checked out.
 const values = valuesOf(process.env);

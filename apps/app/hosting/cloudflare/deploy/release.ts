@@ -1,15 +1,14 @@
 import type { DeployTarget, Plan, Released, RolledBack, Step, Values } from "../../deploy.ts";
+import { PLAN_NOT_CHECKED } from "../deploy-account.ts";
+import { tell } from "../deploy-api.ts";
 import { hidden } from "../hide.ts";
-import { judgePlan } from "./account-plan.ts";
-import type { Findings, Cloud } from "./cloud.ts";
+import type { Cloud } from "./cloud.ts";
 
 interface App {
   // Of the Worker, and of what it needs.
   readonly name: string;
   // What is wrong before anybody asks Cloudflare.
   readonly problems: (values: Values) => ReadonlyArray<string>;
-  // Whether the Worker sets limits, which need Workers Paid.
-  readonly hasLimits: boolean;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
 }
@@ -23,19 +22,16 @@ const NO_ROLLBACK: RolledBack = {
   reason: "No command rolls back yet. The steps are under Roll back in docs/deploy.md.",
 };
 
-const NOTHING: Findings = { problems: [], notes: [] };
+const NOT_ASKED = tell(
+  `${PLAN_NOT_CHECKED} The deploy asks about the account and the hostname once the other problems are gone.`,
+);
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
-  const [{ missing, migrateTo, problems: found, notes }, accountPlan] = await Promise.all([
-    cloud.findDatabase(values),
-    cloud.findPlan(values),
-  ]);
+  const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
+  const problems = [...app.problems(values), ...found];
 
-  const paid = app.hasLimits ? judgePlan(accountPlan) : NOTHING;
-  const problems = [...app.problems(values), ...found, ...paid.problems];
-
-  // Only for finished settings: before that, there is no address to ask about.
-  const address = problems.length === 0 ? await cloud.findAddress(values) : NOTHING;
+  // Only for finished settings and a token: before that, there is no account and no hostname to ask about.
+  const account = problems.length === 0 ? await cloud.findAccount(values) : NOT_ASKED;
 
   const provision: ReadonlyArray<Step> =
     missing === undefined ? [] : [{ kind: "provision", what: missing.what, name: app.name }];
@@ -47,8 +43,8 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   const fixes = missing === undefined ? [] : [hide(missing.fix)];
 
   const plan: Plan = {
-    problems: [...problems, ...address.problems].map(hide),
-    notes: [...fixes, ...[...notes, ...address.notes, ...paid.notes].map(hide)],
+    problems: [...problems, ...account.problems].map(hide),
+    notes: [...fixes, ...[...notes, ...account.notes].map(hide)],
     steps: [...provision, ...(migrate === undefined ? [] : [migrate]), SHIP],
   };
 

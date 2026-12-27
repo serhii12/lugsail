@@ -10,16 +10,16 @@ import { askCf, type Print, runCf } from "../cf.ts";
 import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
-import type { AccountPlan, Cloud, Database, Version } from "./cloud.ts";
+import type { Cloud, Database, Version } from "./cloud.ts";
 
 interface Parts {
   readonly worker: {
     readonly name: string;
     readonly domains: ReadonlyArray<string>;
+    readonly needsPaidPlan: boolean;
     readonly env: Parameters<typeof secretValues>[0];
   };
   readonly database: DatabaseDeploy;
-  readonly readPlan: (values: Values) => Promise<AccountPlan>;
   // The names of the values that nothing may show.
   readonly secrets: ReadonlyArray<string>;
   // Shows a person what `cf` says, once the secrets are out.
@@ -150,10 +150,7 @@ const readVersions = async (
 export const liveCloud = (parts: Parts): Cloud => ({
   findDatabase: (values) => findDatabase(parts.database, values),
 
-  // What only the real account knows: the plan, the hostnames and plain http.
-  findAddress: (values) => checkAccount(parts.worker, values),
-
-  findPlan: (values) => parts.readPlan(values),
+  findAccount: (values) => checkAccount(parts.worker, values),
 
   // `cf` can make it, but no release asks for that yet.
   make: (what, name) =>
