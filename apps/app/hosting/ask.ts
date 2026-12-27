@@ -15,7 +15,10 @@ export const askPerson = async (
     return undefined;
   }
 
-  const terminal = createInterface({ input: process.stdin, output });
+  // By itself, readline looks only at the output, and then repeats what comes from a file. A job ID must
+  // not show there. On a real terminal, the person sees what they type.
+  const isTerminal = process.stdin.isTTY && "isTTY" in output && output.isTTY === true;
+  const terminal = createInterface({ input: process.stdin, output, terminal: isTerminal });
 
   const answer = await Promise.race([
     terminal.question(question).catch(() => undefined),
