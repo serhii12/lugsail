@@ -26,7 +26,7 @@ export const paymentsContract = (
 
   describe("a purchase", () => {
     it.each([
-      ["results", { amount: 1200, currency: "usd" }, "Full result", "/"],
+      ["results", { amount: 1200, currency: "usd" }, "Ticket", "/"],
       ["posters", { amount: 100, currency: "eur" }, "Poster", "/posters?all=1"],
     ] as const)(
       "asks Stripe for the price of %s in the code, and says where the buyer goes after",

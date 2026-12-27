@@ -41,7 +41,7 @@ const page = (id: PublicId) => `/r?id=${id}`;
 
 const makeResult = job({
   name: "make_result",
-  does: "Make the full result and send its link.",
+  does: "Make what was paid for and send its link.",
   input: PaidOrder,
   steps: {
     make: { output: Schema.Struct({ text: Text, email: EmailAddress }), timeoutMs: 5_000 },
@@ -61,11 +61,11 @@ const actions = {
   buyResult: action({
     ...sale,
     name: "buy_result",
-    does: "Buy the full result.",
+    does: "Buy a ticket.",
     price: {
       amount: 1200,
       currency: "usd",
-      title: "Full result",
+      title: "Ticket",
       page,
       backTo: "/",
       makes: makeResult,
@@ -87,7 +87,7 @@ const actions = {
   }),
   readResult: action({
     name: "read_full_result",
-    does: "Read the full result.",
+    does: "Read a ticket.",
     allowed: "anyone",
     input: Schema.Struct({ id: PublicId }),
     output: Schema.Struct({ text: Text, email: Schema.NullOr(Schema.String) }),

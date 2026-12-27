@@ -19,7 +19,7 @@ export const newOrder = (): NewOrder => ({
   requestKey: crypto.randomUUID(),
   action: "buy_result",
   input: '{"text":"hello"}',
-  title: "Full result",
+  title: "Ticket",
   page: "/r?id=1",
   backTo: "/",
   amount: 1200,

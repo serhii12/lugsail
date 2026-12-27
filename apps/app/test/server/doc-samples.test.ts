@@ -13,7 +13,7 @@ import { PaidOrder, Sold } from "../../src/server/business/payments/payments.ts"
 import { PublicId } from "../../src/server/foundation/ids.ts";
 
 const Numbers = Schema.Array(Schema.Int);
-const Answers = Schema.Array(Schema.Int).check(Schema.isMaxLength(10));
+const Day = Schema.String.check(Schema.isMaxLength(10));
 
 const reportReady = email({
   name: "sample_ready",
@@ -63,30 +63,30 @@ export const makeReport = implementJob(jobs.makeReport, {
     Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
 });
 
-const sendReport = job({
-  name: "send_report",
-  does: "Send the link of a report that was paid for.",
+const sendTicket = job({
+  name: "send_ticket",
+  does: "Send the link of a ticket that was paid for.",
   input: PaidOrder,
   steps: mailSteps,
 });
 
 export const actions = {
-  buyReport: action({
-    name: "buy_report",
-    does: "Buy the full report of a quiz.",
+  buyTicket: action({
+    name: "buy_ticket",
+    does: "Buy a ticket for one day.",
     allowed: "anyone",
     once: true,
     costs: true,
-    input: Schema.Struct({ answers: Answers }),
+    input: Schema.Struct({ day: Day }),
     output: Sold,
     refuses: [],
     price: {
       amount: 900,
       currency: "usd",
-      title: "Full report",
-      page: (id) => `/r?id=${id}`,
-      backTo: "/quiz",
-      makes: sendReport,
+      title: "Ticket",
+      page: (id) => `/t?id=${id}`,
+      backTo: "/tickets",
+      makes: sendTicket,
     },
   }),
 };
