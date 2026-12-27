@@ -23,24 +23,72 @@ const targetOf = (path: string): string => {
   return target;
 };
 
+// Remembers each path that it makes, so that a run that breaks off removes these and no others.
+const recorder = () => {
+  const made: string[] = [];
+
+  const folder = (path: string): void => {
+    if (!fs.existsSync(path)) {
+      fs.mkdirSync(path);
+      made.push(path);
+    }
+  };
+
+  return {
+    folder,
+    // Fails when the file is there.
+    file: (path: string, bytes: Uint8Array, mode: number): void => {
+      const file = fs.openSync(path, "wx", mode);
+
+      made.push(path);
+
+      try {
+        fs.writeFileSync(file, bytes);
+      } finally {
+        fs.closeSync(file);
+      }
+    },
+    // The last one first. A folder stays when somebody else put something in it.
+    undo: (): void => {
+      for (const path of made.toReversed()) {
+        const entry = fs.lstatSync(path, { throwIfNoEntry: false });
+
+        if (entry?.isDirectory() !== true) {
+          fs.rmSync(path, { force: true });
+        } else if (fs.readdirSync(path).length === 0) {
+          fs.rmdirSync(path);
+        }
+      }
+    },
+  };
+};
+
 const write = (target: string, files: Files): void => {
-  const isNew = fs.mkdirSync(target, { recursive: true }) !== undefined;
+  const { folder, file, undo } = recorder();
+  const repo = join(target, ".git");
+  let makesRepo = false;
 
   try {
+    folder(target);
+
     for (const [path, { bytes, mode }] of files) {
-      fs.mkdirSync(dirname(join(target, path)), { recursive: true });
-      fs.writeFileSync(join(target, path), bytes, { mode, flag: "wx" });
+      const names = path.split("/");
+
+      for (const depth of names.keys()) {
+        folder(join(target, ...names.slice(0, depth)));
+      }
+
+      file(join(target, path), bytes, mode);
     }
 
+    makesRepo = !fs.existsSync(repo);
     git(target, "init", "--quiet");
   } catch (error) {
-    for (const path of [".git", ...files.keys()]) {
-      fs.rmSync(join(target, path.split("/")[0] ?? path), { recursive: true, force: true });
+    if (makesRepo) {
+      fs.rmSync(repo, { recursive: true, force: true });
     }
 
-    if (isNew) {
-      fs.rmdirSync(target);
-    }
+    undo();
 
     throw error;
   }
