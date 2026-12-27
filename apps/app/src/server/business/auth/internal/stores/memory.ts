@@ -2,10 +2,12 @@ import { Effect, Layer, Option } from "effect";
 
 import {
   type BrowserHashes,
+  IdentityStore,
   type LoginAttempt,
   type SessionRecord,
   SessionStore,
   type SessionStoreContract,
+  type UserId,
 } from "../../auth.ts";
 
 const loginAttempts = (): Pick<
@@ -121,3 +123,30 @@ const browserSessions = (): Omit<
 
 export const memorySessionStore = (): Layer.Layer<SessionStore> =>
   Layer.succeed(SessionStore)({ ...loginAttempts(), ...browserSessions() });
+
+export const memoryIdentityStore = (): Layer.Layer<IdentityStore> => {
+  const users = new Map<string, UserId>();
+
+  return Layer.succeed(IdentityStore)({
+    find: ({ issuer, subject }) =>
+      Effect.sync(() => Option.fromNullishOr(users.get(JSON.stringify([issuer, subject])))),
+
+    make: ({ issuer, subject }, candidate) =>
+      Effect.sync(() => {
+        const key = JSON.stringify([issuer, subject]);
+        const known = users.get(key);
+
+        if (known !== undefined) {
+          return known;
+        }
+
+        if ([...users.values()].includes(candidate)) {
+          throw new Error("This user has a first identity already");
+        }
+
+        users.set(key, candidate);
+
+        return candidate;
+      }),
+  });
+};

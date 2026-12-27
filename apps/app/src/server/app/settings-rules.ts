@@ -1,13 +1,9 @@
-import { isHostname } from "../../../hosting/addresses.ts";
+import { Option, Schema } from "effect";
 
-export const SIGN_IN_NAMES = [
-  "AUTH_ISSUER",
-  "AUTH_AUDIENCE",
-  "AUTH_JWKS_URL",
-  "AUTH_CLIENT_ID",
-  "AUTH_CLIENT_SECRET",
-  "AUTH_ID_TOKEN_ALG",
-] as const;
+import { isHostname } from "../../../hosting/addresses.ts";
+import type { SignInProvider } from "../../../settings.ts";
+
+const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
 type SignInName = (typeof SIGN_IN_NAMES)[number];
 
@@ -23,6 +19,11 @@ type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefi
 
 // A setting, and what is wrong with it. Never its value.
 type Problems = ReadonlyMap<string, string>;
+
+// Who reads the problems. The log and the trace never get the name of an unknown field: a mistake in the
+// list can put anything there. A deploy check names it, and also refuses the fake provider, which the
+// local modes need.
+type Reader = "log" | "deploy";
 
 export const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
 
@@ -48,16 +49,8 @@ const wrongValue = (name: SettingName, values: Values<SettingName>): string | un
     return "is empty";
   }
 
-  if (name === "APP_ORIGIN" && !isAppOrigin(values[name])) {
-    return "must be an https origin with no path, such as https://app.example.com";
-  }
-
-  if ((name === "AUTH_ISSUER" || name === "AUTH_JWKS_URL") && !isHttps(values[name])) {
-    return "must be a real https address";
-  }
-
-  return name === "AUTH_AUDIENCE" && values.AUTH_AUDIENCE === values.AUTH_CLIENT_ID
-    ? "must differ from AUTH_CLIENT_ID"
+  return name === "APP_ORIGIN" && !isAppOrigin(values[name])
+    ? "must be an https origin with no path, such as https://app.example.com"
     : undefined;
 };
 
@@ -70,9 +63,114 @@ const problemsOf = (names: ReadonlyArray<SettingName>, values: Values<SettingNam
     }),
   );
 
+export const ALGORITHMS = ["RS256", "ES256", "EdDSA"] as const satisfies ReadonlyArray<
+  SignInProvider["idTokenAlgorithm"]
+>;
+
+type ProviderRecord = Readonly<Record<string, string>>;
+
+const Records = Schema.fromJsonString(
+  Schema.Array(Schema.Record(Schema.String, Schema.String)).check(Schema.isMinLength(1)),
+);
+
+const decodeRecords = Schema.decodeUnknownOption(Records);
+
+// The providers as they are written, also with mistakes in them. None when the text is no such list.
+const readRecords = (text = ""): ReadonlyArray<ProviderRecord> =>
+  Option.getOrElse(decodeRecords(text), () => []);
+
+const providerField = (index: number, field: string): string => `AUTH_PROVIDERS[${index}].${field}`;
+
+// The database takes no longer one. A token names its issuer as text, so a space would never match.
+const isIssuer = (value: string): boolean =>
+  value.length <= 2_048 && /^https:\/\/[^\s?#]+$/u.test(value) && isHttps(value);
+
+const oneOf = (allowed: ReadonlyArray<string>, value: string): string | undefined =>
+  allowed.includes(value) ? undefined : `must be one of ${allowed.join(", ")}`;
+
+type FieldRule = (value: string, record: ProviderRecord) => string | undefined;
+
+// A new field of SignInProvider does not compile without its rule.
+const FIELD_RULES: Readonly<Record<keyof SignInProvider, FieldRule>> = {
+  issuer: (value) =>
+    isIssuer(value) ? undefined : "must be a real https address, with no query and no fragment",
+  jwksUrl: (value) => (isHttps(value) ? undefined : "must be a real https address"),
+  audience: (value, { clientId }) =>
+    value === clientId ? "must differ from the clientId of this provider" : undefined,
+  clientId: () => undefined,
+  idTokenAlgorithm: (value) => oneOf(ALGORITHMS, value),
+  registration: (value) => oneOf(["open", "linked"], value),
+};
+
+const unknownFields = (record: ProviderRecord): ReadonlyArray<string> =>
+  Object.keys(record).filter((field) => !Object.hasOwn(FIELD_RULES, field));
+
+// Two issuers that differ only here would be two users for one person.
+const sameIssuer = (issuer = ""): string =>
+  (URL.canParse(issuer) ? new URL(issuer).href : issuer).replace(/\/+$/u, "");
+
+// The fake provider of the local modes lives on a .e2e host.
+const isFake = (address = ""): boolean =>
+  URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
+
+const recordProblems = (record: ProviderRecord, index: number, reader: Reader) => [
+  ...Object.entries(FIELD_RULES).flatMap(([field, rule]) => {
+    const value = record[field];
+    const wrong = value === undefined || isBlank(value) ? "is empty" : rule(value, record);
+
+    return wrong === undefined ? [] : [[providerField(index, field), wrong] as const];
+  }),
+  ...unknownFields(record).map((field) =>
+    reader === "deploy"
+      ? ([providerField(index, field), "is not a field"] as const)
+      : ([`AUTH_PROVIDERS[${index}]`, "has an unknown field"] as const),
+  ),
+  ...(["issuer", "jwksUrl"] as const).flatMap((field) =>
+    reader === "deploy" && isFake(record[field])
+      ? [[providerField(index, field), "must be a real https address"] as const]
+      : [],
+  ),
+];
+
+const listProblems = (records: ReadonlyArray<ProviderRecord>) => {
+  const issuers = records.map(({ issuer }) => sameIssuer(issuer));
+
+  return [
+    ...issuers.flatMap((issuer, index) =>
+      issuers.indexOf(issuer) === index
+        ? []
+        : [[providerField(index, "issuer"), "is the issuer of another provider too"] as const],
+    ),
+    ...(records.length === 1 && records[0]?.["registration"] === "linked"
+      ? [
+          [
+            providerField(0, "registration"),
+            "must be open when there is no other provider",
+          ] as const,
+        ]
+      : []),
+  ];
+};
+
+const providersProblems = (text: string | undefined, reader: Reader) => {
+  const records = readRecords(text);
+
+  if (records.length === 0) {
+    return [["AUTH_PROVIDERS", "must be a list of providers, with texts as values"] as const];
+  }
+
+  return [
+    ...records.flatMap((record, index) => recordProblems(record, index, reader)),
+    ...listProblems(records),
+  ];
+};
+
 // Sign-in sends people back to the app, so it needs the origin too.
-export const signInProblems = (values: Values<SettingName>): Problems =>
-  problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values);
+export const signInProblems = (values: Values<SettingName>, reader: Reader = "log"): Problems =>
+  new Map([
+    ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values.AUTH_PROVIDERS, reader)),
+    ...problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values),
+  ]);
 
 // What is wrong with the address of a mail, or undefined.
 export const mailAddressProblem = (address: string): string | undefined => {
@@ -151,6 +249,7 @@ interface On {
 export const settingsProblems = (
   env: Values<SettingName | StripeName | "TURNSTILE_SECRET_KEY" | "RESEND_API_KEY">,
   on: On,
+  reader: Reader = "log",
 ): Problems =>
   new Map([
     ...problemsOf(["APP_ORIGIN"], env),
@@ -159,5 +258,5 @@ export const settingsProblems = (
       : []),
     ...(on.email && isBlank(env.RESEND_API_KEY) ? [["RESEND_API_KEY", "is empty"] as const] : []),
     ...(on.payments ? stripeProblems(env) : []),
-    ...(on.signIn ? signInProblems(env) : []),
+    ...(on.signIn ? signInProblems(env, reader) : []),
   ]);

@@ -12,9 +12,10 @@ import { createShell } from "../../src/server/app/shell.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
-import { JobWake, newJob } from "../../src/server/business/jobs/jobs.ts";
+import { JobWake, newJob, StepFailed } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
+import { runOnce } from "../support/jobs.ts";
 import { captureEvents } from "../support/logs.ts";
 import { Ai, makeReport, memoryReports, reportJob } from "../support/reports.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
@@ -52,9 +53,12 @@ afterEach(() => {
 });
 
 // The app on Cloudflare, with a report that anyone may order. The AI step may take two minutes.
-const start = (sessions = memorySessionStore()) => {
+const start = (
+  sessions = memorySessionStore(),
+  answer: Effect.Effect<string, StepFailed> = Effect.succeed("Marked answer"),
+) => {
   const background: Promise<unknown>[] = [];
-  const ai = Layer.succeed(Ai)({ ask: ({ prompt }) => Effect.succeed(`Marked answer: ${prompt}`) });
+  const ai = Layer.succeed(Ai)({ ask: () => answer });
   const services = Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai);
   const host = { services: () => services, email: null, payments: null, tracing: null };
   const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, reportJob]));
@@ -153,10 +157,40 @@ describe("jobs on Cloudflare", () => {
     await tick();
     expect(runs()).toEqual([1, 1, 1, 1]);
     expect(events.text()).toContain('"error_name":"TypeError"');
+    // It is tried again, so nobody has to look yet.
+    expect(events.errors()).toEqual([]);
 
     vi.setSystemTime(Date.UTC(2026, 11, 26, 10, 0));
     await tick();
     expect(runs()).toEqual([2, 2, 2, 1]);
+  });
+
+  it("write an error when one fails for good, because Cloudflare Issues reads only those", async () => {
+    const events = captureEvents();
+    const refused = new StepFailed({ outcome: "give-up", code: "ai-refused" });
+    const { order, tick } = start(memorySessionStore(), Effect.fail(refused));
+
+    await order();
+    await tick();
+
+    expect(events.errors()).toEqual([
+      expect.objectContaining({ job_step: "ask_ai", job_failed: true, job_code: "ai-refused" }),
+    ]);
+  });
+
+  it("write an error when the run itself breaks", async () => {
+    const events = captureEvents();
+    const ai = Layer.succeed(Ai)({ ask: () => Effect.succeed("") });
+    const broken = Layer.effectDiscard(Effect.die(new TypeError("no")));
+    const services = () => Layer.mergeAll(memoryServices()(), memoryReports(), ai, broken);
+    const host = { services, email: null, payments: null, tracing: null };
+    const run = createJobRunner(host, [...readyJobs, reportJob]);
+
+    await runOnce(run);
+
+    expect(events.errors()).toEqual([
+      expect.objectContaining({ job_outcome: "run-broke", error_name: "TypeError" }),
+    ]);
   });
 
   it("stop the start-up when nothing runs one of them", () => {

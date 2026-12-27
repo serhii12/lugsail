@@ -28,7 +28,7 @@ const main = (): void => {
   const problems = docProblems(files, PROGRAMS);
 
   if (problems.length > 0) {
-    console.error(["The docs name what does not exist:", ...problems].join("\n"));
+    console.error(["The docs name or miss what has to exist:", ...problems].join("\n"));
     process.exitCode = 1;
   } else {
     console.log("Every link, path, command and name in the docs exists.");

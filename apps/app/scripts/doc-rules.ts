@@ -43,6 +43,26 @@ const VP_COMMANDS = new Set([
 const isDoc = (path: string): boolean =>
   /\.md$|(?:^|\/)llms\.txt$/u.test(path) && !/\/(?:vendor|content)\//u.test(path);
 
+// What an owner looks for in a bad moment, so no edit may drop a part.
+const PARTS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+  [
+    "docs/operations.md",
+    [
+      "## Rotate a secret",
+      "## A secret leaked",
+      "## A person asks what you hold on them",
+      "## I paid and got nothing",
+      "## Restore drill record",
+    ],
+  ],
+]);
+
+const missingParts = (doc: string, text: string): ReadonlyArray<string> => {
+  const lines = new Set(text.split("\n"));
+
+  return (PARTS.get(doc) ?? []).filter((part) => !lines.has(part));
+};
+
 const groups = (text: string, pattern: RegExp): ReadonlyArray<string> =>
   [...text.matchAll(pattern)].flatMap(([, found = ""]) => (found === "" ? [] : [found]));
 
@@ -129,8 +149,8 @@ const deadNames = (code: string, { words }: Repo): ReadonlyArray<string> => {
     : [];
 };
 
-// Each link, path, command and name in code that a doc gives, and that does not exist. `programs` are
-// the ones that `vp exec` finds.
+// Each link, path, command and name in code that a doc gives, and that does not exist. Also each part that
+// a guide must have, and has not. `programs` are the ones that `vp exec` finds.
 export const docProblems = (files: Files, programs: ReadonlySet<string>): ReadonlyArray<string> => {
   const repo = readRepo(files);
 
@@ -147,6 +167,7 @@ export const docProblems = (files: Files, programs: ReadonlySet<string>): Readon
     const code = [...inline, ...shellLines(text)];
 
     const dead = [
+      ...missingParts(doc, text),
       ...links,
       ...code.flatMap((each) => deadPaths(each, repo)),
       ...code.flatMap((each) => deadCommands(each, repo, programs)),

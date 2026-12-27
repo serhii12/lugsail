@@ -7,7 +7,7 @@ import type { PaymentProblem } from "../../src/server/app/problem.ts";
 import { STATUS } from "../../src/server/app/refusals.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
 import { jsonOf } from "../support/http.ts";
-import { CLIENT_ID } from "../support/idp.ts";
+import { PROVIDER } from "../support/idp.ts";
 import { deny, signToken, testDependencies, testEnv } from "../support/server.ts";
 import { newShop } from "../support/shop.ts";
 
@@ -64,7 +64,7 @@ describe("both public documents", () => {
           "make_result",
           "send_poster",
           "/auth/",
-          CLIENT_ID,
+          PROVIDER.clientId,
           "ana",
         ]) {
           expect(one).not.toContain(secret);

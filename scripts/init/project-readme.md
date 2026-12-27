@@ -40,6 +40,7 @@ The browser tests need Chromium once: in `apps/app`, run `vp exec playwright ins
 - `docs/accounts.md`: when a person leaves, and how to change the sign-in provider
 - `docs/deploy.md`: the first deploy, and how to roll back
 - `docs/launch.md`: the list to go through before you go live
+- `docs/operations.md`: once it is live. Change a secret, a leak, a question about data, a buyer who got nothing
 - `docs/adr/`: why it is like this
 
 ## Commands

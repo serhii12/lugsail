@@ -16,8 +16,8 @@ import {
   IdempotencyStore,
 } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { newPublicId, PublicId, TenantId } from "../../src/server/foundation/ids.ts";
-import { publicCall, TENANT, userCalled } from "../support/calls.ts";
+import { newPublicId, newUserId, PublicId, TenantId } from "../../src/server/foundation/ids.ts";
+import { publicCall, TENANT, userCalled, userWithId } from "../support/calls.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(20));
 const Made = Schema.Struct({ id: PublicId, text: Text });
@@ -127,10 +127,10 @@ const withKey = (idempotencyKey: string | null, call: Call = publicCall()): Call
   idempotencyKey,
 });
 
-const owner = (userId = "ana", tenantId = TENANT, role: Role = "owner"): Call =>
+const owner = (name = "ana", tenantId = TENANT, role: Role = "owner"): Call =>
   withKey("key-12345", {
     ...publicCall(),
-    caller: { door: "http", user: userCalled(userId), membership: { tenantId, role } },
+    caller: { door: "http", user: userCalled(name), membership: { tenantId, role } },
   });
 
 afterEach(() => {
@@ -168,12 +168,16 @@ describe("a public action with a key", () => {
     expect(second).not.toEqual(first);
   });
 
-  it("never mixes its keys with those of a user, whatever the user is called", async () => {
+  it("never mixes its keys with those of a user, also one whose ID is the key", async () => {
     const { runs, send } = setup();
 
+    const { caller } = owner();
+
     await Promise.all(
-      ["anyone", "null", "undefined", KEY].map((name) =>
-        send(execute(ready.mine, { ...owner(name), idempotencyKey: KEY }, {})),
+      [KEY, OTHER_KEY, newUserId(), newUserId()].map((id) =>
+        send(
+          execute(ready.mine, { ...withKey(KEY), caller: { ...caller, user: userWithId(id) } }, {}),
+        ),
       ),
     );
 

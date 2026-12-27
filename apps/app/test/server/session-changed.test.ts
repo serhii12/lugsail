@@ -17,7 +17,7 @@ afterEach(() => {
 
 // The router, queries and fetch of the real page, with the cookie that the browser has right now.
 const openPage = async (user: string) => {
-  const { send, signedIn, runs } = setup();
+  const { send, signedIn, idOf, runs } = setup();
   const browser = { session: await signedIn(user, "session") };
   const pageUser = createPageUser();
 
@@ -44,6 +44,7 @@ const openPage = async (user: string) => {
 
   return {
     runs,
+    idOf,
     queryClient,
     pageUser,
     write: () => pageUser.send(fetcher)(`http://localhost${board}`, { method: "PUT" }),
@@ -72,14 +73,16 @@ describe("a page of one user with the session of another", () => {
     expect(page.pageUser.hasChanged()).toBe(false);
     await page.askAgain();
     expect(page.pageUser.hasChanged()).toBe(true);
-    expect(
-      JSON.stringify(
-        page.queryClient
-          .getQueryCache()
-          .getAll()
-          .map(({ state }) => state.data),
-      ),
-    ).not.toContain("adam");
+
+    const known = JSON.stringify(
+      page.queryClient
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    );
+
+    expect(known).not.toContain(await page.idOf("adam"));
+    expect(known).not.toContain("adam");
 
     const refused = await page.write();
 
@@ -89,8 +92,12 @@ describe("a page of one user with the session of another", () => {
   });
 
   it("may not read as the new user either", async () => {
-    const { send, signedIn } = setup();
-    const headers = { ...(await signedIn("adam", "session")), "x-page-user": "olga" };
+    const { send, signedIn, idOf } = setup();
+    const [olga, adam] = [await idOf("olga"), await idOf("adam")];
+    const headers = { ...(await signedIn("adam", "session")), "x-page-user": olga };
+
+    expect(adam).not.toBe(olga);
+
     const refused = await send("/api/v1/boards", { headers });
 
     expect(refused.status).toBe(409);

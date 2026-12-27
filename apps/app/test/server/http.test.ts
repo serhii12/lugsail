@@ -9,10 +9,9 @@ import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
-import { CLIENT_ID } from "../support/idp.ts";
-import { APP_ORIGIN } from "../support/server.ts";
+import { PROVIDER } from "../support/idp.ts";
 import {
-  AUDIENCE,
+  APP_ORIGIN,
   deny,
   signToken as token,
   testDependencies,
@@ -26,10 +25,21 @@ const bearer = (value: string): RequestInit => ({ headers: { authorization: `Bea
 
 describe("authentication", () => {
   it("accepts a token for this API and says who the caller is", async () => {
-    const response = await request("/api/v1/me", bearer(await token("ana")));
+    const app = createApp(testDependencies());
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ userId: "ana" });
+    const whoIs = async (user: string) => {
+      const response = await app.request("/api/v1/me", bearer(await token(user)), testEnv());
+
+      return { status: response.status, body: await response.json() };
+    };
+
+    const ana = await whoIs("ana");
+    const raj = await whoIs("raj");
+    const someone = { status: 200, body: { userId: expect.stringMatching(/^[\da-f-]{36}$/u) } };
+
+    expect([ana, raj]).toEqual([someone, someone]);
+    expect(raj).not.toEqual(ana);
+    expect([await whoIs("ana"), await whoIs("raj")]).toEqual([ana, raj]);
   });
 
   it("rejects a request without a token, with a problem body", async () => {
@@ -49,8 +59,8 @@ describe("authentication", () => {
 
   it.each([
     ["issued for another service", "other-api"],
-    ["that is an ID token (its audience is the client)", CLIENT_ID],
-    ["for this client even when it also names the API", [AUDIENCE, CLIENT_ID]],
+    ["that is an ID token (its audience is the client)", PROVIDER.clientId],
+    ["for this client even when it also names the API", [PROVIDER.audience, PROVIDER.clientId]],
   ])("rejects a token %s", async (_name, audience) => {
     const response = await request("/api/v1/me", bearer(await token("ana", { audience })));
 

@@ -22,6 +22,41 @@ type More =
   | Layer.Layer<IdempotencyStore>
   | Layer.Layer<MemberStore, never, AppServices>;
 
+// What the provider calls each user of `newPeople`.
+const subjects = new Map<string, string>();
+
+// New users of the app, by their IDs, in the order in which the app lists them. `openApp` signs each one
+// in by that ID.
+export const newPeople = async (database: Database): Promise<[string, string, string, string]> => {
+  const { dependencies, idp } = testApp();
+  const { idOf } = requestsTo(createApp({ ...dependencies, services: database.services }), idp);
+
+  const make = async () => {
+    const subject = `person|${crypto.randomUUID()}`;
+    const id = await idOf(subject);
+
+    subjects.set(id, subject);
+
+    return id;
+  };
+
+  const [a = "", b = "", c = "", d = ""] = (
+    await Promise.all([make(), make(), make(), make()])
+  ).toSorted();
+
+  return [a, b, c, d];
+};
+
+const subjectOf = (user: string): string => {
+  const subject = subjects.get(user);
+
+  if (subject === undefined) {
+    throw new Error("Only a user of newPeople can sign in here");
+  }
+
+  return subject;
+};
+
 export const openApp = (database: Database, more: More = Layer.empty) => {
   const { dependencies, idp } = testApp();
 
@@ -38,12 +73,15 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
 
   // One sign-in for each person, so that requests at once really start together.
   const credentials = (user: string, how: SignIn) => {
-    const found = signIns.get(user + how) ?? signedIn(user, how);
+    const found = signIns.get(user + how) ?? signedIn(subjectOf(user), how);
 
     signIns.set(user + how, found);
 
     return found;
   };
+
+  // A new sign-in, also of someone who has one already.
+  const signInAs = (user: string) => signedIn(subjectOf(user), "session");
 
   const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
     send(`/api/v1/tenants${path}`, {
@@ -69,5 +107,5 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const tenantsOf = async (user: string) =>
     (await jsonOf<{ tenants: ReadonlyArray<Tenant> }>(await as(user, "", {}, "token"))).tenants;
 
-  return { app, as, create, add, credentials, membersOf, tenantsOf, signedIn };
+  return { app, as, create, add, credentials, membersOf, tenantsOf, signInAs };
 };

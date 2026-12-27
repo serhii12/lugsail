@@ -49,7 +49,9 @@ Register a web app with a client secret at any OpenID Connect provider:
 - Flow: authorization code with PKCE
 - Client authentication: `client_secret_basic`
 
-In `apps/app/settings.ts`, fill in every field of `SIGN_IN`. The audience must differ from the client ID.
+In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID. Leave `registration` at `open`. A second entry is only for a change of provider.
+
+To change the provider later, or when a person leaves, read `docs/accounts.md`.
 
 ### A check against bots
 

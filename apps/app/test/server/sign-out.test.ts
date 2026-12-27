@@ -53,10 +53,10 @@ it.each(["/auth/login", "/auth/callback?state=x"])(
 );
 
 it("can sign out when the sign-ins are used up, also after another site tried", async () => {
-  const { send, signedIn } = setup();
+  const { send, signedIn, idOf } = setup();
   const env = oncePerKey();
   const headers = await signedIn("ana", "session");
-  const form = new URLSearchParams({ "page-user": "ana" }).toString();
+  const form = new URLSearchParams({ "page-user": await idOf("ana") }).toString();
 
   const signOut = (site: string) =>
     send("/auth/logout", {

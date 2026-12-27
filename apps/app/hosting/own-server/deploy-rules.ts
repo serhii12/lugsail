@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
-import type { SignInProvider } from "../../settings.ts";
+import type { SIGN_IN } from "../../settings.ts";
 import { settingsProblems } from "../../src/server/app/settings-rules.ts";
 
 const Kamal = Schema.Struct({ proxy: Schema.Struct({ host: Schema.String }) });
@@ -19,7 +19,7 @@ const decodeCaller = Schema.decodeUnknownSync(Caller);
 
 interface Settings {
   readonly origin: string;
-  readonly signIn: SignInProvider | null;
+  readonly signIn: typeof SIGN_IN;
   // The content of config/deploy.yml, with no comments. Null when there is no such file.
   readonly kamal: Schema.Json | null;
   // The workflows that call the deploy kit, by path. Null for one that is not turned on.
@@ -39,30 +39,25 @@ const unfinished = (name: string, value: Schema.Json): ReadonlyArray<string> => 
 };
 
 // The rules of the running app. Only the deploy can say whether the secret has a value.
-const settingProblems = (
-  origin: string,
-  provider: SignInProvider | null,
-): ReadonlyArray<string> => {
+const settingProblems = (origin: string, providers: typeof SIGN_IN): ReadonlyArray<string> => {
   const values = {
     APP_ORIGIN: origin,
-    AUTH_ISSUER: provider?.issuer,
-    AUTH_JWKS_URL: provider?.jwksUrl,
-    AUTH_AUDIENCE: provider?.audience,
-    AUTH_CLIENT_ID: provider?.clientId,
-    AUTH_ID_TOKEN_ALG: provider?.idTokenAlgorithm,
+    AUTH_PROVIDERS: JSON.stringify(providers),
     AUTH_CLIENT_SECRET: "set later",
   };
 
-  const wrong = settingsProblems(values, {
-    signIn: provider !== null,
-    botCheck: false,
-    email: false,
-    payments: false,
-  });
+  const wrong = settingsProblems(
+    values,
+    { signIn: providers !== null, botCheck: false, email: false, payments: false },
+    "deploy",
+  );
 
   return [
     ...unfinished("PRODUCTION_ORIGIN in settings.ts", origin),
-    ...unfinished("SIGN_IN in settings.ts", provider === null ? null : { ...provider }),
+    ...unfinished(
+      "SIGN_IN in settings.ts",
+      providers === null ? null : providers.map((provider) => ({ ...provider })),
+    ),
     ...[...wrong].map(([name, problem]) => `${name}, from settings.ts, ${problem}.`),
   ];
 };

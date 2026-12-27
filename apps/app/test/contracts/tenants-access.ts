@@ -9,7 +9,7 @@ import {
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
 import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
-import { type Database, openApp } from "../support/tenants-app.ts";
+import { type Database, newPeople, openApp } from "../support/tenants-app.ts";
 
 type Change = () => Promise<void>;
 
@@ -43,10 +43,8 @@ export const tenantsAccessContract = (database: () => Database) =>
   describe("access to tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
 
-    beforeEach(() => {
-      const run = crypto.randomUUID();
-
-      [ana, bob, cleo, zoe] = [`ana-${run}`, `bob-${run}`, `cleo-${run}`, `zoe-${run}`];
+    beforeEach(async () => {
+      [ana, bob, cleo, zoe] = await newPeople(database());
     });
 
     const stateOf = async (

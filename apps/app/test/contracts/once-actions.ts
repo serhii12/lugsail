@@ -7,6 +7,7 @@ import { members } from "../../src/server/business/members/ready.ts";
 import { tenants } from "../../src/server/business/tenants/ready.ts";
 import { TenantStore } from "../../src/server/business/tenants/tenants.ts";
 import { publicCall, userCalled } from "../support/calls.ts";
+import { userNamed } from "../support/people.ts";
 import type { Asked, OnceCase } from "./once.ts";
 
 const PAGE = { after: null, limit: 10 };
@@ -75,8 +76,8 @@ const countMembers: OnceCase<AppServices>["effects"] = ({ caller: { user, member
         store.list({ tenantId: membership.tenantId, userId: user.userId }, PAGE),
       ).pipe(Effect.map((found) => found.length));
 
-const MEMBER = { userId: "bob", role: "member" };
-const OWNER = { userId: "bob" };
+const MEMBER = { userId: userNamed("bob"), role: "member" };
+const OWNER = { userId: userNamed("bob") };
 
 // Every `once` action of the product. Each database runs all of them through the contract.
 export const onceActions: ReadonlyArray<OnceCase<AppServices>> = [
@@ -92,7 +93,7 @@ export const onceActions: ReadonlyArray<OnceCase<AppServices>> = [
     ready: members.addMember,
     call: owner,
     input: MEMBER,
-    other: { userId: "cleo", role: "admin" },
+    other: { userId: userNamed("cleo"), role: "admin" },
     effects: countMembers,
     refused: refusedToAdd(MEMBER),
   },
@@ -100,7 +101,7 @@ export const onceActions: ReadonlyArray<OnceCase<AppServices>> = [
     ready: members.addOwner,
     call: owner,
     input: OWNER,
-    other: { userId: "cleo" },
+    other: { userId: userNamed("cleo") },
     effects: countMembers,
     refused: refusedToAdd(OWNER),
   },

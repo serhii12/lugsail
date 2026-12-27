@@ -3,14 +3,17 @@ import { Effect, Layer, Option, Schema } from "effect";
 
 import {
   type BrowserHashes,
+  type Identity,
+  IdentityStore,
   LoginAttempt,
-  SessionRecord,
+  SavedSession,
   SessionStore,
   type SessionStoreContract,
+  UserId,
 } from "../../auth.ts";
 
-const decodeSession = Schema.decodeUnknownEffect(SessionRecord);
 const decodeAttempt = Schema.decodeUnknownEffect(LoginAttempt);
+const decodeSession = Schema.decodeUnknownEffect(SavedSession);
 
 const SESSION_COLUMNS =
   "id_hash AS idHash, user_id AS userId, created_at AS createdAt, last_seen_at AS lastSeenAt";
@@ -147,3 +150,42 @@ const endedSessions = (
 
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
   Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db), ...endedSessions(db) });
+
+const IdentityRow = Schema.Struct({ userId: UserId });
+const decodeFound = Schema.decodeUnknownEffect(Schema.Array(IdentityRow));
+const decodeSaved = Schema.decodeUnknownEffect(Schema.Tuple([IdentityRow]));
+
+const userOf = (db: D1Database, { issuer, subject }: Identity) =>
+  db
+    .prepare("SELECT user_id AS userId FROM identities WHERE issuer = ?1 AND subject = ?2")
+    .bind(issuer, subject);
+
+export const d1IdentityStore = (db: D1Database): Layer.Layer<IdentityStore> =>
+  Layer.succeed(IdentityStore)({
+    find: (identity) =>
+      Effect.promise(() => userOf(db, identity).all()).pipe(
+        Effect.flatMap(({ results }) => decodeFound(results)),
+        Effect.map(([row]) => Option.map(Option.fromNullishOr(row), ({ userId }) => userId)),
+        Effect.orDie,
+        Effect.withSpan("d1.identities.find"),
+      ),
+
+    make: (identity, candidate) =>
+      Effect.promise(() =>
+        db.batch([
+          // Never OR REPLACE: it removes the row that is there, and no trigger sees it.
+          db
+            .prepare(
+              `INSERT INTO identities (issuer, subject, user_id) VALUES (?1, ?2, ?3)
+               ON CONFLICT (issuer, subject) DO NOTHING`,
+            )
+            .bind(identity.issuer, identity.subject, candidate),
+          userOf(db, identity),
+        ]),
+      ).pipe(
+        Effect.flatMap(([, saved]) => decodeSaved(saved?.results)),
+        Effect.map(([{ userId }]) => userId),
+        Effect.orDie,
+        Effect.withSpan("d1.identities.make"),
+      ),
+  });
