@@ -30,10 +30,12 @@ Always in this order: make the new one, put it in place, test the thing that use
 
 ```sh
 gh secret set <NAME> --env production
-gh run list --workflow ci.yml --branch main --event push --status success --limit 1
-gh run view <run-id> --json jobs --jq '.jobs[] | select(.name == "deploy") | .databaseId'
+gh run list --workflow ci.yml --branch main --event push --status success --limit 5
+gh run view <run-id> --json jobs --jq '.jobs[] | select(.name == "deploy" and .conclusion == "success") | .databaseId'
 gh run rerun --job <job-id>
 ```
+
+Take the newest run. If the third command prints nothing, that run did not deploy, so take the one before it.
 
 <!-- end -->
 
@@ -113,7 +115,7 @@ A secret that was pushed is public for good. A new commit or a deleted branch do
    Run `gh workflow disable deploy.yml`. To turn them on again, run `gh workflow enable deploy.yml`.
    <!-- end -->
 2. **End the secret at its provider.** This needs no deploy. Make the new one at the same time.
-   - `STRIPE_SECRET_KEY`: rotate it, with the expiration **Now**.
+   - `STRIPE_SECRET_KEY`: rotate it, with the expiration **Now**. Nobody can buy until step 3.
    - `STRIPE_WEBHOOK_SECRET`: **Roll secret**, and expire the old one immediately. Until step 3, events get 400. Stripe sends them again for 3 days.
    - `RESEND_API_KEY`: delete it. The app tries a mail again for 23 hours.
    - `AUTH_CLIENT_SECRET`: delete it at the provider. Nobody can sign in until step 3.
@@ -145,14 +147,14 @@ SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename IN ('lugsai
 
 <!-- end -->
 
-3. **Deploy once, with the new secrets.** Merge nothing until step 5. A ruleset on `main` with [**Restrict updates**](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) holds everyone to that. Turn deploys on, put the new secrets in place as in "Rotate a secret", and turn deploys off when it has passed. This deploys the commit that was live, so nothing new gets in, and CI does not have to pass.
-4. **Make CI pass again**, if the secret was in Git. `gitleaks` reads the whole history, so each run fails now, also after you take the secret out. When the secret is dead, find its fingerprint, and add it as a line to `.gitleaksignore` at the root. Make the file if there is none. With no deploy from the last 30 days, do this before step 3. The merge is then the deploy.
+3. **Deploy once, with the new secrets.** Merge nothing during this step. A ruleset on `main` with [**Restrict updates**](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) holds everyone to that. Turn deploys on, put the new secrets in place as in "Rotate a secret", and turn deploys off when it has passed. Then lift the rule. This deploys the commit that was live, so nothing new gets in, and CI does not have to pass.
+4. **Make CI pass again**, if the secret was in Git. `gitleaks` reads the whole history, so each run fails now, also after you take the secret out. When the secret is dead, find its fingerprint, and add it as a line to `.gitleaksignore` at the root. Make the file if there is none. Merge that. With no deploy from the last 30 days, step 3 has nothing to run again. Then set the new secrets, turn deploys on, and this merge is the deploy.
 
 ```sh
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
 ```
 
-5. **Open `main` again.** Read each commit since the leak first. Then turn deploys on and lift the rule.
+5. **Turn deploys on again**, after you read each commit on `main` since the leak.
 6. **Look at what it could do**, in the logs since the leak.
    - Stripe key: payments, names and addresses. See the request log of the key.
    - Stripe webhook secret: fake events. They pay for nothing, because the app asks Stripe itself.
@@ -165,7 +167,7 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
    - `CLOUDFLARE_API_TOKEN`: it can replace the app, so it reaches every secret and all data. See the [audit logs](https://developers.cloudflare.com/fundamentals/account/account-security/audit-logs/).
    <!-- end -->
    - A login at GitHub or at a host: all of these. Rotate them all.
-7. **Sign everyone out**, if someone could reach the database or the deploy. The app has no button for it. Run `DELETE FROM sessions` on the database, in the way that the next part runs its commands. Access tokens work until they expire, so end those at the provider.
+7. **Sign everyone out**, if someone could reach the database or the deploy. The app has no button for it. Run `DELETE FROM sessions;` on the database, in the way that the next part runs its commands. Access tokens work until they expire, so end those at the provider.
 8. **Tell people, if the law asks.** In the EU, the authority must hear of it [within 72 hours](https://gdpr.eu/article-33-notification-of-a-personal-data-breach/). Call a lawyer on day one.
 9. **Write it down:** what leaked, when, who could see it, what you did and when, and what stops it next time. Never the secret itself.
 
@@ -225,7 +227,7 @@ The last one shows what others did to them, such as adding them to a team.
 **Read `why` before you send a row:**
 
 - `paid by this address`: it is theirs. Send it, but take out other people that `input` names.
-- `only names it`: the order belongs to another buyer, who typed this address, such as for a guest. **Never send the row.** Say only that another customer gave you their address, and for which product.
+- `only names it`: the order belongs to another buyer, who typed this address, such as for a guest. **Never send the row.** You can say that another customer typed their address, but not who.
 - `look who it is for`: a mail is theirs when `to` or `email` is their address. If not, treat it like `only names it`.
 
 Also take out the user IDs of others in `details`, each order ID and each link. Whoever has an order ID can open the order. Never send secrets or hashes.
