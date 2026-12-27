@@ -1,5 +1,6 @@
 import type { DeployTarget, Plan, Released, RolledBack, Step, Values } from "../../deploy.ts";
 import { hidden } from "../hide.ts";
+import { judgePlan } from "./account-plan.ts";
 import type { Findings, Cloud } from "./cloud.ts";
 
 interface App {
@@ -7,6 +8,8 @@ interface App {
   readonly name: string;
   // What is wrong before anybody asks Cloudflare.
   readonly problems: (values: Values) => ReadonlyArray<string>;
+  // Whether the Worker sets limits, which need Workers Paid.
+  readonly hasLimits: boolean;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
 }
@@ -20,18 +23,19 @@ const NO_ROLLBACK: RolledBack = {
   reason: "No command rolls back yet. The steps are under Roll back in docs/deploy.md.",
 };
 
-const UNSEEN: Findings = { problems: [], notes: [] };
+const NOTHING: Findings = { problems: [], notes: [] };
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
-  const [{ missing, migrateTo, problems: found, notes }, paid] = await Promise.all([
+  const [{ missing, migrateTo, problems: found, notes }, accountPlan] = await Promise.all([
     cloud.findDatabase(values),
     cloud.findPlan(values),
   ]);
 
+  const paid = app.hasLimits ? judgePlan(accountPlan) : NOTHING;
   const problems = [...app.problems(values), ...found, ...paid.problems];
 
   // Only for finished settings: before that, there is no address to ask about.
-  const address = problems.length === 0 ? await cloud.findAddress(values) : UNSEEN;
+  const address = problems.length === 0 ? await cloud.findAddress(values) : NOTHING;
 
   const provision: ReadonlyArray<Step> =
     missing === undefined ? [] : [{ kind: "provision", what: missing.what, name: app.name }];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { questionAfter } from "../../hosting/cloudflare/deploy/account-plan.ts";
 import { targetOn } from "../../hosting/cloudflare/deploy/release.ts";
 import { deployTargetContract, type RigWith } from "../contracts/deploy-target.ts";
 import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
@@ -10,6 +11,7 @@ const MISSING = { what: "database", fix: "Create the database, then put its ID i
 
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
+  hasLimits: true,
   problems: () => problems,
   secrets: ["SESSION_SECRET"],
 });
@@ -116,14 +118,35 @@ describe("the Cloudflare target", () => {
     expect((await target.release("abc", {}, "pipeline")).kind).toBe("released");
   });
 
-  it("migrates nothing on a plan that would refuse the build", async () => {
-    const cloud = memoryCloud({ database: READY, plan: { problems: ["No plan."], notes: [] } });
+  it("migrates nothing on Workers Free, which would refuse the build", async () => {
+    const cloud = memoryCloud({ database: READY, plan: "free" });
 
     expect(await targetOn(cloud, app()).release("abc", {}, "pipeline")).toEqual({
       kind: "not-ready",
-      problems: ["No plan."],
+      problems: [expect.stringContaining("has no Workers Paid plan")],
     });
     expect(cloud.writes).toEqual([]);
+  });
+
+  it("leaves a plan that it cannot see to a person, in a note and in the question", async () => {
+    const plan = await targetOn(memoryCloud({ database: READY, plan: "not-checked" }), app()).plan(
+      {},
+    );
+
+    expect(plan.problems).toEqual([]);
+    expect(plan.notes).toEqual([expect.stringContaining("Not checked: whether the account")]);
+    expect(questionAfter(plan.notes)).toContain("need Workers Paid");
+  });
+
+  it.each([
+    ["on Workers Paid", "paid", true],
+    ["for a Worker with no limits", "free", false],
+  ] as const)("says nothing of the plan %s", async (_name, plan, hasLimits) => {
+    const cloud = memoryCloud({ database: READY, plan });
+    const { problems, notes } = await targetOn(cloud, { ...app(), hasLimits }).plan({});
+
+    expect({ problems, notes }).toEqual({ problems: [], notes: [] });
+    expect(questionAfter(notes)).not.toContain("Workers Paid");
   });
 
   it("cannot roll back yet, and says where the steps are", async () => {

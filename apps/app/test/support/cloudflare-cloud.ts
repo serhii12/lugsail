@@ -1,4 +1,10 @@
-import type { Cloud, Database, Findings, Version } from "../../hosting/cloudflare/deploy/cloud.ts";
+import type {
+  AccountPlan,
+  Cloud,
+  Database,
+  Findings,
+  Version,
+} from "../../hosting/cloudflare/deploy/cloud.ts";
 
 export type Fault =
   // The migration fails and changes nothing.
@@ -24,7 +30,7 @@ export interface MemoryCloud extends Cloud {
 interface Start {
   readonly database: Database;
   readonly address?: Findings;
-  readonly plan?: Findings;
+  readonly plan?: AccountPlan;
   // What an Error of Cloudflare says, for a test of what comes back.
   readonly says?: string;
 }
@@ -33,7 +39,7 @@ interface Start {
 export const memoryCloud = ({
   database,
   address = { problems: [], notes: [] },
-  plan = { problems: [], notes: [] },
+  plan = "paid",
   says = "Cloudflare refused.",
 }: Start): MemoryCloud => {
   const writes: string[] = [];

@@ -28,6 +28,7 @@ let printed: string[];
 const parts = {
   worker,
   database,
+  readPlan: () => Promise.resolve("paid" as const),
   secrets: ["SESSION_SECRET"],
   print: (line: string) => void printed.push(line),
   cf: CF,

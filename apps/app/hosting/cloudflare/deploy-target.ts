@@ -12,6 +12,7 @@ import { declaredEmails } from "../../src/server/business/email/email.ts";
 import type { DeployTarget, Values } from "../deploy.ts";
 import { CF, type Print, valuesFrom } from "./cf.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
+import type { AccountPlan } from "./deploy/cloud.ts";
 import { liveCloud } from "./deploy/live.ts";
 import { targetOn } from "./deploy/release.ts";
 import { hidden } from "./hide.ts";
@@ -45,10 +46,14 @@ export const printWith =
     console.log(hidden(line, secrets, values));
   };
 
+// Nothing reads the plan yet, so it is left to a person.
+const readPlan = (): Promise<AccountPlan> => Promise.resolve("not-checked");
+
 export const target: DeployTarget = targetOn(
-  liveCloud({ worker, database, secrets, print: console.log, cf: CF }),
+  liveCloud({ worker, database, readPlan, secrets, print: console.log, cf: CF }),
   {
     name: worker.name,
+    hasLimits: worker.limits !== undefined,
     problems: (values) => [
       ...settingProblems(worker),
       ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, mails),

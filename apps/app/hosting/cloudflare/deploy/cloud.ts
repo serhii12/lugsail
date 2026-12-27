@@ -11,6 +11,9 @@ export interface Findings {
   readonly notes: ReadonlyArray<string>;
 }
 
+// Workers Free takes no limits: Cloudflare refuses the upload with the code 100328.
+export type AccountPlan = "paid" | "free" | "not-checked";
+
 export interface Version {
   readonly id: string;
   // The tag of the version. Undefined when it went out in another way.
@@ -25,8 +28,8 @@ export interface Cloud {
   // Read only. An answer that is refused is a problem, and never "missing".
   readonly findDatabase: (values: Values) => Promise<Database>;
   readonly findAddress: (values: Values) => Promise<Findings>;
-  // Whether the plan of the account takes the limits of the Worker.
-  readonly findPlan: (values: Values) => Promise<Findings>;
+  // "not-checked" when the token cannot see it.
+  readonly findPlan: (values: Values) => Promise<AccountPlan>;
   readonly make: (what: string, name: string, values: Values) => Promise<void>;
   readonly migrate: (values: Values) => Promise<void>;
   // Uploads the build that is on disk, and puts it in front of visitors.

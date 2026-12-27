@@ -8,20 +8,18 @@ import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
 import { askCf, type Print, runCf } from "../cf.ts";
 import { checkHostname } from "../deploy-hostname.ts";
-import { checkPlan } from "../deploy-plan.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
-import type { Cloud, Database, Version } from "./cloud.ts";
+import type { AccountPlan, Cloud, Database, Version } from "./cloud.ts";
 
 interface Parts {
   readonly worker: {
     readonly name: string;
     readonly domains: ReadonlyArray<string>;
-    // Workers Free takes none: Cloudflare refuses the upload with the code 100328.
-    readonly limits?: { readonly cpuMs?: number; readonly subrequests?: number };
     readonly env: Parameters<typeof secretValues>[0];
   };
   readonly database: DatabaseDeploy;
+  readonly readPlan: (values: Values) => Promise<AccountPlan>;
   // The names of the values that nothing may show.
   readonly secrets: ReadonlyArray<string>;
   // Shows a person what `cf` says, once the secrets are out.
@@ -162,10 +160,7 @@ export const liveCloud = (parts: Parts): Cloud => ({
     };
   },
 
-  findPlan: (values) =>
-    parts.worker.limits === undefined
-      ? Promise.resolve({ problems: [], notes: [] })
-      : checkPlan(values),
+  findPlan: (values) => parts.readPlan(values),
 
   // `cf` can make it, but no release asks for that yet.
   make: (what, name) =>
