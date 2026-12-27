@@ -255,7 +255,7 @@ describe("the hostname", () => {
   });
 
   it("is not in the question when this Worker has it", async () => {
-    api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-1" }]);
+    api.answer(DOMAINS, [{ service: product.worker, zone_id: "zone-1" }]);
 
     const { status, output } = await product.run("deploy-run", { typed: "yes" });
 
@@ -265,7 +265,7 @@ describe("the hostname", () => {
 });
 
 it("warns in both commands that plain http stays plain, and stops nothing", async () => {
-  api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-1" }]);
+  api.answer(DOMAINS, [{ service: product.worker, zone_id: "zone-1" }]);
   api.answer("/zones/zone-1/settings/always_use_https", { value: "off" });
 
   const warning = 'Warning: "Always Use HTTPS" is off';

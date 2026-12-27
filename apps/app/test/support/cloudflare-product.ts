@@ -14,7 +14,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import cloudflareConfig from "../../cloudflare.config.ts";
+
 const APP = join(import.meta.dirname, "../..");
+
+const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
+
+const finished = (text: string): string =>
+  text.replaceAll("example.com", "harbor.invalid").replaceAll(["lug", "sail"].join(""), "harbor");
 
 const PARTS = [
   "scripts",
@@ -45,6 +52,8 @@ interface Answer {
 
 export interface Product {
   readonly app: string;
+  // The name of its Worker. Each project has its own.
+  readonly worker: string;
   readonly git: (...args: ReadonlyArray<string>) => string;
   readonly write: (path: string, text: string) => void;
   // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
@@ -146,11 +155,7 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
   chmodSync(join(programs, "cf"), 0o755);
 
   for (const path of ["settings.ts", "cloudflare.config.ts"]) {
-    edit(path, (text) =>
-      text
-        .replaceAll("example.com", "harbor.invalid")
-        .replaceAll(["lug", "sail"].join(""), "harbor"),
-    );
+    edit(path, finished);
   }
 
   edit("package.json", (text) =>
@@ -184,6 +189,7 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
 
   return {
     app,
+    worker: finished(worker.name),
     git,
     write,
     live,

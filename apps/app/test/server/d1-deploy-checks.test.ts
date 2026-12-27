@@ -19,6 +19,9 @@ import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 
+// Each one starts the real `cf`, some of them many times.
+vi.setConfig({ testTimeout: 30_000 });
+
 const ID = "5b0c6a1e-7d3f-4c52-9a86-0f1e2d3c4b5a";
 
 describe("the production D1 ID", () => {
@@ -238,21 +241,20 @@ describe("a deploy to D1", () => {
     );
   });
 
-  it("sends nothing when it cannot see which migrations the database has", async () => {
+  it.each([
+    ["the list of tables is refused", () => {}],
+    [
+      "the table is there, and its rows are refused",
+      () => answerRows("sqlite_master", ["d1_migrations"]),
+    ],
+  ])("sends nothing when it cannot see which migrations ran: %s", async (_name, set) => {
     exists();
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
+    set();
 
     expect((await deployOf(ID).check(api.env)).problems).toEqual([
       expect.stringContaining("cf could not read the list"),
     ]);
-    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
-      "cf could not read the list",
-    );
-
-    // The table is there, and only its rows are refused.
-    answerRows("sqlite_master", ["d1_migrations"]);
-
-    expect((await deployOf(ID).check(api.env)).problems).toHaveLength(1);
     await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
       "cf could not read the list",
     );
