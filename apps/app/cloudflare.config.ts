@@ -122,9 +122,10 @@ export default defineConfig(({ mode }) => {
       previewUrls: false,
       // Runs the jobs that are due.
       triggers: [triggers.scheduled({ schedule: "* * * * *" })],
-      // A ceiling on every invocation. A runaway request cannot burn CPU forever. One cron run may take
-      // a hundred steps, and each makes several calls. Above 50, this needs Workers Paid.
-      limits: { cpuMs: 1_000, subrequests: 1_000 },
+      // A ceiling on every invocation. A runaway request cannot burn CPU forever. Cloudflare has one CPU
+      // limit for requests and for this cron trigger. One cron run may take a hundred steps, and each
+      // makes several calls. Above 10 ms of CPU or 50 calls, this needs Workers Paid.
+      limits: { cpuMs: 30_000, subrequests: 1_000 },
       observability: observabilityWith(TELEMETRY_EXPORT),
       env: {
         // The client build, for /assets/*.
