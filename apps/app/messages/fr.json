@@ -34,7 +34,7 @@
     "title": "Un problème est survenu",
     "tryAgain": "Réessayer",
     "reference": "Référence : {id}",
-    "payNow": "Payer maintenant"
+    "payNow": "Procéder au paiement"
   },
   "userChanged": {
     "title": "Une autre personne s’est connectée",

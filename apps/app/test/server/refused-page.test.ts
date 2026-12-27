@@ -21,7 +21,7 @@ describe("a page for something that is not paid", () => {
     ["en-GB,en;q=0.9", "This is not paid yet.", "Pay now"],
     ["de", "Das ist noch nicht bezahlt.", "Jetzt bezahlen"],
     ["es-MX,es;q=0.8", "Esto todavía no está pagado.", "Pagar ahora"],
-    ["fr", "Ce n’est pas encore payé.", "Payer maintenant"],
+    ["fr", "Ce n’est pas encore payé.", "Procéder au paiement"],
     ["ja", "まだ支払いが完了していません。", "今すぐ支払う"],
     ["pt-BR", "This is not paid yet.", "Pay now"],
   ])("says so to a reader of %s, with the way to pay", async (language, text, pay) => {
