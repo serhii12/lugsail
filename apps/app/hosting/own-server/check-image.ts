@@ -19,8 +19,20 @@ const password = randomBytes(12).toString("hex");
 // As Kamal runs it: see config/deploy.yml and .kamal/hooks/pre-deploy.
 const LOCKED = ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true"];
 
+// Room for a slow pull. Without a limit, a command or a request that hangs holds the check for ever.
+const DOCKER_MS = 300_000;
+const BUILD_MS = 1_200_000;
+const ANSWER_MS = 5000;
+
 const docker = (...args: ReadonlyArray<string>): string =>
-  execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+  execFileSync("docker", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    timeout: DOCKER_MS,
+  }).trim();
+
+const get = (url: string): Promise<Response> =>
+  fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) });
 
 const psql = (name: string, sql: string): string =>
   docker(
@@ -81,6 +93,7 @@ const start = (options: ReadonlyArray<string>, url: string, ...command: Readonly
 const run = async (): Promise<void> => {
   execFileSync("docker", ["build", "--build-arg", `GIT_SHA=${commit}`, "--tag", image, ROOT], {
     stdio: "inherit",
+    timeout: BUILD_MS,
   });
 
   const history = docker("history", "--no-trunc", "--format", "{{.CreatedBy}}", image);
@@ -107,10 +120,7 @@ const run = async (): Promise<void> => {
   const address = `http://${docker("port", database, "3000/tcp").split("\n")[0] ?? ""}`;
 
   const isUp = async (): Promise<boolean> => {
-    const [up, version] = await Promise.all([
-      fetch(`${address}/up`),
-      fetch(`${address}/version.json`),
-    ]);
+    const [up, version] = await Promise.all([get(`${address}/up`), get(`${address}/version.json`)]);
 
     return up.ok && JSON.stringify(await version.json()) === JSON.stringify({ sha: commit });
   };
@@ -124,7 +134,7 @@ const run = async (): Promise<void> => {
 
   start(["--detach", `--name=${app}`], urlOf("postgres", "postgres"));
   await waitFor("starts on an empty Postgres, is ready and names its commit", app, isUp);
-  check("sends a page", (await fetch(address)).ok);
+  check("sends a page", (await get(address)).ok);
 
   docker("rm", "--force", app);
   psql("postgres", "CREATE DATABASE production");
@@ -146,8 +156,14 @@ try {
   console.log("The image passes.");
 } finally {
   for (const container of [app, database]) {
-    execFileSync("docker", ["rm", "--force", "--volumes", container], { stdio: "ignore" });
+    execFileSync("docker", ["rm", "--force", "--volumes", container], {
+      stdio: "ignore",
+      timeout: DOCKER_MS,
+    });
   }
 
-  execFileSync("docker", ["image", "rm", "--force", image], { stdio: "ignore" });
+  execFileSync("docker", ["image", "rm", "--force", image], {
+    stdio: "ignore",
+    timeout: DOCKER_MS,
+  });
 }
