@@ -1,0 +1,254 @@
+# Before you go live
+
+Go through this list before you tell people about the app. An agent can do much of it. Each line says who holds it:
+
+- **Held by** a check: it fails by itself when the line is not true.
+- **You do this:** no tool can see it.
+
+## Never tried on real accounts
+
+These parts have tests against a fake, and nobody has run them against the real thing yet:
+
+- a real payment at Stripe
+- a real mail through Resend
+
+<!-- only: cloudflare -->
+
+- a real deploy to Cloudflare, with its real database connection
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- a real deploy with Kamal to your own server. The image is built and started in CI. The rest of the way is not: the server, the proxy, the secrets and the backups. Slipway's own README also says that its whole chain has not run on a real server yet
+
+<!-- end -->
+
+So do each one yourself, once, with a small amount and your own address. If one breaks, look at the log line of the request first. **You do this.**
+
+<!-- only: template -->
+
+## Which deploy guide
+
+The list below is for both hosts. Where they differ, it says so. For Cloudflare, follow `docs/deploy.md`. For your own server, follow `own-server/docs/deploy.md`. The table under "Pick where it runs" in `docs/build-an-app.md` has the differences next to each other.
+
+<!-- end -->
+
+## The app
+
+- [ ] The full check passes. **Held by** `vp run check`, and by CI on each pull request.
+- [ ] The settings and the names are whole. **Held by** `vp run deploy:check`. `docs/deploy.md` says what each one is.
+
+<!-- only: cloudflare -->
+
+- [ ] On Cloudflare, every secret has a value in the `production` environment on GitHub. **Held by** `deploy:check`, which the deploy runs before it changes anything.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] On your own server, every secret has a value in Infisical, and its name is in `config/deploy.yml` and `.kamal/secrets`. `deploy:check` cannot see them. After the deploy, ask `/api/health/ready`: it answers 503 when one is empty. **You do this.** `/up` stays 200 then, so the deploy does not fail.
+
+<!-- end -->
+
+- [ ] No name, address or text is left from the example. `deploy:check` finds the settings that still have one. The texts in `messages/` and the landing page: **you do this.**
+- [ ] A native speaker read the Spanish, German, French and Japanese texts. **You do this.**
+- [ ] You read `docs/system.md`, and each action in it that says **anyone** is right. **You do this.**
+- [ ] You went through the main path on a phone, on the real address. **You do this.**
+
+## The database
+
+<!-- only: postgres -->
+
+- [ ] The role of the app cannot do more in the database than it needs. **Held by** `/api/health/ready` while the app runs. It answers 503 when the role can do too much, or when the newest migration did not run.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+- [ ] The newest migration ran on D1. **Held by** `/api/health/ready`, and that is all that it checks there: D1 has no roles. Each statement has to keep the tenants apart itself, and `test/server/d1-tenants.test.ts` holds that.
+
+<!-- end -->
+
+<!-- only: cloudflare, postgres -->
+
+- [ ] The role that Hyperdrive uses is right, and its cache is off. **Held by** `deploy:check`, before each deploy.
+
+<!-- end -->
+
+- [ ] Backups are on, and go back far enough. `docs/database.md` says what you get. **You do this.**
+- [ ] You restored a backup once, and wrote down how long it took. The steps are at the end of `docs/database.md`. **You do this.**
+
+<!-- only: own-server -->
+
+- [ ] On your own server, the workflow `restore-drill` is on, and passed once. After that it tests a backup each month. **You do this.**
+- [ ] The private key of the backups is also in a place that is not this server and not Infisical. **You do this.**
+
+<!-- end -->
+
+## Sign-in
+
+Skip this when `SIGN_IN` is `null`.
+
+- [ ] Everyone who can change the sign-in provider uses a second factor there. **You do this.**
+- [ ] The provider asks your users for a second factor, or at least the owners of a workspace. The app has no such setting, because it never sees a password. **You do this.**
+- [ ] Every account that can change the app has a second factor too: Cloudflare, GitHub, the host of the database or the server, the place of the secrets, Stripe, Resend and your domain. Whoever has one of them has the app. **You do this.**
+- [ ] You know what to do when a person leaves. `docs/accounts.md` has the steps.
+
+## Stripe
+
+Skip this part when you sell nothing.
+
+- [ ] **Stripe sends the receipts.** In the live mode of the dashboard, under Settings, Business, Customer emails, turn on [successful payments and refunds](https://docs.stripe.com/receipts). The app sends only the link to what was bought. Test payments send no receipt by themselves. **You do this.**
+- [ ] **No invoice for a one-time payment.** The app does not set [`invoice_creation`](https://docs.stripe.com/receipts#paid-invoice-receipts), and Stripe charges for it apart. Turn it on only when your buyers need an invoice.
+- [ ] **Risky ways to pay are off.** Checkout shows [what is on in the dashboard](https://dashboard.stripe.com/settings/payment_methods), and some are on from the start. Turn off what you do not need. One [well-known guide](https://github.com/t3dotgg/stripe-recommendations) says to turn off Cash App Pay, because most of its cancelled payments came from there. That is the experience of one author, not a rule of Stripe. **You do this.**
+- [ ] **You decided about tax.** Ask someone who knows the rules where you live and where you sell. **You do this.** The app collects none. See below.
+- [ ] **The key of Stripe can do little.** Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys), which starts with `rk_live_`, not one that can do everything. The app is not ready with any other.
+- [ ] **You bought your own product with a real card, and refunded it.** The page opens after the payment, and closes after a full refund. **You do this.**
+
+### To turn tax on
+
+1. In Stripe, add a [registration](https://docs.stripe.com/tax/checkout/page) for each place where you must collect tax. Without one, Stripe adds nothing.
+2. In `business/orders/internal/stripe.ts`, add [`automatic_tax[enabled]`](https://docs.stripe.com/tax/checkout/page) to the fields of `createSession`. To ask business buyers for their tax number, add [`tax_id_collection[enabled]`](https://docs.stripe.com/tax/checkout/tax-ids) too.
+3. **Make the price include the tax**, with [`tax_behavior`](https://docs.stripe.com/tax/products-prices-tax-codes-tax-behavior) set to `inclusive`. Set it in the same fields, because Stripe adds tax on top for USD and CAD when it may choose. The app compares what Stripe took with the price in the code. If tax comes on top, the two differ, and a paid order never opens.
+4. Both hold for every product. To have it for one product only, add a field to `Price`, and save it in the order like the title.
+5. Try it in a sandbox of Stripe first, with an address in a place where you are registered.
+
+## Pages that people and Stripe look for
+
+Stripe [looks at your site](https://docs.stripe.com/get-started/checklist/website) and can ask you to add what is missing. Write these as public pages, as `docs/rules/public-pages.md` says. **You do this:** no tool knows your business, and a text from an AI is a draft for a lawyer.
+
+- [ ] **What you sell**, in plain words, with the price and its currency.
+- [ ] **Terms:** what the buyer gets, and what you do not promise.
+- [ ] **Privacy:** what you keep, why, for how long, and who else gets it. That is at least Cloudflare, the host of the database or the server, the sign-in provider, Stripe and Resend. The next part helps you fill it in.
+- [ ] **Refunds:** when a buyer gets the money back, and how to ask.
+- [ ] **Contact:** an address that a person reads, not only a form. Set it once, in `SUPPORT_EMAIL`.
+
+## Delete the data of a person
+
+People may ask for this, and in many places the law gives you a deadline. Nothing does it for you yet. This is where data about a person can be:
+
+| Where                                | What is there                                   | It goes away                                     |
+| ------------------------------------ | ----------------------------------------------- | ------------------------------------------------ |
+| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                  |
+| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days |
+| `idempotency_keys`                   | The answer to a call                            | After a day                                      |
+| `sessions`                           | The user ID                                     | About a week after the sign-in                   |
+| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                  |
+| Logs                                 | IDs, no names and no addresses                  | See below                                        |
+| Backups                              | All of the tables above                         | When the backup gets too old                     |
+| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                 |
+
+- [ ] You tried it once for a made-up person. **You do this.**
+
+<!-- only: cloudflare -->
+
+Cloudflare keeps the logs of the app for [7 days at most](https://developers.cloudflare.com/workers/observability/logs/workers-logs/). If you send them to another tool, that tool has its own rule.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, two logs are on the disk. The app's own has only IDs. The one of kamal-proxy has the path and the query of each request, so also the ID of a shared page. Docker keeps the last 30 MB of each, as Slipway sets it up. A copy of both goes to the tool that the collector sends to, which has its own rule.
+
+<!-- end -->
+
+<!-- only: postgres -->
+
+For a buyer with no account, run this in the production database, as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
+
+```sql
+DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE lower(email) = lower('<address>'))
+  OR strpos(lower(input), lower('"<address>"')) > 0
+  OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0);
+
+UPDATE orders SET email = NULL, input = '{}'
+WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
+```
+
+Keep the order of the two: the first one finds the jobs by the address in the orders. Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+
+The link of that order stops working after this. Tell the person first.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+For a buyer with no account, run this in `apps/app`. It keeps the order, because you need the amount for your books, and takes out the person:
+
+```sh
+vp exec cf d1 query <database-id> --sql "DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE lower(email) = lower('<address>')) OR instr(lower(input), lower('\"<address>\"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('\"<address>\"')) > 0); UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
+```
+
+Keep the order of the two: the first one finds the jobs by the address in the orders. Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+
+The link of that order stops working after this. Tell the person first.
+
+<!-- end -->
+
+At Stripe, a buyer who has no account with you is a guest. Stripe [removes the data of a guest when you ask its support](https://docs.stripe.com/privacy/redaction). A payment without its data can no longer be refunded, so refund first.
+
+An order that you cleaned stays clean. When Stripe reports a refund or a dispute later, the app saves that, and leaves the address out.
+
+## Mail
+
+Skip this part when the app sends none.
+
+- [ ] **Mail goes out from a subdomain**, such as `mail.<your-domain>`. A problem there then does not hurt the mail of your main domain. **You do this.** `deploy:check` holds only that the address is well formed.
+- [ ] **The records of Resend are in your DNS**, exactly [as its dashboard shows them](https://resend.com/docs/add-a-domain): SPF, DKIM, and the MX record for mails that come back. In Cloudflare, turn the proxy off for a CNAME among them. **You do this.**
+- [ ] **You added a DMARC record by hand.** Resend shows [how](https://resend.com/docs/dashboard/domains/dmarc). It is a TXT record with the name `_dmarc.<your-domain>`. Start with `v=DMARC1; p=none; rua=mailto:<your-inbox>`. [Gmail](https://support.google.com/a/answer/81126) and [Yahoo](https://senders.yahooinc.com/best-practices/) ask for it from those who send a lot, and it helps everyone else. **You do this.**
+- [ ] **An answer reaches a person.** Set `replyTo` of `EMAIL` in `settings.ts`. **You do this.**
+- [ ] **You sent one of each mail** to Gmail and to Outlook, and it was not in the spam folder. **You do this.**
+
+## Know when it breaks
+
+<!-- only: cloudflare -->
+
+- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the app. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] **One alert on errors.** On your own server, the collector sends the logs and the traces to a tool that you choose. Make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert when a backup is missing.** Slipway calls an address of Healthchecks.io after each backup and each drill, from `HC_PING_URL` and `HC_DRILL_URL`. Make both checks there, and let them tell you when a call does not come. **You do this.**
+
+<!-- end -->
+
+- [ ] **One alert for jobs that failed.** They have `job_failed: true` in the log. No person sees an error when a mail does not go out. **You do this.**
+- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/ready` each minute. It answers 200 or 503. **You do this.**
+- [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
+- [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
+
+## Jobs and limits
+
+- [ ] **Jobs run.** Make the app do one, such as a mail, and see it end. **You do this.**
+
+<!-- only: cloudflare -->
+
+- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
+- [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+- [ ] On your own server, a timer in the server process starts the jobs. A stop gives a step 18 seconds, then cuts it off, and it runs again later. So do not deploy while a long step that costs money is running. **You do this.**
+- [ ] You know what the limits on calls do. They are counted in the memory of the process, so a restart and a deploy start from zero.
+- [ ] The app sees the real address of a visitor. It expects two proxies in front, Cloudflare and kamal-proxy. If you have another number, change `PROXIES` in `hosting/own-server/caller-address.ts`. If not, a visitor can choose an address and get past the limits. **You do this.**
+
+<!-- end -->
+
+- [ ] No limit on calls is a cap on spending. Set a cap at each paid service, such as your AI provider. **You do this.**
+
+## Decide now when to roll back
+
+In a bad moment, nobody decides well. So decide before. A good first rule: **roll back when one of these holds for five minutes after a deploy.**
+
+- More than 1% of requests end in a 500.
+- Nobody can sign in, or nobody can pay.
+- `/api/health/ready` answers 503.
+
+Roll back first, and look for the reason after. "Roll back" in the deploy guide of your host has the steps. A rollback does not undo a migration or data.
+
+- [ ] You rolled back once on purpose, on a quiet day. **You do this.**

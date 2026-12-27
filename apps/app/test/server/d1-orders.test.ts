@@ -70,10 +70,7 @@ eraseContract(
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
   async (statement) => (await database.db.prepare(statement).all()).results,
   {
-    jobs: `DELETE FROM jobs WHERE status <> 'running' AND (
-      cause IN (SELECT id FROM orders WHERE lower(email) = '<address>')
-      OR instr(lower(input), '"<address>"') > 0
-      OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), '"<address>"') > 0))`,
-    orders: "UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = '<address>'",
+    jobs: `DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE lower(email) = lower('<address>')) OR instr(lower(input), lower('"<address>"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('"<address>"')) > 0)`,
+    orders: `UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('"<address>"')) > 0`,
   },
 );

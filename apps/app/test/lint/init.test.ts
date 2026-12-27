@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Database, Host } from "../../../../scripts/init/answers.ts";
 import { belongsTo } from "../../../../scripts/init/project.ts";
+import { PROGRAMS } from "../../scripts/check-docs.ts";
+import { docProblems } from "../../scripts/doc-rules.ts";
 import {
   cloneTemplate,
   commit,
@@ -70,47 +72,6 @@ const linesWith = (files: Texts, words: RegExp): ReadonlyArray<string> =>
       return isFound && !isAllowed ? [`${path}:${index + 1}: ${line.trim()}`] : [];
     }),
   );
-
-const PATH_IN_DOCS =
-  /`((?:apps|database|docs|e2e|migrations|packages|scripts|src|test|tools)\/[^`\s]*|[^`\s]+\/|[^`\s]{2,}\.(?:css|html|json|md|sql|toml|tsx?|ya?ml))`/gu;
-
-const LINK_IN_DOCS = /\]\((?![a-z]+:|#)([^)#\s]+)/gu;
-
-const deadPaths = (files: Texts): ReadonlyArray<string> => {
-  const paths = [...files.keys()];
-  const has = (named: string) => paths.some((path) => `${path}/`.startsWith(`${named}/`));
-
-  // In backticks, docs often leave out the start of a path.
-  const hasPart = (named: string) => paths.some((path) => `/${path}/`.includes(`/${named}/`));
-
-  return [...files].flatMap(([doc, text]) => {
-    // Vendored docs name files of the project that they come from, and a post links to addresses.
-    if (!doc.endsWith(".md") || /\/(?:vendor|content)\//u.test(doc)) {
-      return [];
-    }
-
-    const links = [...text.matchAll(LINK_IN_DOCS)].flatMap(([, link = ""]) =>
-      has(posix.join(posix.dirname(doc), link).replace(/\/$/u, "")) ? [] : [link],
-    );
-
-    const named = [...text.matchAll(PATH_IN_DOCS)].flatMap(([, path = ""]) =>
-      /[<>*:@]|^\//u.test(path) || hasPart(path.replace(/\/$/u, "")) ? [] : [path],
-    );
-
-    return [...links, ...named].map((path) => `${doc}: ${path}`);
-  });
-};
-
-const docs = (link: string): Texts =>
-  new Map([
-    ["README.md", ""],
-    ["docs/backups.md", `[Guide](${link})`],
-  ]);
-
-it("resolves a link from the file that holds it", () => {
-  expect(deadPaths(docs("README.md"))).toEqual(["docs/backups.md: README.md"]);
-  expect(deadPaths(docs("../README.md"))).toEqual([]);
-});
 
 const isFormatted = (folder: string) => {
   symlinkSync(join(REPO, "node_modules"), join(folder, "node_modules"));
@@ -221,8 +182,8 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     ).toEqual([]);
   });
 
-  it("names no path in its docs that does not exist", () => {
-    expect(deadPaths(files)).toEqual([]);
+  it("names nothing in its docs that does not exist", () => {
+    expect(docProblems(files, PROGRAMS)).toEqual([]);
   });
 });
 

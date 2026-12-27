@@ -2,6 +2,8 @@
 
 Do the steps in order. Nothing deploys until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
 
+`docs/database.md` helps you choose and set up the database. Before you tell people about the app, go through `docs/launch.md`.
+
 There is one environment, production. The local modes sign anyone in, so `cf deploy` refuses them.
 
 Run the `vp exec cf` commands in `apps/app`, after `vp exec cf auth login`. Values such as `<domain>` are yours to fill in.
@@ -163,7 +165,7 @@ A buyer who lost the page asks for the links again: `POST /api/public/orders/lin
 
 If no webhook arrives, the page after Checkout and a job that runs every hour ask Stripe too. The job looks at open orders older than 10 minutes, and at the refunds and disputes that were made in the last three days. It does not see an older one that changes later, such as a dispute that is won after a month, so that needs the webhook.
 
-Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there, which starts with `rk_test_`. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
+Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there. Such a key is for tests, so it starts with rk_test in place of rk_live. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
 
 ```sh
 stripe listen --all-snapshot --forward-to localhost:5173/api/stripe/webhook

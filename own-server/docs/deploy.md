@@ -2,6 +2,8 @@
 
 The app runs as one container on your own server, next to a Postgres that you run there. [Slipway](https://github.com/serhii12/slipway) is the deploy kit: Docker, [Kamal](https://kamal-deploy.org), a shared Postgres and a shared OpenTelemetry collector, with Cloudflare in front. Its README has the steps for the server. This page has what is special about this app.
 
+`docs/database.md` says what the backups give you. Before you tell people about the app, go through `docs/launch.md`.
+
 Nothing deploys until step 5. `vp run deploy:check` says what is still missing in this repo.
 
 | Step                | Who                                                          |
@@ -107,7 +109,7 @@ A buyer who lost the page asks for the links again: `POST /api/public/orders/lin
 
 If no webhook arrives, the page after Checkout and a job that runs every hour ask Stripe too. The job looks at open orders older than 10 minutes, and at the refunds and disputes that were made in the last three days. It does not see an older one that changes later, such as a dispute that is won after a month, so that needs the webhook.
 
-Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there, which starts with `rk_test_`. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
+Locally, no real Stripe is asked. See the shop at http://localhost:5173/__e2e/shop. To try it against a [sandbox](https://docs.stripe.com/sandboxes), create a key with the same rights there. Such a key is for tests, so it starts with rk_test in place of rk_live. Run the [Stripe CLI](https://docs.stripe.com/cli/listen) in one terminal, and start the app in another with the signing secret that the CLI prints:
 
 ```sh
 stripe listen --all-snapshot --forward-to localhost:5173/api/stripe/webhook
@@ -130,7 +132,7 @@ GitHub refuses a workflow that names no real commit of Slipway, so the three wor
 
 1. Move the files of `deploy-workflows/` to `.github/workflows/`.
 2. In `deploy.yml`, set `first_deploy: true`.
-3. In a clone of Slipway, run `scripts/pin-slipway.sh --write --repo <owner>/slipway <tag> <path of this repo>`. It writes the commit of Slipway and its backup image into the files.
+3. In a clone of Slipway, run its [`scripts/pin-slipway.sh`](https://github.com/serhii12/slipway/blob/main/scripts/pin-slipway.sh) with `--write --repo <owner>/slipway <tag> <path of this repo>`. It writes the commit of Slipway and its backup image into the files.
 4. Run `vp run deploy:check`.
 
 After the first deploy, set `first_deploy` back to `false`. To stop deploys, turn off the workflow `deploy` on GitHub.

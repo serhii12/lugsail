@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import type { openPurchases } from "../support/purchases.ts";
 import type { ShopParts } from "../support/shop.ts";
 
-// What an owner runs when a buyer wants to be forgotten, in this order. Write the address in small letters.
+// What an owner runs when a buyer wants to be forgotten, in this order. docs/launch.md has the same.
 export interface EraseCommands {
   readonly jobs: string;
   readonly orders: string;
@@ -27,6 +30,16 @@ export const eraseContract = (
   commands: EraseCommands,
 ) =>
   describe("a buyer who wants to be forgotten", () => {
+    it("has the two commands in the guide", () => {
+      const guide = readFileSync(
+        join(import.meta.dirname, "../../../../docs/launch.md"),
+        "utf8",
+      ).replaceAll(String.raw`\"`, '"');
+
+      expect(guide).toContain(`${commands.jobs};`);
+      expect(guide).toContain(commands.orders);
+    });
+
     it("is gone from every table after two commands, and nobody else is", async () => {
       const { ask, eventsOf, readOrder, readResult, runJobs, savedStatus, stripe, sync, tell } =
         open({
@@ -54,8 +67,8 @@ export const eraseContract = (
       expect(await dumpWith(run)).toContain(`"${gone}`);
 
       // The first one finds the orders by the address that the second takes out.
-      await run(commands.jobs.replaceAll("<address>", gone.toLowerCase()));
-      await run(commands.orders.replaceAll("<address>", gone.toLowerCase()));
+      await run(commands.jobs.replaceAll("<address>", gone));
+      await run(commands.orders.replaceAll("<address>", gone));
 
       const after = await dumpWith(run);
 
