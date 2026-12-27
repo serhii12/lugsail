@@ -80,14 +80,17 @@ const takesJobStore = ({ importer, target }: Import): boolean =>
 const OPERATOR = /\/business\/[^/]+\/operator\.ts$/u;
 const OPERATOR_COMMAND = /\/hosting\/operator\.ts$/u;
 
-// Each with no src/ folder below it, because the repo itself can be in a folder of any name.
-const MAY_OPERATE = /\/(?:hosting|test)\/(?!.*\/src\/)/u;
-const MAY_GIVE_DATABASE = /\/(?:database|hosting|test)\/(?!.*\/src\/)/u;
+// Not all of hosting/: the entries there answer requests, and src/ may import hosting/host.ts.
+const MAY_OPERATE = /\/(?:hosting\/operator\.ts$|test\/(?!.*\/src\/))/u;
+
+// What starts the command, and the adapters, which take its types.
+const MAY_START_COMMAND =
+  /\/(?:hosting\/(?:cloudflare\/operator|own-server\/main)\.ts$|(?:database|test)\/(?!.*\/src\/))/u;
 
 // It acts on everyone and asks for no role, so no request may ever reach it.
 const operates = ({ importer, target }: Import): boolean =>
   (OPERATOR.test(target) && !MAY_OPERATE.test(importer)) ||
-  (OPERATOR_COMMAND.test(target) && !MAY_GIVE_DATABASE.test(importer));
+  (OPERATOR_COMMAND.test(target) && !MAY_START_COMMAND.test(importer));
 
 const CHECKS = [
   ["host", knowsHost],
