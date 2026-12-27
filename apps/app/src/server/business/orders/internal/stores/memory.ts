@@ -2,10 +2,11 @@ import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { holdJob, type JobRows, releaseJob, startJob } from "../../../jobs/start/memory.ts";
-import { ORDER_MOVES } from "../../orders.ts";
+import { ORDER_MOVES, ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, type SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder } from "../kept.ts";
+import { ERASED_INPUT } from "../saved.ts";
 
 interface Row {
   readonly order: SavedOrder;
@@ -141,7 +142,7 @@ const moved = ({ order, paymentId, paidAt, ...row }: Row, to: Move, now: number)
     ...order,
     status: to.status,
     version: order.version + 1,
-    email: paymentId === null && order.input !== "{}" ? to.email : order.email,
+    email: paymentId === null && order.input !== ERASED_INPUT ? to.email : order.email,
     jobId: order.jobId ?? to.job?.id ?? null,
   },
   events: [...row.events, `order.${to.status}`],
@@ -168,7 +169,7 @@ const move =
       if (row.order.jobId === null && to.job !== null) {
         startJob(jobs, to.job);
       } else if (row.order.jobId !== null) {
-        (to.status === "paid" ? releaseJob : holdJob)(jobs, row.order.jobId, now);
+        (ORDER_RULES[to.status].job === "runs" ? releaseJob : holdJob)(jobs, row.order.jobId, now);
       }
 
       return Effect.succeed(true);

@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 
 import { Refused } from "../../action/action.ts";
-import type { Order, OrdersContract } from "../orders.ts";
+import { type Order, ORDER_RULES, type OrdersContract } from "../orders.ts";
 import type { OrderStoreContract, SavedOrder } from "../store.ts";
 
 export const publicPart = ({ id, status, amount, currency, jobId }: SavedOrder): Order => ({
@@ -12,14 +12,16 @@ export const publicPart = ({ id, status, amount, currency, jobId }: SavedOrder):
   job: jobId,
 });
 
-const ERASED = "{}";
+// The input of an order after the owner took out what the buyer typed. The databases know this text too.
+export const ERASED_INPUT = "{}";
 
+// The input of an action that takes none.
 const NO_INPUT = "null";
 
 // The text to save. An input with no fields has a text of its own, or it would look erased.
-export const textOfInput = (text: string): string => (text === ERASED ? NO_INPUT : text);
+export const textOfInput = (text: string): string => (text === ERASED_INPUT ? NO_INPUT : text);
 
-const inputIn = (saved: string) => JSON.parse(saved === NO_INPUT ? ERASED : saved);
+const inputIn = (saved: string) => JSON.parse(saved === NO_INPUT ? ERASED_INPUT : saved);
 
 const canStillPay = ({ status, checkoutSessionId }: SavedOrder): boolean =>
   status === "open" && checkoutSessionId !== null;
@@ -30,15 +32,17 @@ export const readPaid =
     Effect.gen(function* () {
       const order = Option.getOrNull(yield* store.find(id));
 
-      if (order === null || order.action !== name || order.input === ERASED) {
+      if (order === null || order.action !== name || order.input === ERASED_INPUT) {
         return yield* Effect.fail(new Refused("not-found"));
       }
 
-      if (order.status !== "paid") {
+      const { reader } = ORDER_RULES[order.status];
+
+      if (reader !== "input") {
         return yield* Effect.fail(
-          order.status === "open"
+          reader === "not-paid"
             ? new Refused("not-paid", { payFor: canStillPay(order) ? id : null })
-            : new Refused("order-closed"),
+            : new Refused(reader),
         );
       }
 

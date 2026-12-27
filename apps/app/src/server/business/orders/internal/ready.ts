@@ -111,8 +111,8 @@ export const saleJobs = [
   }),
 ];
 
-// What was paid for, for the first step of the job that makes it. While the payment is held, the job waits
-// and uses up no try. It gives up on an order whose input was erased.
+// What was paid for, for the first step of the job that makes it. In each status that ORDER_RULES
+// refuses, the job waits and uses up no try. It gives up on an order whose input was erased.
 export const readPaidInJob = <A extends Action & { readonly price: Price }>(
   sold: A,
   orderId: PublicId,

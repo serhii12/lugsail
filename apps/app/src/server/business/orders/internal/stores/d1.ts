@@ -2,6 +2,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { holdJob, releaseJob, startJob } from "../../../jobs/start/d1.ts";
+import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
@@ -106,7 +107,7 @@ const jobAfter = (db: D1Database, id: PublicId, status: Move["status"], now: num
     values: [id, status],
   };
 
-  return status === "paid" ? releaseJob(db, ofOrder, now) : holdJob(db, ofOrder);
+  return ORDER_RULES[status].job === "runs" ? releaseJob(db, ofOrder, now) : holdJob(db, ofOrder);
 };
 
 const move =

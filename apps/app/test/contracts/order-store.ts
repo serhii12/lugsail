@@ -16,6 +16,7 @@ import {
   orderDatabaseContract,
   type RawOrders,
 } from "./order-database.ts";
+import { orderRulesContract } from "./order-rules.ts";
 
 const openedAt = (at: number) => {
   const order = newOrder();
@@ -360,6 +361,11 @@ export const orderStoreContract = (
 
       expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
+
+    orderRulesContract(
+      services,
+      raw === null ? null : (id) => raw.setAsOwner(id, { email: null, input: "{}" }),
+    );
 
     if (raw !== null) {
       orderDatabaseContract(raw, { run, inStatus, found });

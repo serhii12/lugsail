@@ -5,6 +5,7 @@ import type { Statement } from "effect/sql/Statement";
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
 import { holdJob, releaseJob, startJob } from "../../../jobs/start/postgres.ts";
+import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
@@ -73,7 +74,7 @@ const takeTurn =
 const jobAfter = (sql: SqlClient, id: PublicId, status: Move["status"], now: number) => {
   const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}`;
 
-  return status === "paid" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
+  return ORDER_RULES[status].job === "runs" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
 };
 
 const move =
