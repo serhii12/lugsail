@@ -9,19 +9,17 @@ import type { MigrationFile } from "../../database/migration-files.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { APP_ROLE, migrate } from "../../database/postgres/migrations.ts";
 
-const OWNER_ROLE = "lugsail_owner";
-
 const decodeEmpty = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ isEmpty: Schema.Boolean })]),
 );
 
 // All three must hold. A real database has tables, and a server that is set up has the roles.
-const isEmptyForSuperuser = (sql: SqlClient) =>
+const isEmptyForSuperuser = (sql: SqlClient, roles: ReadonlyArray<string>) =>
   sql`SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
         AND NOT EXISTS (
           SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')
-        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (${OWNER_ROLE}, ${APP_ROLE}))
+        AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ${sql.in(roles)})
         AS "isEmpty"`.pipe(
     Effect.flatMap((rows) => Effect.orDie(decodeEmpty(rows))),
     Effect.map(([{ isEmpty }]) => isEmpty),
@@ -49,6 +47,7 @@ const urlAs = (url: string, role: string, password: string): string => {
 export const smokeDatabase = async (
   url: string,
   files: ReadonlyArray<MigrationFile>,
+  roles = { owner: "lugsail_owner", app: APP_ROLE },
 ): Promise<string | undefined> => {
   const passwords = {
     owner: randomBytes(24).toString("hex"),
@@ -57,13 +56,13 @@ export const smokeDatabase = async (
 
   const isMade = await withConnection(url, (sql) =>
     Effect.gen(function* () {
-      if (!(yield* isEmptyForSuperuser(sql))) {
+      if (!(yield* isEmptyForSuperuser(sql, Object.values(roles)))) {
         return false;
       }
 
-      yield* createRole(sql, OWNER_ROLE, passwords.owner);
-      yield* createRole(sql, APP_ROLE, passwords.app);
-      yield* sql`GRANT CREATE ON SCHEMA public TO ${sql(OWNER_ROLE)}`;
+      yield* createRole(sql, roles.owner, passwords.owner);
+      yield* createRole(sql, roles.app, passwords.app);
+      yield* sql`GRANT CREATE ON SCHEMA public TO ${sql(roles.owner)}`;
 
       return true;
     }),
@@ -73,7 +72,7 @@ export const smokeDatabase = async (
     return undefined;
   }
 
-  await migrate(urlAs(url, OWNER_ROLE, passwords.owner), files);
+  await migrate(urlAs(url, roles.owner, passwords.owner), files);
 
-  return urlAs(url, APP_ROLE, passwords.app);
+  return urlAs(url, roles.app, passwords.app);
 };

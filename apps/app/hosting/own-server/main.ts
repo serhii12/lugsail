@@ -12,17 +12,7 @@ import { imageMigrations } from "./image-migrations.ts";
 import { openServer, type Program } from "./server.ts";
 import { smokeDatabase } from "./smoke.ts";
 import { staticFiles } from "./static-files.ts";
-
-const TIMEOUTS = {
-  // kamal-proxy keeps an idle connection open with no limit of its own. If this server closed one
-  // first, the next request on it would fail.
-  keepAliveTimeout: 65_000,
-  headersTimeout: 66_000,
-};
-
-// The longest request takes 18 seconds, and Docker kills the process 30 seconds after the signal.
-const DRAIN_MS = 18_000;
-const GIVE_UP_MS = 25_000;
+import { DRAIN_MS, GIVE_UP_MS, TIMEOUTS } from "./timing.ts";
 
 // The message only. Node would also print the fields of the error, and a URL can be one.
 const messageOf = (error: Error): string =>
@@ -66,6 +56,7 @@ const serve = async (program: Program, folder: string): Promise<void> => {
   const stop = async (): Promise<void> => {
     setTimeout(() => process.exit(1), GIVE_UP_MS).unref();
 
+    // `/up` needs no 503 here: Kamal sends the signal after the proxy moved to the new container.
     const closed = new Promise((resolve) => server.close(resolve));
 
     // A connection that still had a request becomes idle later, and `close` does not look again.

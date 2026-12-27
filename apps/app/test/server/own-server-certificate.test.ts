@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
-import { readDatabase } from "../../hosting/own-server/env.ts";
+import { type OwnServerEnv, readDatabase, readSettings } from "../../hosting/own-server/env.ts";
+import { openServer } from "../../hosting/own-server/server.ts";
+import { createApp } from "../../src/server/app/app.ts";
 import { createCertificate } from "../support/certificate.ts";
 import { type Listener, startPostgresListener } from "../support/postgres-listener.ts";
 
@@ -35,7 +37,42 @@ const connect = async (ca: string | undefined, mode = "require") => {
   return { plain: listener.plain(), encrypted: listener.encrypted() };
 };
 
+// The pool of the server itself, and not the connection of a script.
+const serveOn = async (ca: string) => {
+  listener = await startPostgresListener(server);
+
+  const opened = openServer({
+    program: {
+      mode: "production",
+      appOn: (host) => createApp<OwnServerEnv>({ ...host, signIn: null, botCheck: null }),
+    },
+    settings: readSettings({
+      DATABASE_URL: `postgres://app-name:Sesame@localhost:${listener.port}/app?sslmode=require`,
+      DATABASE_CA: ca,
+    }),
+    files: { fetch: () => Promise.resolve(new Response(null, { status: 404 })) },
+    tracing: null,
+  });
+
+  const { status } = await opened.answer(new Request("http://localhost/up"), "127.0.0.1");
+
+  await opened.close();
+
+  return { status, plain: listener.plain(), encrypted: listener.encrypted() };
+};
+
 describe("the certificate of the database", () => {
+  it("is what the running server checks", async () => {
+    const trusted = await serveOn(server.cert);
+
+    listener?.stop();
+
+    const refused = await serveOn(other.cert);
+
+    expect(trusted.encrypted).toContain("app-name");
+    expect(refused).toEqual({ status: 503, plain: "", encrypted: "" });
+  });
+
   it.each([
     ["as it is", server.cert],
     ["with \\n for each line break, as Kamal writes it", server.cert.replaceAll("\n", "\\n")],
