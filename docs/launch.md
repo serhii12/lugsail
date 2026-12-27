@@ -274,7 +274,7 @@ Skip this part when the app sends none.
 
 - [ ] On Cloudflare, the account has the Workers Paid plan. The app and its jobs need it. **Held by** `deploy:check` when the token has Billing Read. If it prints "Not checked", **you do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
-- [ ] **You set a spending limit for Workers**, or decided against one. It is in the Cloudflare dashboard, under Billing, [Spend Management](https://developers.cloudflare.com/billing/manage/spend-management/). It counts the requests and the CPU time of all Workers in the account, and nothing else, such as the database. At the limit, Cloudflare [stops every Worker in the account](https://developers.cloudflare.com/workers/platform/spend-management/), with its jobs, until the next billing period or until you raise it. It reacts late, so a bill can be a little higher. An email alert only tells you, and stops nothing. **You do this.**
+- [ ] **You set a spending limit for Workers, or an alert, or decided against both.** Read the next part first. **You do this.**
 
 <!-- end -->
 
@@ -287,6 +287,35 @@ Skip this part when the app sends none.
 <!-- end -->
 
 - [ ] No limit on calls is a cap on spending. Set a cap at each paid service, such as your AI provider. **You do this.**
+
+<!-- only: cloudflare -->
+
+### A spending limit at Cloudflare
+
+Know this before you set [one](https://developers.cloudflare.com/workers/platform/spend-management/):
+
+- **It counts for the whole account.** It adds up the requests and the CPU time of all its Workers, above what the plan includes.
+- **At the limit, it blocks every Worker of the account**, also those of your other apps. Visitors get error 1103, and no job runs. This lasts until the next billing period, or until you raise the limit or turn it off.
+- **It leaves out the rest of the bill:** the monthly fee of the plan, the logs, and every other product, such as a database at Cloudflare, R2 or KV.
+- **It is not exact.** Counting and blocking take time, so you can pay more than the limit.
+
+An alert sends a mail at 80% and at 100%, and blocks nothing.
+
+A person may prefer [the dashboard](https://developers.cloudflare.com/billing/manage/spend-management/), under Billing, Spend Management. [The commands](https://developers.cloudflare.com/billing/manage/spend-management/cli/) need a token with Account, Billing, Edit. Do not give that right to the token of the deploy. The amount is in US cents, so 5000 is $50. In `apps/app`, this one makes a limit:
+
+```sh
+vp exec cf billing spend-policies create --name "Workers limit" --product-id workers --enabled true --threshold-cents 5000 --action usage_block --notification-email <your-inbox>
+```
+
+And this one makes an alert:
+
+```sh
+vp exec cf billing spend-policies create --name "Workers alert" --product-id workers --enabled true --threshold-cents 2000 --action notification --notification-email <your-inbox>
+```
+
+Add `--dry-run` to see what a command would send.
+
+<!-- end -->
 
 ## Decide now when to roll back
 
