@@ -4,6 +4,15 @@ import { PublicId } from "../../../foundation/ids.ts";
 import { type SavedOrder, StripeUnreachable } from "../orders.ts";
 import { CheckoutSession, Dispute, paymentOf, type Reading, Refund } from "./moves.ts";
 
+// What this file asks the network to send.
+interface StripeRequest {
+  readonly method: "GET" | "POST";
+  readonly headers: Record<string, string>;
+  readonly body?: string;
+  readonly redirect: "manual";
+  readonly signal: AbortSignal;
+}
+
 export interface StripeSettings {
   readonly secretKey: Redacted.Redacted;
   // The signing secret of the webhook endpoint.
@@ -12,7 +21,7 @@ export interface StripeSettings {
   readonly api: string;
   // Of this app, for the page where a buyer lands after paying.
   readonly origin: string;
-  readonly fetcher: (url: string, init: RequestInit) => Promise<Response>;
+  readonly fetcher: (url: string, init: StripeRequest) => Promise<Response>;
 }
 
 // Each version may change a field that decides whether an order is paid.

@@ -2,10 +2,11 @@ import { Redacted } from "effect";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
-import { ordersThroughStripe } from "../business/orders/live.ts";
+import { ordersThroughStripe, type StripeSettings } from "../business/orders/live.ts";
 import { Orders } from "../business/orders/orders.ts";
 import type { AppEnv } from "./env.ts";
 import { middleware } from "./middleware/known.ts";
+import { platformFetch } from "./oidc.ts";
 import { runEffect } from "./run-effect.ts";
 import type { PaymentsHost } from "./services.ts";
 
@@ -37,10 +38,8 @@ const webhookRoute = (): Hono<AppEnv> => {
   return webhook;
 };
 
-type Send = (url: string, init: RequestInit) => Promise<Response>;
-
 // `send` takes the place of the network in the local modes and in tests.
-export const stripePayments = (send: Send = (url, init) => fetch(url, init)): PaymentsHost => ({
+export const stripePayments = (send: StripeSettings["fetcher"] = platformFetch): PaymentsHost => ({
   layer: (env) =>
     ordersThroughStripe({
       secretKey: Redacted.make(env.STRIPE_SECRET_KEY ?? ""),

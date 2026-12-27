@@ -292,23 +292,28 @@ export const orderStoreContract = (
       // Before the orders of every other test here.
       const longAgo = Date.UTC(2020, 0, 1);
 
-      const openedAt = async (at: number) => {
+      const openedAt = (at: number) => {
         const order = newOrder();
 
-        await run((store) => store.open(order, at));
-
-        return run((store) => store.attach(order.id, `cs_${order.id}`));
+        return OrderStore.use((store) =>
+          Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
+        );
       };
 
-      const old = await Promise.all(
-        // Each older than the next, so that the age alone would give the same ones again.
-        Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => openedAt(longAgo - index)),
+      // Each older than the next, so that the age alone would give the same ones again. A few at a time,
+      // because a local database does not take a hundred calls at once.
+      const old = await Effect.runPromise(
+        Effect.forEach(
+          Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => longAgo - index),
+          openedAt,
+          { concurrency: 10 },
+        ).pipe(Effect.provide(services())),
       );
 
       const noPlace = newOrder();
 
       await run((store) => store.open(noPlace, longAgo));
-      await openedAt(longAgo + HOUR);
+      await Effect.runPromise(Effect.provide(openedAt(longAgo + HOUR), services()));
 
       const take = (now: number) => run((store) => store.takeUnsettled(longAgo + 1, now));
       const first = await take(NOW);

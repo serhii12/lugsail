@@ -20,3 +20,14 @@ export const sha256Hex = async (value: string): Promise<string> =>
 // The PKCE S256 transform (RFC 7636).
 export const sha256Base64Url = async (value: string): Promise<string> =>
   toBase64Url(await sha256(value));
+
+const hexOf = (bytes: ArrayBuffer): string =>
+  [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+export const hmacSha256Hex = async (secret: string, message: Uint8Array): Promise<string> => {
+  const algorithm = { name: "HMAC", hash: "SHA-256" };
+  const bytes = new TextEncoder().encode(secret);
+  const key = await crypto.subtle.importKey("raw", bytes, algorithm, false, ["sign"]);
+
+  return hexOf(await crypto.subtle.sign("HMAC", key, new Uint8Array(message)));
+};

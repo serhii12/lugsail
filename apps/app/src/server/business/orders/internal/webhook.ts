@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Redacted, Schema } from "effect";
 
+import { hmacSha256Hex } from "../../../foundation/crypto.ts";
 import { JobWake, newJob } from "../../jobs/jobs.ts";
 import { jobs, type OrdersContract, type StripePointer } from "../orders.ts";
 import type { Shop } from "./sync.ts";
@@ -8,9 +9,6 @@ import type { Shop } from "./sync.ts";
 const TOLERANCE_S = 300;
 
 const encoder = new TextEncoder();
-
-const hexOf = (bytes: ArrayBuffer): string =>
-  [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 // Takes as long for a wrong first character as for a wrong last one.
 const isSame = (one: string, other: string): boolean => {
@@ -24,49 +22,38 @@ const isSame = (one: string, other: string): boolean => {
   return difference === 0;
 };
 
-const signatureOf = async (secret: string, time: string, body: Uint8Array): Promise<string> => {
-  const start = encoder.encode(`${time}.`);
-  const signed = new Uint8Array(start.length + body.length);
-
-  signed.set(start);
-  signed.set(body, start.length);
-
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-
-  return hexOf(await crypto.subtle.sign("HMAC", key, signed));
-};
-
 // The header is a list such as t=1,v1=ab,v1=cd,v0=ef. Stripe adds entries of its own, and v0 is no proof.
-const isSigned = async (
+const isSigned = (
   { body, signature }: Parameters<OrdersContract["hear"]>[0],
   secret: string,
   now: number,
-): Promise<boolean> => {
-  const entries = signature.split(",").map((entry) => entry.split("=", 2));
+) =>
+  Effect.gen(function* () {
+    const entries = signature.split(",").map((entry) => entry.split("=", 2));
 
-  const valuesOf = (wanted: string) =>
-    entries.flatMap(([name, value = ""]) => (name === wanted ? [value] : []));
+    const valuesOf = (wanted: string) =>
+      entries.flatMap(([name, value = ""]) => (name === wanted ? [value] : []));
 
-  const [time = ""] = valuesOf("t");
+    const [time = ""] = valuesOf("t");
 
-  if (
-    secret.trim() === "" ||
-    !/^\d{1,12}$/u.test(time) ||
-    Math.abs(now / 1_000 - Number(time)) > TOLERANCE_S
-  ) {
-    return false;
-  }
+    if (
+      secret.trim() === "" ||
+      !/^\d{1,12}$/u.test(time) ||
+      Math.abs(now / 1_000 - Number(time)) > TOLERANCE_S
+    ) {
+      return false;
+    }
 
-  const expected = await signatureOf(secret, time, body);
+    const start = encoder.encode(`${time}.`);
+    const signed = new Uint8Array(start.length + body.length);
 
-  return valuesOf("v1").some((given) => isSame(expected, given));
-};
+    signed.set(start);
+    signed.set(body, start.length);
+
+    const expected = yield* Effect.promise(() => hmacSha256Hex(secret, signed));
+
+    return valuesOf("v1").some((given) => isSame(expected, given));
+  });
 
 const decodeEvent = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String, type: Schema.String })),
@@ -134,7 +121,7 @@ export const hear =
       const now = yield* Clock.currentTimeMillis;
       const secret = Redacted.value(stripe.webhookSecret);
 
-      if (!(yield* Effect.promise(() => isSigned(delivery, secret, now)))) {
+      if (!(yield* isSigned(delivery, secret, now))) {
         return false;
       }
 
