@@ -3,13 +3,21 @@
 // - Browsers send the session cookie set by /auth/callback. Unsafe methods must come
 //   from this origin (CSRF).
 //
-// Pinned algorithms, required issuer, audience and expiry, keys from your own JWKS URL.
-// The token's own header never chooses the algorithm or the key source.
+// Pinned algorithms, required issuer, audience and expiry. The issuer in a token only picks one of your
+// own providers, by its exact text. That provider then sets the keys and the audience.
 import { Option, Schema } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
-import { createRemoteJWKSet, errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from "jose";
+import {
+  createRemoteJWKSet,
+  decodeJwt,
+  errors,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+  jwtVerify,
+} from "jose";
 
+import type { SignInProvider } from "../../../../settings.ts";
 import type { SignIn } from "../../business/action/action.ts";
 import { Auth, Principal } from "../../business/auth/auth.ts";
 import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
@@ -17,28 +25,28 @@ import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
 import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
+import { ALGORITHMS } from "../settings-rules.ts";
 import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
 import { middleware } from "./known.ts";
 
-export type KeyResolver = (env: SignInEnv) => JWTVerifyGetKey;
-
-const ALGORITHMS = ["ES256", "RS256"];
+// The keys of one provider, so that no other one can sign for it.
+export type KeyResolver = (provider: SignInProvider) => JWTVerifyGetKey;
 
 const jwksByUrl = new Map<string, JWTVerifyGetKey>();
 
 // Caches the key set per isolate. A short fetch timeout keeps a slow IdP from stalling requests.
-export const remoteKeyResolver: KeyResolver = (env) => {
-  const cached = jwksByUrl.get(env.AUTH_JWKS_URL);
+export const remoteKeyResolver: KeyResolver = ({ jwksUrl }) => {
+  const cached = jwksByUrl.get(jwksUrl);
 
   if (cached !== undefined) {
     return cached;
   }
 
-  const resolver = createRemoteJWKSet(new URL(env.AUTH_JWKS_URL), {
+  const resolver = createRemoteJWKSet(new URL(jwksUrl), {
     timeoutDuration: 3_000,
   });
 
-  jwksByUrl.set(env.AUTH_JWKS_URL, resolver);
+  jwksByUrl.set(jwksUrl, resolver);
 
   return resolver;
 };
@@ -52,11 +60,26 @@ type Verification =
   | { readonly ok: true; readonly payload: JWTPayload }
   | { readonly ok: false; readonly reason: string };
 
-const verify = (token: string, env: SignInEnv, resolveKey: KeyResolver): Promise<Verification> =>
-  jwtVerify(token, resolveKey(env), {
-    algorithms: ALGORITHMS,
-    issuer: env.AUTH_ISSUER,
-    audience: env.AUTH_AUDIENCE,
+// Nothing is verified yet, so this decides only who has to vouch for the token.
+const providerOf = (token: string, { providers }: SignInEnv): SignInProvider | undefined => {
+  try {
+    const { iss } = decodeJwt(token);
+
+    return providers.find(({ issuer }) => issuer === iss);
+  } catch {
+    return undefined;
+  }
+};
+
+const verify = (
+  token: string,
+  provider: SignInProvider,
+  resolveKey: KeyResolver,
+): Promise<Verification> =>
+  jwtVerify(token, resolveKey(provider), {
+    algorithms: [...ALGORITHMS],
+    issuer: provider.issuer,
+    audience: provider.audience,
     requiredClaims: ["sub", "exp"],
     clockTolerance: 30,
   }).then(
@@ -74,13 +97,20 @@ const fromBearer = async (env: SignInEnv, header: string, resolveKey: KeyResolve
     return { ok: false, reason: "scheme" } as const;
   }
 
-  const verified = await verify(header.slice("Bearer ".length), env, resolveKey);
+  const token = header.slice("Bearer ".length);
+  const provider = providerOf(token, env);
+
+  if (provider === undefined) {
+    return { ok: false, reason: "issuer" } as const;
+  }
+
+  const verified = await verify(token, provider, resolveKey);
 
   if (!verified.ok) {
     return verified;
   }
 
-  if (isIdTokenAudience(verified.payload, env.AUTH_CLIENT_ID)) {
+  if (isIdTokenAudience(verified.payload, provider.clientId)) {
     return { ok: false, reason: "id_token" } as const;
   }
 

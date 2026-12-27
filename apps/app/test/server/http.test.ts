@@ -9,14 +9,8 @@ import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
-import { CLIENT_ID } from "../support/idp.ts";
-import {
-  AUDIENCE,
-  deny,
-  signToken as token,
-  testDependencies,
-  testEnv,
-} from "../support/server.ts";
+import { PROVIDER } from "../support/idp.ts";
+import { deny, signToken as token, testDependencies, testEnv } from "../support/server.ts";
 
 const request = (path: string, init: RequestInit = {}, env: Partial<HostEnv> = {}) =>
   createApp(testDependencies()).request(path, init, { ...testEnv(), ...env });
@@ -48,8 +42,8 @@ describe("authentication", () => {
 
   it.each([
     ["issued for another service", "other-api"],
-    ["that is an ID token (its audience is the client)", CLIENT_ID],
-    ["for this client even when it also names the API", [AUDIENCE, CLIENT_ID]],
+    ["that is an ID token (its audience is the client)", PROVIDER.clientId],
+    ["for this client even when it also names the API", [PROVIDER.audience, PROVIDER.clientId]],
   ])("rejects a token %s", async (_name, audience) => {
     const response = await request("/api/v1/me", bearer(await token("ana", { audience })));
 

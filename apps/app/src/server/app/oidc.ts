@@ -10,15 +10,6 @@ import { Principal } from "../business/auth/auth.ts";
 import type { LoginAttempt } from "../business/auth/auth.ts";
 import type { SignInEnv } from "./sign-in-env.ts";
 
-export interface OidcConfig {
-  readonly issuer: URL;
-  readonly clientId: string;
-  // Redacted: printing or logging the config shows <redacted>, never the secret.
-  readonly clientSecret: Redacted.Redacted;
-  readonly redirectUri: string;
-  readonly idTokenAlgorithm: string;
-}
-
 type LoginOutcome =
   | { readonly ok: true; readonly principal: Principal }
   | { readonly ok: false; readonly reason: string };
@@ -65,32 +56,39 @@ const httpOptions = (fetcher: Fetcher, limit: AbortSignal) => ({
 });
 
 interface OidcClient {
-  readonly config: OidcConfig;
+  readonly redirectUri: string;
   readonly client: oauth.Client;
   readonly clientAuth: oauth.ClientAuth;
   readonly fetcher: Fetcher;
   readonly discover: (signal: AbortSignal) => Promise<oauth.AuthorizationServer>;
 }
 
-const createOidcClient = (config: OidcConfig, fetcher: Fetcher): OidcClient => {
+const createOidcClient = (
+  { providers: [provider], clientSecret, appOrigin }: SignInEnv,
+  fetcher: Fetcher,
+): OidcClient => {
+  const issuer = new URL(provider.issuer);
   let known: oauth.AuthorizationServer | undefined;
 
   // Never share the promise between requests. A host can drop the calls of a request whose caller
   // went away, and then the promise never settles for the others either.
   const discover = async (signal: AbortSignal): Promise<oauth.AuthorizationServer> => {
     if (known === undefined) {
-      const response = await oauth.discoveryRequest(config.issuer, httpOptions(fetcher, signal));
+      const response = await oauth.discoveryRequest(issuer, httpOptions(fetcher, signal));
 
-      known = await oauth.processDiscoveryResponse(config.issuer, response);
+      known = await oauth.processDiscoveryResponse(issuer, response);
     }
 
     return known;
   };
 
   return {
-    config,
-    client: { client_id: config.clientId, id_token_signed_response_alg: config.idTokenAlgorithm },
-    clientAuth: oauth.ClientSecretBasic(Redacted.value(config.clientSecret)),
+    redirectUri: new URL("/auth/callback", appOrigin).href,
+    client: {
+      client_id: provider.clientId,
+      id_token_signed_response_alg: provider.idTokenAlgorithm,
+    },
+    clientAuth: oauth.ClientSecretBasic(Redacted.value(clientSecret)),
     fetcher,
     discover,
   };
@@ -105,8 +103,8 @@ const authorizationUrl = async (
   const url = new URL(as.authorization_endpoint ?? "");
 
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("client_id", oidc.config.clientId);
-  url.searchParams.set("redirect_uri", oidc.config.redirectUri);
+  url.searchParams.set("client_id", oidc.client.client_id);
+  url.searchParams.set("redirect_uri", oidc.redirectUri);
   url.searchParams.set("scope", "openid");
   url.searchParams.set("state", attempt.state);
   url.searchParams.set("nonce", attempt.nonce);
@@ -136,7 +134,7 @@ const completeLogin = async (
       oidc.client,
       oidc.clientAuth,
       parameters,
-      oidc.config.redirectUri,
+      oidc.redirectUri,
       attempt.codeVerifier,
       http,
     );
@@ -162,11 +160,12 @@ const completeLogin = async (
   }
 };
 
+// Signs in at the first provider.
 export const oidcProvider = (
-  config: OidcConfig,
+  env: SignInEnv,
   fetcher: Fetcher = platformFetch,
 ): IdentityProvider => {
-  const oidc = createOidcClient(config, fetcher);
+  const oidc = createOidcClient(env, fetcher);
 
   return {
     authorizationUrl: (attempt, signal) => authorizationUrl(oidc, attempt, signal),
@@ -179,19 +178,11 @@ export const oidcProvider = (
 let cached: { readonly key: string; readonly provider: IdentityProvider } | undefined;
 
 export const envIdentityProvider = (env: SignInEnv): IdentityProvider => {
-  const key = `${env.AUTH_ISSUER}|${env.AUTH_CLIENT_ID}|${env.APP_ORIGIN}`;
+  const [{ issuer, clientId }] = env.providers;
+  const key = `${issuer}|${clientId}|${env.appOrigin}`;
 
   if (cached?.key !== key) {
-    cached = {
-      key,
-      provider: oidcProvider({
-        issuer: new URL(env.AUTH_ISSUER),
-        clientId: env.AUTH_CLIENT_ID,
-        clientSecret: Redacted.make(env.AUTH_CLIENT_SECRET),
-        redirectUri: new URL("/auth/callback", env.APP_ORIGIN).href,
-        idTokenAlgorithm: env.AUTH_ID_TOKEN_ALG,
-      }),
-    };
+    cached = { key, provider: oidcProvider(env) };
   }
 
   return cached.provider;

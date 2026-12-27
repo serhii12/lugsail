@@ -5,26 +5,34 @@
 export const PRODUCTION_ORIGIN = "https://app.example.com";
 
 export interface SignInProvider {
+  // Exactly as the provider writes it in its tokens, with the last slash if it has one.
   readonly issuer: string;
   readonly jwksUrl: string;
   // Of the API's access tokens. It must differ from clientId, or an ID token would work as one.
   // Each token for it gets the full access of its user, whatever its scope or client, so issue them
   // only to clients that you fully trust.
   readonly audience: string;
+  // The client that signs people in. Its secret is AUTH_CLIENT_SECRET.
   readonly clientId: string;
-  readonly idTokenAlgorithm: string;
+  readonly idTokenAlgorithm: "RS256" | "ES256" | "EdDSA";
+  // Who may come in: "open" makes a user for each new person. "linked" lets in only people whose
+  // identity there is tied to a user already.
+  readonly registration: "open" | "linked";
 }
 
-// The OpenID Connect provider that signs people in. Set it to null for an app with only public
-// actions: then there is no /auth route, no sign-in page and no secret to give. Another issuer needs a
-// migration of every account: docs/accounts.md.
-export const SIGN_IN: SignInProvider | null = {
-  issuer: "https://auth.example.com/",
-  jwksUrl: "https://auth.example.com/.well-known/jwks.json",
-  audience: "lugsail-api",
-  clientId: "lugsail",
-  idTokenAlgorithm: "RS256",
-};
+// The OpenID Connect providers whose tokens the API takes. The browser signs in at the first. More than
+// one is for a change of provider: docs/accounts.md. Set it to null for an app with only public
+// actions: then there is no /auth route, no sign-in page and no secret to give.
+export const SIGN_IN: readonly [SignInProvider, ...SignInProvider[]] | null = [
+  {
+    issuer: "https://auth.example.com/",
+    jwksUrl: "https://auth.example.com/.well-known/jwks.json",
+    audience: "lugsail-api",
+    clientId: "lugsail",
+    idTokenAlgorithm: "RS256",
+    registration: "open",
+  },
+];
 
 // Cloudflare Turnstile in front of public actions that cost money. It needs TURNSTILE_SECRET_KEY,
 // and its widget on the page that calls them.

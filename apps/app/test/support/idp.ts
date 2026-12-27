@@ -1,14 +1,86 @@
-// The fake IdP for in-process tests. Same implementation as the e2e mode uses.
-import { createFakeIdp as createIdp } from "../../src/server/e2e/fake-idp.ts";
+// Fake issuers for in-process tests. Same implementation as the e2e mode uses.
+import { Redacted } from "effect";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
-export const IDP_ISSUER = "https://idp.test/";
-export const CLIENT_ID = "lugsail";
+import type { SignInProvider } from "../../settings.ts";
+import type { KeyResolver } from "../../src/server/app/middleware/authenticate.ts";
+import type { Fetcher } from "../../src/server/app/oidc.ts";
+import { createFakeIdp } from "../../src/server/e2e/fake-idp.ts";
+
 export const CLIENT_SECRET = "test-client-secret";
 
-export const createFakeIdp = () =>
-  createIdp({
-    issuer: IDP_ISSUER,
-    authorizationEndpoint: `${IDP_ISSUER}authorize`,
-    clientId: CLIENT_ID,
-    clientSecret: CLIENT_SECRET,
-  });
+export const PROVIDER: SignInProvider = {
+  issuer: "https://idp.test/",
+  jwksUrl: "https://idp.test/jwks",
+  audience: "lugsail-api",
+  clientId: "lugsail",
+  idTokenAlgorithm: "ES256",
+  registration: "open",
+};
+
+interface TokenChanges {
+  readonly issuer?: string;
+  readonly audience?: string | string[];
+  readonly expiresIn?: string;
+  readonly claims?: Readonly<Record<string, string>>;
+}
+
+// Its keys stay the same, so that its tokens work in every app of a test file.
+export const fakeIssuer = async (provider: SignInProvider) => {
+  const alg = provider.idTokenAlgorithm;
+  const keys = await generateKeyPair(alg);
+  const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), alg }] });
+
+  return {
+    provider,
+    jwks,
+    // An access token for the API.
+    signToken: (
+      subject: string,
+      { issuer, audience, expiresIn = "5m", claims = {} }: TokenChanges = {},
+    ) =>
+      new SignJWT(claims)
+        .setProtectedHeader({ alg })
+        .setSubject(subject)
+        .setIssuer(issuer ?? provider.issuer)
+        .setAudience(audience ?? provider.audience)
+        .setIssuedAt()
+        .setExpirationTime(expiresIn)
+        .sign(keys.privateKey),
+    // The sign-in pages, with no sign-in under way.
+    open: () =>
+      createFakeIdp({
+        provider,
+        authorizationEndpoint: new URL("/authorize", provider.issuer).href,
+        clientSecret: Redacted.make(CLIENT_SECRET),
+        keys: Promise.resolve(keys),
+      }),
+  };
+};
+
+export type FakeIssuer = Awaited<ReturnType<typeof fakeIssuer>>;
+
+export const keysOf =
+  (issuers: ReadonlyArray<FakeIssuer>): KeyResolver =>
+  ({ jwksUrl }) => {
+    const found = issuers.find(({ provider }) => provider.jwksUrl === jwksUrl);
+
+    if (found === undefined) {
+      throw new Error(`No fake issuer has its keys at ${jwksUrl}`);
+    }
+
+    return found.jwks;
+  };
+
+type OpenIdp = ReturnType<FakeIssuer["open"]>;
+
+// Sends each call of the server to the issuer whose address it has.
+export const fetcherOf =
+  (idps: ReadonlyMap<string, OpenIdp>): Fetcher =>
+  (url, init) => {
+    const found = [...idps].find(([issuer]) => url.startsWith(issuer));
+
+    return found === undefined
+      ? Promise.reject(new Error(`No fake issuer is at ${url}`))
+      : found[1].fetcher(url, init);
+  };

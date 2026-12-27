@@ -83,10 +83,6 @@ export const envFor = (
   IP_LIMITER: memoryRateLimiter(limitsFor(mode).IP_LIMITER),
   AUTH_LIMITER: memoryRateLimiter(limitsFor(mode).AUTH_LIMITER),
   ASSETS: files,
-  AUTH_ISSUER: SIGN_IN?.issuer,
-  AUTH_AUDIENCE: SIGN_IN?.audience,
-  AUTH_JWKS_URL: SIGN_IN?.jwksUrl,
-  AUTH_CLIENT_ID: SIGN_IN?.clientId,
-  AUTH_ID_TOKEN_ALG: SIGN_IN?.idTokenAlgorithm,
+  AUTH_PROVIDERS: SIGN_IN === null ? undefined : JSON.stringify(SIGN_IN),
   ...secrets,
 });

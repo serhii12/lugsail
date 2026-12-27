@@ -1,4 +1,5 @@
 import { localApp, localEmail, localJobs } from "../../src/server/e2e/app.ts";
+import { LOCAL_SIGN_IN } from "../local-sign-in.ts";
 import { modeOf } from "../modes.ts";
 import type { OwnServerEnv } from "./env.ts";
 import type { Program } from "./server.ts";
@@ -9,9 +10,7 @@ export const local: Program = {
   email: localEmail,
   jobs: localJobs,
   env: {
-    AUTH_ISSUER: "https://idp.e2e/",
-    AUTH_CLIENT_SECRET: "e2e-client-secret",
-    AUTH_ID_TOKEN_ALG: "ES256",
+    ...LOCAL_SIGN_IN,
     RESEND_API_KEY: "local",
   },
   appOn: (host) => localApp<OwnServerEnv>(host),

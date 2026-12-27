@@ -11,7 +11,13 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { deployProblems } from "../../hosting/own-server/deploy-rules.ts";
 import type { SECRETS } from "../../hosting/own-server/env.ts";
-import { BOT_CHECK, EMAIL, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
+import {
+  BOT_CHECK,
+  EMAIL,
+  PRODUCTION_ORIGIN,
+  SIGN_IN,
+  type SignInProvider,
+} from "../../settings.ts";
 import { kitFile } from "../support/own-server-files.ts";
 import { createPostgres } from "../support/postgres.ts";
 
@@ -173,15 +179,26 @@ describe("the hook before a deploy", () => {
 });
 
 describe("the check before a deploy", () => {
+  const PROVIDER: SignInProvider = {
+    issuer: "https://login.harbor.dev/",
+    jwksUrl: "https://login.harbor.dev/keys",
+    audience: "harbor-api",
+    clientId: "harbor",
+    idTokenAlgorithm: "RS256",
+    registration: "open",
+  };
+
+  // The mistake is in the second one, because a check of the first is not enough.
+  const withSecond = (change: Partial<SignInProvider>) => ({
+    signIn: [
+      PROVIDER,
+      { ...PROVIDER, issuer: "https://login.quay.dev/", registration: "linked", ...change },
+    ] as const,
+  });
+
   const FINISHED = {
     origin: "https://harbor.dev",
-    signIn: {
-      issuer: "https://login.harbor.dev/",
-      jwksUrl: "https://login.harbor.dev/keys",
-      audience: "harbor-api",
-      clientId: "harbor",
-      idTokenAlgorithm: "RS256",
-    },
+    ...withSecond({}),
     kamal: { image: "acme/harbor", proxy: { host: "harbor.dev" } },
     callers: {
       "deploy.yml": { jobs: { deploy: { with: { app_url: "https://harbor.dev" } } } },
@@ -213,13 +230,23 @@ describe("the check before a deploy", () => {
     ],
     [
       "the client ID as audience",
-      { signIn: { ...FINISHED.signIn, audience: "harbor" } },
-      "must differ",
+      withSecond({ audience: "harbor" }),
+      "AUTH_PROVIDERS[1].audience, from settings.ts, must differ",
     ],
     [
       "a provider with no https",
-      { signIn: { ...FINISHED.signIn, issuer: "http://login.harbor.dev/" } },
-      "must be a real https address",
+      withSecond({ issuer: "http://login.quay.dev/" }),
+      "AUTH_PROVIDERS[1].issuer, from settings.ts, must be a real https address",
+    ],
+    [
+      "an issuer that is there already, but for its last slash",
+      withSecond({ issuer: "https://login.harbor.dev" }),
+      "AUTH_PROVIDERS[1].issuer, from settings.ts, is the issuer of another provider too",
+    ],
+    [
+      "a placeholder in the second provider",
+      withSecond({ issuer: `https://login.${["example", "com"].join(".")}/` }),
+      "SIGN_IN in settings.ts still has the placeholder",
     ],
   ])("fails with %s", (_case, change, message) => {
     expect(deployProblems({ ...FINISHED, ...change }).join("\n")).toContain(message);

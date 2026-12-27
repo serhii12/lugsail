@@ -1,11 +1,14 @@
-// Shared fixtures for HTTP tests: a real ES256 key pair, signed tokens, a fake host.
+// Shared fixtures for HTTP tests: a fake issuer with real keys and signed tokens, a fake host.
 // Only storage is swapped, through Effect layers. Nothing is mocked.
-import { Effect, Layer, Redacted } from "effect";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { Effect, Layer } from "effect";
 
 import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
 import type { AppDependencies } from "../../src/server/app/app.ts";
-import { type Fetcher as IdpFetcher, oidcProvider } from "../../src/server/app/oidc.ts";
+import {
+  type Fetcher as IdpFetcher,
+  type IdentityProvider,
+  oidcProvider,
+} from "../../src/server/app/oidc.ts";
 import type { AppServices } from "../../src/server/app/services.ts";
 import type { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
@@ -24,22 +27,16 @@ import {
   type Rows,
 } from "../../src/server/business/tenants/internal/stores/memory.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
-import { CLIENT_ID, CLIENT_SECRET, createFakeIdp, IDP_ISSUER } from "./idp.ts";
+import { CLIENT_SECRET, fakeIssuer, type FakeIssuer, fetcherOf, keysOf, PROVIDER } from "./idp.ts";
 
-const ISSUER = "https://auth.test/";
-export const AUDIENCE = "lugsail-api";
 export const APP_ORIGIN = "http://localhost:5173";
 
 const allow: RateLimiter = { limit: () => Promise.resolve({ success: true }) };
 export const deny: RateLimiter = { limit: () => Promise.resolve({ success: false }) };
 
 export const testEnv = () => ({
-  AUTH_ISSUER: ISSUER,
-  AUTH_AUDIENCE: AUDIENCE,
-  AUTH_JWKS_URL: "https://auth.test/jwks",
-  AUTH_CLIENT_ID: CLIENT_ID,
+  AUTH_PROVIDERS: JSON.stringify([PROVIDER]),
   AUTH_CLIENT_SECRET: CLIENT_SECRET,
-  AUTH_ID_TOKEN_ALG: "ES256",
   APP_ORIGIN,
   API_LIMITER: allow,
   IP_LIMITER: allow,
@@ -47,21 +44,9 @@ export const testEnv = () => ({
   VERSION: { id: "test", tag: "test", timestamp: "0" },
 });
 
-const keys = await generateKeyPair("ES256");
-const publicJwk = { ...(await exportJWK(keys.publicKey)), kid: "test-key", alg: "ES256" };
+const issuer = await fakeIssuer(PROVIDER);
 
-export const signToken = (
-  sub: string,
-  overrides: { audience?: string | string[]; expiresIn?: string } = {},
-) =>
-  new SignJWT()
-    .setProtectedHeader({ alg: "ES256", kid: "test-key" })
-    .setSubject(sub)
-    .setIssuer(ISSUER)
-    .setAudience(overrides.audience ?? AUDIENCE)
-    .setIssuedAt()
-    .setExpirationTime(overrides.expiresIn ?? "5m")
-    .sign(keys.privateKey);
+export const { signToken } = issuer;
 
 // Fresh in-memory stores per call, so tests never share state.
 export const memoryServices = (
@@ -82,29 +67,34 @@ export const memoryServices = (
   return () => services;
 };
 
-// Fresh stores and a fresh IdP per call. `slow` can delay the calls to the IdP.
+// Fresh stores and a fresh IdP per call. `slow` can delay the calls to the IdP. Which of the issuers
+// the app takes is a setting: AUTH_PROVIDERS.
 export const testApp = (
   sessions?: Layer.Layer<SessionStore>,
   slow: (fetcher: IdpFetcher) => IdpFetcher = (fetcher) => fetcher,
+  issuers: readonly [FakeIssuer, ...FakeIssuer[]] = [issuer],
 ) => {
-  const idp = createFakeIdp();
+  const idp = issuers[0].open();
 
-  const identityProvider = oidcProvider(
-    {
-      issuer: new URL(IDP_ISSUER),
-      clientId: CLIENT_ID,
-      clientSecret: Redacted.make(CLIENT_SECRET),
-      redirectUri: `${APP_ORIGIN}/auth/callback`,
-      idTokenAlgorithm: "ES256",
-    },
-    slow(idp.fetcher),
-  );
+  const others = issuers.slice(1).map((other) => [other.provider.issuer, other.open()] as const);
+
+  const idps = new Map([[issuers[0].provider.issuer, idp], ...others]);
+  const fetcher = slow(fetcherOf(idps));
+  // As in production: one for each issuer, which remembers what it learned.
+  const providers = new Map<string, IdentityProvider>();
 
   const dependencies: AppDependencies = {
     services: memoryServices(sessions),
     signIn: {
-      resolveKey: () => createLocalJWKSet({ keys: [publicJwk] }),
-      identityProvider: () => identityProvider,
+      resolveKey: keysOf(issuers),
+      identityProvider: (env) => {
+        const [{ issuer: at }] = env.providers;
+        const provider = providers.get(at) ?? oidcProvider(env, fetcher);
+
+        providers.set(at, provider);
+
+        return provider;
+      },
     },
     botCheck: null,
     email: null,
@@ -113,7 +103,7 @@ export const testApp = (
     callerAddress: (request) => request.headers.get("x-test-address") ?? undefined,
   };
 
-  return { dependencies, idp };
+  return { dependencies, idp, idps };
 };
 
 export const testDependencies = (sessions?: Layer.Layer<SessionStore>): AppDependencies =>

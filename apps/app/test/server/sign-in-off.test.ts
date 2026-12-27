@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createShell } from "../../src/server/app/shell.ts";
@@ -8,6 +9,7 @@ import { emailLayer } from "../../src/server/business/email/email.ts";
 import { recordSpans } from "../contracts/tracing.ts";
 import { createBoards } from "../support/boards.ts";
 import { SESSION } from "../support/cookies.ts";
+import { PROVIDER } from "../support/idp.ts";
 import { captureEvents } from "../support/logs.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -85,35 +87,67 @@ describe("an app where nobody signs in", () => {
   });
 });
 
+const answersWith = async (change: Partial<HostEnv>) => {
+  const env = { ...testEnv(), ...change };
+  const headers = { authorization: `Bearer ${await signToken("ana")}` };
+  const session = { cookie: `${SESSION}=any` };
+  const app = createApp(testDependencies());
+
+  const events = captureEvents();
+  const ready = await app.request("/api/health/ready", {}, env);
+  const { status, database, settings } = events.last();
+
+  return {
+    ready: await ready.text(),
+    log: { status, database, settings },
+    others: [
+      (await app.request("/api/v1/me", { headers }, env)).status,
+      (await app.request("/api/v1/me", { headers: session }, env)).status,
+      (await app.request("/auth/login", {}, env)).status,
+    ],
+  };
+};
+
+const refusalFor = (setting: string) => ({
+  ready: '{"status":"not ready"}',
+  log: {
+    status: 503,
+    database: "ready",
+    settings: expect.stringMatching(new RegExp(`^${RegExp.escape(setting)} `, "u")),
+  },
+  others: [500, 500, 500],
+});
+
 describe("an app where sign-in is on but half set", () => {
   it.each([
-    ["AUTH_ISSUER", ""],
-    ["AUTH_ISSUER", "http://auth.test/"],
+    ["AUTH_PROVIDERS", ""],
+    ["AUTH_PROVIDERS", undefined],
+    ["AUTH_PROVIDERS", "[]"],
     ["AUTH_CLIENT_SECRET", ""],
     ["AUTH_CLIENT_SECRET", " \n"],
-    ["AUTH_ID_TOKEN_ALG", undefined],
     ["APP_ORIGIN", "not-a-url"],
     ["APP_ORIGIN", "http://app.test"],
     ["APP_ORIGIN", "https://app.test/"],
     ["APP_ORIGIN", "https://app.test/app"],
   ] as const)("is not ready and refuses everyone when %s is %j", async (name, value) => {
-    const env = { ...testEnv(), [name]: value };
-    const headers = { authorization: `Bearer ${await signToken("ana")}` };
-    const session = { cookie: `${SESSION}=any` };
-    const app = createApp(testDependencies());
+    expect(await answersWith({ [name]: value })).toEqual(refusalFor(name));
+  });
 
-    const events = captureEvents();
-    const ready = await app.request("/api/health/ready", {}, env);
+  it.each([
+    ["issuer", { issuer: "http://quay.test/" }],
+    ["issuer", { issuer: "https://idp.test" }],
+    ["issuer", { issuer: "" }],
+    ["jwksUrl", { jwksUrl: "http://quay.test/jwks" }],
+    ["audience", { audience: PROVIDER.clientId }],
+    ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
+    ["registration", { registration: "closed" }],
+    ["scopes", { scopes: "all" }],
+  ])("is not ready when the %s of the second provider is wrong: %j", async (field, change) => {
+    const second = { ...PROVIDER, issuer: "https://quay.test/", ...change };
 
-    expect(await ready.text()).toBe('{"status":"not ready"}');
-    expect(events.last()).toMatchObject({
-      status: 503,
-      database: "ready",
-      settings: expect.stringMatching(new RegExp(`^${name} `, "u")),
-    });
-    expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
-    expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
-    expect((await app.request("/auth/login", {}, env)).status).toBe(500);
+    expect(await answersWith({ AUTH_PROVIDERS: JSON.stringify([PROVIDER, second]) })).toEqual(
+      refusalFor(`AUTH_PROVIDERS[1].${field}`),
+    );
   });
 });
 
