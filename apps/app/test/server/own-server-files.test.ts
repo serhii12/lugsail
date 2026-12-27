@@ -87,15 +87,16 @@ describe("the files of the build", () => {
     },
   );
 
-  it.each([["/blog/ink.%6dd", "/blog/ink.md"]])(
-    "are the same file with the same headers at %s and %s",
-    async (coded, plain) => {
-      const [first, second] = [await ask(coded), await ask(plain)];
+  it.each([
+    ["/blog/ink.%6dd", "/blog/ink.md"],
+    ["/%73ite/view.js", "/site/view.js"],
+    ["/%62log/ink", "/blog/ink"],
+  ])("are the same file with the same headers at %s and %s", async (coded, plain) => {
+    const [first, second] = [await ask(coded), await ask(plain)];
 
-      expect([first.status, first.text]).toEqual([200, second.text]);
-      expect([...first.response.headers]).toEqual([...second.response.headers]);
-    },
-  );
+    expect([first.status, first.text]).toEqual([200, second.text]);
+    expect([...first.response.headers]).toEqual([...second.response.headers]);
+  });
 
   it("have the headers of every rule that fits, and a type", async () => {
     const markdown = (await ask("/blog/ink.md")).response.headers;

@@ -43,15 +43,21 @@ it.each([
 });
 
 it.each([
+  ["/boards/:id", "/boards/7", true],
   ["/boards/:id", "/boards/7/pins", false],
   ["/docs/*", "/docs/a/b", true],
+  ["/v1.2/:id", "/v1.2/7", true],
   ["/v1.2/:id", "/v1x2/7", false],
+  ["/a/*/b/*", "/a/1/b/2", true],
+  ["/a/*/b/*", "/a/1/b", false],
+  ["/a+b", "/aab", false],
 ])("the pattern %s and the address %s: %s", (pattern, address, matches) => {
   expect(matcherOf([pattern])(address)).toBe(matches);
 });
 
 // The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built server.
 it.each([
+  ["/index.html", 307, "/"],
   ["/es/", 200, "es/index.html"],
   ["/es/index", 307, "/es/"],
   ["/es/index.html", 307, "/es/"],

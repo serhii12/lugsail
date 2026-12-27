@@ -272,6 +272,7 @@ describe("a public result", () => {
 describe("the body of an action", () => {
   it.each([
     ["an unknown field", { name: "New", role: "owner" }, "role"],
+    ["a wrong field", { name: 1 }, "name"],
     ["a field named like a part of the path", { name: "New", tenantId: OTHER_TENANT }, "tenantId"],
   ])("with %s gets a 422 that names it", async (_case, json, field) => {
     const { send, signedIn } = setup();

@@ -158,10 +158,18 @@ describe("the system map", () => {
   });
 
   it.each([
+    [
+      "that is missing while another is listed twice",
+      `${IMPORTS}\nconst a = ${DELETE};\nconst b = ${LOST};\nexport const actions = { a, again: a };`,
+    ],
     ["in another export", `${boardsFile()}\nexport const deleteBoard = ${LOST};`],
     [
       "under a second name in the same list",
       `${IMPORTS}\nconst remove = ${DELETE};\nexport const actions = { delete: remove, remove };`,
+    ],
+    [
+      "under a second name in another list",
+      `${boardsFile()}\nexport const more = { remove: actions.delete };`,
     ],
     ["under a second name of its own", `${boardsFile()}\nexport const remove = actions.delete;`],
     ["as a plain object", `export const actions = { x: ${PLAIN} };`],
@@ -190,6 +198,10 @@ describe("the system map", () => {
       status: 1,
       stderr: expect.stringContaining("lose_board: list it once, in `actions` of business"),
     });
+  });
+
+  it("says so when there is no feature yet", () => {
+    expect(systemMap([])).toContain("There are no features yet.");
   });
 
   it("keeps a pipe in a sentence from splitting the row", () => {
@@ -233,6 +245,10 @@ describe("the system map", () => {
     expect(systemMap([])).not.toContain("does not have these");
   });
 
+  it("says that any action refuses a malformed idempotency key", () => {
+    expect(systemMap([])).toContain("`idempotency-key-required`");
+  });
+
   it("matches docs/system.md and docs/actions.json in this repo", () => {
     expect(runMap("--check")).toEqual(PASSED);
   });
@@ -256,12 +272,14 @@ const { price: PRICE } = forSale("buy_it", 1, "usd");
 
 describe("the codes that the gate can answer with", () => {
   it.each<[string, Partial<Action>, ReadonlyArray<string>]>([
+    ["for anyone", {}, ["invalid-input"]],
     ["for anyone signed in", { allowed: "signed-in" }, ["unauthenticated", "invalid-input"]],
     [
       "for a role, by a person",
       { allowed: ["owner"], confirm: true },
       ["unauthenticated", "not-found", "invalid-input", "forbidden", "needs-confirmation"],
     ],
+    ["at our cost", { costs: true }, ["invalid-input", "bot-check-failed"]],
     [
       "for a price",
       { costs: true, once: true, output: Sold, price: PRICE },

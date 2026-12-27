@@ -158,6 +158,7 @@ describe("at the limit, it says what is wrong:", () => {
 
   it.each<[string, Release]>([
     ["with a database that is behind", { version: "new", state: "schema-behind" }],
+    ["with a blank secret", { version: "new", secret: " " }],
   ])("an app %s", async (_name, release) => {
     expect(await failure(await serve([release]))).toContain("Last answer: HTTP 503.");
   });

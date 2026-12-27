@@ -91,6 +91,7 @@ describe("the markers", () => {
     ["a.md", "One.\n\n<!-- only: postgres -->\n\nTwo.\n\n<!-- end -->\n", "One.\n"],
     ["a.yml", "a: 1\n# only: cloudflare, d1\nb: 2\n# end\nc: 3\n", "a: 1\nb: 2\nc: 3\n"],
     ["a.yml", "a: 1\n# only: cloudflare, postgres\nb: 2\n# end\nc: 3\n", "a: 1\nc: 3\n"],
+    ["a.yml", "a: 1\n# only: own-server\nb: 2\n# end\nc: 3\n", "a: 1\nc: 3\n"],
     ["a.ts", "\n\n\na();\n\n\n", "\n\n\na();\n\n\n"],
     ["a.yml", "# only: d1\nrun: |\n  a\n\n\n  b\n# end\n", "run: |\n  a\n\n\n  b\n"],
   ])("keep one part of %s: %j", (path, text, expected) => {
@@ -101,8 +102,16 @@ describe("the markers", () => {
     ["not closed", "a.yml", "# only: d1\na: 1\n"],
     ["not opened", "a.yml", "a: 1\n# end\n"],
     ["nested", "a.yml", "# only: d1\n# only: postgres\na: 1\n# end\n# end\n"],
+    ["for an unknown part", "a.yml", "# only: mysql\na: 1\n# end\n"],
     ["in an unknown kind of file", "a.sh", "# only: d1\na\n# end\n"],
+    ["in JSON", "a.json", "// only: d1\n{}\n// end\n"],
+    ["in the form of another file", "a.md", "# only: d1\n\na\n\n# end\n"],
+    ["on a last line with no line break", "a.yml", "# only: d1\na: 1\n# end"],
+    ["on lines that end with CRLF", "a.yml", "# only: d1\r\na: 1\r\n# end\r\n"],
+    ["written with no space", "a.yml", "# only:postgres\na: 1\n# end\n"],
+    ["written tight in HTML", "a.md", "<!--only: d1-->\n\na\n\n<!--end-->\n"],
     ["written with a capital", "a.yml", "# Only: d1\na: 1\n"],
+    ["behind code", "a.ts", "a(); // only: d1\nb();\n// end\n"],
   ])("stop the script when one is %s", (_case, path, text) => {
     expect(() => keepParts(path, text, ["d1", "cloudflare"])).toThrow(
       `${path} has a broken marker`,

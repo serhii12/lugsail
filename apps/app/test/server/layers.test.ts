@@ -46,6 +46,7 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       'import { startJob } from "../../../jobs/start/sql.ts";',
     ),
     from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
+    from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
   ],
   invalid: [
     refused("tracing", BINDING, 'import { tracing as t } from "cloudflare:workers";'),
@@ -58,7 +59,13 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "#hosting/build",
       "../../../hosting/cloudflare/state.ts",
       "node:child_process",
+      "child_process",
     ].map((source) => refused("host", "src/server/app/x.ts", `import { a } from "${source}";`)),
+    refused(
+      "startJob",
+      "src/server/business/orders/internal/ready.ts",
+      'import { startJob } from "../../jobs/start/sql.ts";',
+    ),
     refused(
       "startJob",
       "src/server/business/orders/internal/stores/other.ts",
@@ -69,6 +76,12 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/server/business/orders/internal/ready.ts",
       'import { JobStore } from "../../jobs/store.ts";',
     ),
+    refused(
+      "jobStore",
+      "src/server/app/routes/orders.ts",
+      'import { JobStore } from "../../business/jobs/store.ts";',
+    ),
+    refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'import { a } from "./../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'export * from "./deep/../../app/app.ts";'),
     refused("foundation", FOUNDATION, 'const a = import("./../app/app.ts");'),
@@ -77,12 +90,23 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused("language", LANGUAGE, 'import { a } from "../server/foundation/ids.ts";'),
     // Backticks hide the path from every import rule, also from the ones for the client.
     refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
+    refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
     refused("http", FEATURE, 'import { Hono } from "hono";'),
     refused("http", FEATURE, 'import { a } from "./../../../app/problem.ts";'),
     refused(
       "private",
       "scripts/x.ts",
       'import { a } from "../src/server/business/auth/internal/stores/sql.ts";',
+    ),
+    refused(
+      "private",
+      "vite.config.ts",
+      'import { a } from "./src/server/business/auth/internal/stores/sql.ts";',
+    ),
+    refused(
+      "private",
+      "src/client/x.ts",
+      'import type { A } from "../server/business/auth/internal/stores/sql.ts";',
     ),
     refused("private", "src/server/app/x.ts", 'import { a } from "../../site/internal/draw.ts";'),
     refused(

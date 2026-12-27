@@ -20,6 +20,10 @@ const securityIn = async (shop: Hono<AppEnv>) =>
   );
 
 describe("the OpenAPI document", () => {
+  it("names a version of twelve hex characters", async () => {
+    expect((await readPublished(app)).info.version).toMatch(/^[0-9a-f]{12}$/u);
+  });
+
   it("gives every response a description, and a body that the request must have", async () => {
     const operations = operationsOf(await readPublished(app));
     const answers = operations.flatMap(({ responses }) => Object.values(responses));

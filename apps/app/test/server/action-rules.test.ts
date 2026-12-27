@@ -1,7 +1,12 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { type Action, action, implement } from "../../src/server/business/action/action.ts";
+import {
+  type Action,
+  action,
+  implement,
+  noInput,
+} from "../../src/server/business/action/action.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(80));
 
@@ -60,6 +65,15 @@ const shortMap = Schema.isMaxProperties(3);
 
 describe("an action that may start", () => {
   it.each([
+    ["with no input", noInput],
+    ["with a class as its input", Label],
+  ])("%s", (_case, input) => {
+    expect(start(withInput(input))).not.toThrow();
+  });
+
+  it.each([
+    ["a brand", Text.pipe(Schema.brand("Email"))],
+    ["an identifier", Text.annotate({ identifier: "Email" })],
     [
       "a limit in a group of checks",
       Schema.String.check(Schema.isMinLength(1).and(Schema.isMaxLength(9))),
@@ -129,8 +143,10 @@ describe("an input that stops the start-up", () => {
       LIST,
     ],
     ["a record", Schema.Record(Schema.String, Schema.Int).check(shortMap), NAMED],
+    ["template keys", Schema.Record(Schema.TemplateLiteral(["k_", Schema.String]), Text), NAMED],
     ["an empty struct", Schema.Struct({}), NAMED],
     ["an unknown value", Schema.Unknown, TYPE],
+    ["any value", Schema.Any, TYPE],
     ["raw JSON", Schema.Json, TYPE],
     ["a number that may be NaN", Schema.Number, "Use Schema.Finite or Int"],
     ["recursion", DeepNode, `input.field.child ${TYPE}`],
@@ -144,7 +160,14 @@ describe("an input that stops the start-up", () => {
       Text.pipe(Schema.decodeTo(Schema.fromJsonString(Label))),
       HIDDEN,
     ],
+    [
+      "a string that holds unknown JSON",
+      Text.pipe(Schema.decodeTo(Schema.fromJsonString(Schema.Unknown))),
+      HIDDEN,
+    ],
     ["JSON in a string with a default", withDefault(asJson(Settings)), HIDDEN],
+    ["unknown JSON in a string with a default", withDefault(asJson(Schema.Unknown)), HIDDEN],
+    ["recursive JSON in a string with a default", withDefault(asJson(DeepNode)), HIDDEN],
     ["JSON in a nullable string", Schema.NullOr(asJson(Settings)), HIDDEN],
     ["JSON in an optional string", Schema.OptionFromNullOr(asJson(Settings)), HIDDEN],
     [
@@ -178,6 +201,7 @@ describe("an input that stops the start-up", () => {
   it.each([
     ["an empty struct", Schema.Struct({})],
     ["a record", Schema.Record(Schema.String, Schema.Int).check(shortMap)],
+    ["template keys", Schema.Record(Schema.TemplateLiteral(["k_", Schema.String]), Text)],
   ])("%s as the whole input", (_case, input) => {
     expect(start(withInput(input))).toThrow("use noInput");
   });
@@ -186,13 +210,33 @@ describe("an input that stops the start-up", () => {
     expect(start(withInput(Schema.Union([good.input, Label])))).toThrow("input must be a struct");
   });
 
-  it.each(["accessToken", "session_id", "pin", "signingKey"])("a field named %s", (name) => {
+  it.each([
+    "password",
+    "passwd",
+    "clientSecret",
+    "api_key",
+    "apiKey",
+    "accessToken",
+    "privateKey",
+    "jwt",
+    "bearerValue",
+    "cookie",
+    "sessionId",
+    "session_id",
+    "authorization",
+    "otp",
+    "userOtp",
+    "pin",
+    "pin_code",
+    "cvv",
+    "signingKey",
+  ])("a field named %s", (name) => {
     const nested = shortList(Schema.NullOr(Schema.Struct({ [name]: Text })));
 
     expect(start(withField(nested))).toThrow(`input.field[].${name} looks like a secret`);
   });
 
-  it.each(["key", "idempotencyKey", "spinner"])("but not a field named %s", (name) => {
+  it.each(["key", "idempotencyKey", "keyboard", "spinner"])("but not a field named %s", (name) => {
     expect(start(withInput(Schema.Struct({ [name]: Text })))).not.toThrow();
   });
 });
@@ -200,6 +244,7 @@ describe("an input that stops the start-up", () => {
 describe("a declaration that stops the start-up", () => {
   it.each([
     ["one word as a name", { name: "invite" }, "name must be verb_noun"],
+    ["a name in camel case", { name: "inviteMember" }, "name must be verb_noun"],
     ["a name of 65 bytes", { name: `make_${"a".repeat(60)}` }, "name must be at most 64 bytes"],
     ["a sentence with no full stop", { does: "Invite a person" }, "one sentence"],
     ["two sentences", { does: "Invite a person. They get mail." }, "one sentence"],
@@ -238,12 +283,14 @@ describe("a list in an answer", () => {
   const Rows = Schema.Array(Row);
 
   it.each([
+    ["a list", Rows, "output"],
     [
       "a list in a field that may be null",
       Schema.Struct({ rows: Schema.NullOr(Rows) }),
       "output.rows",
     ],
     ["a list in a list", Schema.Struct({ rows: shortList(Rows) }), "output.rows[]"],
+    ["one or more", Schema.NonEmptyArray(Row), "output"],
     [
       "a list behind a name",
       Schema.Struct({ all: Rows.annotate({ identifier: "Rows" }) }),

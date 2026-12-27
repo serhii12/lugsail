@@ -32,6 +32,7 @@ describe("JSON Schema for OpenAPI and MCP", () => {
   it.each([
     ["an example", { examples: ["a private link"] }, ".examples"],
     ["a default", { default: "a private link" }, ".default"],
+    ["a rule that the contract has no word for", { contentEncoding: "base64" }, ".contentEncoding"],
   ])("is never made with %s", (_case, annotations, keyword) => {
     const sample = Schema.Struct({ field: Text.annotate(annotations) });
 

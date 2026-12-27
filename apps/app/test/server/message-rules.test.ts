@@ -41,6 +41,7 @@ describe("the check of the message files", () => {
   it.each([
     ["xx", "does not know"],
     ["en-ZZ", "to en.json"],
+    ["en-u-ca-gregory", "to en.json"],
   ])("refuses a file named %s", (language, problem) => {
     expect(problemsIn(language, { a: "x" }, { a: "x" })).toEqual([
       expect.stringContaining(problem),
