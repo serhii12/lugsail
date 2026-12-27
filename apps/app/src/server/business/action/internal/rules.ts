@@ -1,10 +1,11 @@
-import { Result, Schema, SchemaAST as AST } from "effect";
+import { SchemaAST as AST } from "effect";
 
 import type { Action } from "../action.ts";
 import { declaredActions } from "./declare.ts";
 import { hasCheck, isFinite, isValue, marked } from "./marks.ts";
-import { outputProblems, publicIdProblems } from "./output-rules.ts";
+import { nullableProblems, outputProblems, publicIdProblems } from "./output-rules.ts";
 import { priceProblems } from "./price-rules.ts";
+import { wireProblems } from "./wire-schema.ts";
 
 const NAME = /^[a-z]+(?:_[a-z0-9]+)+$/u;
 const SENTENCE = /^(?=.{1,200}$)(?!.*[.!?]\s).*[^\s.!?]\.$/u;
@@ -105,12 +106,6 @@ const inputProblems = ({ ast }: Action["input"]): Iterable<string> =>
     ? new Set(problemsAt("input", ast))
     : ["input must be a struct. For an action without input, use noInput."];
 
-const jsonProblems = (side: string, schema: Schema.Constraint): ReadonlyArray<string> =>
-  Result.match(
-    Result.try(() => Schema.toJsonSchemaDocument(schema)),
-    { onSuccess: () => [], onFailure: (error) => [`${side} has no JSON Schema. ${String(error)}`] },
-  );
-
 // The limit of an action name in Cloudflare Turnstile, which ties a token to one action.
 const MAX_BOT_CHECK_NAME = 32;
 
@@ -144,10 +139,11 @@ const problemsOf = (action: Action): ReadonlyArray<string> => [
   ...(action.name.length > MAX_SPAN_NAME ? [`name must be at most ${MAX_SPAN_NAME} bytes.`] : []),
   ...(SENTENCE.test(action.does) ? [] : ["does must be one sentence, at most 200 characters."]),
   ...inputProblems(action.input),
+  ...nullableProblems(action.input),
   ...outputProblems(action.output),
   ...publicProblems(action),
   ...priceProblems(action),
-  ...(["input", "output"] as const).flatMap((side) => jsonProblems(side, action[side])),
+  ...(["input", "output"] as const).flatMap((side) => wireProblems(side, action[side])),
 ];
 
 export const checkRules = (actions: ReadonlyArray<Action>): void => {

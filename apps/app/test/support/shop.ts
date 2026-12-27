@@ -11,6 +11,7 @@ import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import type { JobWake } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { StripeNews } from "../../src/server/business/orders/internal/stripe-news.ts";
@@ -22,6 +23,7 @@ import { createFakeStripe } from "../../src/server/e2e/fake-stripe.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 import { withEnv, runOnce } from "./jobs.ts";
 import { emailThrough, type Send } from "./mails.ts";
+import { memoryShop } from "./memory-shop.ts";
 import { requestsTo } from "./requests.ts";
 import { memoryServices, testApp } from "./server.ts";
 import { buyResult, ready, resultPages, shopJobs } from "./shop-products.ts";
@@ -61,6 +63,8 @@ export interface ShopParts {
   // The store of the gate for the keys.
   readonly keys: Layer.Layer<IdempotencyStore>;
   readonly botCheck?: AppDependencies["botCheck"];
+  // False for an app where nobody signs in.
+  readonly hasSignIn?: boolean;
   readonly tracing?: AppDependencies["tracing"];
   // Takes the place of Resend.
   readonly sendMail?: Send;
@@ -77,6 +81,7 @@ export const openShop = ({
   between = (fetcher) => fetcher,
   keys,
   botCheck = null,
+  hasSignIn = true,
   tracing = null,
   sendMail,
 }: ShopParts) => {
@@ -90,7 +95,8 @@ export const openShop = ({
 
   const payments = stripePayments(between(stripe.fetcher));
 
-  const { dependencies, idp } = testApp();
+  const { dependencies: all, idp } = testApp();
+  const dependencies = hasSignIn ? all : { ...all, signIn: null };
   const services = Layer.mergeAll(memoryServices()(), stores, keys);
 
   const app = createShell(
@@ -155,6 +161,8 @@ export const openShop = ({
     });
 
   return {
+    app,
+    send,
     stripe,
     signedIn,
     buy,
@@ -211,3 +219,7 @@ export const openShop = ({
       askStripe((news) => news.catchUp(part, crypto.randomUUID())),
   };
 };
+
+// A new shop with nothing in it.
+export const newShop = (parts: Partial<ShopParts> = {}) =>
+  openShop({ stores: memoryShop(), keys: memoryIdempotencyStore(), ...parts });

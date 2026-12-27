@@ -57,5 +57,5 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
 export const codeOf = async (response: Response): Promise<string> => {
   const { type } = await jsonOf<{ type: string }>(response);
 
-  return type.replace("https://errors.example.com/", "");
+  return new URL(type).hash.slice(1);
 };

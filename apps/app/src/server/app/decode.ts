@@ -10,6 +10,7 @@ import type { JSONValue } from "hono/utils/types";
 
 import { fieldIssues } from "../foundation/field-issues.ts";
 import type { AppEnv } from "./env.ts";
+import { middleware } from "./middleware/known.ts";
 import { problem, problems } from "./problem.ts";
 
 // What arrives on the wire: a query string record or a parsed JSON document. A query
@@ -67,11 +68,10 @@ export const queryValues = (c: Context<AppEnv>): Record<string, string | Readonl
   );
 
 // Query strings: every value is a string on the wire, so the schema decodes from strings.
-export const validQuery =
-  <S extends Decoder>(
-    schema: S,
-  ): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
-  async (c, next) => {
+export const validQuery = <S extends Decoder>(
+  schema: S,
+): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
+  middleware(async (c, next) => {
     const decoded = decode(c, schema, queryValues(c));
 
     if (!decoded.ok) {
@@ -81,14 +81,13 @@ export const validQuery =
     c.req.addValidatedData("query", decoded.value);
 
     return next();
-  };
+  });
 
 // JSON bodies: a wrong media type is a 415, a body that does not parse is a 400.
-export const validJson =
-  <S extends Decoder>(
-    schema: S,
-  ): MiddlewareHandler<AppEnv, string, Validated<"json", S>, JsonRejected> =>
-  async (c, next) => {
+export const validJson = <S extends Decoder>(
+  schema: S,
+): MiddlewareHandler<AppEnv, string, Validated<"json", S>, JsonRejected> =>
+  middleware(async (c, next) => {
     const mediaType = (c.req.header("content-type") ?? "").split(";")[0]?.trim() ?? "";
 
     if (!JSON_MEDIA_TYPE.test(mediaType)) {
@@ -110,4 +109,4 @@ export const validJson =
     c.req.addValidatedData("json", decoded.value);
 
     return next();
-  };
+  });

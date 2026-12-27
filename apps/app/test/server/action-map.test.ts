@@ -5,9 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { systemMap } from "../../scripts/system-map.ts";
+import { type Action, gateCodesOf, noInput } from "../../src/server/business/action/action.ts";
+import { Sold } from "../../src/server/business/payments/payments.ts";
+import { buyResult } from "../support/shop-products.ts";
 
 const APP = join(import.meta.dirname, "../..");
 const ACTION = pathToFileURL(join(APP, "src/server/business/action/action.ts")).href;
@@ -52,10 +56,10 @@ const PLAIN = '{ name: "x_y", does: "X.", allowed: ["owner"], refuses: [] }';
 
 const TABLE = `## Shared boards
 
-| Action         | What it does               | Who may      | Needs a person | Can refuse with                  | Records         |
-| -------------- | -------------------------- | ------------ | -------------- | -------------------------------- | --------------- |
-| \`rename_board\` | Rename the board.          | owner, admin | no             | \`version-conflict\`, \`name-taken\` | \`board.renamed\` |
-| \`delete_board\` | Delete the board for good. | owner        | yes            | nothing more                     | nothing         |
+| Action         | Route        | What it does               | Who may      | Needs a person | Can refuse with                  | Records         |
+| -------------- | ------------ | -------------------------- | ------------ | -------------- | -------------------------------- | --------------- |
+| \`rename_board\` | \`not served\` | Rename the board.          | owner, admin | no             | \`version-conflict\`, \`name-taken\` | \`board.renamed\` |
+| \`delete_board\` | \`not served\` | Delete the board for good. | owner        | yes            | \`needs-confirmation\`             | nothing         |
 `;
 
 const runMap = (...args: ReadonlyArray<string>) => {
@@ -70,29 +74,37 @@ const runMap = (...args: ReadonlyArray<string>) => {
 
 const PASSED = { status: 0, stderr: "" };
 
+const SHOW = {
+  name: "show_board",
+  does: "Show it.",
+  allowed: "anyone",
+  input: noInput,
+  output: Schema.Null,
+  refuses: [],
+} satisfies Action;
+
 const rowFor = (allowed: "anyone" | "signed-in") =>
-  systemMap([
-    {
-      title: "Boards",
-      actions: [
-        { name: "show_board", does: "Show it.", allowed, refuses: [], once: true, costs: true },
-      ],
-    },
-  ]);
+  systemMap([{ title: "Boards", actions: [{ ...SHOW, allowed, once: true, costs: true }] }]);
 
 const forSale = (name: string, amount: number, currency: string) => ({
+  ...buyResult.action,
   name,
-  does: "Buy it.",
-  allowed: "anyone" as const,
-  refuses: [],
-  price: { amount, currency, title: "It", makes: { name: "make_it" } },
+  price: { ...buyResult.action.price, amount, currency, title: "It" },
 });
 
 describe("the system map", () => {
   let folder = "";
 
   const page = () => join(folder, "system.md");
-  const inFolder = () => ["--business", join(folder, "business"), "--page", page()];
+
+  const inFolder = () => [
+    "--business",
+    join(folder, "business"),
+    "--page",
+    page(),
+    "--actions",
+    join(folder, "actions.json"),
+  ];
 
   const write = (path: string, source: string) => {
     const file = join(folder, "business", path);
@@ -226,12 +238,7 @@ describe("the system map", () => {
   });
 
   it("keeps a pipe in a sentence from splitting the row", () => {
-    const show = {
-      name: "show_board",
-      does: "Show open | closed cards.",
-      allowed: ["member"],
-      refuses: [],
-    } as const;
+    const show = { ...SHOW, does: "Show open | closed cards." };
 
     expect(systemMap([{ title: "Boards", actions: [show] }])).toContain(
       String.raw`| Show open \| closed cards. |`,
@@ -255,19 +262,63 @@ describe("the system map", () => {
     ]);
 
     expect(map).toContain(
-      "| `buy_one` | It                      | USD 12.50 | `make_it`         |",
+      "| `buy_one` | It                      | USD 12.50 | `make_result`     |",
     );
     expect(map).toContain(
-      "| `buy_two` | It                      | JPY 1,200 | `make_it`         |",
+      "| `buy_two` | It                      | JPY 1,200 | `make_result`     |",
     );
     expect(systemMap([])).toContain("No action has a price.");
+  });
+
+  it("names what an app that sells nothing does not have, and nothing else", () => {
+    const map = readFileSync(join(APP, "../../docs/system.md"), "utf8");
+    const [, names = ""] = /does not have these: (.+)\.\n/u.exec(map) ?? [];
+
+    expect(names.split(", ")).toEqual(["`resend_links`", "`send_order_links`", "`repair_orders`"]);
+    expect(systemMap([])).not.toContain("does not have these");
   });
 
   it("says that any action refuses a malformed idempotency key", () => {
     expect(systemMap([])).toContain("`idempotency-key-required`");
   });
 
-  it("matches docs/system.md in this repo", () => {
+  it("matches docs/system.md and docs/actions.json in this repo", () => {
     expect(runMap("--check")).toEqual(PASSED);
+  });
+
+  it("fails the check when only the contract in docs/actions.json is old", () => {
+    const old = join(folder, "actions.json");
+    const now = readFileSync(join(APP, "../../docs/actions.json"), "utf8");
+
+    writeFileSync(old, now.replace('"rename_tenant"', '"rename_team"'));
+
+    expect(runMap("--check", "--actions", old)).toEqual({
+      status: 1,
+      stderr: `${old} is stale. Run: node apps/app/scripts/system-map.ts\n`,
+    });
+  });
+});
+
+const KEYS = ["idempotency-key-required", "idempotency-key-in-use", "idempotency-key-reused"];
+
+const { price: PRICE } = forSale("buy_it", 1, "usd");
+
+describe("the codes that the gate can answer with", () => {
+  it.each<[string, Partial<Action>, ReadonlyArray<string>]>([
+    ["for anyone", {}, ["invalid-input"]],
+    ["for anyone signed in", { allowed: "signed-in" }, ["unauthenticated", "invalid-input"]],
+    [
+      "for a role, by a person",
+      { allowed: ["owner"], confirm: true },
+      ["unauthenticated", "not-found", "invalid-input", "forbidden", "needs-confirmation"],
+    ],
+    ["at our cost", { costs: true }, ["invalid-input", "bot-check-failed"]],
+    [
+      "for a price",
+      { costs: true, once: true, output: Sold, price: PRICE },
+      ["invalid-input", "bot-check-failed", "payment-required"],
+    ],
+  ])("%s", (_case, changes, codes) => {
+    expect(gateCodesOf({ ...SHOW, ...changes })).toEqual([...codes, ...KEYS]);
   });
 });

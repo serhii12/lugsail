@@ -4,6 +4,7 @@ import type { AppType } from "../server/app/app.ts";
 // client: the typed API. Every request and response type comes from the server's AppType.
 // The browser sends the session cookie (same origin). It never sees a token.
 import type { PaymentProblem, ProblemBody } from "../server/app/problem.ts";
+import type { PageUser } from "./page-user.ts";
 import { readProblem } from "./problem.ts";
 import { traceHeaders } from "./telemetry.ts";
 
@@ -17,6 +18,10 @@ export const createApi = (baseUrl = "/api", fetcher: Fetcher = fetch) =>
   });
 
 export type Api = ReturnType<typeof createApi>;
+
+// The typed client for this page, which sends the id of the page user with each call.
+export const pageApi = (pageUser: PageUser, baseUrl = "/api"): Api =>
+  createApi(baseUrl, pageUser.send(fetch));
 
 // One error type for the UI. The problem body is the server's RFC 9457 shape.
 export class ApiError extends Error {

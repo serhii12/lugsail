@@ -55,6 +55,13 @@ interface ProblemInput<Status extends ContentfulStatusCode, Code extends string 
 
 const PROBLEM_CONTENT_TYPE = "application/problem+json; charset=utf-8";
 
+// The address of a code in the Markdown list of the API. Without a valid origin, the path alone.
+const typeOf = (origin: string, code: string): string => {
+  const path = `/api/actions.md#${code}`;
+
+  return URL.canParse(origin) ? new URL(path, origin).href : path;
+};
+
 const bodyOf = <Status extends ContentfulStatusCode, Code extends string>(
   c: Context<AppEnv>,
   { status, code, errors }: ProblemInput<Status, Code>,
@@ -62,7 +69,7 @@ const bodyOf = <Status extends ContentfulStatusCode, Code extends string>(
   c.var.event.set("error_type", code);
 
   return {
-    type: `https://errors.example.com/${code}`,
+    type: typeOf(c.env.APP_ORIGIN, code),
     status,
     code,
     errors: errors === undefined ? null : [...errors],

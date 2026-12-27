@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
+import { signedInArea } from "../../src/server/app/areas.ts";
+import { serve } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createShell } from "../../src/server/app/shell.ts";
 import { emailLayer } from "../../src/server/business/email/email.ts";
@@ -54,7 +56,20 @@ describe("an app where nobody signs in", () => {
     const { routes } = createBoards();
 
     expect(() => createShell(off, routes(off))).toThrow(
-      "Sign-in is off, but these actions need someone signed in: list_boards, open_board, rename_board, delete_board. Set SIGN_IN in settings.ts, or allow anyone.",
+      "Sign-in is off, but these actions need someone signed in: delete_board, list_boards, open_board, rename_board. Set SIGN_IN in settings.ts, or allow anyone.",
+    );
+  });
+
+  it("does not start with a page that runs such an action either", () => {
+    const { ready } = createBoards();
+
+    const boardPage = new Hono<AppEnv>().route(
+      "/boards",
+      signedInArea(null).get("/", serve(ready.listBoards, { respond: (c) => c.body(null, 200) })),
+    );
+
+    expect(() => createShell(off, new Hono<AppEnv>(), boardPage)).toThrow(
+      "Sign-in is off, but these actions need someone signed in: list_boards.",
     );
   });
 
@@ -64,7 +79,7 @@ describe("an app where nobody signs in", () => {
 
     for (const { method, path, handler } of routes(off).routes) {
       if (path.startsWith("/public/")) {
-        publicOnly.on([method === "ALL" ? "POST" : method], [path], handler);
+        publicOnly.on([method], [path], handler);
       }
     }
 

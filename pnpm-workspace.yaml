@@ -70,6 +70,8 @@ catalog:
   react-doctor: 0.9.23
   # Checks the message files. It never reaches the browser or the server.
   "@formatjs/icu-messageformat-parser": 3.5.23
+  # Checks real answers against the published JSON Schemas, in tests only.
+  ajv: 8.20.0
 
 # Every plugin loads the Vite copy that Vite+ ships.
 overrides:
