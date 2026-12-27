@@ -4,8 +4,9 @@ import { join, relative, sep } from "node:path";
 
 import { getMimeType } from "hono/utils/mime";
 
-import { addressIn, fileAt, matcherOf, missingAt, type Place } from "../addresses.ts";
+import { fileAt, matcherOf, missingAt, type Place } from "../addresses.ts";
 import type { HostEnv, ServingRules } from "../host.ts";
+import { addressIn } from "./address-in.ts";
 
 const REVALIDATE = "public, max-age=0, must-revalidate";
 

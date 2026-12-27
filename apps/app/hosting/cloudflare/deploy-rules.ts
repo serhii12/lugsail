@@ -1,11 +1,11 @@
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import {
   isBlank,
-  isHostname,
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
 } from "../../src/server/app/settings-rules.ts";
+import { isHostname } from "../addresses.ts";
 
 interface Binding {
   readonly type: string;

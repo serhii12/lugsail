@@ -7,10 +7,10 @@ import type { Plugin } from "vite-plus";
 
 import { appUrl } from "../../database/postgres/local.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
-import { addressIn } from "../addresses.ts";
 import type { Host } from "../host.ts";
 import type { Mode } from "../modes.ts";
 import { isServerAddress } from "../serving.ts";
+import { addressIn } from "./address-in.ts";
 import type * as devModule from "./dev.ts";
 
 const OUTPUT = "dist/app";
