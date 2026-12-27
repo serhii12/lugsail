@@ -89,7 +89,12 @@ it("puts its rules on again after the last one was removed", async () => {
 it.each([
   ["no JSON", 200, "<html>", "unknown"],
   ["no list", 200, '{"success":true,"result":null}', "unknown"],
-  ["a rule with no ID", 200, '{"result":{"id":"r","rules":[{"action":"block"}]}}', "unknown"],
+  [
+    "a rule with no ID",
+    200,
+    '{"success":true,"result":{"id":"r","rules":[{"action":"block"}]}}',
+    "unknown",
+  ],
   ["an outage", 502, "", "unknown"],
   ["a bad request", 400, "", "unknown"],
   ["no right", 403, "", "denied"],
@@ -106,3 +111,20 @@ it.each([
     expect(writesOf(api)).toEqual([]);
   },
 );
+
+const FAILED = { success: false, errors: [{ code: 10_000, message: "internal" }] };
+
+it.each([
+  ["zone", { name: "example.com", status: "active" }],
+  ["rules", { id: "ruleset-1" }],
+  ["rules", { id: "ruleset-1", rules: [] }],
+] as const)("writes nothing when the read of the %s says that it failed", async (what, result) => {
+  const api = await start({ theirs: ["mine"] });
+  const zone = liveZone(APP, api.env);
+
+  api.answerTo(what, 200, JSON.stringify({ ...FAILED, result }));
+
+  expect(await zone.read()).toMatchObject({ kind: "stopped", why: { kind: "unknown" } });
+  expect(await zone.put(RULES)).toMatchObject({ kind: "stopped", why: { kind: "unknown" } });
+  expect(writesOf(api)).toEqual([]);
+});

@@ -24,6 +24,7 @@ const KINDS = ["block", "challenge", "skip-browser-check"] as const;
 const decodeZone = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
+      success: Schema.Literal(true),
       result: Schema.Struct({
         name: Schema.String,
         status: Schema.String,
@@ -46,6 +47,7 @@ const Rule = Schema.Struct({
 const decodeRuleset = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
+      success: Schema.Literal(true),
       result: Schema.Struct({
         id: Schema.String,
         // Not there when the last rule is gone.
