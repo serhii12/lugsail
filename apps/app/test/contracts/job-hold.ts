@@ -1,0 +1,153 @@
+import { Effect, type Layer, Option, Schema } from "effect";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  GETS_ALL_TRIES,
+  HOLD_MOVES,
+  type JobEvent,
+  type JobState,
+  LEASE_MARGIN_MS,
+  stateOf,
+} from "../../src/server/business/jobs/internal/moves.ts";
+import { JobStatus } from "../../src/server/business/jobs/jobs.ts";
+import type {
+  Held,
+  JobMove,
+  JobStore,
+  JobStoreContract,
+} from "../../src/server/business/jobs/store.ts";
+import type { PublicId } from "../../src/server/foundation/ids.ts";
+import { claimOf, job, NOW, runWith } from "./job-store.ts";
+
+const LEASE = 90_000;
+
+const HoldRow = Schema.Struct({
+  status: JobStatus,
+  // Not every database has booleans.
+  held: Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]),
+  leaseUntil: Schema.NullOr(Schema.Number),
+  tries: Schema.Int,
+});
+
+const decodeRow = Schema.decodeUnknownSync(HoldRow);
+
+export const decodeHoldRow = (...found: Parameters<typeof decodeRow>) => {
+  const { held, ...row } = decodeRow(...found);
+
+  return { ...row, held: Boolean(held) };
+};
+
+// What the contract of the store does not show.
+export interface HoldTools {
+  // As the store of a feature does it, with `jobs/start`.
+  readonly hold: (id: PublicId, now: number) => Promise<void>;
+  readonly letGo: (id: PublicId, now: number) => Promise<void>;
+  // The row as it is saved. `tries` is of the step that is next.
+  readonly read: (id: PublicId) => Promise<ReturnType<typeof decodeHoldRow>>;
+}
+
+const EVENTS: ReadonlyArray<JobEvent> = [
+  "claim",
+  "put-on-hold",
+  "let-go",
+  "lease-ran-out",
+  "step-ended",
+  "job-done",
+  "job-failed",
+];
+
+// A way to each state. Each one spends a try, so that a let-go that gives it back shows.
+const WAYS: Readonly<Record<JobState, ReadonlyArray<JobEvent>>> = {
+  waiting: ["claim", "step-ended"],
+  "on-hold": ["claim", "step-ended", "put-on-hold"],
+  running: ["claim"],
+  "running-on-hold": ["claim", "put-on-hold"],
+  "lease-over": ["claim", "lease-ran-out"],
+  "lease-over-on-hold": ["claim", "put-on-hold", "lease-ran-out"],
+  done: ["claim", "job-done"],
+  failed: ["claim", "job-failed"],
+};
+
+const STATES: ReadonlyArray<JobState> = [
+  "waiting",
+  "on-hold",
+  "running",
+  "running-on-hold",
+  "lease-over",
+  "lease-over-on-hold",
+  "done",
+  "failed",
+];
+
+const triesAfter = (state: JobState, event: JobEvent, tries: number): number => {
+  if (event === "let-go" && GETS_ALL_TRIES.has(state)) {
+    return 0;
+  }
+
+  return event === "claim" && HOLD_MOVES[state].claim !== undefined ? tries + 1 : tries;
+};
+
+// A job of one step, and what can happen to it. The clock moves only when the lease runs out.
+const newOne = (store: JobStoreContract, tools: HoldTools) => {
+  const name = crypto.randomUUID();
+  const added = job(name, { steps: [{ name: "ask", timeoutMs: LEASE - LEASE_MARGIN_MS }] });
+  let now = NOW;
+  let runner: Held | null = null;
+
+  // By the runner that had the job last, also when it lost it.
+  const record = (move: JobMove) =>
+    runner === null ? Effect.void : Effect.asVoid(store.record(runner, move, now));
+
+  const happen: Readonly<Record<JobEvent, () => Effect.Effect<void>>> = {
+    claim: () =>
+      Effect.map(store.claim(claimOf(name, { now })), (found) => {
+        runner = Option.getOrElse(found, () => runner);
+      }),
+    "put-on-hold": () => Effect.promise(() => tools.hold(added.id, now)),
+    "let-go": () => Effect.promise(() => tools.letGo(added.id, now)),
+    "lease-ran-out": () =>
+      Effect.sync(() => {
+        now += LEASE;
+      }),
+    "step-ended": () => record({ to: "retry", at: now }),
+    "job-done": () => record({ to: "done" }),
+    "job-failed": () => record({ to: "failed", failure: "gone" }),
+  };
+
+  const look = Effect.map(
+    Effect.promise(() => tools.read(added.id)),
+    (row) => ({ state: stateOf(row, now), tries: row.tries }),
+  );
+
+  return Effect.as(store.add([added]), { happen, look });
+};
+
+export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: HoldTools) =>
+  describe("a job on hold", () => {
+    const run = runWith(services);
+
+    it.each(STATES)("moves from %s only as the table says", async (state) => {
+      const seen = await run((store) =>
+        Effect.forEach(EVENTS, (event) =>
+          Effect.gen(function* () {
+            const { happen, look } = yield* newOne(store, tools);
+
+            yield* Effect.forEach(WAYS[state], (step) => happen[step]());
+            const before = yield* look;
+
+            yield* happen[event]();
+
+            return { event, before, after: yield* look };
+          }),
+        ),
+      );
+
+      expect(seen).toEqual(
+        EVENTS.map((event) => ({
+          event,
+          before: { state, tries: 1 },
+          after: { state: HOLD_MOVES[state][event] ?? state, tries: triesAfter(state, event, 1) },
+        })),
+      );
+    });
+  });

@@ -2,11 +2,14 @@ import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
+import { holdJob, releaseJob } from "../../src/server/business/jobs/start/postgres.ts";
 import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
-import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
+import { decodeHoldRow, jobHoldContract } from "../contracts/job-hold.ts";
 import { jobStoreContract } from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
 import { postgresReportStore, REPORTS_TABLE } from "../support/postgres-reports.ts";
@@ -43,6 +46,27 @@ jobDatabaseContract(jobStore, {
   run: (statement) => superuser.runPromise(SqlClient.use((sql) => sql.unsafe(statement))),
   now: "now()",
   runner: "gen_random_uuid()",
+});
+
+jobHoldContract(jobStore, {
+  hold: (id) =>
+    withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, holdJob(sql, sql`SELECT ${id}::text`))),
+    ),
+  letGo: (id, now) =>
+    withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, releaseJob(sql, sql`SELECT ${id}::text`, now))),
+    ),
+  read: async (id) => {
+    const [row] = await withConnection(
+      database.app,
+      (sql) => sql`SELECT status, held, tries,
+          (extract(epoch FROM lease_until) * 1000)::float8 AS "leaseUntil"
+        FROM jobs JOIN job_steps ON job_id = id AND position = step WHERE id = ${id}`,
+    );
+
+    return decodeHoldRow(row);
+  },
 });
 
 // Starts the claims one after another while another transaction holds `rows`, each when the one before it

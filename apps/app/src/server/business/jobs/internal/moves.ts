@@ -4,6 +4,81 @@ import type { Held, JobMove } from "../store.ts";
 // How long a runner may be silent after the limit of its step.
 export const LEASE_MARGIN_MS = 30_000;
 
+// Where a job is, with its hold and its lease. It is worked out from the row, and never saved.
+export type JobState =
+  | "waiting"
+  | "on-hold"
+  | "running"
+  | "running-on-hold"
+  // The runner went silent. Another one may take the job, unless it is on hold.
+  | "lease-over"
+  | "lease-over-on-hold"
+  | "done"
+  | "failed";
+
+export type JobEvent =
+  | "claim"
+  // The payment is held, and the money is there again.
+  | "put-on-hold"
+  | "let-go"
+  // Time passes, and nothing is written.
+  | "lease-ran-out"
+  // The job goes on, with the same step or the next.
+  | "step-ended"
+  | "job-done"
+  | "job-failed";
+
+const ENDS = { "step-ended": "waiting", "job-done": "done", "job-failed": "failed" } as const;
+
+const ENDS_ON_HOLD = { ...ENDS, "step-ended": "on-hold" } as const;
+
+// What each event does to a job. One that is not listed changes nothing. A database says the same
+// in the conditions of its SQL, so that it decides between two writers at once. test/contracts/job-hold.ts
+// compares every store with this table.
+export const HOLD_MOVES: Readonly<Record<JobState, Readonly<Partial<Record<JobEvent, JobState>>>>> =
+  {
+    waiting: { claim: "running", "put-on-hold": "on-hold" },
+    "on-hold": { "let-go": "waiting" },
+    running: { "put-on-hold": "running-on-hold", "lease-ran-out": "lease-over", ...ENDS },
+    "running-on-hold": {
+      "let-go": "running",
+      "lease-ran-out": "lease-over-on-hold",
+      ...ENDS_ON_HOLD,
+    },
+    "lease-over": { claim: "running", "put-on-hold": "lease-over-on-hold", ...ENDS },
+    "lease-over-on-hold": { "let-go": "lease-over", ...ENDS_ON_HOLD },
+    done: {},
+    failed: {},
+  };
+
+// Where a let-go gives the step all of its tries again.
+export const GETS_ALL_TRIES: ReadonlySet<JobState> = new Set(["on-hold", "lease-over-on-hold"]);
+
+export interface HoldRow {
+  readonly status: JobStatus;
+  readonly held: boolean;
+  // Counts only while the job runs.
+  readonly leaseUntil: number | null;
+}
+
+export const stateOf = ({ status, held, leaseUntil }: HoldRow, now: number): JobState => {
+  if (status === "waiting") {
+    return held ? "on-hold" : "waiting";
+  }
+
+  if (status !== "running") {
+    return status;
+  }
+
+  const isOver = leaseUntil !== null && leaseUntil <= now;
+
+  if (held) {
+    return isOver ? "lease-over-on-hold" : "running-on-hold";
+  }
+
+  return isOver ? "lease-over" : "running";
+};
+
 export interface Change {
   readonly status: JobStatus;
   // How many steps the job goes on.

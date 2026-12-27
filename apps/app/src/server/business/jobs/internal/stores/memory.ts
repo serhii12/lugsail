@@ -8,7 +8,14 @@ import {
   type JobStoreContract,
   type NewJob,
 } from "../../store.ts";
-import { type Change, changeFor, LEASE_MARGIN_MS } from "../moves.ts";
+import {
+  type Change,
+  changeFor,
+  GETS_ALL_TRIES,
+  HOLD_MOVES,
+  LEASE_MARGIN_MS,
+  stateOf,
+} from "../moves.ts";
 
 interface Row extends NewJob, Pick<Change, "status" | "failure" | "finishedAt"> {
   readonly step: number;
@@ -46,10 +53,10 @@ export const insertJob = (rows: JobRows, job: NewJob): void => {
   }
 };
 
-export const putOnHold = (rows: JobRows, id: PublicId): void => {
+export const putOnHold = (rows: JobRows, id: PublicId, now: number): void => {
   const row = rows.get(id);
 
-  if (row?.status === "waiting" || row?.status === "running") {
+  if (row !== undefined && HOLD_MOVES[stateOf(row, now)]["put-on-hold"] !== undefined) {
     rows.set(id, { ...row, held: true });
   }
 };
@@ -57,18 +64,21 @@ export const putOnHold = (rows: JobRows, id: PublicId): void => {
 export const letGo = (rows: JobRows, id: PublicId, now: number): void => {
   const row = rows.get(id);
 
-  if (row?.held !== true) {
+  if (row === undefined) {
     return;
   }
 
-  const isFree = row.status === "waiting" || row.leaseUntil <= now;
+  const state = stateOf(row, now);
+  const next = HOLD_MOVES[state]["let-go"];
 
-  rows.set(id, {
-    ...row,
-    held: false,
-    runAfter: row.status === "waiting" ? now : row.runAfter,
-    ...(isFree && { tries: 0, firstTriedAt: null }),
-  });
+  if (next !== undefined) {
+    rows.set(id, {
+      ...row,
+      held: false,
+      runAfter: next === "waiting" ? now : row.runAfter,
+      ...(GETS_ALL_TRIES.has(state) && { tries: 0, firstTriedAt: null }),
+    });
+  }
 };
 
 const limitOf = ({ steps, step }: Row): number => steps[step]?.timeoutMs ?? 0;
@@ -83,11 +93,10 @@ const findDue = (
 
   const due = [...rows.values()].filter(
     (row) =>
-      !row.held &&
+      HOLD_MOVES[stateOf(row, now)].claim !== undefined &&
       (names.includes(row.name) || row.runAfter < anyDueBefore) &&
       limitOf(row) <= fitsMs &&
-      ((row.status === "waiting" && row.runAfter <= now) ||
-        (row.status === "running" && row.leaseUntil <= now)),
+      (row.status !== "waiting" || row.runAfter <= now),
   );
 
   return running.length < maxRunning

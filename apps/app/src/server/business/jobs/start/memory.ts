@@ -9,7 +9,7 @@ export type { JobRows };
 export const startJob = (rows: JobRows, job: NewJob): void => insertJob(rows, job);
 
 // The job waits from now on. One that ended stays as it is.
-export const holdJob = (rows: JobRows, id: PublicId): void => putOnHold(rows, id);
+export const holdJob = (rows: JobRows, id: PublicId, now: number): void => putOnHold(rows, id, now);
 
 // Lets a job that was on hold go on, with all of its tries.
 export const releaseJob = (rows: JobRows, id: PublicId, now: number): void => letGo(rows, id, now);
