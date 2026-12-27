@@ -2,7 +2,14 @@ import { lookup } from "node:dns/promises";
 
 import { Schema } from "effect";
 
-import { askCloudflare, PASS, refuse, tell, type Verdict } from "./deploy-api.ts";
+import {
+  askCloudflare,
+  CloudflareFailure,
+  PASS,
+  refuse,
+  tell,
+  type Verdict,
+} from "./deploy-api.ts";
 
 const decodeDomains = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -59,7 +66,12 @@ export const checkHostname = async (
       : refuse(
           `${hostname} belongs to the Worker ${owner}. A deploy would take it over. Choose a free hostname.`,
         );
-  } catch {
-    return leaveToPerson(hostname, "The API token cannot list the domains of Workers.");
+  } catch (error) {
+    const isOutage = error instanceof CloudflareFailure && error.kind === "outage";
+
+    return leaveToPerson(
+      hostname,
+      isOutage ? error.message : "The API token cannot list the domains of Workers.",
+    );
   }
 };

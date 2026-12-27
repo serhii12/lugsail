@@ -96,4 +96,13 @@ describe("the hostname of a deploy", () => {
       "Not checked: whether localhost is in use. The API token cannot list the domains of Workers. A person must look at its DNS records before a first deploy.",
     ]);
   });
+
+  it("names the outage, and not the token, when Cloudflare is down", async () => {
+    const { env } = await cloudflare(503, "{}");
+
+    expect(await checkHostname(IN_USE, "harbor", env)).toEqual({
+      problems: [],
+      notes: [expect.stringMatching(/^Not checked: .*Cloudflare answered HTTP 503\./u)],
+    });
+  });
 });

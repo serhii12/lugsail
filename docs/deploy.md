@@ -185,7 +185,7 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
 
-`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token of step 4 needs Billing Read. Without it, the check prints "Not checked", and a person has to look.
+`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token of step 4 needs Billing Read. Without it, the check prints "Not checked", and a person has to look. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 

@@ -20,6 +20,8 @@ export interface CloudflareApi {
   readonly env: Readonly<Record<string, string>>;
   // With `holding`, only for a request with that text in its body.
   readonly answer: (path: string, result: Json, holding?: string) => void;
+  // Refuses each request for this path with an HTTP status, until a newer answer.
+  readonly fail: (path: string, status: number) => void;
   // The end of each path that was asked for, after the ID of the account.
   readonly asked: () => ReadonlyArray<string>;
   readonly stop: () => Promise<void>;
@@ -27,7 +29,7 @@ export interface CloudflareApi {
 
 // The real `cf` command calls this server, so its flags and output are part of the test.
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
-  const answers: { path: string; result: Json; holding: string }[] = [];
+  const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
 
   const reply = async (request: IncomingMessage, response: ServerResponse) => {
@@ -40,15 +42,16 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       ({ path, holding }) => request.url?.endsWith(path) === true && body.includes(holding),
     );
 
-    const found = answer !== undefined;
+    const status = answer?.status ?? 404;
+    const found = status === 200;
 
-    response.writeHead(found ? 200 : 404, { "content-type": "application/json" });
+    response.writeHead(status, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
         success: found,
         errors: found ? [] : [{ code: 10_000, message: "not found" }],
         messages: [],
-        result: found ? answer.result : null,
+        result: answer?.result ?? null,
       }),
     );
   };
@@ -70,7 +73,10 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
     },
     answer: (path, result, holding = "") => {
-      answers.push({ path, result, holding });
+      answers.push({ path, result, holding, status: 200 });
+    },
+    fail: (path, status) => {
+      answers.push({ path, result: null, holding: "", status });
     },
     asked: () => asked,
     stop: () =>

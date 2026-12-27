@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { askCloudflare, PASS, refuse, tell, type Verdict } from "./deploy-api.ts";
+import { askCloudflare, CloudflareFailure } from "./deploy-api.ts";
 
 const Subscription = Schema.Struct({
   state: Schema.optional(Schema.String),
@@ -21,13 +21,25 @@ const MOST = 50;
 
 const OVER: ReadonlySet<string | undefined> = new Set(["Cancelled", "Expired", "Failed"]);
 
-const leaveToPerson = (why: string): Verdict =>
-  tell(
-    `Not checked: whether the account has the Workers Paid plan. ${why} Without it, Cloudflare refuses this Worker after the migrations ran.`,
-  );
+export type PlanAnswer =
+  | { readonly plan: "paid" }
+  | { readonly plan: "free" }
+  | {
+      readonly plan: "not-checked";
+      // A sentence for a person.
+      readonly reason: string;
+      // True when Cloudflare is down or busy: nobody has to change a thing, only wait.
+      readonly tryAgain: boolean;
+    };
 
-// Cloudflare takes no CPU limit on the Free plan, and says so only when it gets the Worker.
-export const checkPlan = async (env: NodeJS.ProcessEnv): Promise<Verdict> => {
+const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
+  plan: "not-checked",
+  reason,
+  tryAgain,
+});
+
+// Whether the account has Workers Paid. Never throws.
+export const readPlan = async (env: NodeJS.ProcessEnv): Promise<PlanAnswer> => {
   const account = env["CLOUDFLARE_ACCOUNT_ID"] ?? "";
 
   try {
@@ -36,17 +48,19 @@ export const checkPlan = async (env: NodeJS.ProcessEnv): Promise<Verdict> => {
     const plans = result.filter(({ state }) => !OVER.has(state)).map((plan) => plan.rate_plan);
 
     if (plans.some((plan) => plan?.public_name === "Workers Paid")) {
-      return PASS;
+      return { plan: "paid" };
     }
 
-    if (result.length >= MOST || plans.some((plan) => plan?.is_contract === true)) {
-      return leaveToPerson("The list of its plans does not say.");
+    return result.length >= MOST || plans.some((plan) => plan?.is_contract === true)
+      ? notChecked("The list of its plans does not say.")
+      : { plan: "free" };
+  } catch (error) {
+    if (!(error instanceof CloudflareFailure)) {
+      return notChecked("The answer of Cloudflare is not a list of plans.");
     }
 
-    return refuse(
-      "The Cloudflare account has no Workers Paid plan. This Worker has a CPU limit, which the Free plan refuses. Change the plan in the dashboard.",
-    );
-  } catch {
-    return leaveToPerson("The API token cannot read the plans, which takes Billing Read.");
+    return error.kind === "denied"
+      ? notChecked("The API token cannot read the plans, which takes Billing Read.")
+      : notChecked(error.message, error.kind === "outage");
   }
 };

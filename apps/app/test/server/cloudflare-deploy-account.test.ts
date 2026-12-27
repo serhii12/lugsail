@@ -73,12 +73,33 @@ describe("the plan of the account", () => {
     ]);
   });
 
-  it("is left to a person when the token may not read it", async () => {
+  it.each([401, 403])("is left to a person when the token may not read it: %i", async (status) => {
+    api.fail(PLANS, status);
+
+    expect([await problems(), await notes("Workers Paid")]).toEqual([
+      [],
+      [expect.stringMatching(/^Not checked: .*Billing Read/u)],
+    ]);
+  });
+
+  // The migrations come next, and a Free account must not get that far.
+  it.each([429, 500, 503])("stops the deploy while Cloudflare answers %i", async (status) => {
+    api.fail(PLANS, status);
+
+    const { problems: found, notes: said } = await checkAccount(WORKER, api.env);
+
+    expect(found).toEqual([
+      expect.stringMatching(new RegExp(`Workers Paid plan.*HTTP ${status}.*Try again`, "u")),
+    ]);
+    expect(`${found.join()}${said.join()}`).not.toContain("Billing Read");
+  });
+
+  it("stops the deploy when Cloudflare gives no answer", async () => {
     await api.stop();
 
-    api = await startCloudflareApi();
-
-    expect(await notes("Workers Paid")).toEqual([expect.stringContaining("Not checked:")]);
+    expect(await problems()).toEqual([
+      expect.stringMatching(/Workers Paid plan.*no answer.*Try again/u),
+    ]);
   });
 });
 
@@ -116,5 +137,15 @@ describe("plain http", () => {
       [],
       [expect.stringContaining("Not checked: whether http://app.harbor.invalid goes to https.")],
     ]);
+  });
+
+  it("names the outage and not the token when Cloudflare is down, and stops nothing", async () => {
+    api.fail(HTTPS, 503);
+
+    const { problems: found, notes: said } = await checkAccount(WORKER, api.env);
+
+    expect(found).toEqual([]);
+    expect(said).toEqual([expect.stringMatching(/^Not checked: .*goes to https.*HTTP 503/u)]);
+    expect(said.join()).not.toContain("token");
   });
 });

@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { askCloudflare, PASS, tell, type Verdict } from "./deploy-api.ts";
+import { askCloudflare, CloudflareFailure, PASS, tell, type Verdict } from "./deploy-api.ts";
 
 const decodeDomains = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -66,9 +66,14 @@ export const checkHttps = async (hostname: string, env: NodeJS.ProcessEnv): Prom
       : tell(
           `Warning: "Always Use HTTPS" is off in the zone of ${hostname}. If no redirect rule does the same, http:// shows the pages with no encryption. docs/launch.md says how to turn it on.`,
         );
-  } catch {
+  } catch (error) {
+    const why =
+      error instanceof CloudflareFailure && error.kind === "outage"
+        ? error.message
+        : "The API token cannot read the zone, which takes Zone Read before the first deploy.";
+
     return tell(
-      `Not checked: whether http://${hostname} goes to https. The API token cannot read the zone, which takes Zone Read before the first deploy. A person must look at "Always Use HTTPS".`,
+      `Not checked: whether http://${hostname} goes to https. ${why} A person must look at "Always Use HTTPS".`,
     );
   }
 };
