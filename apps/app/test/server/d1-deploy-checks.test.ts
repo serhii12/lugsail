@@ -145,6 +145,18 @@ describe("a deploy to D1", () => {
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
   });
 
+  it.each(["", " ", "0000 0085", "00000085;id", "$(id)", "--help"])(
+    "never puts the bookmark %j in a command, and prints the time",
+    async (bookmark) => {
+      api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark });
+      answerMigrations(migrationFiles());
+
+      await deployOf(ID).migrate();
+
+      expect(printed.join("\n")).toMatch(/restore [\w-]+ --timestamp \d{4}-\d\d-\d\dT[\d:.]+Z$/u);
+    },
+  );
+
   it("stops when one file fails and the next ones pass, though cf exits with 0", async () => {
     const [failed, ...others] = migrationFiles();
 

@@ -6,8 +6,11 @@ import { Schema } from "effect";
 
 export const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
+// A person pastes it into a shell. A new database can have an empty one.
+const Bookmark = Schema.String.check(Schema.isPattern(/^[0-9A-Za-z][\w-]*$/u));
+
 const decodeBookmark = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct({ bookmark: Schema.String })),
+  Schema.fromJsonString(Schema.Struct({ bookmark: Bookmark })),
 );
 
 const decodeDatabase = Schema.decodeUnknownSync(
