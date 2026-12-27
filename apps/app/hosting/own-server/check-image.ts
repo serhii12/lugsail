@@ -19,6 +19,15 @@ const password = randomBytes(12).toString("hex");
 // As Kamal runs it: see config/deploy.yml and .kamal/hooks/pre-deploy.
 const LOCKED = ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true"];
 
+// All files, unpacked: about 184 MiB of Node and Alpine, and 3 MiB of the app.
+const MAX_IMAGE_KIB = 205 * 1024;
+
+// The build leaves these in /app, and nothing else.
+const APP_FILES = ["client", "main.js", "migrations"];
+
+// Names of source, tests and notes. The npm of the base image has none, except its node_modules.
+const SOURCE_NAMES = ["*.ts", "*.tsx", "*.test.*", "*.spec.*", ".git", ".scratch"];
+
 // Room for a slow pull. Without a limit, a command or a request that hangs holds the check for ever.
 const DOCKER_MS = 300_000;
 const BUILD_MS = 1_200_000;
@@ -29,6 +38,7 @@ const docker = (...args: ReadonlyArray<string>): string =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
     timeout: DOCKER_MS,
+    maxBuffer: 64 * 1024 * 1024,
   }).trim();
 
 const get = (url: string): Promise<Response> =>
@@ -90,6 +100,28 @@ const start = (options: ReadonlyArray<string>, url: string, ...command: Readonly
     ...command,
   );
 
+const inImage = (command: string, ...args: ReadonlyArray<string>): string =>
+  docker("run", "--rm", "--user=0", `--entrypoint=${command}`, image, ...args);
+
+const checkFiles = (): void => {
+  const files = inImage("ls", "-A", "/app").split("\n");
+
+  check(
+    `has only the built app in /app: ${files.join(", ")}`,
+    files.toSorted().join() === APP_FILES.join(),
+  );
+
+  const names = ["node_modules", ...SOURCE_NAMES].flatMap((name) => ["-o", "-name", name]).slice(1);
+  const npm = ["-path", "/usr/local/lib/node_modules", "-prune", "-o"];
+  const source = inImage("find", "/", "-xdev", ...npm, "(", ...names, ")", "-print", "-prune");
+
+  check(`has no source, tests or packages ${source.split("\n").slice(0, 5).join(" ")}`, !source);
+
+  const size = Number.parseInt(inImage("du", "-skx", "/"), 10);
+
+  check(`is not too big: ${size} KiB of at most ${MAX_IMAGE_KIB}`, size <= MAX_IMAGE_KIB);
+};
+
 const run = async (): Promise<void> => {
   execFileSync("docker", ["build", "--build-arg", `GIT_SHA=${commit}`, "--tag", image, ROOT], {
     stdio: "inherit",
@@ -103,10 +135,7 @@ const run = async (): Promise<void> => {
     docker("inspect", "--format={{.Config.User}}", image) === "1000:1000",
   );
   check("has no secret in its history", !/postgres:\/\/|npmrc|SECRET|PASSWORD/iu.test(history));
-  check(
-    "has no node_modules",
-    docker("run", "--rm", "--entrypoint=find", image, "/app", "-name", "node_modules") === "",
-  );
+  checkFiles();
 
   docker(
     "run",
