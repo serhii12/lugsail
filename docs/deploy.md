@@ -85,6 +85,13 @@ In `database/postgres/cloudflare/binding.ts`, set the ID, and set `placement` to
 vp exec cf d1 create --name <name>
 ```
 
+Choose where the data is before you run it. Without a flag, D1 picks a place close to whoever runs the command. Add one of these:
+
+- `--primary-location-hint <hint>` puts it near where most of the writes come from: `wnam`, `enam`, `weur`, `eeur`, `apac` or `oc`. It is a wish, not a promise.
+- `--jurisdiction <place>` keeps the database and its data in `eu`, `us` or `fedramp`, such as for a law. D1 then ignores the hint. **You can set it only now**, never on a database that exists. It does not say where the Worker runs.
+
+Cloudflare's page has [both lists](https://developers.cloudflare.com/d1/configuration/data-location/).
+
 Put the ID that it prints in `database/d1/cloudflare/binding.ts`. The migrations and the Worker both use that ID.
 
 <!-- end -->

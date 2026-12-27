@@ -244,7 +244,7 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the app. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert on errors.** [Issues](https://developers.cloudflare.com/workers/observability/issues/) groups the failures of the app. It is on already, and `deploy:check` holds that. It is a beta. It tells nobody by itself: on the Issues page of the Cloudflare dashboard, [add an automation](https://developers.cloudflare.com/workers/observability/issues/automations/) that writes to your chat or calls whoever is on duty. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
 
 <!-- end -->
 
@@ -268,6 +268,7 @@ Skip this part when the app sends none.
 
 - [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
+- [ ] **You set a spending limit for Workers**, or decided against one. It is in the Cloudflare dashboard, under Billing, [Spend Management](https://developers.cloudflare.com/billing/manage/spend-management/). It counts the requests and the CPU time of all Workers in the account, and nothing else, such as the database. At the limit, Cloudflare [stops every Worker in the account](https://developers.cloudflare.com/workers/platform/spend-management/), with its jobs, until the next billing period or until you raise it. It reacts late, so a bill can be a little higher. An email alert only tells you, and stops nothing. **You do this.**
 
 <!-- end -->
 
