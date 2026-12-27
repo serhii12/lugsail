@@ -3,6 +3,7 @@ import { Effect, Predicate, Schema, Struct } from "effect";
 import { fieldIssues } from "../../../foundation/field-issues.ts";
 import type { Action, Allowed, Call, Caller, GateCode, Membership, User } from "../action.ts";
 import { Refused } from "./refused.ts";
+import { STRICT } from "./wire-schema.ts";
 
 type Anyone = Pick<Caller, "door">;
 
@@ -66,7 +67,10 @@ const decode = (
 ): Effect.Effect<object, Refused<GateCode>> =>
   isTooDeep(input)
     ? Effect.fail(new Refused("invalid-input", { issues: [{ field: "", code: "invalid" }] }))
-    : Schema.decodeUnknownEffect(schema, { onExcessProperty: "error", errors: "all" })(input).pipe(
+    : Schema.decodeUnknownEffect(
+        schema,
+        STRICT,
+      )(input).pipe(
         Effect.mapError(
           (error) => new Refused("invalid-input", { issues: fieldIssues(error.issue) }),
         ),

@@ -85,7 +85,7 @@ describe("an output that stops the start-up", () => {
   it.each([
     ["null", Schema.Null],
     ["a date as text", Schema.Struct({ at: Schema.OptionFromNullOr(Schema.DateFromString) })],
-    ["a list", Schema.Array(Schema.Struct({ id: Text }))],
+    ["a list", Schema.Array(Schema.Struct({ id: Text })).check(Schema.isMaxLength(9))],
     ["an optional field", Schema.Struct({ note: Schema.optional(Text) })],
     ["recursion", DeepNode],
   ])("but not %s", (_case, output) => {
