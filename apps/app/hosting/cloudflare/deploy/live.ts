@@ -63,16 +63,11 @@ const findDatabase = async (database: DatabaseDeploy, values: Values): Promise<D
   const { missing } = database;
 
   try {
-    const [problems, migrateTo] = await Promise.all([
-      database.deployProblems(values),
-      database.migrateTo(values),
-    ]);
-
-    return { missing, problems, migrateTo };
+    return { missing, ...(await database.check(values)) };
   } catch (error) {
     const problem = error instanceof Error ? error.message : "The database check failed.";
 
-    return { missing, problems: [problem], migrateTo: undefined };
+    return { missing, problems: [problem], notes: [], migrateTo: undefined };
   }
 };
 

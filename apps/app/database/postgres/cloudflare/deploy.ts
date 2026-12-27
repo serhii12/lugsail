@@ -1,3 +1,4 @@
+import { canAsk } from "../../../hosting/cloudflare/cf.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { APP_ROLE, migrate, migrationFiles, newestMigration } from "../migrations.ts";
 import { roleProblems } from "./deploy-checks.ts";
@@ -9,25 +10,36 @@ export const deployOf = (id: string): DatabaseDeploy => ({
 
   secrets: ["DATABASE_OWNER_URL"],
 
-  // Always, because each run also checks the files that ran before, and takes back what the app role
-  // may do with their list. With nothing new, it applies nothing.
-  migrateTo: () => Promise.resolve(newestMigration()),
+  check: async (values) => {
+    const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
 
-  deployProblems: async (env) => {
-    const owner = readOwnerUrl(env["DATABASE_OWNER_URL"]);
+    // Always, because each run also checks the files that ran before, and takes back what the app role
+    // may do with their list. With nothing new, it applies nothing.
+    const migrateTo = newestMigration();
 
     if (!owner.ok) {
-      return [owner.problem];
+      return { problems: [owner.problem], notes: [], migrateTo };
     }
+
+    const isMissing = missingHyperdrive(id) !== undefined;
 
     const problems = await Promise.all([
       roleProblems(owner.url, APP_ROLE),
-      missingHyperdrive(id) !== undefined
+      isMissing || !canAsk(values)
         ? []
-        : hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, env),
+        : hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, values),
     ]);
 
-    return problems.flat();
+    return {
+      problems: problems.flat(),
+      notes:
+        isMissing || canAsk(values)
+          ? []
+          : [
+              "Not checked: the Hyperdrive config. That needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
+            ],
+      migrateTo,
+    };
   },
 
   migrate: async (env, print) => {

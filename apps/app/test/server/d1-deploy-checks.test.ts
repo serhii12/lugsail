@@ -29,7 +29,7 @@ describe("the production D1 ID", () => {
       what: "D1 database",
       fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
     });
-    expect(await database.deployProblems({})).toEqual([]);
+    expect((await database.check({})).problems).toEqual([]);
     await expect(database.migrate({}, () => {})).rejects.toThrow("The production D1 ID is empty.");
   });
 
@@ -38,7 +38,7 @@ describe("the production D1 ID", () => {
     const database = deployOf("harbor-db");
 
     expect(database.missing).toBeUndefined();
-    expect(await database.deployProblems({})).toEqual([
+    expect((await database.check({})).problems).toEqual([
       "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
     ]);
     await expect(database.migrate({}, () => {})).rejects.toThrow("is not a real one");
@@ -109,29 +109,51 @@ describe("a deploy to D1", () => {
     askedBefore.push(api.asked().length);
   };
 
+  const answerRows = (query: string, names: ReadonlyArray<string>) => {
+    api.answer(
+      `/d1/database/${ID}/raw`,
+      [
+        {
+          results: { columns: ["name"], rows: names.map((name) => [name]) },
+          success: true,
+          meta: {},
+        },
+      ],
+      query,
+    );
+  };
+
   // What Cloudflare answers when each file runs, and what the database holds after that.
   const answerMigrations = (applied: ReadonlyArray<{ readonly name: string }>) => {
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
-    api.answer(`/d1/database/${ID}/raw`, [
-      {
-        results: { columns: ["name"], rows: applied.map(({ name }) => [name]) },
-        success: true,
-        meta: {},
-      },
-    ]);
+    answerRows("sqlite_master", ["d1_migrations"]);
+    answerRows(
+      "FROM d1_migrations",
+      applied.map(({ name }) => name),
+    );
+  };
+
+  // A new database has no table of migrations.
+  const answerNew = () => {
+    answerRows("sqlite_master", []);
+  };
+
+  const exists = () => {
+    api.answer(`/d1/database/${ID}`, { uuid: ID, name: "harbor" });
   };
 
   const queries = () => api.asked().filter((path) => path.endsWith("/query"));
 
   it("needs a database that exists", async () => {
-    const { deployProblems } = deployOf(ID);
+    const { check } = deployOf(ID);
 
-    expect(await deployProblems(api.env)).toEqual([
+    expect((await check(api.env)).problems).toEqual([
       `cf could not read the D1 database ${ID}. Check the ID, and give the API token D1 Write.`,
     ]);
 
     api.answer(`/d1/database/${ID}`, { uuid: ID, name: "harbor", version: "production" });
-    expect(await deployProblems(api.env)).toEqual([]);
+    answerMigrations(migrationFiles());
+    expect((await check(api.env)).problems).toEqual([]);
   });
 
   it.each([
@@ -140,15 +162,19 @@ describe("a deploy to D1", () => {
   ])("refuses an answer about something else: %j", async (answer) => {
     api.answer(`/d1/database/${ID}`, answer);
 
-    const problems = await deployOf(ID).deployProblems(api.env);
+    const { problems } = await deployOf(ID).check(api.env);
 
     expect(problems).toHaveLength(1);
     expect([...problems, ...printed].join("\n")).not.toContain("marked");
   });
 
   it("says that it did not look when it has no token", async () => {
-    expect(await deployOf(ID).deployProblems({})).toEqual([]);
-    expect(printed).toEqual([expect.stringMatching(/^Not checked: /u)]);
+    expect(await deployOf(ID).check({})).toEqual({
+      problems: [],
+      notes: [expect.stringMatching(/^Not checked: /u)],
+      migrateTo: migrationFiles().at(-1)?.name,
+    });
+    expect(printed).toEqual([]);
     expect(api.asked()).toEqual([]);
   });
 
@@ -158,9 +184,15 @@ describe("a deploy to D1", () => {
 
     await deployOf(ID).migrate(api.env, print);
 
-    expect(api.asked()[0]).toBe(`/d1/database/${ID}/time_travel/bookmark`);
-    // Printed after that one request, so it is in the log also when a migration breaks.
-    expect(askedBefore[0]).toBe(1);
+    // Printed before the first request that can write, so it is in the log also when a migration breaks.
+    expect(printed[0]).toContain("time-travel restore");
+    expect(api.asked().slice(0, askedBefore[0]).at(-1)).toMatch(/bookmark$/u);
+    expect(
+      api
+        .asked()
+        .slice(0, askedBefore[0])
+        .filter((path) => path.endsWith("/query")),
+    ).toEqual([]);
     expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
     expect(printed.join("\n")).toContain(`restore ${ID} --bookmark 00000085-marked`);
   });
@@ -189,49 +221,76 @@ describe("a deploy to D1", () => {
   it("stops when one file fails and the next ones pass, though cf exits with 0", async () => {
     const [failed, ...others] = migrationFiles();
 
-    answerMigrations(others);
-    api.answer(
-      `/d1/database/${ID}/query`,
-      [{ results: [], success: false, meta: {} }],
-      failed?.name,
-    );
+    answerNew();
 
-    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
+    // The first line comes right before the first file runs.
+    const run = deployOf(ID).migrate(api.env, () => {
+      answerMigrations(others);
+      api.answer(
+        `/d1/database/${ID}/query`,
+        [{ results: [], success: false, meta: {} }],
+        failed?.name,
+      );
+    });
+
+    await expect(run).rejects.toThrow(
       `The database does not have these migrations: ${failed?.name}.`,
     );
   });
 
-  it("stops when it cannot see which migrations the database has", async () => {
+  it("sends nothing when it cannot see which migrations the database has", async () => {
+    exists();
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
 
+    expect((await deployOf(ID).check(api.env)).problems).toEqual([
+      expect.stringContaining("cf could not read the list"),
+    ]);
     await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
       "cf could not read the list",
     );
+
+    // The table is there, and only its rows are refused.
+    answerRows("sqlite_master", ["d1_migrations"]);
+
+    expect((await deployOf(ID).check(api.env)).problems).toHaveLength(1);
+    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
+      "cf could not read the list",
+    );
+    expect(queries()).toEqual([]);
+  });
+
+  it("sends nothing to a database that is ahead of this commit", async () => {
+    exists();
+    answerMigrations([...migrationFiles(), { name: "9999_later.sql" }]);
+
+    expect((await deployOf(ID).check(api.env)).problems).toEqual([
+      expect.stringContaining("9999_later.sql was applied, but the file is gone."),
+    ]);
+    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow("9999_later.sql");
+    expect(queries()).toEqual([]);
   });
 
   it("names the newest migration until the database has them all", async () => {
     const files = migrationFiles();
-    const newest = files.at(-1)?.name;
+    const newest = { problems: [], notes: [], migrateTo: files.at(-1)?.name };
 
-    // No list yet, as in a new database.
-    expect(await deployOf(ID).migrateTo(api.env)).toBe(newest);
+    exists();
+    answerNew();
+    expect(await deployOf(ID).check(api.env)).toEqual(newest);
 
     answerMigrations(files.slice(0, -1));
-    expect(await deployOf(ID).migrateTo(api.env)).toBe(newest);
+    expect(await deployOf(ID).check(api.env)).toEqual(newest);
 
     answerMigrations(files);
-    expect(await deployOf(ID).migrateTo(api.env)).toBeUndefined();
+    expect(await deployOf(ID).check(api.env)).toEqual({ ...newest, migrateTo: undefined });
     expect(queries()).toEqual([]);
   });
 
-  it("asks nothing about migrations without a token", async () => {
-    expect(await deployOf(ID).migrateTo({})).toBe(migrationFiles().at(-1)?.name);
-    expect(api.asked()).toEqual([]);
-  });
+  it("says how far it came when a migration fails", async () => {
+    answerNew();
 
-  it("stops when a migration fails", async () => {
     await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
-      "cf could not apply the D1 migrations.",
+      `cf could not apply the D1 migrations. The database does not have these migrations: ${migrationFiles()[0]?.name}, `,
     );
   });
 });

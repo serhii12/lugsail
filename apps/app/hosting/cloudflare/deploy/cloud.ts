@@ -1,11 +1,8 @@
-import type { Missing } from "../../../database/cloudflare.ts";
+import type { DatabaseState, Missing } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
 
-export interface Database {
+export interface Database extends DatabaseState {
   readonly missing: Missing | undefined;
-  readonly problems: ReadonlyArray<string>;
-  // The newest migration, or undefined when nothing is left to do.
-  readonly migrateTo: string | undefined;
 }
 
 export interface Address {

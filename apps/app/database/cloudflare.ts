@@ -28,15 +28,23 @@ export interface Missing {
   readonly fix: string;
 }
 
+export interface DatabaseState {
+  // What must be fixed before a deploy, one plain sentence each. Never contains a secret.
+  readonly problems: ReadonlyArray<string>;
+  // What nobody could check.
+  readonly notes: ReadonlyArray<string>;
+  // The newest migration, or undefined when the database has them all.
+  readonly migrateTo: string | undefined;
+}
+
 export interface DatabaseDeploy {
   // What nobody made yet. A wrong ID is a problem, and not missing: a second one must not be made.
   readonly missing: Missing | undefined;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
-  // The newest migration, or undefined when the database has them all. Changes nothing.
-  readonly migrateTo: (env: Values) => Promise<string | undefined>;
-  // Applies new migrations to the production database. What it says goes to `print`. Its errors never contain a secret.
+  // Changes nothing, and prints nothing.
+  readonly check: (values: Values) => Promise<DatabaseState>;
+  // Applies new migrations to the production database. What it says goes to `print`. Its errors never
+  // contain a secret.
   readonly migrate: (values: Values, print: Print) => Promise<void>;
-  // What must be fixed before a deploy, one plain sentence each. Never contains a secret.
-  readonly deployProblems: (env: Values) => Promise<ReadonlyArray<string>>;
 }

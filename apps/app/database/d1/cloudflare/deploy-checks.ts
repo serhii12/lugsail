@@ -15,7 +15,7 @@ const decodeDatabase = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ uuid: Schema.String })),
 );
 
-const decodeApplied = Schema.decodeUnknownSync(
+const decodeRows = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Tuple([
       Schema.Struct({
@@ -55,24 +55,43 @@ export const databaseProblems = async (id: string, env: Values): Promise<Readonl
     : [`cf could not read the D1 database ${id}. Check the ID, and give the API token D1 Write.`];
 };
 
+const UNREADABLE = "cf could not read the list of migrations that the database has.";
+
+// The files that ran, oldest first. A new database has no table for them, and only its own list of tables
+// can say so: an error can also mean that the token may not look. `where` holds the options of `cf` for a
+// local database.
+export const appliedMigrations = async (
+  id: string,
+  values: Values,
+  where: ReadonlyArray<string> = [],
+): Promise<ReadonlyArray<string>> => {
+  const read = async (query: string): Promise<ReadonlyArray<string>> => {
+    const [{ results }] = decodeRows(await ask(values, "raw", id, "--sql", query, ...where));
+
+    return results.rows.flat();
+  };
+
+  try {
+    const tables = await read(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'd1_migrations'",
+    );
+
+    return tables.length === 0 ? [] : await read("SELECT name FROM d1_migrations ORDER BY id");
+  } catch {
+    throw new Error(UNREADABLE);
+  }
+};
+
 // `cf d1 migrations apply` can exit with 0 after a file failed, so the database itself has to say what ran.
-// `where` holds the options of `cf` for a local database.
 export const missingMigrations = async (
   id: string,
   expected: ReadonlyArray<string>,
   where: ReadonlyArray<string> = [],
-  env: Values = {},
+  values: Values = {},
 ): Promise<ReadonlyArray<string>> => {
-  const query = "SELECT name FROM d1_migrations ORDER BY id";
+  const applied = new Set(await appliedMigrations(id, values, where));
 
-  try {
-    const [{ results }] = decodeApplied(await ask(env, "raw", id, "--sql", query, ...where));
-    const applied = new Set(results.rows.flat());
-
-    return expected.filter((name) => !applied.has(name));
-  } catch {
-    throw new Error("cf could not read the list of migrations that the database has.");
-  }
+  return expected.filter((name) => !applied.has(name));
 };
 
 // The options of `cf d1 time-travel restore` that bring back the database of this moment.

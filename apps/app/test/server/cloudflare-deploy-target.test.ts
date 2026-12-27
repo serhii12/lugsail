@@ -28,6 +28,7 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
     database: {
       missing: missing ? { ...MISSING, fix: `${MISSING.fix} Not ${leaks}.` } : undefined,
       problems: [],
+      notes: [`Not checked: the database, with ${leaks}.`],
       migrateTo: "0002_add_notes.sql",
     },
     address: { problems: [], notes: [`Not checked: ${leaks}.`] },
@@ -50,7 +51,7 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
 
 deployTargetContract("Cloudflare", rigWith);
 
-const READY = { missing: undefined, problems: [], migrateTo: "0002_add_notes.sql" };
+const READY = { missing: undefined, problems: [], notes: [], migrateTo: "0002_add_notes.sql" };
 
 describe("the Cloudflare target", () => {
   it("does not make a missing database for a person either, and says how", async () => {

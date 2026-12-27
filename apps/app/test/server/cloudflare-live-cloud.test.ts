@@ -18,9 +18,8 @@ const worker = {
 const database: DatabaseDeploy = {
   missing: undefined,
   secrets: [],
-  migrateTo: () => Promise.resolve(undefined),
+  check: () => Promise.resolve({ problems: [], notes: [], migrateTo: undefined }),
   migrate: () => Promise.resolve(),
-  deployProblems: () => Promise.resolve([]),
 };
 
 let folder: string;
@@ -105,11 +104,12 @@ describe("shipping with cf", () => {
 });
 
 it("says that a check of the database broke, and does not say that it is missing", async () => {
-  const broken = { ...database, migrateTo: () => Promise.reject(new Error("A file is wrong.")) };
+  const broken = { ...database, check: () => Promise.reject(new Error("A file is wrong.")) };
 
   expect(await liveCloud({ ...parts, database: broken }).findDatabase({})).toEqual({
     missing: undefined,
     problems: ["A file is wrong."],
+    notes: [],
     migrateTo: undefined,
   });
 });

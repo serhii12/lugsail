@@ -1,7 +1,10 @@
 import { canAsk, runCf } from "../../../hosting/cloudflare/cf.ts";
-import type { DatabaseDeploy } from "../../cloudflare.ts";
+import type { Values } from "../../../hosting/deploy.ts";
+import type { DatabaseDeploy, DatabaseState } from "../../cloudflare.ts";
+import { runProblems } from "../../migration-order.ts";
 import { migrationFiles, MIGRATIONS_DIR, newestMigration } from "../migrations.ts";
 import {
+  appliedMigrations,
   databaseProblems,
   idProblems,
   missingDatabase,
@@ -9,66 +12,111 @@ import {
   restorePoint,
 } from "./deploy-checks.ts";
 
+// Throws on a file that `cf` would leave out in silence.
+const fileNames = (): ReadonlyArray<string> => migrationFiles().map(({ name }) => name);
+
+// Fails when nobody can tell what ran, and has a problem when it was not what this commit holds.
+const readHistory = async (id: string, values: Values) => {
+  const files = fileNames();
+  const applied = await appliedMigrations(id, values);
+
+  return {
+    problems: runProblems(applied, files).map(
+      (problem) => `In the production database: ${problem}`,
+    ),
+    isDone: files.every((name) => applied.includes(name)),
+  };
+};
+
+const stateOf = async (id: string, values: Values): Promise<DatabaseState> => {
+  const unread = { notes: [], migrateTo: newestMigration() };
+  const problems = await databaseProblems(id, values);
+
+  if (problems.length > 0) {
+    return { ...unread, problems };
+  }
+
+  try {
+    const history = await readHistory(id, values);
+
+    return {
+      problems: history.problems,
+      notes: [],
+      migrateTo: history.isDone ? undefined : unread.migrateTo,
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "The list of migrations is unknown.";
+
+    return { ...unread, problems: [`${reason} Give the API token D1 Write, and try again.`] };
+  }
+};
+
+// After a failure, a person has to know how far it came.
+const whatIsMissing = async (id: string, values: Values): Promise<string> => {
+  try {
+    const missing = await missingMigrations(id, fileNames(), [], values);
+
+    return missing.length === 0
+      ? "The database has all of them."
+      : `The database does not have these migrations: ${missing.join(", ")}.`;
+  } catch {
+    return "Nobody can tell which of them ran.";
+  }
+};
+
 export const deployOf = (id: string): DatabaseDeploy => ({
   missing: missingDatabase(id),
 
   secrets: [],
 
-  migrateTo: async (env) => {
-    const files = migrationFiles().map(({ name }) => name);
+  check: async (values) => {
+    const migrateTo = newestMigration();
 
-    // Without an answer, nothing says that they ran. A new database has no list yet.
-    const left =
-      idProblems(id).length === 0 && missingDatabase(id) === undefined && canAsk(env)
-        ? await missingMigrations(id, files, [], env).catch(() => files)
-        : files;
-
-    return left.length === 0 ? undefined : newestMigration();
-  },
-
-  deployProblems: async (env) => {
     if (missingDatabase(id) !== undefined) {
-      return [];
+      return { problems: [], notes: [], migrateTo };
     }
 
     const problems = idProblems(id);
 
     if (problems.length > 0) {
-      return problems;
+      return { problems, notes: [], migrateTo };
     }
 
-    if (!canAsk(env)) {
-      console.log(
-        "Not checked: whether the D1 database exists. That needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
-      );
-
-      return [];
-    }
-
-    return databaseProblems(id, env);
+    return canAsk(values)
+      ? stateOf(id, values)
+      : {
+          problems: [],
+          notes: [
+            "Not checked: whether the D1 database exists, and what ran on it. That needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
+          ],
+          migrateTo,
+        };
   },
 
-  migrate: async (env, print) => {
-    const problem = missingDatabase(id)?.fix ?? idProblems(id)[0];
+  migrate: async (values, print) => {
+    const wrongId = missingDatabase(id)?.fix ?? idProblems(id)[0];
 
-    if (problem !== undefined) {
-      throw new Error(problem);
+    if (wrongId !== undefined) {
+      throw new Error(wrongId);
     }
 
-    // Throws on a file that `cf` would leave out in silence.
-    const expected = migrationFiles().map(({ name }) => name);
+    const { problems } = await readHistory(id, values);
+
+    if (problems.length > 0) {
+      throw new Error(problems.join("\n"));
+    }
 
     print(
-      `To undo these migrations, and every write after them, run in apps/app: vp exec cf d1 time-travel restore ${id} ${await restorePoint(id, env)}`,
+      `To undo these migrations, and every write after them, run in apps/app: vp exec cf d1 time-travel restore ${id} ${await restorePoint(id, values)}`,
     );
 
     const applying = ["migrations", "apply", id, "--mode", "production", "--dir", MIGRATIONS_DIR];
 
-    if (!(await runCf(env, ["d1", ...applying], print))) {
-      throw new Error("cf could not apply the D1 migrations.");
+    if (!(await runCf(values, ["d1", ...applying], print))) {
+      throw new Error(`cf could not apply the D1 migrations. ${await whatIsMissing(id, values)}`);
     }
 
-    const missing = await missingMigrations(id, expected, [], env);
+    const missing = await missingMigrations(id, fileNames(), [], values);
 
     if (missing.length > 0) {
       throw new Error(`The database does not have these migrations: ${missing.join(", ")}.`);

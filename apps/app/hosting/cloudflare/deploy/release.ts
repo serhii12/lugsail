@@ -25,7 +25,7 @@ const NO_ROLLBACK: RolledBack = {
 const UNSEEN: Address = { problems: [], notes: [] };
 
 const look = async (cloud: Cloud, app: App, values: Values) => {
-  const { missing, migrateTo, problems: found } = await cloud.findDatabase(values);
+  const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
   const problems = [...app.problems(values), ...found];
 
   // Only for finished settings: before that, there is no address to ask about.
@@ -42,7 +42,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
 
   const plan: Plan = {
     problems: [...problems, ...address.problems].map(hide),
-    notes: [...fixes, ...[...address.notes, ...app.notes].map(hide)],
+    notes: [...fixes, ...[...notes, ...address.notes, ...app.notes].map(hide)],
     steps: [...provision, ...(migrate === undefined ? [] : [migrate]), SHIP],
   };
 
