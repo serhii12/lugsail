@@ -19,24 +19,24 @@ import { captureEvents } from "../support/logs.ts";
 import { Ai, makeReport, memoryReports, reportJob } from "../support/reports.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
 
-const CITY = "Marked-City";
+const TOPIC = "Marked-Topic";
 
 const { startReport } = implement(
   {
     startReport: action({
       name: "start_report",
-      does: "Start a report about a city.",
+      does: "Start a report about a topic.",
       allowed: "anyone",
-      input: Schema.Struct({ city: Schema.String.check(Schema.isMaxLength(20)) }),
+      input: Schema.Struct({ topic: Schema.String.check(Schema.isMaxLength(20)) }),
       output: Schema.Struct({ jobId: PublicId }),
       refuses: [],
     }),
   },
   {
-    startReport: (_call, { city }) =>
+    startReport: (_call, { topic }) =>
       Effect.gen(function* () {
         const reportId = newPublicId();
-        const added = newJob(makeReport, { reportId, city }, { cause: reportId, now: Date.now() });
+        const added = newJob(makeReport, { reportId, topic }, { cause: reportId, now: Date.now() });
 
         yield* JobStore.use((store) => store.add([added]));
         yield* JobWake.use((wake) => wake.soon);
@@ -92,7 +92,7 @@ const start = (sessions = memorySessionStore()) => {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ city: CITY }),
+          body: JSON.stringify({ topic: TOPIC }),
         },
         testEnv(),
         context,
@@ -126,7 +126,7 @@ describe("jobs on Cloudflare", () => {
 
     // One line for each step, and nothing in it that a caller sent, that a step made, or that opens the job.
     expect(events.text()).toContain('"job_step":"ask_ai"');
-    expect([CITY, "Marked answer", jobId].filter((text) => events.text().includes(text))).toEqual(
+    expect([TOPIC, "Marked answer", jobId].filter((text) => events.text().includes(text))).toEqual(
       [],
     );
   });

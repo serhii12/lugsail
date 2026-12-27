@@ -23,7 +23,7 @@ describe("a release that cannot run a step", () => {
 
   const older = implementJob(
     { ...makeReport, steps: { work_out: workOut } },
-    { work_out: ({ input }) => Effect.succeed({ visits: input.city.length }) },
+    { work_out: ({ input }) => Effect.succeed({ visits: input.topic.length }) },
   );
 
   it("leaves it to one that can, and uses up no try", async () => {

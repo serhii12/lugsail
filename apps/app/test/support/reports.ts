@@ -17,18 +17,18 @@ import {
 import { type JobStore, type NewJob } from "../../src/server/business/jobs/store.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
 
-const City = Schema.String.check(Schema.isMaxLength(20));
+const Topic = Schema.String.check(Schema.isMaxLength(20));
 
-export const Report = Schema.Struct({ id: PublicId, city: City, body: Schema.NullOr(City) });
+export const Report = Schema.Struct({ id: PublicId, topic: Topic, body: Schema.NullOr(Topic) });
 
 export type Report = typeof Report.Type;
 
 const actions = {
   orderReport: action({
     name: "order_report",
-    does: "Ask for a report about a city.",
+    does: "Ask for a report about a topic.",
     allowed: "anyone",
-    input: Schema.Struct({ city: City }),
+    input: Schema.Struct({ topic: Topic }),
     output: Schema.Struct({ id: PublicId, jobId: PublicId }),
     refuses: [],
   }),
@@ -36,8 +36,8 @@ const actions = {
 
 export const makeReport = job({
   name: "make_report",
-  does: "Make a report about a city and keep it.",
-  input: Schema.Struct({ reportId: PublicId, city: City }),
+  does: "Make a report about a topic and keep it.",
+  input: Schema.Struct({ reportId: PublicId, topic: Topic }),
   steps: {
     work_out: { output: Schema.Struct({ visits: Schema.Int }), timeoutMs: 1_000 },
     ask_ai: { output: Schema.String, timeoutMs: 120_000 },
@@ -46,11 +46,11 @@ export const makeReport = job({
 });
 
 export interface ReportStoreContract {
-  // Lists the city last. Refuses a report for Nowhere, after the jobs were added.
+  // Lists the topic last. Refuses a report about nothing, after the jobs were added.
   readonly order: (report: Report, jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
   readonly save: (id: PublicId, body: string) => Effect.Effect<void>;
   readonly find: (id: PublicId) => Effect.Effect<Report | null>;
-  readonly isListed: (city: string) => Effect.Effect<boolean>;
+  readonly isListed: (topic: string) => Effect.Effect<boolean>;
 }
 
 export class ReportStore extends Context.Service<ReportStore, ReportStoreContract>()(
@@ -69,14 +69,14 @@ export class Ai extends Context.Service<
 >()("Ai") {}
 
 export const { orderReport } = implement(actions, {
-  orderReport: (_call, { city }) =>
+  orderReport: (_call, { topic }) =>
     Effect.gen(function* () {
       const store = yield* ReportStore;
       const id = newPublicId();
       const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
-      const added = newJob(makeReport, { reportId: id, city }, { cause: id, now });
+      const added = newJob(makeReport, { reportId: id, topic }, { cause: id, now });
 
-      yield* store.order({ id, city, body: null }, [added]);
+      yield* store.order({ id, topic, body: null }, [added]);
       yield* JobWake.use((wake) => wake.soon);
 
       return { id, jobId: added.id };
@@ -84,7 +84,7 @@ export const { orderReport } = implement(actions, {
 });
 
 export const reportJob = implementJob(makeReport, {
-  work_out: ({ input }) => Effect.succeed({ visits: input.city.length }),
+  work_out: ({ input }) => Effect.succeed({ visits: input.topic.length }),
   ask_ai: ({ made, key, signal }) =>
     Ai.use((ai) => ai.ask({ prompt: `${made("work_out").visits} visits`, key, signal })),
   save: ({ input, made }) =>
@@ -94,18 +94,18 @@ export const reportJob = implementJob(makeReport, {
 export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
   const reports = new Map<PublicId, Report>();
   const jobs: JobRows = new Map();
-  const cities = new Set<string>();
+  const topics = new Set<string>();
 
   return Layer.merge(
     memoryJobStore(jobs),
     Layer.succeed(ReportStore)({
       order: (report, added) =>
         Effect.sync(() => {
-          if (report.city === "Nowhere") {
-            throw new Error("No such city");
+          if (report.topic === "nothing") {
+            throw new Error("No such topic");
           }
 
-          if (![...reports.values()].some(({ city }) => city === report.city)) {
+          if (![...reports.values()].some(({ topic }) => topic === report.topic)) {
             reports.set(report.id, report);
           }
 
@@ -115,7 +115,7 @@ export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
             }
           }
 
-          cities.add(report.city);
+          topics.add(report.topic);
         }),
       save: (id, body) =>
         Effect.sync(() => {
@@ -126,7 +126,7 @@ export const memoryReports = (): Layer.Layer<JobStore | ReportStore> => {
           }
         }),
       find: (id) => Effect.sync(() => reports.get(id) ?? null),
-      isListed: (city) => Effect.sync(() => cities.has(city)),
+      isListed: (topic) => Effect.sync(() => topics.has(topic)),
     }),
   );
 };
