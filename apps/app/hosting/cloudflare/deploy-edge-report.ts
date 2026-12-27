@@ -35,7 +35,7 @@ export const describeStop = (why: Stop, hostnames: ReadonlyArray<string>): strin
     case "refused":
       return `Cloudflare refused the rule ${why.ref}. ${why.reason}`;
     case "not-kept":
-      return `Cloudflare did not keep the rule ${why.ref} as it was sent. ${LOOK}`;
+      return `The zone does not hold these rules as they were sent: ${why.refs.join(", ")}. ${LOOK}`;
     default:
       return `The rules that are not from this repo changed while this ran. ${LOOK}`;
   }

@@ -58,8 +58,8 @@ export type Stop =
   // The plan of the zone takes no more rules.
   | { readonly kind: "no-room"; readonly ref: string }
   | { readonly kind: "refused"; readonly ref: string; readonly reason: string }
-  // Cloudflare said yes, and the zone does not hold what was sent.
-  | { readonly kind: "not-kept"; readonly ref: string }
+  // Cloudflare said yes, and the zone does not hold these as they were asked for.
+  | { readonly kind: "not-kept"; readonly refs: ReadonlyArray<string> }
   // The rules of a person are not as they were before the write.
   | { readonly kind: "others-changed" };
 

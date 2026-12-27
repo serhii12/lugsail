@@ -157,6 +157,12 @@ export const startZoneApi = async ({
         Object.assign({}, rule, { version: String(writes), last_updated: `write ${writes}` }),
       );
 
+      if (fault === "undoes-first" && rules.length === 3) {
+        rules = rules.map((rule, index) =>
+          index === 0 ? Object.assign({}, rule, { enabled: false }) : rule,
+        );
+      }
+
       if (fault === "lost-answer") {
         fault = undefined;
         response.destroy();

@@ -19,7 +19,9 @@ export type Fault =
   // Cloudflare drops the ref of a new rule.
   | "drops-ref"
   // A write turns the order of the rules around.
-  | "moves-others";
+  | "moves-others"
+  // The write that makes the third rule turns the first one off.
+  | "undoes-first";
 
 export interface Start {
   readonly name?: string;
@@ -113,6 +115,10 @@ export const memoryPhase = ({
     accept(fault, Math.max(paid ? PAID_ROOM : FREE_ROOM, rules.length), wanted);
     writes += 1;
     rules = fault === "moves-others" ? wanted.toReversed() : wanted;
+
+    if (fault === "undoes-first" && rules.length === 3) {
+      rules = rules.map((held, index) => (index === 0 ? { ...held, rule: undefined } : held));
+    }
 
     if (fault === "lost-answer") {
       fault = undefined;

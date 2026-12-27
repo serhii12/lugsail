@@ -104,13 +104,32 @@ const wrongAfter = (
   const others = othersIn(refs, after);
 
   if (isDeepStrictEqual(others, othersIn(refs, before))) {
-    return isKept ? undefined : { kind: "not-kept", ref };
+    return isKept ? undefined : { kind: "not-kept", refs: [ref] };
   }
 
   // Without its ref, our new rule looks like one of a person.
   return !isKept && isDeepStrictEqual(others.slice(0, -1), othersIn(refs, before))
-    ? { kind: "not-kept", ref }
+    ? { kind: "not-kept", refs: [ref] }
     : { kind: "others-changed" };
+};
+
+// A later write can undo an earlier one. So the last look has to show every rule that was asked for.
+const ending = (there: OnZone, rules: ReadonlyArray<EdgeRule>, done: Changes): Put => {
+  const { added, changed, removed } = changesTo(there, rules);
+  const refs = [...added, ...changed, ...removed];
+  const kept = (some: ReadonlyArray<string>) => some.filter((ref) => !refs.includes(ref));
+
+  return refs.length === 0
+    ? { kind: "put", done }
+    : {
+        kind: "stopped",
+        why: { kind: "not-kept", refs },
+        done: {
+          added: kept(done.added),
+          changed: kept(done.changed),
+          removed: kept(done.removed),
+        },
+      };
 };
 
 const send = (phase: Phase, held: Held, { ref, rule }: Write): Promise<void> => {
@@ -152,11 +171,12 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
   // One rule at a time, and a look at the zone after each.
   const run = async (
     { held, room }: Extract<Look, { held: Held }>,
+    rules: ReadonlyArray<EdgeRule>,
     [next, ...left]: ReadonlyArray<Write>,
     done: Changes,
   ): Promise<Put> => {
     if (next === undefined) {
-      return { kind: "put", done };
+      return ending(oursIn(refs, held), rules, done);
     }
 
     const stop = (why: Stop): Put => ({ kind: "stopped", why, done });
@@ -175,7 +195,7 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
     const wrong = wrongAfter(refs, held, after.held, next);
 
     return wrong === undefined
-      ? run(after, left, { ...done, [next.what]: [...done[next.what], next.ref] })
+      ? run(after, rules, left, { ...done, [next.what]: [...done[next.what], next.ref] })
       : stop(wrong);
   };
 
@@ -202,7 +222,7 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
         changes[what].map((ref) => ({ what, ref, rule: rules.find((rule) => rule.ref === ref) })),
       );
 
-      return writes.length === 0 ? { kind: "same" } : run(found, writes, NOTHING);
+      return writes.length === 0 ? { kind: "same" } : run(found, rules, writes, NOTHING);
     },
   };
 };

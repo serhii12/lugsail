@@ -240,9 +240,28 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
       expect(names()).toEqual(["mine", ...REFS]);
     });
 
+    it("that undoes a rule which was confirmed before is seen, and not called done", async () => {
+      const { zone, breakAt } = await rigFor({});
+
+      breakAt("undoes-first");
+
+      expect(await zone.put(RULES)).toEqual({
+        kind: "stopped",
+        why: { kind: "not-kept", refs: [SCANNERS] },
+        done: { ...NOTHING, added: [EMPTY_USER_AGENT, MACHINES] },
+      });
+
+      breakAt(undefined);
+
+      expect(await zone.put(RULES)).toEqual({
+        kind: "put",
+        done: { ...NOTHING, changed: [SCANNERS] },
+      });
+    });
+
     it.each<readonly [Fault, Stop]>([
       ["moves-others", { kind: "others-changed" }],
-      ["drops-ref", { kind: "not-kept", ref: SCANNERS }],
+      ["drops-ref", { kind: "not-kept", refs: [SCANNERS] }],
     ])("is seen right after the first write: %s", async (fault, why) => {
       const { zone, writes, breakAt } = await rigFor({ theirs: ["a", "b"] });
 
