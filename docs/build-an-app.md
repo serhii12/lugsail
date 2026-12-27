@@ -64,7 +64,7 @@ The browser needs the logic for the free result. The server needs it for the pai
 
 <!-- only: own-server -->
 
-On your own server, the image needs one line more. In the `Dockerfile`, add a `--mount` line for `packages/<name>/package.json`, next to the one for `apps/app/package.json`. Without it, the build does not find the package.
+On your own server, add one line to the `Dockerfile`: a `--mount` for `packages/<name>/package.json`, next to the one for `apps/app/package.json`. The image is right without it too, but then each build installs all packages again.
 
 <!-- end -->
 
@@ -200,4 +200,4 @@ You add. You do not rewrite.
 - **Accounts:** set `SIGN_IN`. Everyone who signs in gets a personal workspace.
 - **Teams:** the same workspace with more members. Actions then name roles in `allowed`.
 - **A second product:** one more priced action.
-- **Longer work:** `docs/modules.md` says when a job is no longer enough.
+- **Longer work:** the part "When you outgrow the job runner" in `docs/modules.md` has the signs, and where to go.

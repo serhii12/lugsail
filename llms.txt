@@ -13,7 +13,7 @@ If you are an agent, start here, in this order:
 ## Guides
 
 - [docs/database.md](docs/database.md): set up the database, get data back, design a table
-- [docs/modules.md](docs/modules.md): jobs, mails, and how to build what is not here
+- [docs/modules.md](docs/modules.md): jobs, mails, when you outgrow the job runner, and how to build what is not here
 - [docs/accounts.md](docs/accounts.md): when a person leaves, and how to change the sign-in provider
 - [docs/deploy.md](docs/deploy.md): the first deploy, and how to roll back
 - [docs/launch.md](docs/launch.md): the list to go through before going live

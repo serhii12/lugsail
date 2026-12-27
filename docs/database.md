@@ -152,8 +152,8 @@ For a copy that lives longer than 30 days, Cloudflare shows [how to export to R2
 
 A backup that nobody restored is a hope. Do it once before you go live, and once a year after that. `docs/launch.md` has it on the list.
 
-1. Write down the time, then add a row that you can find again.
-2. Restore to the time before the row.
+1. After the last backup, write down the time and add a row that you can find again.
+2. Restore to a state from before the row.
 3. Look: the row is gone, and the rest is there.
 4. Write down how long it took and what you had to fix by hand.
 

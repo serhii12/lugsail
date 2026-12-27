@@ -78,45 +78,61 @@ On your own server, the runner is in the process of the server: `hosting/own-ser
 
 ## When you outgrow the job runner
 
-Stay with it while it fits. It has no extra service, no extra bill and no second place to look.
+Our runner is one table and a few files in `business/jobs/`. Stay with it while it fits: it has no extra service and no second place to look.
 
-**It is good at:**
+**What it does:**
 
-- starting with your change to the database, so there is never one without the other
-- doing each step once when all goes well, and trying a broken one again
-- a step of a minute or more, such as a call to an AI model, up to 10 minutes
-
-**It cannot:**
-
-- sleep for days between two steps, or wait for a person or an event
-- run hundreds of steps in one job
-- show you a dashboard
-- keep old jobs on the old code after a deploy
-
-Moving a few kinds of work to another engine is enough. **Keep the jobs table as the start**, in all of them:
-
-1. Add a job with `startJob`, in the same step as your change, as always.
-2. Give the job one step. It asks the engine to start, and sends `jobId` as the key that lets a start happen once.
-3. If the engine says that it has this key already, the step is done. An earlier try got through.
-4. The engine does the long work, and saves the result with an action of the app.
-
-So a crash between your database and the engine loses nothing. A job that is `done` then means "handed over", not "finished".
+- It starts a job with your change to the database, so there is never one without the other.
+- It runs one step at a time for each job, in order. A step takes at most 10 minutes, and hands on at most 64 KB.
+- It tries a step up to 8 times, and starts no try later than 23 hours after the first.
+- It runs at most 20 jobs at once. `MAX_RUNNING_JOBS` changes that.
+- It looks for work every minute, and right after a change.
 
 <!-- only: cloudflare -->
 
-**[Cloudflare Workflows](https://developers.cloudflare.com/workflows/).** For an app that stays on Workers. It [sleeps, and waits for an event](https://developers.cloudflare.com/workflows/build/events-and-parameters/), for [up to 5 years, and runs up to 10,000 steps](https://developers.cloudflare.com/workflows/reference/limits/) on the paid plan, or more if you set it. Give the job ID as the ID of the instance. A second start with the same ID [throws an error](https://developers.cloudflare.com/workflows/build/workers-api/) that you count as done. Write it as `job_<id>`, because an instance ID may not start with a dash and ours can. It keeps its own state, for 7 days after the end, and it runs only at Cloudflare.
+On Cloudflare, a cron trigger is what looks every minute.
 
 <!-- end -->
-
-**[Trigger.dev](https://trigger.dev/docs/how-it-works) or [Inngest](https://www.inngest.com/docs/learn/how-functions-are-executed).** For any host. Both keep the state on their side, have a dashboard, and can be hosted by yourself. Trigger.dev runs your code on its machines, can [wait for a person](https://trigger.dev/docs/wait-for-token), and [keeps a run on the version that it started with](https://trigger.dev/docs/versioning). It remembers an [idempotency key](https://trigger.dev/docs/idempotency) for 30 days. Inngest calls your app over HTTP for the steps, so your code stays where it is. Give it the job ID as the [ID of the event](https://www.inngest.com/docs/guides/handling-idempotency). It remembers that for 24 hours, and our runner stops trying after 23. With both, the input of the work leaves your database. Say so in your privacy page.
 
 <!-- only: own-server -->
 
-**[DBOS](https://docs.dbos.dev/architecture) or [Absurd](https://earendil-works.github.io/absurd/).** Both fit a server of your own, because it stays up. Both keep their state in your Postgres, so there is no new service. DBOS is a library inside your app. It [works in the background of the process](https://docs.dbos.dev/production/hosting-with-kubernetes) and [cannot be bundled](https://docs.dbos.dev/typescript/integrating-dbos), so the image needs its package next to the one file of code that it has today. The [workflow ID](https://docs.dbos.dev/typescript/tutorials/workflow-tutorial) is the key. Absurd is one SQL file, and a worker that [asks the queue for tasks](https://earendil-works.github.io/absurd/concepts/) all the time. It takes an idempotency key when you add a task. The app may not make tables in production, so a migration has to make theirs. In both, you have to plan what a deploy does to work that is under way.
+On your own server, a timer in the server process is what looks every minute.
 
 <!-- end -->
 
-Effect has a workflow module too. In version 4.2.2 it is marked unstable, so nothing here uses it.
+**Signs that you outgrew it:**
+
+- A step runs for hours.
+- A job waits days for an event or a person.
+- One job splits into thousands of small ones, and has to know when all are done.
+- You need a page where you see each run, and start one again.
+
+**The one rule for the move: start the other engine from a step of our job.** Add the job with `startJob`, as always. Its one step asks the engine to start, and gives it the `key` of the step, which is the same on every try. If the engine says that it knows the key, the step is done. So the work starts once, also after a crash. Check how long the engine remembers a key: it must be longer than our 23 hours. The job is then `done` when the work is handed over, not when it is finished.
+
+These are places to look, in no order. Each one keeps its own record of a run, so the input is then in one more place. Say so in your privacy page. Each line says only what its docs said on 26 December 2026.
+
+<!-- only: cloudflare -->
+
+### On Cloudflare: engines that keep their state outside our database
+
+- **[Cloudflare Workflows](https://developers.cloudflare.com/workflows/).** It [waits for an event](https://developers.cloudflare.com/workflows/build/events-and-parameters/), and [a step has no limit in time, a wait can last 5 years, and a run has up to 10,000 steps](https://developers.cloudflare.com/workflows/reference/limits/) on the paid plan. An [ID that is in use gives an error](https://developers.cloudflare.com/workflows/build/workers-api/). It takes no slash in an ID, so use `job_<id>` in place of `key`. It forgets a run 7 days after its end.
+- **[Inngest](https://www.inngest.com/docs/learn/how-functions-are-executed).** It calls your app for each step, and keeps the state itself. [A step runs up to 2 hours, a sleep up to a year, and a function has up to 1,000 steps](https://www.inngest.com/docs/usage-limits/inngest), less on some plans. It can [run many failed runs again](https://www.inngest.com/docs/platform/replay). It knows [the ID of an event](https://www.inngest.com/docs/guides/handling-idempotency) for 24 hours.
+- **[Restate](https://docs.restate.dev/foundations/key-concepts).** A server of its own, in their cloud or yours, keeps the state and calls your code, which [can be a Worker](https://docs.restate.dev/services/deploy/cloudflare-workers). It waits for events and has a page with all runs. It knows an [idempotency key](https://docs.restate.dev/services/invocation/http) for 24 hours after the end.
+- **[Trigger.dev](https://trigger.dev/docs/how-it-works).** Your task runs on its machines, not in your app. It [waits for a person](https://trigger.dev/docs/wait-for-token), and [starts up to 1,000 runs in one call](https://trigger.dev/docs/triggering). It knows an [idempotency key](https://trigger.dev/docs/idempotency) for 30 days. Not confirmed: how to start a task from a Worker with no package of theirs.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+### On your own server: engines that want a process that stays up
+
+- **[DBOS](https://docs.dbos.dev/architecture).** A library in your own process, with its state in Postgres. [One workflow ID runs once](https://docs.dbos.dev/typescript/tutorials/workflow-tutorial). It [cannot be bundled](https://docs.dbos.dev/typescript/integrating-dbos), and our image holds one bundled file, so the image has to change. Not confirmed: which page shows the runs.
+- **[Temporal](https://docs.temporal.io/workers).** A service of its own, [with a database such as Postgres](https://docs.temporal.io/self-hosted-guide/deployment), and a worker process of yours that asks it for tasks. It has a [page with all runs](https://docs.temporal.io/web-ui), where you can reset one. By default it [takes the same ID again](https://docs.temporal.io/workflow-execution/workflowid-runid) after a run ended, so set the policy to reject a duplicate. A worker that does not stay up [is in preview](https://docs.temporal.io/serverless-workers), for a few other clouds.
+- **Effect's own workflow modules**, `effect/workflow` and `effect/cluster`. In version 4.2.2, the one in our catalog, every part of the workflow module is marked `@stability unstable` in the installed package. A workflow has an idempotency key. The engine that comes with it keeps its state in memory. The one that lasts is in the cluster module. Nobody has tried it here.
+
+The engines that keep their state outside work here too: [Inngest](https://www.inngest.com/docs/self-hosting), [Restate](https://docs.restate.dev/foundations/key-concepts) and [Trigger.dev](https://trigger.dev/docs/how-it-works).
+
+<!-- end -->
 
 ## What else Resend can do
 

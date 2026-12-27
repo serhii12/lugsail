@@ -59,6 +59,13 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 ## The database
 
 - [ ] The app cannot do more in the database than it needs. **Held by** `/api/health/ready` while the app runs.
+
+<!-- only: cloudflare, postgres -->
+
+- [ ] The role that Hyperdrive uses is right, and its cache is off. **Held by** `deploy:check`, before each deploy.
+
+<!-- end -->
+
 - [ ] Backups are on, and go back far enough. `docs/database.md` says what you get. **You do this.**
 - [ ] You restored a backup once, and wrote down how long it took. The steps are at the end of `docs/database.md`. **You do this.**
 
