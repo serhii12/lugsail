@@ -57,6 +57,25 @@ You need it only when a public action costs money (`costs: true`), and then `dep
 2. Set `BOT_CHECK` to `true` in `apps/app/settings.ts`. Add `TURNSTILE_SECRET_KEY` to `env.secret` in `config/deploy.yml`, to `.kamal/secrets` and to Infisical.
 3. Put the widget on the page, with the name of the action, such as `make_result`, as its `data-action`. Send its token in the `cf-turnstile-response` header, and get a new token for each new idempotency key. Allow `https://challenges.cloudflare.com` for `script-src` and `frame-src` in `hosting/headers.ts`.
 
+### Mail through Resend (optional)
+
+Only for an app that sends mail. `deploy:check` refuses an app that declares a mail while `EMAIL` is `null`.
+
+1. In [Resend](https://resend.com/docs/dashboard/domains/introduction), add a subdomain such as `mail.<your-domain>`, not the domain itself. A problem with mail then does not hurt the main domain. Add the DNS records that it shows. Each subdomain is added on its own.
+2. Create an API key with **Sending access** only, for that domain.
+3. In `apps/app/settings.ts`, set `from` of `EMAIL` to an address on that subdomain, such as `hello@mail.<your-domain>`. The name in front of it is `app.name` from `messages/en.json`.
+4. Set `replyTo` to an inbox that a person reads, such as `SUPPORT_EMAIL`, or to `null`. With `null`, an answer goes to `from`, where nobody may read it.
+5. Add `RESEND_API_KEY` to `env.secret` in `config/deploy.yml` and to `.kamal/secrets`, where it is a comment now, and the key to Infisical.
+
+The free plan sends 100 mails a day and 3,000 a month. At the limit of the day Resend refuses, and the app tries again after midnight UTC. A mail whose first try was in the first hour of that day fails with `too-late`, because the wait is longer than the 23 hours that a mail has.
+
+A mail that Resend refuses is tried 8 times in 23 hours. The log line of each try has a `job_code` with the status and the [name of the error](https://resend.com/docs/api-reference/errors). If you fix one of these in that time, the mail still goes out:
+
+- `mail-401-...`, `mail-403-restricted-api-key` or `mail-403-suspended-api-key`: the key is wrong or was turned off.
+- `mail-403-validation-error`: Resend did not verify the domain of `from`.
+- `mail-403` with no name: the request was blocked before Resend read the key.
+- `mail-200`: Resend said yes with no ID, so nothing proves that it took the mail. The app sends it again with the same key.
+
 ## 4. Settings
 
 - `apps/app/settings.ts`: set `PRODUCTION_ORIGIN` to `https://` and the domain. The pages need it, so a change needs a new build.

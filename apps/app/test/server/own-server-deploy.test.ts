@@ -10,7 +10,8 @@ import { parse } from "yaml";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { deployProblems } from "../../hosting/own-server/deploy-rules.ts";
-import { BOT_CHECK, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
+import type { SECRETS } from "../../hosting/own-server/env.ts";
+import { BOT_CHECK, EMAIL, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
 import { kitFile } from "../support/own-server-files.ts";
 import { createPostgres } from "../support/postgres.ts";
 
@@ -29,12 +30,16 @@ const callerText = (name: string): string => {
 
 describe("the files of the deploy kit", () => {
   it("give the container every secret that the app needs, and no other", () => {
-    expect(kamal.env.secret).toEqual([
-      "DATABASE_URL",
-      "DATABASE_CA",
-      ...(SIGN_IN === null ? [] : ["AUTH_CLIENT_SECRET"]),
-      ...(BOT_CHECK ? ["TURNSTILE_SECRET_KEY"] : []),
-    ]);
+    // It does not compile without each secret that the server reads.
+    const isOn: Record<(typeof SECRETS)[number], boolean> = {
+      AUTH_CLIENT_SECRET: SIGN_IN !== null,
+      TURNSTILE_SECRET_KEY: BOT_CHECK,
+      RESEND_API_KEY: EMAIL !== null,
+    };
+
+    const needed = Object.entries(isOn).flatMap(([name, on]) => (on ? [name] : []));
+
+    expect(kamal.env.secret).toEqual(["DATABASE_URL", "DATABASE_CA", ...needed]);
   });
 
   it("pass each secret on by its name, and never the URL of the owner", () => {

@@ -2,6 +2,7 @@
 import { Layer, ManagedRuntime } from "effect";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
+import type { EmailFactory } from "../../src/server/app/services.ts";
 import type { AppDependencies } from "../../src/server/app/shell.ts";
 import type { OwnServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
@@ -16,12 +17,14 @@ const MAX_CONNECTIONS = 10;
 
 type HostDependencies = Pick<
   AppDependencies<OwnServerEnv>,
-  "services" | "tracing" | "callerAddress"
+  "services" | "email" | "tracing" | "callerAddress"
 >;
 
 // What differs between production and the local modes.
 export interface Program {
   readonly mode: Mode;
+  // Null for an app that sends no mail.
+  readonly email: EmailFactory | null;
   readonly appOn: (host: HostDependencies) => {
     readonly fetch: (request: Request, env: OwnServerEnv) => Response | Promise<Response>;
   };
@@ -47,6 +50,7 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
 
   const app = program.appOn({
     services: () => shared,
+    email: program.email,
     tracing,
     callerAddress: (request, { PEER }) =>
       addressOf(request.headers.get("x-forwarded-for") ?? undefined, PEER),

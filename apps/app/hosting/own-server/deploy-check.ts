@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import { costProblems } from "../../scripts/cost-rules.ts";
+import { emailProblems } from "../../scripts/email-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
-import { BOT_CHECK, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, PRODUCTION_ORIGIN, SIGN_IN, SUPPORT_EMAIL } from "../../settings.ts";
+import { declaredEmails } from "../../src/server/business/email/email.ts";
 import { deployProblems } from "./deploy-rules.ts";
 
 const ROOT = join(import.meta.dirname, "../../../..");
@@ -17,6 +19,9 @@ const CALLERS = ["deploy", "rollback", "restore-drill"].map(
 const read = (path: string) =>
   existsSync(join(ROOT, path)) ? parse(readFileSync(join(ROOT, path), "utf8")) : null;
 
+// Reading them also declares their mails.
+const features = await readFeatures(BUSINESS);
+
 const problems = [
   ...deployProblems({
     origin: PRODUCTION_ORIGIN,
@@ -24,7 +29,8 @@ const problems = [
     kamal: read("config/deploy.yml"),
     callers: Object.fromEntries(CALLERS.map((path) => [path, read(path)])),
   }),
-  ...costProblems(await readFeatures(BUSINESS), BOT_CHECK),
+  ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
+  ...costProblems(features, BOT_CHECK),
 ];
 
 if (problems.length > 0) {

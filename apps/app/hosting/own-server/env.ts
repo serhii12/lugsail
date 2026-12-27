@@ -5,6 +5,16 @@ import { limitsFor } from "../limits.ts";
 import { type Mode, ORIGINS } from "../modes.ts";
 import { memoryRateLimiter } from "./rate-limiter.ts";
 
+// The secrets that this host hands to the app, by their name in HostEnv. Add a new one here, and to the
+// secrets in config/deploy.yml and .kamal/secrets.
+export const SECRETS = [
+  "AUTH_CLIENT_SECRET",
+  "TURNSTILE_SECRET_KEY",
+  "RESEND_API_KEY",
+] as const satisfies ReadonlyArray<keyof HostEnv>;
+
+type Secrets = Readonly<Partial<Record<(typeof SECRETS)[number], string>>>;
+
 export interface OwnServerEnv extends HostEnv {
   // The other end of the connection of this request.
   readonly PEER: string | undefined;
@@ -16,8 +26,8 @@ export interface ServerSettings {
   // The certificate of the database server, in PEM.
   readonly databaseCa: string | undefined;
   readonly commit: string;
-  readonly clientSecret: string | undefined;
-  readonly turnstileKey: string | undefined;
+  // Only those with a value.
+  readonly secrets: Secrets;
   // Undefined when nothing collects traces.
   readonly collector: { readonly endpoint: string; readonly service: string } | undefined;
 }
@@ -55,14 +65,15 @@ export const readSettings = (env: NodeJS.ProcessEnv): ServerSettings => {
     ...readDatabase(env),
     port,
     commit: given(env["GIT_SHA"]) ?? "unknown",
-    clientSecret: given(env["AUTH_CLIENT_SECRET"]),
-    turnstileKey: given(env["TURNSTILE_SECRET_KEY"]),
+    secrets: Object.fromEntries(
+      SECRETS.flatMap((name) => (isBlank(env[name]) ? [] : [[name, env[name]]])),
+    ),
     collector: endpoint === undefined ? undefined : { endpoint, service },
   };
 };
 
 export const envFor = (
-  { commit, clientSecret, turnstileKey }: ServerSettings,
+  { commit, secrets }: ServerSettings,
   mode: Mode,
   files: HostEnv["ASSETS"],
 ): HostEnv => ({
@@ -76,7 +87,6 @@ export const envFor = (
   AUTH_AUDIENCE: SIGN_IN?.audience,
   AUTH_JWKS_URL: SIGN_IN?.jwksUrl,
   AUTH_CLIENT_ID: SIGN_IN?.clientId,
-  AUTH_CLIENT_SECRET: clientSecret,
   AUTH_ID_TOKEN_ALG: SIGN_IN?.idTokenAlgorithm,
-  TURNSTILE_SECRET_KEY: turnstileKey,
+  ...secrets,
 });
