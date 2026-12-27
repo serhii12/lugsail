@@ -19,6 +19,29 @@ export const keyPatternOf = (allowed: Allowed): RegExp => (allowed === "anyone" 
 // Saved when the action ran, but its answer is lost. No JSON is empty.
 const NO_ANSWER = "";
 
+// How the work with a claimed key can end.
+type WorkEnd =
+  // Something before the work refused, broke or took too long.
+  | "not-started"
+  | "refused"
+  // It may have written.
+  | "broke"
+  | "answered"
+  // It ran to its end, and its answer is broken or cannot be saved.
+  | "answer-lost";
+
+// A free key runs the action again at once. One that is left lapses, and only the same input can take it
+// over then. One with an answer, or with none, does not run it again for as long as it is kept.
+type KeyAfter = "free" | "left" | "answer" | "no-answer";
+
+const KEY_AFTER: Readonly<Record<WorkEnd, KeyAfter>> = {
+  "not-started": "free",
+  refused: "free",
+  broke: "left",
+  answered: "answer",
+  "answer-lost": "no-answer",
+};
+
 class AnswerLost extends Error {
   override readonly name = "AnswerLost";
 }
@@ -43,6 +66,14 @@ interface Answers<E, R> {
 // reason, the work may have written.
 const isRefusal = ({ reasons }: Cause.Cause<unknown>): boolean =>
   reasons.length > 0 && reasons.every(Cause.isFailReason);
+
+const endOf = (hasStarted: boolean, cause: Cause.Cause<unknown>): WorkEnd => {
+  if (!hasStarted) {
+    return "not-started";
+  }
+
+  return isRefusal(cause) ? "refused" : "broke";
+};
 
 // Cannot be interrupted, so the key is saved, freed or left to lapse, also after the deadline. The
 // claim and the work have no such extra time.
@@ -86,19 +117,26 @@ const withClaim = <E, R>(
         return work;
       });
 
-      // A key that is not freed lapses. Only the same input can take it over then.
-      const ran = yield* inTime(deadline, Effect.andThen(check, tracked)).pipe(
-        Effect.onError((cause) =>
-          hasStarted && !isRefusal(cause) ? Effect.void : store.release(owner, key, claim.claimId),
-        ),
-      );
-
       const save = (answer: string) => store.complete(owner, key, claim.claimId, answer);
 
-      // It ran, so the key is never free again, also when the answer cannot be saved.
-      yield* save(Exit.isSuccess(ran) ? ran.value : NO_ANSWER).pipe(
-        Effect.onError(() => save(NO_ANSWER)),
+      const settleKey = (end: WorkEnd, answer = NO_ANSWER): Effect.Effect<void> => {
+        const settled: Readonly<Record<KeyAfter, () => Effect.Effect<void>>> = {
+          free: () => store.release(owner, key, claim.claimId),
+          left: () => Effect.void,
+          answer: () => save(answer),
+          "no-answer": () => save(NO_ANSWER),
+        };
+
+        return settled[KEY_AFTER[end]]();
+      };
+
+      const ran = yield* inTime(deadline, Effect.andThen(check, tracked)).pipe(
+        Effect.onError((cause) => settleKey(endOf(hasStarted, cause))),
       );
+
+      yield* (
+        Exit.isSuccess(ran) ? settleKey("answered", ran.value) : settleKey("answer-lost")
+      ).pipe(Effect.onError(() => settleKey("answer-lost")));
 
       return yield* ran;
     }),
