@@ -10,7 +10,7 @@ Run the `vp exec cf` commands in `apps/app`, after `vp exec cf auth login`. Valu
 
 | Step                  | Who                                                   |
 | --------------------- | ----------------------------------------------------- |
-| 1. Database           | A person makes it. An agent puts the ID in Git        |
+| 1. Database           | A person makes it, and puts its ID in Git             |
 | 2. Sign-in provider   | A person registers the app. An agent edits            |
 | 3. Domain and names   | A person confirms that the hostname is free           |
 | 4. API token          | A person                                              |
@@ -81,13 +81,7 @@ Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to 
 
 ### D1
 
-`vp run deploy` makes the database, with the name of the Worker. It needs the steps 2 to 5 first, so go on now and come back after step 6:
-
-1. Run `vp run deploy`, with the values of step 5 as environment variables. It asks first. Then it makes the database, writes its ID to `database/d1/cloudflare/made.json` and stops with exit code 1. It deploys nothing.
-2. Commit `made.json`. The migrations and the Worker both use that ID.
-3. Run `vp run deploy` again, or go on with step 7. This time it deploys.
-
-It never makes a second database. When the account has one with that name already, it stops and prints the ID. That is also what you see when the first run broke off after it made the database. If it is the database of this app, put the ID in `made.json`. The pipeline never makes one.
+Nothing to do yet: a command makes the database at the end of step 4.
 
 **By hand,** when you want to choose where the data is, or the name:
 
@@ -243,6 +237,21 @@ Two more rights are optional. Without them, `deploy:check` prints "Not checked",
 
 **Keep the Workers right as it is after the first deploy.** Do not lower it to `Editor`, and do not narrow it to one Worker. The next deploy would break: only `Admin` on all Workers [may upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and a right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
 
+<!-- only: d1 -->
+
+### Make the D1 database
+
+Skip this if you made it by hand. Do it before step 5, because after that only a pull request can change `main`.
+
+1. Commit the settings of steps 2 and 3. The command wants no uncommitted change.
+2. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the secrets of your settings, such as `AUTH_CLIENT_SECRET`, as environment variables.
+3. Run `vp run deploy` and type `yes`. It makes the database with the name of the Worker, writes the ID to `database/d1/cloudflare/made.json` and ends with exit code 1. It deploys nothing.
+4. Commit `made.json` and push. The migrations and the Worker both use that ID.
+
+Only a person can make it: `--yes` does not answer this question, and the pipeline never makes one. When the account has a database with that name already, also after a run that broke off, the command stops and prints its ID. If it is the database of this app, put the ID in `made.json`.
+
+<!-- end -->
+
 ## 5. GitHub environment
 
 First protect `main`. After this, only a pull request that is up to date and passes every check can change it:
@@ -291,12 +300,6 @@ vp run deploy:check
 
 It needs the values of step 5 as environment variables. With none set, it still lists every setting that needs work.
 
-<!-- only: d1 -->
-
-While the database is not made, it says so and names `vp run deploy`. When that is the only problem left, do step 1.
-
-<!-- end -->
-
 ## 7. Turn on deploys
 
 `DEPLOY_ENABLED` is a variable of the repo, not of the environment. GitHub reads it before the environment opens.
@@ -327,7 +330,7 @@ It makes no Hyperdrive config. With no ID in `made.json`, it stops and names wha
 
 <!-- only: d1 -->
 
-With no ID in `made.json`, it makes the database and stops there, as step 1 says.
+With no ID in `made.json`, it asks to make the database and stops there, as step 4 says.
 
 <!-- end -->
 
