@@ -169,6 +169,7 @@ In the template, the commands of the app itself have its name in front. In your 
 | Command                        | Does                                                           |
 | ------------------------------ | -------------------------------------------------------------- |
 | `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                           |
+| `vp run @lugsail/app#deploy`   | Deploy the checked out commit by hand, on Cloudflare           |
 | `vp run @lugsail/app#migrate`  | Apply new migrations to the production database, on Cloudflare |
 | `vp run @lugsail/app#routes`   | Generate the route tree                                        |
 | `vp run @lugsail/app#messages` | Check the message files and list the languages                 |

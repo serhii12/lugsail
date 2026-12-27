@@ -1,0 +1,89 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+
+import { describeRelease, describeStep, refusalOf } from "./deploy-report.ts";
+import { target } from "./deploy-target.ts";
+import { CF } from "./deploy/live.ts";
+
+// `vp run deploy`: a person deploys the commit that is checked out.
+const APP_DIR = join(import.meta.dirname, "../..");
+
+const { yes } = parseArgs({ options: { yes: { type: "boolean", default: false } } }).values;
+
+const git = (...args: ReadonlyArray<string>): string =>
+  execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8" }).trim();
+
+const run = (command: string, ...args: ReadonlyArray<string>): boolean =>
+  spawnSync(command, args, { cwd: APP_DIR, stdio: "inherit" }).status === 0;
+
+const isAgreed = async (): Promise<boolean> => {
+  if (yes) {
+    return true;
+  }
+
+  if (!process.stdin.isTTY) {
+    console.error("Nobody can answer here. Add --yes to deploy without a question.");
+
+    return false;
+  }
+
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await terminal.question("Deploy this to production? Type yes: ");
+
+  terminal.close();
+
+  return answer.trim() === "yes";
+};
+
+// True when the new version answers.
+const deploy = async (): Promise<boolean> => {
+  const plan = await target.plan(process.env);
+
+  for (const note of plan.notes) {
+    console.log(note);
+  }
+
+  const refusal = refusalOf(plan);
+
+  if (refusal !== undefined) {
+    console.error(refusal);
+
+    return false;
+  }
+
+  // The version carries the name of the commit, so it must hold that commit and nothing else.
+  if (git("status", "--porcelain") !== "") {
+    console.error("Commit or undo your changes first. A release is one commit.");
+
+    return false;
+  }
+
+  const commit = git("rev-parse", "HEAD");
+
+  console.log([`Commit ${commit}:`, ...plan.steps.map(describeStep)].join("\n- "));
+  console.log(
+    "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
+  );
+
+  // Built before the migrations, so a build that fails changes nothing.
+  if (!(await isAgreed()) || !run(CF, "build", "--mode", "production")) {
+    console.error("Nothing was deployed.");
+
+    return false;
+  }
+
+  const released = await target.release(commit, process.env, "person");
+
+  console.log(describeRelease(released));
+
+  return (
+    (released.kind === "released" || released.kind === "uncertain") &&
+    run(process.execPath, join(import.meta.dirname, "deploy-verify.ts"), commit)
+  );
+};
+
+if (!(await deploy())) {
+  process.exitCode = 1;
+}

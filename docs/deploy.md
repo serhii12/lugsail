@@ -1,6 +1,6 @@
 # First deploy
 
-Do the steps in order. Nothing deploys until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
+Do the steps in order. The pipeline deploys nothing until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
 
 `docs/database.md` helps you choose and set up the database. Before you tell people about the app, go through `docs/launch.md`.
 
@@ -176,7 +176,7 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 ### Jobs
 
-Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan.
+Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan, and says so.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 
@@ -280,6 +280,20 @@ gh variable set DEPLOY_ENABLED --body true
 ```
 
 The next push to `main` checks, migrates and deploys. To stop deploys, set it to `false`.
+
+### From your own machine
+
+While `DEPLOY_ENABLED` is not `true`, a person can deploy the commit that is checked out:
+
+```sh
+vp run deploy
+```
+
+It needs the values of step 5 as environment variables, and no uncommitted change. It checks, asks you, builds, migrates, deploys and waits for the new version. `apps/app/hosting/deploy.ts` says what each answer means. After a failure, repair the cause and run it again.
+
+It makes no database. With no ID in `made.json`, it stops and names step 1.
+
+Do not use it while the pipeline deploys. Nothing stops two deploys at once.
 
 ## 8. Watch the deploy
 
