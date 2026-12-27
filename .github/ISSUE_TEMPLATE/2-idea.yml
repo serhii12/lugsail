@@ -1,0 +1,24 @@
+name: Idea
+description: Something that the template should do, or do in another way
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do, and what is in the way?
+      description: Start with the problem. There may be more than one way to solve it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should change?
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: Also say if you looked at docs/modules.md. It has the parts that are not here on purpose.
