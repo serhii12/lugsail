@@ -188,7 +188,7 @@ Then, after either of the two:
 DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE input = '{}') OR ((strpos(lower(input), lower('"<address>"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), lower('"<address>"')) > 0)) AND id NOT IN (SELECT job_id FROM orders WHERE job_id IS NOT NULL AND input <> '{}'));
 ```
 
-Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the double quotes around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more, but one that was already handed to a runner cannot be called back.
 
 A buyer can use one address in two spellings, such as `Ann@` and `ann@`. The commands find both. The list shows the spelling of each.
 
@@ -224,7 +224,7 @@ Then, after either of the two:
 vp exec cf d1 query <database-id> --sql "DELETE FROM jobs WHERE cause IN (SELECT id FROM orders WHERE input = '{}') OR ((instr(lower(input), lower('\"<address>\"')) > 0 OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), lower('\"<address>\"')) > 0)) AND id NOT IN (SELECT job_id FROM orders WHERE job_id IS NOT NULL AND input <> '{}'))"
 ```
 
-Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more.
+Run them in this order. The jobs go last, because by then no order leads to the address any more, so nothing new can save it. Keep the `\"` around the address: without them, `ann@buyer.example` also finds `joann@buyer.example`. Write an apostrophe in the address twice: `o''neil@buyer.example`. The steps of a job go with the job. A mail that did not go out yet is not sent any more, but one that was already handed to a runner cannot be called back.
 
 A buyer can use one address in two spellings, such as `Ann@` and `ann@`. The commands find both. The list shows the spelling of each.
 

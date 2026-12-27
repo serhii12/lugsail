@@ -194,6 +194,9 @@ const isPaidBy = ({ order }: Row, address: string): boolean =>
   order.status === "paid" &&
   order.email?.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()) === address;
 
+const holdsPaid = ({ status, email }: SavedOrder, savedAddress: string): boolean =>
+  status === "paid" && email === savedAddress;
+
 const noteSecondPayment =
   (rows: Rows): OrderStoreContract["noteSecondPayment"] =>
   (id, paymentId) =>
@@ -275,7 +278,7 @@ export const memoryOrderStore = (
     paidPages: (address) =>
       Effect.sync(() =>
         [...rows.values()]
-          .filter(({ order }) => order.status === "paid" && order.email === address)
+          .filter(({ order }) => holdsPaid(order, address))
           .toSorted((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
           .slice(0, MAX_LINKS)
           .map(({ order }) => order.page),
@@ -290,6 +293,12 @@ export const memoryOrderStore = (
           ),
         ].slice(0, MAX_ADDRESSES),
       ),
+    startMail: (address, job) =>
+      Effect.sync(() => {
+        if ([...rows.values()].some(({ order }) => holdsPaid(order, address))) {
+          startJob(jobs, job);
+        }
+      }),
     startJobs: (added) =>
       Effect.sync(() => {
         for (const job of added) {

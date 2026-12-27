@@ -22,29 +22,35 @@ const inSmallLetters = (address: string): string =>
 
 const DAY_MS = 24 * 60 * 60_000;
 
+// The cause keeps a second mail of the day out, whatever key the call has.
+const linksMail = (address: string, now: number) =>
+  Effect.map(
+    Effect.promise(() => sha256Hex(address)),
+    (hash) =>
+      newJob(
+        jobs.sendOrderLinks,
+        { email: EmailAddress.make(address) },
+        { cause: `${hash}/${Math.floor(now / DAY_MS)}`, now },
+      ),
+  );
+
 export const orders = implement(actions, {
   // The mail goes to the addresses that are saved on the orders, never to what the caller typed. The answer
-  // does not say whether there are any. The cause keeps a second mail of the day out, whatever key the call
-  // has.
+  // does not say whether there are any.
   resendLinks: (_call, { email }) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const store = yield* OrderStore;
       const saved = yield* store.savedAddresses(inSmallLetters(email));
 
-      const mails = yield* Effect.forEach(saved, (address) =>
-        Effect.map(
-          Effect.promise(() => sha256Hex(address)),
-          (hash) =>
-            newJob(
-              jobs.sendOrderLinks,
-              { email: EmailAddress.make(address) },
-              { cause: `${hash}/${Math.floor(now / DAY_MS)}`, now },
-            ),
-        ),
+      // Each in a step of its own. The owner may erase the buyer after the addresses were read.
+      yield* Effect.forEach(
+        saved,
+        (address) =>
+          Effect.flatMap(linksMail(address, now), (mail) => store.startMail(address, mail)),
+        { discard: true },
       );
 
-      yield* store.startJobs(mails);
       yield* JobWake.use((wake) => wake.soon);
 
       return null;

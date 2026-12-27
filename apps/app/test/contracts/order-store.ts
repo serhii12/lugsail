@@ -345,6 +345,26 @@ export const orderStoreContract = (
       },
     );
 
+    it("adds a mail only for an address that a paid order holds, and once for each cause", async () => {
+      const order = await opened();
+      const address = `Ana-${order.id}@b.example`;
+      const paid = { ...moveTo("paid"), email: address };
+      const [early, sent, again, other, late] = Array.from({ length: 5 }, () => newJob());
+      const mail = (to: string, job = early!) => run((store) => store.startMail(to, job));
+
+      await mail(address);
+      await run((store) => store.move(order, paid, NOW));
+      await mail(address, sent);
+      await mail(address, { ...again!, cause: sent!.cause });
+      await mail(address.toLowerCase(), other);
+
+      const saved = await found(order.id);
+
+      await run((store) => store.move(saved, moveTo("refunded"), NOW));
+      await mail(address, late);
+      expect(await started([early!, sent!, again!, other!, late!])).toEqual([sent]);
+    });
+
     it("removes only the old orders that never got a place to pay", async () => {
       const longAgo = Date.now() - 30 * HOUR;
       const [old, young, sold] = [newOrder(), newOrder(), newOrder()];

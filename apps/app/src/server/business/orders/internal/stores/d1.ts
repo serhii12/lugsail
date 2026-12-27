@@ -194,6 +194,19 @@ const startJobs =
           db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
         ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startJobs"));
 
+const startMail =
+  (db: D1Database): OrderStoreContract["startMail"] =>
+  (address, job) =>
+    Effect.promise(() =>
+      db.batch([
+        ...startJob(db, job, {
+          find: `SELECT 1 FROM orders
+                 WHERE status = 'paid' AND lower(email) = lower(?) AND email = ?`,
+          values: [address, address],
+        }),
+      ]),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startMail"));
+
 const decodeAddresses = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ email: Schema.String })),
 );
@@ -288,6 +301,7 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     noteSecondPayment: noteSecondPayment(db),
     paidPages: paidPages(db),
     savedAddresses: savedAddresses(db),
+    startMail: startMail(db),
     startJobs: startJobs(db),
     takeUnsettled: takeUnsettled(db),
     purge: (openedBefore) =>

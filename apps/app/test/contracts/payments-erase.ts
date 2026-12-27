@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { JobStore } from "../../src/server/business/jobs/store.ts";
+import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { captureEvents } from "../support/logs.ts";
 import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
@@ -47,7 +50,10 @@ const holds = (dump: string, address: string) =>
 interface Tools {
   // Finds the commands for this database in the guide.
   readonly inGuide: RegExp;
-  readonly open: (parts: Pick<ShopParts, "sendMail">) => ReturnType<typeof openPurchases>;
+  readonly stores: () => Layer.Layer<OrderStore | JobStore>;
+  readonly open: (
+    parts: Partial<Pick<ShopParts, "sendMail" | "stores">>,
+  ) => ReturnType<typeof openPurchases>;
   // With the rights of whoever owns the tables.
   readonly run: Run;
 }
@@ -168,6 +174,34 @@ export const eraseContract = (tools: Tools) =>
       await resendLinks(gone);
       await run(commands.jobs);
       await resendLinks(gone);
+      await runJobs();
+      expect(holds(await dumpWith(run), gone)).toBe(false);
+    });
+
+    it("stays gone when the owner clears it while they ask for their links", async () => {
+      let clear: (() => Promise<void>) | null = null;
+
+      // After the addresses were read, and before a mail is added.
+      const stores = Layer.effect(OrderStore)(
+        Effect.map(OrderStore, (store) => ({
+          ...store,
+          savedAddresses: (address) =>
+            Effect.tap(store.savedAddresses(address), () => Effect.promise(async () => clear?.())),
+        })),
+      ).pipe(Layer.provideMerge(tools.stores()));
+
+      const { commands, gone, resendLinks, runJobs } = await openTwoBuyers({
+        ...tools,
+        open: (parts) => open({ ...parts, stores }),
+      });
+
+      clear = async () => {
+        await run(commands.ofAll);
+        await run(commands.jobs);
+      };
+
+      expect((await resendLinks(gone)).status).toBe(200);
+      expect(holds(await dumpWith(run), gone)).toBe(false);
       await runJobs();
       expect(holds(await dumpWith(run), gone)).toBe(false);
     });

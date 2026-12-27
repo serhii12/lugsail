@@ -78,6 +78,9 @@ export interface OrderStoreContract {
   readonly savedAddresses: (address: string) => Effect.Effect<ReadonlyArray<string>>;
   // The pages of the paid orders of a saved address, newest first, at most 50.
   readonly paidPages: (savedAddress: string) => Effect.Effect<ReadonlyArray<string>>;
+  // Adds the job of a mail to a saved address when its cause is new. Adds nothing when no paid order holds
+  // the address in that step, so one that was erased is never saved again.
+  readonly startMail: (savedAddress: string, job: NewJob) => Effect.Effect<void>;
   // Adds the jobs whose cause is new.
   readonly startJobs: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
   // The sessions of open orders from before this time, those that wait longest for an answer first. At

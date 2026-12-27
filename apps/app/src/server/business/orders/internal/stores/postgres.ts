@@ -142,6 +142,21 @@ const savedAddresses =
       Effect.orDie,
     );
 
+const startMail =
+  (sql: SqlClient): OrderStoreContract["startMail"] =>
+  (address, job) =>
+    run(sql, "startMail", [
+      // The lock makes it wait for an erase that still runs, and an erase wait for it. So the job is not
+      // added after the erase, and the owner who then deletes the jobs of the address finds it.
+      startJob(
+        sql,
+        job,
+        sql`SELECT 1 FROM orders
+            WHERE status = 'paid' AND lower(email COLLATE "C") = lower(${address} COLLATE "C") AND email = ${address}
+            LIMIT 1 FOR SHARE`,
+      ),
+    ]).pipe(Effect.asVoid);
+
 const decodePages = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ page: Schema.String })),
 );
@@ -200,6 +215,7 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     noteSecondPayment: noteSecondPayment(sql),
     paidPages: paidPages(sql),
     savedAddresses: savedAddresses(sql),
+    startMail: startMail(sql),
     startJobs: (jobs) =>
       run(
         sql,
