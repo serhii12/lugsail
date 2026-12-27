@@ -301,7 +301,8 @@ export const orderStoreContract = (
       };
 
       const old = await Promise.all(
-        Array.from({ length: MAX_UNSETTLED + 1 }, () => openedAt(longAgo)),
+        // Each older than the next, so that the age alone would give the same ones again.
+        Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => openedAt(longAgo - index)),
       );
 
       const noPlace = newOrder();
