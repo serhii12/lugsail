@@ -106,6 +106,21 @@ it("writes beside the template, and only once", () => {
   rmSync(target, { recursive: true });
 });
 
+it.each(["cloudflare", "own-server"])("makes a root `dev` that runs a file, on %s", (on) => {
+  const target = join(newFolder(), "acme");
+  const args = ["acme", "--on", on, "--db", "postgres", "--yes", "--to", target];
+
+  expect(runInit(clone, args)).toMatchObject({ status: 0 });
+
+  const scriptsIn = (folder: string) =>
+    JSON.parse(readFileSync(join(target, folder, "package.json"), "utf8")).scripts;
+
+  const [, name = ""] = /^vp run @acme\/app#(\S+)$/u.exec(scriptsIn(".").dev) ?? [];
+  const [, file = "none"] = /^node (\S+)/u.exec(scriptsIn("apps/app")[name] ?? "") ?? [];
+
+  expect(existsSync(join(target, "apps/app", file))).toBe(true);
+});
+
 describe("a target", () => {
   it("that is empty is used, also through a linked parent", () => {
     const folder = newFolder();

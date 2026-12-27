@@ -199,6 +199,18 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(files.get("apps/app/package.json")).toContain(`./hosting/${on}/*.ts`);
   });
 
+  it("starts every command of the root in the app", () => {
+    const { scripts } = JSON.parse(files.get("package.json") ?? "");
+    const app = JSON.parse(files.get("apps/app/package.json") ?? "");
+
+    const leads = Object.values<string>(scripts).flatMap(
+      (command) => /^vp run (?:@acme-notes\/app#|-r )(\S+)$/u.exec(command)?.[1] ?? [],
+    );
+
+    expect(scripts.dev).toBe("vp run @acme-notes/app#dev");
+    expect(leads.filter((name) => app.scripts[name] === undefined)).toEqual([]);
+  });
+
   it("has nothing that serves only the template", () => {
     expect([...files.keys()].filter((path) => /^scripts\/init|\/init[.-]/u.test(path))).toEqual([]);
     expect(

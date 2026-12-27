@@ -100,12 +100,14 @@ export const projectFrom = (template: Files, { name, on, database }: Answers): F
 
   const title = name.replaceAll(/(?:^|-)./gu, (start) => start.replace("-", " ").toUpperCase());
 
-  const editManifest = (text: string): string => {
+  // The root only passes a command on to the app. So one that the app does not have goes there too, and
+  // one that the app runs in another way stays.
+  const editManifest = (path: string, text: string): string => {
     const gone = scripts.flatMap(([script, command]) => (command === null ? [script] : []));
     let manifest = withoutKeys(text, [...packages, ...gone, "init", "template:check"]);
 
     for (const [script, command] of scripts) {
-      if (command !== null) {
+      if (command !== null && path === "apps/app/package.json") {
         manifest = manifest.replace(new RegExp(`(?<="${script}": ").*(?=")`, "u"), () => command);
       }
     }
@@ -126,7 +128,7 @@ export const projectFrom = (template: Files, { name, on, database }: Answers): F
     if (path === "pnpm-lock.yaml") {
       text = withoutPackages(text, packages);
     } else if (/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml)$/u.test(path)) {
-      text = editManifest(text);
+      text = editManifest(path, text);
     }
 
     // A file that was one block for another part has nothing left.
