@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { hc } from "hono/client";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 // The browser's contract with the server: the typed Hono client against the real app.
@@ -10,28 +11,35 @@ import type { FileRouteTypes } from "../../src/client/routeTree.gen.ts";
 import { type AppType, createApp } from "../../src/server/app/app.ts";
 import type { ProblemBody } from "../../src/server/app/problem.ts";
 import type { CLIENT_ROUTES } from "../../src/server/app/routes/client-routes.ts";
+import { UserId } from "../../src/server/foundation/ids.ts";
 import { assertStatus } from "../support/http.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
-const clientFor = (user: string) => {
-  const app = createApp(testDependencies());
-
-  return hc<AppType>("http://localhost/api", {
+const clientFor = (user: string, app = createApp(testDependencies())) =>
+  hc<AppType>("http://localhost/api", {
     fetch: (input: RequestInfo | URL, init?: RequestInit) => app.request(input, init, testEnv()),
     headers: async () => ({ authorization: `Bearer ${await signToken(user)}` }),
   });
-};
 
 describe("typed client", () => {
   it("reads who is signed in, with a typed body", async () => {
-    const response = await clientFor("ana").v1.me.$get();
+    const app = createApp(testDependencies());
 
-    assertStatus(response, 200);
+    const whoIs = async (user: string) => {
+      const response = await clientFor(user, app).v1.me.$get();
 
-    const me = await response.json();
+      assertStatus(response, 200);
 
-    expectTypeOf(me).toEqualTypeOf<{ userId: string }>();
-    expect(me).toEqual({ userId: "ana" });
+      return response.json();
+    };
+
+    const ana = await whoIs("ana");
+    const raj = await whoIs("raj");
+
+    expectTypeOf(ana).toEqualTypeOf<{ userId: string }>();
+    expect([ana, raj].map(({ userId }) => Schema.is(UserId)(userId))).toEqual([true, true]);
+    expect(raj).not.toEqual(ana);
+    expect([await whoIs("ana"), await whoIs("raj")]).toEqual([ana, raj]);
   });
 
   it("asks for the page of a list as text, and knows what is on it", async () => {

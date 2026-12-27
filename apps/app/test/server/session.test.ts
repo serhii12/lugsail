@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import { cookieJar, setCookieFor, LOGIN, SESSION } from "../support/cookies.ts";
+import { requestsTo } from "../support/requests.ts";
 import { APP_ORIGIN, testApp, testEnv } from "../support/server.ts";
 
 const HOUR = 60 * 60 * 1_000;
@@ -26,6 +27,7 @@ const browser = () => {
   const { dependencies, idp } = testApp();
   const app = createApp(dependencies);
   const jar = cookieJar();
+  const { idOf } = requestsTo(app, idp);
 
   const visit = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -67,7 +69,7 @@ const browser = () => {
     };
   };
 
-  return { app, idp, jar, visit, signIn, openTab };
+  return { app, idp, jar, idOf, visit, signIn, openTab };
 };
 
 describe("sign-in redirect", () => {
@@ -132,7 +134,7 @@ describe("a cookie name that this app never makes", () => {
 
 describe("callback", () => {
   it("starts a session and returns to the page the user asked for", async () => {
-    const { visit, signIn } = browser();
+    const { visit, signIn, idOf } = browser();
     const callback = await signIn("ana", "/home");
 
     expect(callback.status).toBe(303);
@@ -142,7 +144,7 @@ describe("callback", () => {
     const me = await visit("/api/v1/me");
 
     expect(me.status).toBe(200);
-    expect(await me.json()).toEqual({ userId: "ana" });
+    expect(await me.json()).toEqual({ userId: await idOf("ana") });
   });
 
   it("refuses a callback from a browser that did not start the login (login CSRF)", async () => {
@@ -223,13 +225,13 @@ describe("sign-in in two tabs", () => {
     ["older", 0, 1],
     ["newer", 1, 0],
   ] as const)("finishes both when the %s one comes back first", async (_first, first, last) => {
-    const { visit, openTab } = browser();
+    const { visit, openTab, idOf } = browser();
     const tabs = [await openTab("/one"), await openTab("/two")] as const;
     const pages = ["/one", "/two"] as const;
 
     expect(await tabs[first]("ana")).toBe(pages[first]);
     expect(await tabs[last]("ana")).toBe(pages[last]);
-    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: "ana" });
+    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: await idOf("ana") });
   });
 
   it("is not stopped by a callback that this browser never asked for", async () => {
@@ -257,7 +259,7 @@ describe("sign-in in two tabs", () => {
 
 describe("a second sign-in", () => {
   it("ends the session this browser had before", async () => {
-    const { visit, signIn, jar } = browser();
+    const { visit, signIn, jar, idOf } = browser();
 
     await signIn("ana");
 
@@ -266,7 +268,7 @@ describe("a second sign-in", () => {
     await signIn("raj");
 
     expect((await visit("/api/v1/me", { headers: { cookie: before } })).status).toBe(401);
-    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: "raj" });
+    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: await idOf("raj") });
   });
 });
 
@@ -274,13 +276,13 @@ describe("session cookie on the API", () => {
   // No route under /api/v1 writes yet. The check runs before routing, so a write that passes
   // it reaches the 404 for an unknown route, and a refused one stops at 403.
   it("lets a same-origin write through", async () => {
-    const { visit, signIn } = browser();
+    const { visit, signIn, idOf } = browser();
 
     await signIn("ana");
 
     const response = await visit("/api/v1/me", {
       method: "POST",
-      headers: { ...SAME_ORIGIN, "x-page-user": "ana" },
+      headers: { ...SAME_ORIGIN, "x-page-user": await idOf("ana") },
     });
 
     expect(response.status).toBe(404);
@@ -324,12 +326,12 @@ describe("session cookie on the API", () => {
   });
 
   it("ends the session on logout, server side", async () => {
-    const { visit, signIn, jar } = browser();
+    const { visit, signIn, jar, idOf } = browser();
 
     await signIn("ana");
 
     const cookieBeforeLogout = jar.header();
-    const logout = await visit("/auth/logout", signOutFrom("ana"));
+    const logout = await visit("/auth/logout", signOutFrom(await idOf("ana")));
 
     expect(logout.status).toBe(303);
     expect(logout.headers.get("clear-site-data")).toBe('"storage"');
@@ -341,13 +343,13 @@ describe("session cookie on the API", () => {
   });
 
   it("leaves a sign-in that is open in another tab", async () => {
-    const { visit, signIn, openTab, jar } = browser();
+    const { visit, signIn, openTab, jar, idOf } = browser();
 
     await signIn("ana");
 
     const finish = await openTab("/one");
 
-    await visit("/auth/logout", signOutFrom("ana"));
+    await visit("/auth/logout", signOutFrom(await idOf("ana")));
     expect(jar.has(SESSION)).toBe(false);
     expect(await finish("ana")).toBe("/one");
   });
@@ -355,12 +357,16 @@ describe("session cookie on the API", () => {
   it.each([["raj"], [undefined]])(
     "leaves the session alone for a page of %s, and says so",
     async (user) => {
-      const { visit, signIn, jar } = browser();
+      const { visit, signIn, jar, idOf } = browser();
 
       await signIn("ana");
 
       const before = jar.header();
-      const response = await visit("/auth/logout", signOutFrom(user));
+
+      const response = await visit(
+        "/auth/logout",
+        signOutFrom(user === undefined ? user : await idOf(user)),
+      );
 
       expect(response.headers.get("location")).toBe("/signin?error=session-changed");
       expect(response.headers.get("clear-site-data")).toBeNull();

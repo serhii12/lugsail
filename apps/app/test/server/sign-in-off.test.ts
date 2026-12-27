@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { signedInArea } from "../../src/server/app/areas.ts";
 import { serve } from "../../src/server/app/door.ts";
@@ -10,6 +11,7 @@ import { emailLayer } from "../../src/server/business/email/email.ts";
 import { recordSpans } from "../contracts/tracing.ts";
 import { createBoards } from "../support/boards.ts";
 import { SESSION } from "../support/cookies.ts";
+import { PROVIDER } from "../support/idp.ts";
 import { captureEvents } from "../support/logs.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
@@ -100,35 +102,103 @@ describe("an app where nobody signs in", () => {
   });
 });
 
+const answersWith = async (change: Partial<HostEnv>) => {
+  const env = { ...testEnv(), ...change };
+  const headers = { authorization: `Bearer ${await signToken("ana")}` };
+  const session = { cookie: `${SESSION}=any` };
+  const app = createApp(testDependencies());
+
+  const events = captureEvents();
+  const ready = await app.request("/api/health/ready", {}, env);
+  const { status, database, settings } = events.last();
+
+  return {
+    ready: await ready.text(),
+    log: { status, database, settings },
+    others: [
+      (await app.request("/api/v1/me", { headers }, env)).status,
+      (await app.request("/api/v1/me", { headers: session }, env)).status,
+      (await app.request("/auth/login", {}, env)).status,
+    ],
+  };
+};
+
+const refusalFor = (setting: string) => ({
+  ready: '{"status":"not ready"}',
+  log: {
+    status: 503,
+    database: "ready",
+    settings: expect.stringMatching(new RegExp(`^${RegExp.escape(setting)} `, "u")),
+  },
+  others: [500, 500, 500],
+});
+
 describe("an app where sign-in is on but half set", () => {
   it.each([
-    ["AUTH_ISSUER", ""],
-    ["AUTH_ISSUER", "http://auth.test/"],
+    ["AUTH_PROVIDERS", ""],
+    ["AUTH_PROVIDERS", undefined],
+    ["AUTH_PROVIDERS", "[]"],
     ["AUTH_CLIENT_SECRET", ""],
     ["AUTH_CLIENT_SECRET", " \n"],
-    ["AUTH_ID_TOKEN_ALG", undefined],
     ["APP_ORIGIN", "not-a-url"],
     ["APP_ORIGIN", "http://app.test"],
     ["APP_ORIGIN", "https://app.test/"],
     ["APP_ORIGIN", "https://app.test/app"],
   ] as const)("is not ready and refuses everyone when %s is %j", async (name, value) => {
-    const env = { ...testEnv(), [name]: value };
-    const headers = { authorization: `Bearer ${await signToken("ana")}` };
-    const session = { cookie: `${SESSION}=any` };
-    const app = createApp(testDependencies());
+    expect(await answersWith({ [name]: value })).toEqual(refusalFor(name));
+  });
 
+  const SECOND = { ...PROVIDER, issuer: "https://quay.test/" };
+
+  it.each([
+    ["issuer", { issuer: "http://harbor.test/" }],
+    ["issuer", { issuer: "" }],
+    ["issuer", { issuer: undefined }],
+    ["jwksUrl", { jwksUrl: "http://harbor.test/jwks" }],
+    ["jwksUrl", { jwksUrl: undefined }],
+    ["audience", { audience: PROVIDER.clientId }],
+    ["audience", { audience: undefined }],
+    ["clientId", { clientId: undefined }],
+    ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
+    ["idTokenAlgorithm", { idTokenAlgorithm: undefined }],
+    ["registration", { registration: "closed" }],
+    ["registration", { registration: undefined }],
+  ])("is not ready when the %s of any provider is wrong: %o", async (field, change) => {
+    const lists = [
+      [[{ ...PROVIDER, ...change }], 0],
+      [[{ ...PROVIDER, ...change }, SECOND], 0],
+      [[PROVIDER, { ...SECOND, ...change }], 1],
+    ] as const;
+
+    const answers = await Promise.all(
+      lists.map(([list]) => answersWith({ AUTH_PROVIDERS: JSON.stringify(list) })),
+    );
+
+    expect(answers).toEqual(lists.map(([, at]) => refusalFor(`AUTH_PROVIDERS[${at}].${field}`)));
+  });
+
+  it("is not ready with one issuer two times, also with no last slash", async () => {
+    const list = JSON.stringify([PROVIDER, { ...PROVIDER, issuer: "https://idp.test" }]);
+
+    expect(await answersWith({ AUTH_PROVIDERS: list })).toEqual(
+      refusalFor("AUTH_PROVIDERS[1].issuer"),
+    );
+  });
+
+  it("never says the name of an unknown field in the log or the trace", async () => {
+    const { spans, tracing } = recordSpans();
     const events = captureEvents();
-    const ready = await app.request("/api/health/ready", {}, env);
+    const app = createApp({ ...testDependencies(), tracing });
+    const second = { ...SECOND, "https://login.quay.example/?key=private": "x", scopes: "all" };
+    const env = { ...testEnv(), AUTH_PROVIDERS: JSON.stringify([PROVIDER, second]) };
+    const settings = "AUTH_PROVIDERS[1] has an unknown field";
 
-    expect(await ready.text()).toBe('{"status":"not ready"}');
-    expect(events.last()).toMatchObject({
-      status: 503,
-      database: "ready",
-      settings: expect.stringMatching(new RegExp(`^${name} `, "u")),
-    });
-    expect((await app.request("/api/v1/me", { headers }, env)).status).toBe(500);
-    expect((await app.request("/api/v1/me", { headers: session }, env)).status).toBe(500);
-    expect((await app.request("/auth/login", {}, env)).status).toBe(500);
+    expect((await app.request("/api/health/ready", {}, env)).status).toBe(503);
+    expect(events.last()).toMatchObject({ settings });
+    expect(spans.map(({ name, attributes }) => [name, attributes.get("settings")])).toEqual([
+      ["readiness", settings],
+    ]);
+    expect(events.text()).not.toMatch(/quay|private|scopes/u);
   });
 });
 

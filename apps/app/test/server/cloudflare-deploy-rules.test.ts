@@ -13,13 +13,25 @@ const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
 const text = (value: string) => ({ type: "text", value });
 
+const PROVIDER = {
+  issuer: "https://login.harbor.example/",
+  jwksUrl: "https://login.harbor.example/keys",
+  audience: "harbor-api",
+  clientId: "harbor",
+  idTokenAlgorithm: "RS256",
+  registration: "open",
+};
+
+const SECOND = {
+  ...PROVIDER,
+  issuer: "https://login.quay.example/",
+  jwksUrl: "https://login.quay.example/keys",
+  registration: "linked",
+};
+
 const ENV = {
   APP_ORIGIN: text("https://harbor.example"),
-  AUTH_ISSUER: text("https://login.harbor.example/"),
-  AUTH_JWKS_URL: text("https://login.harbor.example/keys"),
-  AUTH_AUDIENCE: text("harbor-api"),
-  AUTH_CLIENT_ID: text("harbor"),
-  AUTH_ID_TOKEN_ALG: text("RS256"),
+  AUTH_PROVIDERS: text(JSON.stringify([PROVIDER, SECOND])),
   AUTH_CLIENT_SECRET: { type: "secret" },
 };
 
@@ -37,6 +49,19 @@ const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: s
   ...FINISHED,
   env: { ...ENV, ...env },
 });
+
+type Changes = Readonly<Record<string, string | undefined>>;
+
+// Each place in the list gets the same mistake once, because a check of the first one is not enough.
+const withProviders = (first: Changes, second: Changes = {}) =>
+  withEnv({
+    AUTH_PROVIDERS: text(
+      JSON.stringify([
+        { ...PROVIDER, ...first },
+        { ...SECOND, ...second },
+      ]),
+    ),
+  });
 
 describe("the production settings", () => {
   it("keep the query string, which holds the ID of a shared page, out of traces and logs", () => {
@@ -88,16 +113,6 @@ describe("the production settings", () => {
       "env.APP_ORIGIN",
     ],
     ["no address as origin", withEnv({ APP_ORIGIN: text("not-a-url") }), "env.APP_ORIGIN"],
-    ["the fake issuer", withEnv({ AUTH_ISSUER: text("https://idp.e2e/") }), "env.AUTH_ISSUER"],
-    ["an http issuer", withEnv({ AUTH_ISSUER: text("http://login.example/") }), "env.AUTH_ISSUER"],
-    ["no key address", withEnv({ AUTH_JWKS_URL: text("") }), "env.AUTH_JWKS_URL"],
-    [
-      "a fake key address",
-      withEnv({ AUTH_JWKS_URL: text("https://idp.e2e/x") }),
-      "env.AUTH_JWKS_URL",
-    ],
-    ["a blank algorithm", withEnv({ AUTH_ID_TOKEN_ALG: text("  ") }), "env.AUTH_ID_TOKEN_ALG"],
-    ["the client ID as audience", withEnv({ AUTH_AUDIENCE: text("harbor") }), "env.AUTH_AUDIENCE"],
     [
       "a client secret in Git",
       withEnv({ AUTH_CLIENT_SECRET: text("abc") }),
@@ -105,6 +120,64 @@ describe("the production settings", () => {
     ],
   ])("fail with %s", (_name, settings, setting) => {
     expect(settingProblems(settings).join("\n")).toContain(`The production setting ${setting} `);
+  });
+});
+
+const only = (registration: string) =>
+  settingProblems(
+    withEnv({ AUTH_PROVIDERS: text(JSON.stringify([{ ...PROVIDER, registration }])) }),
+  );
+
+describe("each provider of the list", () => {
+  it.each([
+    ["the fake issuer", { issuer: "https://idp.e2e/" }, "issuer"],
+    ["an http issuer", { issuer: "http://login.example/" }, "issuer"],
+    ["an issuer with a query", { issuer: "https://login.example/?a=b" }, "issuer"],
+    ["an issuer with a fragment", { issuer: "https://login.example/#a" }, "issuer"],
+    ["an issuer after a space", { issuer: " https://login.example/" }, "issuer"],
+    ["no issuer", { issuer: undefined }, "issuer"],
+    ["no key address", { jwksUrl: "" }, "jwksUrl"],
+    ["an http key address", { jwksUrl: "http://login.example/keys" }, "jwksUrl"],
+    ["a fake key address", { jwksUrl: "https://idp.e2e/x" }, "jwksUrl"],
+    ["a blank algorithm", { idTokenAlgorithm: "  " }, "idTokenAlgorithm"],
+    ["an algorithm that is a shared secret", { idTokenAlgorithm: "HS256" }, "idTokenAlgorithm"],
+    ["the client ID as audience", { audience: "harbor" }, "audience"],
+    ["no audience", { audience: undefined }, "audience"],
+    ["no client ID", { clientId: undefined }, "clientId"],
+    ["an unknown way in", { registration: "closed" }, "registration"],
+    ["a field that it does not have", { secret: "x" }, "secret"],
+    ["a field that every object has", { valueOf: "x" }, "valueOf"],
+  ])("fails with %s", (_name, change, field) => {
+    const wrong = [withProviders(change), withProviders({}, change)].map((settings) =>
+      settingProblems(settings).map((problem) => problem.split(" ")[3]),
+    );
+
+    expect(wrong).toEqual([[`env.AUTH_PROVIDERS[0].${field}`], [`env.AUTH_PROVIDERS[1].${field}`]]);
+  });
+
+  it.each([
+    ["the same", PROVIDER.issuer],
+    ["the same with no last slash", "https://login.harbor.example"],
+    ["the same in upper case", "https://LOGIN.harbor.example/"],
+  ])("fails with an issuer that is %s as another one", (_name, issuer) => {
+    expect(settingProblems(withProviders({}, { issuer }))).toEqual([
+      "The production setting env.AUTH_PROVIDERS[1].issuer is the issuer of another provider too.",
+    ]);
+  });
+
+  it.each(["{}", "[]", "[1]", "not JSON", '[{"issuer":1}]'])("fails when they are %s", (list) => {
+    expect(settingProblems(withEnv({ AUTH_PROVIDERS: text(list) }))).toEqual([
+      "The production setting env.AUTH_PROVIDERS must be a list of providers, with texts as values.",
+    ]);
+  });
+
+  it("lets new people in at the only one", () => {
+    expect([only("open"), only("linked")]).toEqual([
+      [],
+      [
+        "The production setting env.AUTH_PROVIDERS[0].registration must be open when there is no other provider.",
+      ],
+    ]);
   });
 });
 
@@ -130,23 +203,16 @@ describe("a blank setting", () => {
     }
   });
 
-  it("counts a missing audience as blank", () => {
-    const { AUTH_AUDIENCE: _gone, ...env } = ENV;
+  it("counts a missing list of providers as blank", () => {
+    const { AUTH_PROVIDERS: _gone, ...env } = ENV;
 
     expect(settingProblems({ ...FINISHED, env })).toEqual([
-      "The production setting env.AUTH_AUDIENCE is empty.",
+      "The production setting env.AUTH_PROVIDERS is empty.",
     ]);
   });
 });
 
-const SIGN_IN_NAMES = [
-  "AUTH_ISSUER",
-  "AUTH_JWKS_URL",
-  "AUTH_AUDIENCE",
-  "AUTH_CLIENT_ID",
-  "AUTH_ID_TOKEN_ALG",
-  "AUTH_CLIENT_SECRET",
-] as const;
+const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
 const without = (...names: ReadonlyArray<string>) => ({
   ...FINISHED,
@@ -224,7 +290,12 @@ describe("placeholders", () => {
     const problems = settingProblems({
       ...withEnv({
         APP_ORIGIN: text(`https://App.${DOMAIN}`),
-        AUTH_ISSUER: text(`https://auth.${DOMAIN.toUpperCase()}/`),
+        AUTH_PROVIDERS: text(
+          JSON.stringify([
+            PROVIDER,
+            { ...SECOND, issuer: `https://auth.${DOMAIN.toUpperCase()}/` },
+          ]),
+        ),
       }),
       name: PROJECT,
       domains: [`App.${DOMAIN}`],
@@ -234,7 +305,7 @@ describe("placeholders", () => {
       `The production setting name still has the placeholder "${PROJECT}".`,
       `The production setting domains still has the placeholder "${DOMAIN}".`,
       `The production setting env.APP_ORIGIN still has the placeholder "${DOMAIN}".`,
-      `The production setting env.AUTH_ISSUER still has the placeholder "${DOMAIN}".`,
+      `The production setting env.AUTH_PROVIDERS still has the placeholder "${DOMAIN}".`,
     ]);
   });
 });

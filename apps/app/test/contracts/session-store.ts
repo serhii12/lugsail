@@ -1,7 +1,13 @@
 import { Effect, Exit, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { SessionStore, UserId } from "../../src/server/business/auth/auth.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import type { ServicesFactory } from "../../src/server/app/services.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
+import { sha256Hex } from "../../src/server/foundation/crypto.ts";
+import { SESSION } from "../support/cookies.ts";
+import { userNamed } from "../support/people.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
 
 const attempt = (state: string, expiresAt: number) => ({
   state,
@@ -93,7 +99,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       const left = await withSessions(
         Effect.gen(function* () {
           const store = yield* SessionStore;
-          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
+          const times = { userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
 
           const kept = Effect.map(
             Effect.all(["from-before", "lost", "phone", "new"].map(store.find)),
@@ -132,7 +138,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
         Effect.gen(function* () {
           const store = yield* SessionStore;
           const times = { createdAt: 1, lastSeenAt: 1 };
-          const [ana, raj] = [UserId.make("ana-everywhere"), UserId.make("raj-everywhere")];
+          const [ana, raj] = [userNamed("ana-everywhere"), userNamed("raj-everywhere")];
 
           yield* store.insert(
             { idHash: "ana-laptop", userId: ana, ...times },
@@ -156,7 +162,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
 
           const session = {
             idHash: "hash-1",
-            userId: UserId.make("ana"),
+            userId: userNamed("ana"),
             createdAt: 1,
             lastSeenAt: 1,
           };
@@ -174,7 +180,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
 
       expect(Option.getOrNull(states.touched)).toEqual({
         idHash: "hash-1",
-        userId: "ana",
+        userId: userNamed("ana"),
         createdAt: 1,
         lastSeenAt: 5,
       });
@@ -185,7 +191,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       const left = await withSessions(
         Effect.gen(function* () {
           const store = yield* SessionStore;
-          const userId = UserId.make("ana");
+          const userId = userNamed("ana");
 
           yield* store.insert(
             { idHash: "purge-idle", userId, createdAt: 50, lastSeenAt: 100 },
@@ -222,7 +228,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       const seen = await withSessions(
         Effect.gen(function* () {
           const store = yield* SessionStore;
-          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 1 };
+          const times = { userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
 
           yield* store.insert({ idHash: "busy", ...times }, NEW_BROWSER);
           yield* store.touch("busy", 602_000);
@@ -239,7 +245,7 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       const left = await withSessions(
         Effect.gen(function* () {
           const store = yield* SessionStore;
-          const times = { userId: UserId.make("ana"), createdAt: 1, lastSeenAt: 5 };
+          const times = { userId: userNamed("ana"), createdAt: 1, lastSeenAt: 5 };
 
           yield* store.insert({ idHash: "idle", ...times }, NEW_BROWSER);
           yield* store.insert({ idHash: "used", ...times }, NEW_BROWSER);
@@ -253,4 +259,31 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
 
       expect(left.map(Option.isSome)).toEqual([false, true]);
     });
+  });
+
+export interface SessionDatabase {
+  readonly services: ServicesFactory;
+  readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
+  // How this database writes the time of now.
+  readonly now: string;
+}
+
+// The type of the store cannot hold such a row, but a release before our own user IDs saved them.
+export const oldSessionContract = (database: () => SessionDatabase) =>
+  it("counts a session with the ID of a provider as none, and removes it", async () => {
+    const { services, run, now } = database();
+    const token = crypto.randomUUID();
+    const idHash = await sha256Hex(token);
+
+    await run(`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+      VALUES ('${idHash}', 'person|ana', ${now}, ${now})`);
+
+    const answer = await createApp({ ...testDependencies(), services }).request(
+      "/api/v1/me",
+      { headers: { cookie: `${SESSION}=${token}` } },
+      testEnv(),
+    );
+
+    expect(answer.status).toBe(401);
+    expect(await run(`SELECT 1 AS n FROM sessions WHERE id_hash = '${idHash}'`)).toEqual([]);
   });

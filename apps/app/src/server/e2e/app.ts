@@ -1,4 +1,3 @@
-import { Redacted } from "effect";
 import { type ExecutionContext, Hono } from "hono";
 
 import type { HostEnv } from "../../../hosting/host.ts";
@@ -31,26 +30,15 @@ let idp: ReturnType<typeof createFakeIdp> | undefined;
 
 const fakeIdpFor = (env: SignInEnv) => {
   idp ??= createFakeIdp({
-    issuer: env.AUTH_ISSUER,
-    authorizationEndpoint: `${env.APP_ORIGIN}${IDP_PATH}/authorize`,
-    clientId: env.AUTH_CLIENT_ID,
-    clientSecret: env.AUTH_CLIENT_SECRET,
+    provider: env.providers[0],
+    authorizationEndpoint: `${env.appOrigin}${IDP_PATH}/authorize`,
+    clientSecret: env.clientSecret,
   });
 
   return idp;
 };
 
-const fakeProvider = (env: SignInEnv) =>
-  oidcProvider(
-    {
-      issuer: new URL(env.AUTH_ISSUER),
-      clientId: env.AUTH_CLIENT_ID,
-      clientSecret: Redacted.make(env.AUTH_CLIENT_SECRET),
-      redirectUri: new URL("/auth/callback", env.APP_ORIGIN).href,
-      idTokenAlgorithm: env.AUTH_ID_TOKEN_ALG,
-    },
-    fakeIdpFor(env).fetcher,
-  );
+const fakeProvider = (env: SignInEnv) => oidcProvider(env, fakeIdpFor(env).fetcher);
 
 const resend = createFakeResend();
 

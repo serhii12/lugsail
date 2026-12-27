@@ -1,4 +1,5 @@
 import { localApp, localEmail, localJobs, localPayments } from "../../src/server/e2e/app.ts";
+import { LOCAL_SIGN_IN } from "../local-sign-in.ts";
 import { localStripe } from "../local-stripe.ts";
 import { modeOf } from "../modes.ts";
 import type { OwnServerEnv } from "./env.ts";
@@ -13,9 +14,7 @@ export const local: Program = {
   payments: localPayments,
   jobs: localJobs,
   env: {
-    AUTH_ISSUER: "https://idp.e2e/",
-    AUTH_CLIENT_SECRET: "e2e-client-secret",
-    AUTH_ID_TOKEN_ALG: "ES256",
+    ...LOCAL_SIGN_IN,
     RESEND_API_KEY: "local",
     // This entry is never built for production.
     ...localStripe(mode === "dev" ? "dev" : "e2e", process.env),

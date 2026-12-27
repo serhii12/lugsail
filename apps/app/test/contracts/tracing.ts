@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { inspect } from "node:util";
 
 import { Exit, Option, Tracer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
+import { createApp } from "../../src/server/app/app.ts";
 import type { ServicesFactory } from "../../src/server/app/services.ts";
-import { testEnv } from "../support/server.ts";
+import { SESSION } from "../support/cookies.ts";
+import { PROVIDER } from "../support/idp.ts";
+import { captureEvents } from "../support/logs.ts";
+import { requestsTo } from "../support/requests.ts";
+import { signToken, testApp, testEnv } from "../support/server.ts";
 import { tracedApp } from "../support/traced-app.ts";
 
 export const recordSpans = () => {
@@ -49,6 +55,27 @@ const start = (services: ServicesFactory) => {
   return { spans, ask };
 };
 
+const startSignedIn = async (services: ServicesFactory) => {
+  const { spans, tracing } = recordSpans();
+  const { dependencies, idp } = testApp();
+  const events = captureEvents();
+  const { send, signIn } = requestsTo(createApp({ ...dependencies, services, tracing }), idp);
+  const subject = `person|${crypto.randomUUID()}`;
+  const { jar } = await signIn(subject);
+
+  // What one more request asks of the identities.
+  const lookupsOf = async (headers: Readonly<Record<string, string>>) => {
+    const before = spans.length;
+    const { status } = await send("/api/v1/me", { headers });
+
+    const names = spans.slice(before).flatMap(({ name }) => /identities\.\w+$/u.exec(name) ?? []);
+
+    return status === 200 ? names : [`status ${status}`];
+  };
+
+  return { spans, subject, events, jar, lookupsOf };
+};
+
 export interface TracedDatabase {
   readonly services: ServicesFactory;
   // Makes every new claim of a key fail, with the key in the error.
@@ -56,7 +83,50 @@ export interface TracedDatabase {
 }
 
 // `database` is read late, because a real database is opened in beforeAll.
-export const tracingContract = (database: () => TracedDatabase) =>
+export const tracingContract = (database: () => TracedDatabase) => {
+  describe("the spans of a sign-in", () => {
+    it("have one read for a token of a known user, and none for a session", async () => {
+      const { subject, jar, lookupsOf } = await startSignedIn(database().services);
+
+      expect(await lookupsOf({ authorization: `Bearer ${await signToken(subject)}` })).toEqual([
+        "identities.find",
+      ]);
+      expect(await lookupsOf({ cookie: jar.header() })).toEqual([]);
+    });
+
+    it("say nothing of the person or the provider, and neither does the log", async () => {
+      const { spans, subject, events, jar, lookupsOf } = await startSignedIn(database().services);
+      const claims = { email: `${crypto.randomUUID()}@mail.example` };
+      const good = await signToken(subject, { claims });
+      const refused = await signToken(subject, { claims, audience: "other-api" });
+
+      expect(await lookupsOf({ authorization: `Bearer ${good}` })).toEqual(["identities.find"]);
+      expect(events.last()["auth_provider"]).toBe(
+        createHash("sha256").update(PROVIDER.issuer).digest("hex").slice(0, 8),
+      );
+      expect(await lookupsOf({ authorization: `Bearer ${refused}` })).toEqual(["status 401"]);
+      expect(events.last()["auth_error"]).toBe("ERR_JWT_CLAIM_VALIDATION_FAILED");
+      expect(await lookupsOf({ cookie: jar.header() })).toEqual([]);
+      expect(spans.map(({ name }) => name)).toContain("auth.userOf");
+
+      const seen = `${events.text()} ${inspect(
+        spans.map(({ name, attributes, status }) => ({ name, attributes, status })),
+        { depth: 20, maxStringLength: null, maxArrayLength: null },
+      )}`;
+
+      const [, session = ""] = new RegExp(`${SESSION}=([^;]+)`, "u").exec(jar.header()) ?? [];
+      const { host } = new URL(PROVIDER.issuer);
+
+      // Each part of a token too, because its claims are only encoded.
+      const secrets = [good, refused, ...good.split("."), ...refused.split(".")];
+
+      expect(session).toHaveLength(43);
+      expect(
+        [subject, host, claims.email, session, ...secrets].filter((text) => seen.includes(text)),
+      ).toEqual([]);
+    });
+  });
+
   describe("the spans of a request", () => {
     it("name the action, its door and its outcome, over the steps in the database", async () => {
       const { spans, ask } = start(database().services);
@@ -111,3 +181,4 @@ export const tracingContract = (database: () => TracedDatabase) =>
       ).toEqual([]);
     });
   });
+};

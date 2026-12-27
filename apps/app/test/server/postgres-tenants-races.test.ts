@@ -14,7 +14,7 @@ import {
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { MemberStore } from "../../src/server/business/members/members.ts";
 import { TenantStore } from "../../src/server/business/tenants/tenants.ts";
-import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
+import { newUserId, TenantId, type UserId } from "../../src/server/foundation/ids.ts";
 import {
   inNewTenant,
   oneStep,
@@ -26,7 +26,7 @@ import { asSuperuser, createPostgres } from "../support/postgres.ts";
 
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
-const [ana, bob] = [UserId.make("ana"), UserId.make("bob")];
+const [ana, bob, eve] = [newUserId(), newUserId(), newUserId()];
 
 const by = (tenantId: TenantId) => ({ tenantId, userId: bob });
 
@@ -51,7 +51,7 @@ const writes: ReadonlyArray<readonly [string, Write]> = [
     "add",
     (id) =>
       MemberStore.use((store) =>
-        store.add(by(id), { userId: UserId.make("eve"), role: "member" }, crypto.randomUUID()),
+        store.add(by(id), { userId: eve, role: "member" }, crypto.randomUUID()),
       ),
   ],
 ];
@@ -101,8 +101,8 @@ describe.each(["repeatable read", "serializable"])("a role whose default is %s",
 
     await asSuperuser(database.superuser, [
       `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${id}', 'Two') RETURNING id)
-       INSERT INTO members SELECT id, 'ana', 'owner' FROM made
-       UNION ALL SELECT id, 'bob', '${role}' FROM made`,
+       INSERT INTO members SELECT id, '${ana}', 'owner' FROM made
+       UNION ALL SELECT id, '${bob}', '${role}' FROM made`,
     ]);
 
     return id;
@@ -184,7 +184,7 @@ describe.each(["repeatable read", "serializable"])("a role whose default is %s",
           const other = yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`SELECT 1 FROM tenants WHERE id = ${id} FOR NO KEY UPDATE`;
-              yield* sql`DELETE FROM members WHERE tenant_id = ${id} AND user_id = 'bob'`;
+              yield* sql`DELETE FROM members WHERE tenant_id = ${id} AND user_id = ${bob}`;
 
               const request = { isDone: false };
 

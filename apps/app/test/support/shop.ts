@@ -2,10 +2,11 @@ import { Effect, Layer, Option } from "effect";
 import { Hono } from "hono";
 
 import type { HostEnv } from "../../hosting/host.ts";
-import { publicArea } from "../../src/server/app/areas.ts";
+import { publicArea, signedInArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
+import { meRoutes } from "../../src/server/app/routes/me.ts";
 import { orderLinkRoutes } from "../../src/server/app/routes/order-links.ts";
 import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
@@ -29,7 +30,7 @@ import { memoryServices, testApp } from "./server.ts";
 import { buyResult, ready, resultPages, shopJobs } from "./shop-products.ts";
 
 const shopRoutes = (signIn: AppDependencies["signIn"]) =>
-  new Hono<AppEnv>().route(
+  new Hono<AppEnv>().route("/v1/me", signedInArea(signIn).route("/", meRoutes)).route(
     "/public",
     publicArea(signIn)
       .post("/results", serveJson(ready.buyResult, { respond: (c, sold) => c.json(sold, 201) }))

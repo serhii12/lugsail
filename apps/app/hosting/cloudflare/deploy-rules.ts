@@ -1,10 +1,5 @@
 import { placeholderProblems } from "../../scripts/placeholders.ts";
-import {
-  isBlank,
-  SIGN_IN_NAMES,
-  settingsProblems,
-  signInProblems,
-} from "../../src/server/app/settings-rules.ts";
+import { isBlank, settingsProblems, signInProblems } from "../../src/server/app/settings-rules.ts";
 import { isHostname } from "../addresses.ts";
 
 interface Binding {
@@ -35,7 +30,7 @@ interface ProductionSettings {
 
 const ENTRY = "./hosting/cloudflare/entry.ts";
 
-const ADDRESSES: ReadonlyArray<string> = ["AUTH_ISSUER", "AUTH_JWKS_URL"];
+const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
 // The rules of the running app, and two that only the config can answer.
 const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, string]> => {
@@ -48,16 +43,8 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
     ]),
   );
 
-  // The fake provider of the local modes lives on a .e2e host.
-  const fake = ADDRESSES.filter(
-    (name) =>
-      URL.canParse(env[name]?.value ?? "") &&
-      new URL(env[name]?.value ?? "").hostname.endsWith(".e2e"),
-  );
-
   return [
-    ...signInProblems(values),
-    ...fake.map((name) => [name, "must be a real https address"] as const),
+    ...signInProblems(values, "deploy"),
     ...(secret === undefined || secret.type === "secret"
       ? []
       : [["AUTH_CLIENT_SECRET", "must be a secret, with no value in Git"] as const]),
@@ -82,7 +69,7 @@ const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string =>
 };
 
 const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  // All of the provider or none of it: a part that is left out would fail at the first sign-in.
+  // Both or none: with one of them, the first sign-in would fail.
   const signIn = SIGN_IN_NAMES.some((name) => name in env) ? signInBindingProblems(env) : [];
 
   return new Map([...signIn, ["APP_ORIGIN", originProblem(env, domains)]]);
@@ -112,8 +99,10 @@ const ruleProblems = ({ env, ...worker }: ProductionSettings): ReadonlyArray<str
   const wrongEnv = envProblems(env, domains);
 
   const settings = [...new Set([...wrongEnv.keys(), ...Object.keys(env)])].map((key) => {
-    const { type, value } = env[key] ?? { type: "text" };
-    const wrong = type === "text" && isBlank(value) ? "is empty" : wrongEnv.get(key);
+    const binding = env[key];
+
+    const wrong =
+      binding?.type === "text" && isBlank(binding.value) ? "is empty" : wrongEnv.get(key);
 
     return [`env.${key}`, wrong ?? ""] as const;
   });
