@@ -163,6 +163,7 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
     it.each<[string, ReadonlyArray<JobEvent>]>([
       ["is done", ["claim", "put-on-hold", "job-done"]],
       ["is done after its lease", ["claim", "put-on-hold", "lease-ran-out", "job-done"]],
+      ["is done before the hold", ["claim", "job-done", "put-on-hold"]],
     ])("is not on hold any more when it %s", async (_case, way) => {
       const held = await run((store) =>
         Effect.gen(function* () {
