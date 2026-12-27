@@ -56,3 +56,19 @@ it("accepts a planned name only in the block that has the mark", () => {
 it("reads llms.txt too", () => {
   expect(problemsIn("[Rules](GONE.md)", "llms.txt")).toEqual(["GONE.md"]);
 });
+
+const OPERATIONS = [
+  "## Rotate a secret",
+  "## A secret leaked",
+  "## A person asks what you hold on them",
+  "## I paid and got nothing",
+  "## Restore drill record",
+];
+
+const guide = (parts: ReadonlyArray<string>) =>
+  problemsIn(parts.join("\n\n"), "docs/operations.md");
+
+it.each(OPERATIONS)("finds that the operations guide lost the part %s", (part) => {
+  expect(guide(OPERATIONS)).toEqual([]);
+  expect(guide(OPERATIONS.filter((each) => each !== part))).toEqual([part]);
+});

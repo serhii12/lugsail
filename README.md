@@ -138,18 +138,19 @@ node apps/app/scripts/cli.ts describe create_tenant
 
 ## Guides
 
-| Read                                                         | When                                                                  |
-| ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| [Build an app](docs/build-an-app.md)                         | First. What to use, what to ignore, and one example from start to end |
-| [What the system can do](docs/system.md)                     | You want to see every action. Made from the code                      |
-| [Database](docs/database.md)                                 | You choose a database or a host, or you need data back                |
-| [Jobs, mails, and parts to add](docs/modules.md)             | Work is slow, you send mail, or you need a part that is not here      |
-| [Call it from a script or an agent](docs/cli.md)             | Something other than the browser calls the app                        |
-| [Accounts](docs/accounts.md)                                 | A person leaves, or you change the sign-in provider                   |
-| [First deploy on Cloudflare](docs/deploy.md)                 | You are ready to put it online, or to roll back                       |
-| [First deploy on your own server](own-server/docs/deploy.md) | The same, for your own server                                         |
-| [Before you go live](docs/launch.md)                         | Before you tell people about it                                       |
-| [Decisions](docs/adr/)                                       | You ask "why is it like this?"                                        |
+| Read                                                         | When                                                                                          |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| [Build an app](docs/build-an-app.md)                         | First. What to use, what to ignore, and one example from start to end                         |
+| [What the system can do](docs/system.md)                     | You want to see every action. Made from the code                                              |
+| [Database](docs/database.md)                                 | You choose a database or a host, or you need data back                                        |
+| [Jobs, mails, and parts to add](docs/modules.md)             | Work is slow, you send mail, or you need a part that is not here                              |
+| [Call it from a script or an agent](docs/cli.md)             | Something other than the browser calls the app                                                |
+| [Accounts](docs/accounts.md)                                 | A person leaves, or you change the sign-in provider                                           |
+| [First deploy on Cloudflare](docs/deploy.md)                 | You are ready to put it online, or to roll back                                               |
+| [First deploy on your own server](own-server/docs/deploy.md) | The same, for your own server                                                                 |
+| [Before you go live](docs/launch.md)                         | Before you tell people about it                                                               |
+| [Run the app](docs/operations.md)                            | It is live: change a secret, one leaked, a person asks for their data, or a buyer got nothing |
+| [Decisions](docs/adr/)                                       | You ask "why is it like this?"                                                                |
 
 ## Commands
 
