@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { questionAfter } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
-import { printWith, target, valuesOf } from "./deploy-target.ts";
+import { hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
 
 // `vp run deploy`: a person deploys the commit that is checked out.
 const values = valuesOf(process.env);
@@ -99,7 +99,7 @@ const deploy = async (): Promise<boolean> => {
   );
 
   // Built before the migrations, so a build that fails changes nothing.
-  if (!(await isBuilt(commit, questionAfter(plan.notes)))) {
+  if (!(await isBuilt(commit, questionAfter(plan.notes, hostnames)))) {
     console.error("Nothing was deployed.");
 
     return false;

@@ -21,6 +21,8 @@ const appSecrets = secretNames(worker.env);
 
 const secrets = ["CLOUDFLARE_API_TOKEN", ...database.secrets, ...appSecrets];
 
+export const hostnames = worker.domains;
+
 // What a command hands to the target, out of its whole environment.
 export const valuesOf = (env: Values): Values => valuesFrom(env, secrets);
 

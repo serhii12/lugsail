@@ -235,6 +235,25 @@ describe("the hostname", () => {
     expect(product.calls()).toEqual([]);
   });
 
+  it("is in the question when the token cannot see who has it", async () => {
+    api.fail(DOMAINS, 403);
+    api.answer(PLANS, [{ state: "Paid", rate_plan: { public_name: "Workers Paid" } }]);
+
+    const { output } = await product.run("deploy-run", { typed: "no" });
+
+    expect(output).toMatch(/app\.harbor\.invalid.*takes it over.*Type yes/u);
+    expect(output).not.toMatch(/need Workers Paid.*Type yes/u);
+  });
+
+  it("is in the question next to the plan when the token sees neither", async () => {
+    api.fail(DOMAINS, 403);
+    api.fail(PLANS, 403);
+
+    const { output } = await product.run("deploy-run", { typed: "no" });
+
+    expect(output).toMatch(/need Workers Paid.*app\.harbor\.invalid.*takes it over.*Type yes/u);
+  });
+
   it("is not in the question when this Worker has it", async () => {
     api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-1" }]);
 

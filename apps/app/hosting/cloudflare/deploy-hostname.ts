@@ -17,9 +17,13 @@ const decodeDomains = Schema.decodeUnknownSync(
   ),
 );
 
+// The start of the note. The question to a person looks for it.
+export const hostnameNotChecked = (hostname: string): string =>
+  `Not checked: whether ${hostname} is in use.`;
+
 const leaveToPerson = (hostname: string, why: string): Verdict =>
   tell(
-    `Not checked: whether ${hostname} is in use. ${why} A person must look at its DNS records before a first deploy.`,
+    `${hostnameNotChecked(hostname)} ${why} A person must look at its DNS records before a first deploy.`,
   );
 
 const readOwner = async (hostname: string, env: NodeJS.ProcessEnv): Promise<string | undefined> => {

@@ -134,7 +134,7 @@ describe("the Cloudflare target", () => {
 
     expect(plan.problems).toEqual([]);
     expect(plan.notes).toEqual([expect.stringContaining("Not checked: whether the account")]);
-    expect(questionAfter(plan.notes)).toContain("need Workers Paid");
+    expect(questionAfter(plan.notes, [])).toContain("need Workers Paid");
   });
 
   it("says nothing of the plan on Workers Paid", async () => {
@@ -142,7 +142,7 @@ describe("the Cloudflare target", () => {
     const { problems, notes } = await targetOn(cloud, app()).plan({});
 
     expect({ problems, notes }).toEqual({ problems: [], notes: [] });
-    expect(questionAfter(notes)).not.toContain("Workers Paid");
+    expect(questionAfter(notes, [])).not.toContain("Workers Paid");
   });
 
   it("cannot roll back yet, and says where the steps are", async () => {
