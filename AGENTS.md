@@ -74,7 +74,7 @@ On Postgres:
 
 <!-- only: d1 -->
 
-On D1, write a step as one `batch`. It is the only transaction that D1 has. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. In a change, check the role of the caller again, against `allowed` of the action. `test/server/d1-tenants.test.ts` holds both.
+On D1, write a step as one `batch`. It is the only transaction that D1 has. Never write `OR REPLACE`: it removes a row and no trigger sees it. `test/contracts/identity-store.ts` holds this for the identities. Name the tenant in every statement on a tenant table, because nothing else keeps tenants apart. In a change, check the role of the caller again, against `allowed` of the action. `test/server/d1-tenants.test.ts` holds both.
 
 <!-- end -->
 
@@ -127,6 +127,9 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. Name
 4. Do not store a session token. Store its hash.
 5. Every unsafe request with a session cookie must pass `isSameOriginRequest`. It must also name the user of its page, in `x-page-user` or in the hidden field `page-user` of a form: `client/page-user.ts` gives both. A read that names another user is refused too, so an old page never shows the new user. `test/server/session-changed.test.ts` holds this.
 6. Every redirect target from a request must pass `safeReturnTo`.
+7. A user ID is made by the app. Turn an identity of a provider into one only with `userOf` from `app/user-of.ts`, and never save or show a `sub` elsewhere. `test/server/own-user-ids.test.ts` holds this for the browser and for tokens.
+8. Only the issuer and the `sub` together name a person. Never find or tie a user by an email. `test/contracts/provider-switch.ts` holds this.
+9. What differs between sign-in providers is a field of `SignInProvider` with its rule in `app/settings-rules.ts`, never code for one provider (review only). `test/contracts/sign-in.ts` runs for each record of `SIGN_IN`.
 
 ## Telemetry
 

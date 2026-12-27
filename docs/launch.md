@@ -135,6 +135,7 @@ People may ask for this, and in many places the law gives you a deadline. Nothin
 | `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days |
 | `idempotency_keys`                   | The answer to a call                            | After a day                                      |
 | `sessions`                           | The user ID                                     | About a week after the sign-in                   |
+| `identities`                         | The ID at the sign-in provider, and the user ID | Never by itself, and no change is allowed        |
 | `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                  |
 | Logs                                 | IDs, no names and no addresses                  | See below                                        |
 | Backups                              | All of the tables above                         | When the backup gets too old                     |
