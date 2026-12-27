@@ -21,9 +21,20 @@ const respond = (c: { body: (body: null, status: 204) => Response }) => c.body(n
 
 const hello = () => new Response("hello");
 
-const inApi = (area: Hono<AppEnv>) => () => manifestOf(new Hono<AppEnv>().route("/api/some", area));
+type Routes = Pick<Hono<AppEnv>, "routes">;
 
-const plainOf = (app: Hono<AppEnv>) => manifestOf(app).plain;
+// Mounts the area itself, so that the app that is checked comes from the constructor, as the lint asks.
+type Mount = (api: Hono<AppEnv>) => Routes;
+
+const joinOf = (mount: Mount) => () => {
+  const api = new Hono<AppEnv>();
+
+  mount(api);
+
+  return manifestOf(new Hono<AppEnv>().route("/api/some", api));
+};
+
+const plainOf = (app: Routes) => manifestOf(app).plain;
 
 describe("the area of an action", () => {
   const { signIn } = testDependencies();
@@ -33,54 +44,63 @@ describe("the area of an action", () => {
   const readResult = serve(ready.readResult, { query: { id: String }, respond });
   const renameBoard = serveJson(ready.renameBoard, { respond });
 
-  it.each<[string, Hono<AppEnv>, string]>([
+  it.each<[string, Mount, string]>([
     [
       "for anyone, in signedInArea",
-      signedInArea(signIn).get("/", readResult),
+      (api) => api.route("/", signedInArea(signIn).get("/", readResult)),
       "anyone may call read_result, so mount it in publicArea",
     ],
     [
       "for anyone, in no area",
-      new Hono<AppEnv>().get("/", readResult),
+      (api) => api.get("/", readResult),
       "anyone may call read_result, so mount it in publicArea",
     ],
     [
       "for people with an account, in publicArea",
-      publicArea(signIn).get("/", listBoards),
+      (api) => api.route("/", publicArea(signIn).get("/", listBoards)),
       "list_boards needs someone signed in, so mount it in signedInArea",
     ],
     [
       "for people with an account, before the sign-in is checked",
-      new Hono<AppEnv>().get("/", listBoards).route("/", signedInArea(signIn)),
+      (api) => api.get("/", listBoards).route("/", signedInArea(signIn)),
       "list_boards needs someone signed in",
     ],
     [
       "for a role, with nothing that finds the role",
-      signedInArea(signIn).put("/:tenantId", renameBoard),
+      (api) => api.route("/", signedInArea(signIn).put("/:tenantId", renameBoard)),
       "rename_board asks for a role, so put membership() before it",
     ],
     [
       "for a role, with the role looked up on other addresses only",
-      signedInArea(signIn).use("/:tenantId/more/*", noRole).put("/:tenantId", renameBoard),
+      (api) =>
+        api.route(
+          "/",
+          signedInArea(signIn).use("/:tenantId/more/*", noRole).put("/:tenantId", renameBoard),
+        ),
       "rename_board asks for a role",
     ],
     [
       "for a role that is looked up before the sign-in is checked",
-      new Hono<AppEnv>()
-        .use("/:tenantId/*", noRole)
-        .route("/", signedInArea(signIn).put("/:tenantId", renameBoard)),
+      (api) =>
+        api
+          .use("/:tenantId/*", noRole)
+          .route("/", signedInArea(signIn).put("/:tenantId", renameBoard)),
       "rename_board asks for a role",
     ],
-  ])("stops the start-up when it is wrong: %s", (_case, area, message) => {
-    expect(inApi(area)).toThrow(message);
+  ])("stops the start-up when it is wrong: %s", (_case, mount, message) => {
+    expect(joinOf(mount)).toThrow(message);
   });
 
   it("is right for each of them in its own area", () => {
-    expect(inApi(publicArea(signIn).get("/", readResult))).not.toThrow();
-    expect(inApi(signedInArea(signIn).get("/", listBoards))).not.toThrow();
-    expect(
-      inApi(signedInArea(signIn).use("/:tenantId/*", noRole).put("/:tenantId", renameBoard)),
-    ).not.toThrow();
+    const areas = [
+      publicArea(signIn).get("/", readResult),
+      signedInArea(signIn).get("/", listBoards),
+      signedInArea(signIn).use("/:tenantId/*", noRole).put("/:tenantId", renameBoard),
+    ];
+
+    const joined = areas.map((area) => joinOf((api) => api.route("/", area))().actions.length);
+
+    expect(joined).toEqual([1, 1, 1]);
   });
 
   it("counts for a page too, which is not in the contract", () => {
