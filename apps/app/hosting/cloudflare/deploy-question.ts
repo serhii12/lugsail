@@ -1,3 +1,4 @@
+import type { Step } from "../deploy.ts";
 import { PLAN_NOT_CHECKED } from "./deploy-account.ts";
 import { hostnameNotChecked } from "./deploy-hostname.ts";
 
@@ -21,3 +22,7 @@ export const questionAfter = (
     "Shall this go to production? Type yes: ",
   ].join(" ");
 };
+
+// Before a run that only makes something. It deploys nothing, so it does not ask what a deploy asks.
+export const questionToMake = ({ what, name }: Extract<Step, { kind: "provision" }>): string =>
+  `This run only makes the ${what} ${name} in your Cloudflare account, and deploys nothing. Shall it be made? Type yes: `;

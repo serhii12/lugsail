@@ -7,7 +7,11 @@ import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
 
 const KINDS = { make: "provision", migrate: "migrate", ship: "ship" } as const;
 
-const MISSING = { what: "database", fix: "Create the database, then put its ID in made.json." };
+const MISSING = {
+  what: "database",
+  fix: "Create the database, then put its ID in made.json.",
+  canMake: false,
+};
 
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
@@ -16,6 +20,8 @@ const app = (...problems: ReadonlyArray<string>) => ({
 });
 
 const FAULTS = {
+  make: "make",
+  "lost-make": "after-make",
   migrate: "migrate",
   ship: "ship",
   "half-done": "after-ship",
@@ -26,7 +32,9 @@ const FAULTS = {
 const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }) => {
   const cloud = memoryCloud({
     database: {
-      missing: missing ? { ...MISSING, fix: `${MISSING.fix} Not ${leaks}.` } : undefined,
+      missing: missing
+        ? { ...MISSING, canMake: true, fix: `${MISSING.fix} Not ${leaks}.` }
+        : undefined,
       problems: [],
       notes: [`Not checked: the database, with ${leaks}.`],
       migrateTo: "0002_add_notes.sql",
@@ -51,21 +59,51 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
 
 deployTargetContract("Cloudflare", rigWith);
 
-const READY = { missing: undefined, problems: [], notes: [], migrateTo: "0002_add_notes.sql" };
+const READY = {
+  missing: undefined,
+  problems: [],
+  notes: [],
+  migrateTo: "0002_add_notes.sql",
+};
 
 const NO_RIGHT = { plan: "not-checked", reason: "No right.", tryAgain: false } as const;
 
 describe("the Cloudflare target", () => {
-  it("does not make a missing database for a person either, and says how", async () => {
+  it("does not make what only a person can make by hand, and says how", async () => {
     const cloud = memoryCloud({ database: { ...READY, missing: MISSING } });
     const target = targetOn(cloud, app());
 
-    expect((await target.plan({})).notes).toEqual([MISSING.fix]);
+    expect(await target.plan({})).toMatchObject({
+      problems: ["Not made yet: database, for harbor."],
+      notes: [MISSING.fix],
+      steps: [{ kind: "migrate" }, { kind: "ship" }],
+    });
     expect(await target.release("abc", {}, "person")).toEqual({
       kind: "not-ready",
       problems: [MISSING.fix],
     });
+    expect(await target.release("abc", {}, "pipeline")).toEqual({
+      kind: "not-ready",
+      problems: [MISSING.fix],
+    });
     expect(cloud.writes).toEqual([]);
+  });
+
+  it("stops once the database is made, because the commit does not hold its ID", async () => {
+    const cloud = memoryCloud({
+      database: { ...READY, missing: { ...MISSING, canMake: true } },
+      says: "It is ID 1.",
+    });
+
+    const target = targetOn(cloud, app());
+
+    expect(await target.release("abc", {}, "person")).toEqual({
+      kind: "made",
+      done: [{ kind: "provision", what: "database", name: "harbor" }],
+      next: "Commit the new ID. It is ID 1.",
+    });
+    expect((await target.release("abc", {}, "person")).kind).toBe("not-ready");
+    expect(cloud.writes).toEqual(["make"]);
   });
 
   it("does not migrate twice when only the ship step is left", async () => {

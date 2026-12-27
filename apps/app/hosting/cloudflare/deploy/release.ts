@@ -13,7 +13,13 @@ interface App {
   readonly secrets: ReadonlyArray<string>;
 }
 
+type Provision = Extract<Step, { kind: "provision" }>;
+
 type Migrate = Extract<Step, { kind: "migrate" }>;
+
+type Tried<Answer> =
+  | { readonly ok: true; readonly answer: Answer }
+  | { readonly ok: false; readonly reason: string };
 
 const SHIP: Step = { kind: "ship" };
 
@@ -33,22 +39,30 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   // Only for finished settings and a token: before that, there is no account and no hostname to ask about.
   const account = problems.length === 0 ? await cloud.findAccount(values) : NOT_ASKED;
 
-  const provision: ReadonlyArray<Step> =
-    missing === undefined ? [] : [{ kind: "provision", what: missing.what, name: app.name }];
+  const provision: Provision | undefined =
+    missing?.canMake === true
+      ? { kind: "provision", what: missing.what, name: app.name }
+      : undefined;
 
   const migrate: Migrate | undefined =
     migrateTo === undefined ? undefined : { kind: "migrate", upTo: migrateTo };
 
   const hide = (text: string) => hidden(text, app.secrets, values);
-  const fixes = missing === undefined ? [] : [hide(missing.fix)];
+  const byHand = missing?.canMake === true ? undefined : missing;
+  const fixes = byHand === undefined ? [] : [hide(byHand.fix)];
+  const blockers = [...problems, ...account.problems].map(hide);
 
   const plan: Plan = {
-    problems: [...problems, ...account.problems].map(hide),
+    problems: [
+      ...blockers,
+      ...(byHand === undefined ? [] : [`Not made yet: ${byHand.what}, for ${app.name}.`]),
+    ],
     notes: [...fixes, ...[...notes, ...account.notes].map(hide)],
-    steps: [...provision, ...(migrate === undefined ? [] : [migrate]), SHIP],
+    steps: [provision, migrate, SHIP].filter((step) => step !== undefined),
   };
 
-  return { plan, provision, fixes, migrate };
+  // What stops a release. With nothing else wrong, that is the sentence that says how to make it by hand.
+  return { plan, provision, migrate, problems: blockers.length > 0 ? blockers : fixes };
 };
 
 // The IDs of the versions that answer visitors, or undefined when nobody can tell.
@@ -63,15 +77,23 @@ const readLive = async (cloud: Cloud, values: Values): Promise<ReadonlySet<strin
 };
 
 export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
-  // Undefined when it went well, or the reason why not.
-  const attempt = async (step: Promise<void>, values: Values): Promise<string | undefined> => {
+  const attempt = async <Answer>(step: Promise<Answer>, values: Values): Promise<Tried<Answer>> => {
     try {
-      await step;
-
-      return undefined;
+      return { ok: true, answer: await step };
     } catch (error) {
-      return hidden(error instanceof Error ? error.message : "Unknown error.", app.secrets, values);
+      const reason = error instanceof Error ? error.message : "Unknown error.";
+
+      return { ok: false, reason: hidden(reason, app.secrets, values) };
     }
+  };
+
+  // A release is one commit, and this one does not hold the new ID. So the run ends here.
+  const make = async (at: Provision, values: Values): Promise<Released> => {
+    const made = await attempt(cloud.make(app.name, values), values);
+
+    return made.ok
+      ? { kind: "made", done: [at], next: hidden(made.answer, app.secrets, values) }
+      : { kind: "failed", at, done: [], reason: made.reason };
   };
 
   const ship = async (
@@ -81,9 +103,9 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     // Who answered right before the upload.
     before: ReadonlySet<string> | undefined,
   ): Promise<Released> => {
-    const reason = await attempt(cloud.ship(commit, values), values);
+    const shipped = await attempt(cloud.ship(commit, values), values);
 
-    if (reason === undefined) {
+    if (shipped.ok) {
       return { kind: "released", done: [...done, SHIP] };
     }
 
@@ -93,7 +115,7 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     const after = await readLive(cloud, values);
 
     return before !== undefined && after?.symmetricDifference(before).size === 0
-      ? { kind: "failed", at: SHIP, done, reason }
+      ? { kind: "failed", at: SHIP, done, reason: shipped.reason }
       : { kind: "uncertain", done };
   };
 
@@ -101,28 +123,27 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     plan: async (values) => (await look(cloud, app, values)).plan,
 
     release: async (commit, values, runner) => {
-      const { plan, provision, fixes, migrate } = await look(cloud, app, values);
+      const { provision, migrate, problems } = await look(cloud, app, values);
 
-      if (plan.problems.length > 0) {
-        return { kind: "not-ready", problems: plan.problems };
+      if (problems.length > 0) {
+        return { kind: "not-ready", problems };
       }
 
-      // Nothing is made here yet, also not for a person: they get the sentence that says how.
-      if (provision.length > 0) {
+      if (provision !== undefined) {
         return runner === "pipeline"
-          ? { kind: "needs-a-person", steps: provision }
-          : { kind: "not-ready", problems: fixes };
+          ? { kind: "needs-a-person", steps: [provision] }
+          : make(provision, values);
       }
 
       if (migrate === undefined) {
         return ship(commit, values, [], await readLive(cloud, values));
       }
 
-      const reason = await attempt(cloud.migrate(values), values);
+      const migrated = await attempt(cloud.migrate(values), values);
 
-      return reason === undefined
+      return migrated.ok
         ? ship(commit, values, [migrate], await readLive(cloud, values))
-        : { kind: "failed", at: migrate, done: [], reason };
+        : { kind: "failed", at: migrate, done: [], reason: migrated.reason };
     },
 
     rollBack: () => Promise.resolve(NO_ROLLBACK),

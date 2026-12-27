@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
+import { CF as REAL_CF } from "../../hosting/cloudflare/cf.ts";
 
 const APP = join(import.meta.dirname, "../..");
 
@@ -60,14 +61,15 @@ export interface Product {
   readonly git: (...args: ReadonlyArray<string>) => string;
   readonly write: (path: string, text: string) => void;
   // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
-  // $SECRETS the file with the secrets.
-  readonly onCf: (command: "build" | "deploy", script: string) => void;
+  // $SECRETS the file with the secrets. For the commands of a real database it runs after
+  // the real `cf`, which wrote $HERE/answer and ended with $STATUS.
+  readonly onCf: (command: string, script: string) => void;
   // The versions that answer visitors now.
   readonly live: (...ids: ReadonlyArray<string>) => void;
   // The database is not made yet.
   readonly withoutDatabase: () => void;
   // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`,
-  // `operate`.
+  // `operate`. Of the commands of a real database, only `create` and `migrations`, which change something.
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
@@ -79,6 +81,8 @@ export interface Product {
       readonly env?: Readonly<Record<string, string>>;
       readonly typed?: string;
       readonly atQuestion?: () => void;
+      // Kills the command as soon as it prints this.
+      readonly killAt?: string;
     },
   ) => Promise<Answer>;
   readonly remove: () => void;
@@ -118,7 +122,7 @@ import { bindings } from "cf/config";
 export const databaseFor = () => ({ binding: bindings.text("stand-in"), worker: {} });
 `;
 
-const CF = (folder: string) => `#!/bin/bash
+const CF = (folder: string, database: string) => `#!/bin/bash
 HERE="${folder}"
 SECRETS="\${@: -1}"
 env > "$HERE/env-$1"
@@ -126,6 +130,14 @@ case "$1 $2" in
   "workers deployments") cat "$HERE/deployments"; exit 0;;
   "workers versions") cat "$HERE/versions"; exit 0;;
 esac
+if [ "$1" = "${database}" ]; then
+  case "$2" in create|migrations) echo "$*" >> "$HERE/calls";; esac
+  "${REAL_CF}" "$@" > "$HERE/answer"
+  STATUS=$?
+  if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
+  cat "$HERE/answer"
+  exit $STATUS
+fi
 echo "$*" >> "$HERE/calls"
 if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
 `;
@@ -139,8 +151,12 @@ console.log("The stand-in check is ready.");
 
 // `account` is the environment of a fake Cloudflare.
 // The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
-// check are stand-ins, so nothing leaves the machine.
-export const createProduct = (account: Readonly<Record<string, string>>): Product => {
+// check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the
+// real `cf` runs the commands that have its name, against the fake Cloudflare.
+export const createProduct = (
+  account: Readonly<Record<string, string>>,
+  database = "standin",
+): Product => {
   const folder = mkdtempSync(join(tmpdir(), "product-"));
   const app = join(folder, "app");
   const programs = join(app, "node_modules/.bin");
@@ -166,7 +182,7 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
     }
   }
 
-  writeFileSync(join(programs, "cf"), CF(folder));
+  writeFileSync(join(programs, "cf"), CF(folder, database));
   chmodSync(join(programs, "cf"), 0o755);
 
   for (const path of ["settings.ts", "cloudflare.config.ts"]) {
@@ -174,11 +190,17 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
   }
 
   edit("package.json", (text) =>
-    text.replace(/"\.\/database\/[a-z0-9]+\/\*\.ts"/u, '"./database/standin/*.ts"'),
+    text.replace(/"\.\/database\/[a-z0-9]+\/\*\.ts"/u, `"./database/${database}/*.ts"`),
   );
-  write("database/standin/cloudflare/binding.ts", BINDING);
-  write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
-  write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
+
+  if (database === "standin") {
+    write("database/standin/cloudflare/binding.ts", BINDING);
+    write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+    // As its binding, which has no ID.
+    write("database/standin/cloudflare/made.json", '{ "id": "" }\n');
+    write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
+  }
+
   write("hosting/cloudflare/deploy-verify.ts", VERIFY(folder));
   write(".gitignore", "node_modules\n");
 
@@ -215,7 +237,7 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
         ? readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n")
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
-    run: (script, { args = [], env = {}, typed, atQuestion } = {}) =>
+    run: (script, { args = [], env = {}, typed, atQuestion, killAt } = {}) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
@@ -235,6 +257,10 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
         const read = (from: "stdout" | "stderr") => (chunk: Buffer) => {
           output += chunk.toString();
           apart[from] += chunk.toString();
+
+          if (killAt !== undefined && output.includes(killAt)) {
+            command.kill("SIGKILL");
+          }
 
           if (typed !== undefined && !isAsked && output.includes("Type yes")) {
             isAsked = true;
