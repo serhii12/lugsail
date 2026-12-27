@@ -9,6 +9,8 @@ const WORKER = { name: "harbor", domains: ["app.harbor.invalid"] };
 const DOMAINS = "/workers/domains?hostname=app.harbor.invalid";
 const PLANS = "/subscriptions?per_page=50";
 
+const HTTPS = "/zones/zone-1/settings/always_use_https";
+
 const plan = (name: string, state = "Paid", isContract = false) => ({
   state,
   rate_plan: { public_name: name, is_contract: isContract },
@@ -20,6 +22,9 @@ beforeEach(async () => {
   api = await startCloudflareApi();
   api.answer(DOMAINS, []);
   api.answer(PLANS, [plan("Workers Paid")]);
+  api.answer("/zones?name=harbor.invalid", [{ id: "zone-1" }]);
+  api.answer("/zones?name=app.harbor.invalid", []);
+  api.answer(HTTPS, { id: "always_use_https", value: "on" });
 });
 
 afterEach(async () => {
@@ -74,5 +79,42 @@ describe("the plan of the account", () => {
     api = await startCloudflareApi();
 
     expect(await notes("Workers Paid")).toEqual([expect.stringContaining("Not checked:")]);
+  });
+});
+
+describe("plain http", () => {
+  it("is no news when the zone sends it to https", async () => {
+    expect(await checkAccount(WORKER, api.env)).toEqual({ problems: [], notes: [] });
+  });
+
+  // A redirect rule can do the same, and this setting does not show it. So it is no reason to stop.
+  it("is told to a person, and stops nothing, when the zone does not", async () => {
+    api.answer(HTTPS, { id: "always_use_https", value: "off" });
+
+    expect(await checkAccount(WORKER, api.env)).toEqual({
+      problems: [],
+      notes: [
+        expect.stringMatching(/^Warning: "Always Use HTTPS" is off .* app\.harbor\.invalid/u),
+      ],
+    });
+  });
+
+  it("takes the zone from the domain of the Worker, when a deploy made it already", async () => {
+    api.answer(DOMAINS, [{ service: "harbor", zone_id: "zone-2" }]);
+    api.answer("/zones/zone-2/settings/always_use_https", { value: "off" });
+
+    expect(await notes("Always Use HTTPS")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the zone is not in its list", "/zones?name=harbor.invalid", []],
+    ["the setting has no answer", HTTPS, null],
+  ])("is left to a person when %s", async (_name, path, answer) => {
+    api.answer(path, answer);
+
+    expect([await problems(), await notes("https")]).toEqual([
+      [],
+      [expect.stringContaining("Not checked: whether http://app.harbor.invalid goes to https.")],
+    ]);
   });
 });

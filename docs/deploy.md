@@ -230,7 +230,10 @@ Create an account API token in the Cloudflare dashboard with only these rights:
 
 <!-- end -->
 
-One more right is optional: Billing Read, on the account. With it, `deploy:check` can see the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
+Two more rights are optional. Without them, `deploy:check` prints "Not checked", and a person has to look:
+
+- Billing Read, on the account. It shows the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
+- Zone Read, on the one zone. Before the first deploy, it shows whether plain `http://` goes to `https://`. After that, the Workers right is enough.
 
 After the first deploy, you can lower the Workers right to `Editor`. **Keep it on all Workers.** A right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations), so the next deploy could fail.
 

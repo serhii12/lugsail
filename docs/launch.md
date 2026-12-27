@@ -56,6 +56,12 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 - [ ] You read `docs/system.md`, and each action in it that says **anyone** is right. **You do this.**
 - [ ] You went through the main path on a phone, on the real address. **You do this.**
 
+<!-- only: cloudflare -->
+
+- [ ] **Plain `http://` goes to `https://`.** On Cloudflare, a new zone [does not do this by itself](https://developers.cloudflare.com/api/resources/zones/subresources/settings/methods/get/). In the dashboard, open the zone, then SSL/TLS, Edge Certificates, and turn on [Always Use HTTPS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/). It counts for every hostname of the zone, so look first whether another one still needs plain `http://`. If one does, make a [redirect rule](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) for this hostname only. `deploy:check` warns when the setting is off, and stops nothing. **You do this.**
+
+<!-- end -->
+
 ## The database
 
 <!-- only: postgres -->

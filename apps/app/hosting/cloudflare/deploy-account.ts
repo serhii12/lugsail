@@ -1,5 +1,6 @@
 import type { Verdict } from "./deploy-api.ts";
 import { checkHostname } from "./deploy-hostname.ts";
+import { checkHttps } from "./deploy-https.ts";
 import { checkPlan } from "./deploy-plan.ts";
 
 interface Target {
@@ -15,6 +16,7 @@ export const checkAccount = async (
   const verdicts = await Promise.all([
     checkPlan(env),
     ...domains.map((domain) => checkHostname(domain, name, env)),
+    ...domains.map((domain) => checkHttps(domain, env)),
   ]);
 
   return {
