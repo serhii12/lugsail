@@ -194,6 +194,26 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(files.get("SECURITY.md")).toContain("Report a vulnerability");
   });
 
+  // The owner reads it in a bad moment, so it names no tool or place that this project does not have.
+  it("has a guide for the owner that fits its host and its database", () => {
+    const guide = files.get("docs/operations.md") ?? "";
+
+    const words = {
+      cloudflare: ["vp exec cf ", "CLOUDFLARE_API_TOKEN", "DEPLOY_ENABLED", "ci.yml"],
+      "own-server": ["platform-db", "Infisical", "acme_notes_backup", "deploy.yml"],
+    };
+
+    const found = Object.values(words)
+      .flat()
+      .filter((word) => guide.includes(word));
+
+    expect(found).toEqual(words[on]);
+    expect(guide).not.toContain("Cloudflare");
+    expect(guide.split("### Database passwords").length - 1).toBe(database === "d1" ? 0 : 1);
+    expect(guide.split("pg_terminate_backend").length - 1).toBe(database === "d1" ? 0 : 1);
+    expect(guide.includes("DATABASE_OWNER_URL")).toBe(on === "cloudflare" && database !== "d1");
+  });
+
   it("names nothing in its docs that does not exist", () => {
     expect(docProblems(files, PROGRAMS)).toEqual([]);
   });
