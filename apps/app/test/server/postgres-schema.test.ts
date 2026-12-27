@@ -1,7 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { migrate, migrationFiles } from "../../database/postgres/migrations.ts";
-import { createPostgres, tablesWithoutScope } from "../support/postgres.ts";
+import {
+  asSuperuser,
+  createPostgres,
+  foreignKeysWithoutIndex,
+  tablesWithoutScope,
+  uniqueIndexesOpenToNulls,
+} from "../support/postgres.ts";
+
+// On indexes that were there before the rule. A new one says it in its own comment.
+const MANY_NULLS = {
+  "orders_checkout_session_id_key (checkout_session_id)": "Stripe has not made the session yet.",
+  "orders_payment_id_key (payment_id)": "Nobody has paid yet.",
+  "sessions_browser (browser_hash)": "The session is older than the column.",
+  "tenants_personal_of_key (personal_of)": "The workspace is shared.",
+};
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -35,5 +49,69 @@ describe("scope columns", () => {
     ]);
 
     expect(await tablesWithoutScope(database.owner)).toEqual(["no_reason", "one_line", "several"]);
+  });
+});
+
+describe("foreign keys", () => {
+  it("have an index that finds their rows", async () => {
+    expect(await foreignKeysWithoutIndex(database.owner)).toEqual([]);
+
+    await asSuperuser(database.superuser, [
+      "CREATE TABLE parents (user_id int, part int, PRIMARY KEY (user_id, part))",
+      "CREATE TABLE sizes (user_id int PRIMARY KEY)",
+      `CREATE TABLE children (
+        user_id int,
+        part int,
+        first int PRIMARY KEY REFERENCES sizes,
+        other int REFERENCES sizes,
+        partly int REFERENCES sizes,
+        extra int REFERENCES sizes,
+        FOREIGN KEY (user_id, part) REFERENCES parents,
+        FOREIGN KEY (part, first) REFERENCES parents
+      )`,
+      "CREATE INDEX ON children (user_id, other, part)",
+      "CREATE INDEX ON children (partly) WHERE part > 0",
+      "CREATE INDEX ON children (first) INCLUDE (extra)",
+    ]);
+
+    expect(await foreignKeysWithoutIndex(database.owner)).toEqual([
+      "children (extra)",
+      "children (other)",
+      "children (partly)",
+      "children (user_id, part)",
+    ]);
+
+    await asSuperuser(database.superuser, ["CREATE INDEX ON children (part, user_id, extra)"]);
+
+    expect(await foreignKeysWithoutIndex(database.owner)).not.toContain("children (user_id, part)");
+  });
+});
+
+describe("unique indexes", () => {
+  it("say what null means in a column that may be null", async () => {
+    const before = Object.keys(MANY_NULLS);
+
+    expect(await uniqueIndexesOpenToNulls(database.owner)).toEqual(before);
+
+    await asSuperuser(database.superuser, [
+      `CREATE TABLE uniques (
+        user_id int NOT NULL UNIQUE,
+        one int UNIQUE NULLS NOT DISTINCT,
+        explained int UNIQUE,
+        silent int UNIQUE,
+        UNIQUE (user_id, one)
+      )`,
+      "COMMENT ON INDEX uniques_explained_key IS 'Many nulls: not every row has one.'",
+      "COMMENT ON INDEX uniques_silent_key IS 'Many nulls: '",
+      "CREATE UNIQUE INDEX uniques_set ON uniques (silent) WHERE silent IS NOT NULL",
+      "CREATE UNIQUE INDEX uniques_some ON uniques (silent) WHERE silent IS NOT NULL OR user_id > 0",
+    ]);
+
+    expect(await uniqueIndexesOpenToNulls(database.owner)).toEqual([
+      ...before,
+      "uniques_silent_key (silent)",
+      "uniques_some (silent)",
+      "uniques_user_id_one_key (one)",
+    ]);
   });
 });

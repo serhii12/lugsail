@@ -174,3 +174,50 @@ export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>>
       (rows) => decodeNames(rows).map(({ name }) => name),
     ),
   );
+
+// Postgres makes no index for a foreign key, so without one a delete of the parent reads the whole child.
+// A unique index on a part of the columns is enough: it finds one row at most.
+export const foreignKeysWithoutIndex = (url: string): Promise<ReadonlyArray<string>> =>
+  withConnection(url, (sql) =>
+    Effect.map(
+      sql`SELECT format('%s (%s)', f.conrelid::regclass, (
+              SELECT string_agg(a.attname, ', ' ORDER BY k.place)
+              FROM unnest(f.conkey) WITH ORDINALITY k (attnum, place)
+              JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = k.attnum))
+            COLLATE "C" AS name
+          FROM pg_constraint f
+          WHERE f.contype = 'f' AND NOT EXISTS (
+            SELECT 1 FROM pg_index i
+            -- Without the INCLUDE columns, which no search can use.
+            CROSS JOIN LATERAL (SELECT (i.indkey::int2[])[0:i.indnkeyatts - 1] AS columns) k
+            WHERE i.indrelid = f.conrelid AND i.indisvalid AND i.indpred IS NULL
+              AND (k.columns[1:cardinality(f.conkey)] @> f.conkey
+                OR (i.indisunique AND k.columns <@ f.conkey)))
+          ORDER BY name`,
+      (rows) => decodeNames(rows).map(({ name }) => name),
+    ),
+  );
+
+// An index says why many nulls are fine: COMMENT ON INDEX x IS 'Many nulls: ...'.
+export const uniqueIndexesOpenToNulls = (url: string): Promise<ReadonlyArray<string>> =>
+  withConnection(url, (sql) =>
+    Effect.map(
+      sql`SELECT format('%s (%s)', i.indexrelid::regclass, string_agg(a.attname, ', ' ORDER BY a.attnum))
+            COLLATE "C" AS name
+          FROM pg_index i
+          JOIN pg_class c ON c.oid = i.indrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_attribute a ON a.attrelid = c.oid
+            AND a.attnum = ANY ((i.indkey::int2[])[0:i.indnkeyatts - 1])
+          WHERE i.indisunique AND NOT i.indnullsnotdistinct AND NOT a.attnotnull
+            AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+            AND coalesce(obj_description(i.indexrelid, 'pg_class'), '') !~ '^Many nulls: \\S'
+            -- A partial index can leave the null rows out.
+            AND NOT coalesce(
+              strpos(pg_get_expr(i.indpred, c.oid), format('(%I IS NOT NULL)', a.attname)) > 0
+                AND pg_get_expr(i.indpred, c.oid) !~ ' OR ', false)
+          GROUP BY i.indexrelid
+          ORDER BY name`,
+      (rows) => decodeNames(rows).map(({ name }) => name),
+    ),
+  );
