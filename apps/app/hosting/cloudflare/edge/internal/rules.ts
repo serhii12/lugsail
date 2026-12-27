@@ -1,6 +1,6 @@
 import type { EdgeSettings } from "../../../../settings.ts";
 import { isHostname } from "../../../addresses.ts";
-import type { EdgeRule } from "../../edge.ts";
+import type { EdgeApp, EdgeRule } from "../../edge.ts";
 
 // The most that Cloudflare takes: https://developers.cloudflare.com/ruleset-engine/rules-language/expressions/
 const LONGEST = 4_096;
@@ -27,36 +27,37 @@ const listOf = (items: ReadonlyArray<string>): string => [...new Set(items)].toS
 
 const quoted = (items: ReadonlyArray<string>): string => listOf(items.map((item) => `"${item}"`));
 
-type Ref =
-  | "edge_scanners"
-  | "edge_empty_user_agent"
-  | "edge_machines"
-  | "edge_countries"
-  | "edge_networks";
-
 // Keep the name of a rule that is gone, or it stays on the zones that have it.
-export const REFS: ReadonlySet<string> = new Set<Ref>([
+const NAMES = [
   "edge_scanners",
   "edge_empty_user_agent",
   "edge_machines",
   "edge_countries",
   "edge_networks",
-]);
+] as const;
 
-const FROM = "From the repo: change it in hosting/cloudflare/edge/internal/rules.ts.";
+type Name = (typeof NAMES)[number];
+
+// Cloudflare asks only that a ref is not empty, and is there once:
+// https://developers.cloudflare.com/terraform/troubleshooting/rule-id-changes/
+const refOf = (app: string, name: Name): string => `${name}_${app}`;
+
+// Every ref that a rule of this app can have.
+export const refsOf = (app: string): ReadonlySet<string> =>
+  new Set(NAMES.map((name) => refOf(app, name)));
 
 // The rules of this app. A rule counts for the whole zone, so each one names the hostnames of the app.
 export const edgeRules = (
-  hostnames: ReadonlyArray<string>,
+  { name: app, domains }: EdgeApp,
   { challengeCountries, challengeNetworks }: EdgeSettings,
 ): ReadonlyArray<EdgeRule> => {
-  const names = hostnames.map((name) => name.toLowerCase());
+  const names = domains.map((name) => name.toLowerCase());
   const ours = names.length === 1 ? `eq "${names.join("")}"` : `in {${quoted(names)}}`;
 
-  const rule = (kind: EdgeRule["kind"], ref: Ref, does: string, when: string): EdgeRule => ({
+  const rule = (kind: EdgeRule["kind"], name: Name, does: string, when: string): EdgeRule => ({
     kind,
-    ref,
-    does: `${does} ${FROM}`,
+    ref: refOf(app, name),
+    does: `${does} From the repo of ${app}: change it in hosting/cloudflare/edge/internal/rules.ts.`,
     when: `lower(http.host) ${ours} and ${when}`,
   });
 
@@ -93,17 +94,14 @@ export const edgeRules = (
 
   return [
     ...always,
-    ...chosen.flatMap(([list, ref, does, when]) =>
-      list.length === 0 ? [] : [rule("challenge", ref, does, `not cf.client.bot and ${when}`)],
+    ...chosen.flatMap(([list, name, does, when]) =>
+      list.length === 0 ? [] : [rule("challenge", name, does, `not cf.client.bot and ${when}`)],
     ),
   ];
 };
 
 // What a person must fix before the rules can go to Cloudflare.
-export const edgeProblems = (
-  hostnames: ReadonlyArray<string>,
-  settings: EdgeSettings,
-): ReadonlyArray<string> => {
+export const edgeProblems = (app: EdgeApp, settings: EdgeSettings): ReadonlyArray<string> => {
   const countriesFit = settings.challengeCountries.every((code) => /^[A-Z]{2}$/u.test(code));
 
   const networksFit = settings.challengeNetworks.every(
@@ -111,7 +109,10 @@ export const edgeProblems = (
   );
 
   const wrong = [
-    hostnames.length > 0 && hostnames.every(isHostname)
+    /^[\w-]+$/u.test(app.name)
+      ? ""
+      : "The rules at the edge need the name of the app in their refs. In cloudflare.config.ts, use only letters, digits, - and _ in it.",
+    app.domains.length > 0 && app.domains.every(isHostname)
       ? ""
       : "The rules at the edge need a hostname. Set the production domains in cloudflare.config.ts.",
     countriesFit
@@ -120,7 +121,7 @@ export const edgeProblems = (
     networksFit ? "" : "The setting EDGE.challengeNetworks must have the numbers of networks.",
   ].filter((problem) => problem !== "");
 
-  const tooLong = edgeRules(hostnames, settings).flatMap(({ ref, when }) =>
+  const tooLong = edgeRules(app, settings).flatMap(({ ref, when }) =>
     when.length > LONGEST
       ? [
           `The rule ${ref} has ${when.length} characters, and Cloudflare takes ${LONGEST}. Use fewer hostnames, countries or networks.`,

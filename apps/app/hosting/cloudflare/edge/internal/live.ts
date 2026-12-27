@@ -4,7 +4,7 @@ import { Option, Schema } from "effect";
 
 import type { Values } from "../../../deploy.ts";
 import { askCloudflare, CloudflareFailure } from "../../deploy-api.ts";
-import type { EdgeRule, EdgeZone } from "../../edge.ts";
+import type { EdgeApp, EdgeRule, EdgeZone } from "../../edge.ts";
 import type { Held, HeldRule, Phase } from "./phase.ts";
 import { zoneOn } from "./zone.ts";
 
@@ -163,5 +163,4 @@ const livePhase = (values: Values): Phase => {
 };
 
 // The zone of CLOUDFLARE_ZONE_ID, with the token of a person in CLOUDFLARE_EDGE_TOKEN.
-export const liveZone = (hostnames: ReadonlyArray<string>, values: Values): EdgeZone =>
-  zoneOn(livePhase(values), hostnames);
+export const liveZone = (app: EdgeApp, values: Values): EdgeZone => zoneOn(livePhase(values), app);

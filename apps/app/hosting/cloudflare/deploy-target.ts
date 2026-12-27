@@ -47,7 +47,7 @@ export const target: DeployTarget = targetOn(
     name: worker.name,
     problems: (values) => [
       ...settingProblems(worker),
-      ...edgeProblems(worker.domains, EDGE),
+      ...edgeProblems(worker, EDGE),
       ...features,
       // Git and the runner know the base branch, not the values of a release.
       ...checkMigrations(process.env).problems,

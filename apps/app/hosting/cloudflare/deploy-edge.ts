@@ -19,7 +19,8 @@ const TOKEN = "CLOUDFLARE_EDGE_TOKEN";
 const { [TOKEN]: token, CLOUDFLARE_ZONE_ID: zoneId, CLOUDFLARE_API_BASE_URL: api } = process.env;
 const values = { [TOKEN]: token, CLOUDFLARE_ZONE_ID: zoneId, CLOUDFLARE_API_BASE_URL: api };
 
-const { domains } = cloudflareConfig({ mode: "production", isPreview: false }).worker;
+const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
+const { domains } = worker;
 
 const print = (text: string): void => {
   console.log(hidden(text, [TOKEN], values));
@@ -31,7 +32,7 @@ const refuse = (text: string): void => {
 };
 
 const missing = (): ReadonlyArray<string> => [
-  ...placeholderProblems({ domains }),
+  ...placeholderProblems({ name: worker.name, domains }),
   ...((token ?? "").trim() === ""
     ? [`${TOKEN} has no value. docs/deploy.md says how to make the token.`]
     : []),
@@ -40,7 +41,7 @@ const missing = (): ReadonlyArray<string> => [
     : ["CLOUDFLARE_ZONE_ID must be the ID of the zone, from its Overview page."]),
 ];
 
-const rules = edgeRules(domains, EDGE);
+const rules = edgeRules(worker, EDGE);
 
 const compare = async (zone: EdgeZone): Promise<void> => {
   const found = await zone.read();
@@ -79,7 +80,7 @@ const put = async (zone: EdgeZone): Promise<void> => {
   }
 };
 
-const problems = [...edgeProblems(domains, EDGE), ...(isPrint ? [] : missing())];
+const problems = [...edgeProblems(worker, EDGE), ...(isPrint ? [] : missing())];
 
 if (isPrint && isPut) {
   refuse("Use --print or --put, not both.");
@@ -88,5 +89,5 @@ if (isPrint && isPut) {
 } else if (isPrint) {
   print(rules.map(describeRule).join("\n\n"));
 } else {
-  await (isPut ? put : compare)(liveZone(domains, values));
+  await (isPut ? put : compare)(liveZone(worker, values));
 }

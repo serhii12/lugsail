@@ -9,6 +9,7 @@ const ZONE_ID = "0123456789abcdef0123456789abcdef";
 export const EDGE_TOKEN = "edge-token-of-a-person";
 
 const RULESET = "ruleset-1";
+const ENTRY_POINT = "/rulesets/phases/http_request_firewall_custom/entrypoint";
 
 const Port = Schema.Struct({ port: Schema.Number });
 
@@ -26,12 +27,14 @@ export interface ZoneApi extends Bench {
   readonly asked: () => ReadonlyArray<string>;
   // The body of each write.
   readonly sent: () => ReadonlyArray<Raw>;
-  // From now on, the list of the rules gets this answer. The zone itself still answers.
-  readonly answerRules: (status: number, body: string) => void;
+  // From now on, one of the two reads gets this answer. The other still works.
+  readonly answerTo: (read: "zone" | "rules", status: number, body: string) => void;
   readonly stop: () => Promise<void>;
 }
 
 const FREE_ROOM = 5;
+
+const PAID_ROOM = 20;
 
 const answer = (response: ServerResponse, status: number, result: Schema.Json, says = "") => {
   response.writeHead(status, { "content-type": "application/json" });
@@ -66,6 +69,7 @@ export const startZoneApi = async ({
   name = "example.com",
   active = true,
   exists = true,
+  paid = false,
   theirs = [],
 }: Start): Promise<ZoneApi> => {
   // Cloudflare gives each rule a ref of its own when nobody did.
@@ -82,7 +86,15 @@ export const startZoneApi = async ({
   let fault: Fault | undefined;
   let writes = 0;
   let made = 0;
-  let rulesAnswer: { readonly status: number; readonly body: string } | undefined;
+  const planned = new Map<string, { readonly status: number; readonly body: string }>();
+
+  const zone = {
+    id: ZONE_ID,
+    name,
+    status: active ? "active" : "pending",
+    plan: { legacy_id: paid ? "pro" : "free" },
+  };
+
   const asked: string[] = [];
   const sent: Raw[] = [];
 
@@ -130,7 +142,7 @@ export const startZoneApi = async ({
     } else if (fault === "refuses") {
       // Some services repeat what they were sent.
       answer(response, 400, null, `not valid, with ${EDGE_TOKEN}`);
-    } else if (wanted.length > Math.max(FREE_ROOM, rules.length)) {
+    } else if (wanted.length > Math.max(paid ? PAID_ROOM : FREE_ROOM, rules.length)) {
       answer(response, 400, null, "too many rules");
     } else {
       writes += 1;
@@ -149,15 +161,13 @@ export const startZoneApi = async ({
   };
 
   const read = (path: string, response: ServerResponse) => {
-    const isPhase = path === "/rulesets/phases/http_request_firewall_custom/entrypoint";
+    const plan = planned.get(path);
 
-    if (isPhase && rulesAnswer !== undefined) {
-      response.writeHead(rulesAnswer.status).end(rulesAnswer.body);
+    if (plan !== undefined) {
+      response.writeHead(plan.status).end(plan.body);
     } else if (path === "" && exists) {
-      const status = active ? "active" : "pending";
-
-      answer(response, 200, { id: ZONE_ID, name, status, plan: { legacy_id: "free" } });
-    } else if (isPhase && exists && isMade) {
+      answer(response, 200, zone);
+    } else if (path === ENTRY_POINT && exists && isMade) {
       answer(response, 200, { id: RULESET, ...(rules.length === 0 ? undefined : { rules }) });
     } else {
       answer(response, 404, null, "not found");
@@ -207,8 +217,8 @@ export const startZoneApi = async ({
       CLOUDFLARE_EDGE_TOKEN: EDGE_TOKEN,
       CLOUDFLARE_ZONE_ID: ZONE_ID,
     },
-    answerRules: (status, body) => {
-      rulesAnswer = { status, body };
+    answerTo: (what, status, body) => {
+      planned.set(what === "zone" ? "" : ENTRY_POINT, { status, body });
     },
     asked: () => asked,
     sent: () => sent,

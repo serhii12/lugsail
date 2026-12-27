@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { CloudflareFailure } from "../../deploy-api.ts";
-import type { Changes, EdgeRule, EdgeZone, Put, Stop } from "../../edge.ts";
+import type { Changes, EdgeApp, EdgeRule, EdgeZone, Put, Stop } from "../../edge.ts";
 import type { Held, HeldRule, Phase } from "./phase.ts";
-import { REFS } from "./rules.ts";
+import { refsOf } from "./rules.ts";
 
 interface Write {
   readonly what: keyof Changes;
@@ -21,12 +21,15 @@ type Look = { readonly held: Held; readonly room: number } | { readonly why: Sto
 
 const NOTHING: Changes = { added: [], changed: [], removed: [] };
 
-const isOurs = ({ ref }: HeldRule): boolean => ref !== undefined && REFS.has(ref);
+type Refs = ReadonlySet<string>;
 
-const othersIn = ({ rules }: Held) => rules.flatMap((held) => (isOurs(held) ? [] : [held.whole]));
+const isOurs = (refs: Refs, { ref }: HeldRule): boolean => ref !== undefined && refs.has(ref);
 
-const oursIn = ({ rules }: Held): OnZone => {
-  const ours = rules.filter(isOurs);
+const othersIn = (refs: Refs, { rules }: Held) =>
+  rules.flatMap((held) => (isOurs(refs, held) ? [] : [held.whole]));
+
+const oursIn = (refs: Refs, { rules }: Held): OnZone => {
+  const ours = rules.filter((held) => isOurs(refs, held));
 
   return {
     ours: ours.flatMap(({ rule }) => (rule === undefined ? [] : [rule])),
@@ -40,12 +43,12 @@ export const changesTo = ({ ours, edited }: OnZone, rules: ReadonlyArray<EdgeRul
   const wanted = new Set(rules.map(({ ref }) => ref));
   const isSame = (rule: EdgeRule) => ours.some((held) => isDeepStrictEqual(held, rule));
 
-  const refsOf = (isPart: (rule: EdgeRule) => boolean) =>
+  const refsWhere = (isPart: (rule: EdgeRule) => boolean) =>
     rules.flatMap((rule) => (isPart(rule) ? [rule.ref] : []));
 
   return {
-    added: refsOf(({ ref }) => !there.has(ref)),
-    changed: refsOf((rule) => there.has(rule.ref) && !isSame(rule)),
+    added: refsWhere(({ ref }) => !there.has(ref)),
+    changed: refsWhere((rule) => there.has(rule.ref) && !isSame(rule)),
     removed: [...there.difference(wanted)],
   };
 };
@@ -85,22 +88,27 @@ const attempt = async <Answer>(step: Promise<Answer>): Promise<Answer | Cloudfla
 };
 
 // Undefined when the zone holds what was written, and every rule of a person is as it was.
-const wrongAfter = (before: Held, after: Held, { ref, rule }: Write): Stop | undefined => {
-  const there = changesTo(oursIn(after), rule === undefined ? [] : [rule]);
+const wrongAfter = (
+  refs: Refs,
+  before: Held,
+  after: Held,
+  { ref, rule }: Write,
+): Stop | undefined => {
+  const there = changesTo(oursIn(refs, after), rule === undefined ? [] : [rule]);
 
   const isKept =
     rule === undefined
       ? !there.removed.includes(ref)
       : there.added.length + there.changed.length === 0;
 
-  const others = othersIn(after);
+  const others = othersIn(refs, after);
 
-  if (isDeepStrictEqual(others, othersIn(before))) {
+  if (isDeepStrictEqual(others, othersIn(refs, before))) {
     return isKept ? undefined : { kind: "not-kept", ref };
   }
 
   // Without its ref, our new rule looks like one of a person.
-  return !isKept && isDeepStrictEqual(others.slice(0, -1), othersIn(before))
+  return !isKept && isDeepStrictEqual(others.slice(0, -1), othersIn(refs, before))
     ? { kind: "not-kept", ref }
     : { kind: "others-changed" };
 };
@@ -115,7 +123,9 @@ const send = (phase: Phase, held: Held, { ref, rule }: Write): Promise<void> => 
   return id === undefined ? phase.add(held, rule) : phase.change(held, id, rule);
 };
 
-export const zoneOn = (phase: Phase, hostnames: ReadonlyArray<string>): EdgeZone => {
+export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone => {
+  const refs = refsOf(app);
+
   // Asks for the zone first, so that nobody reads or writes the rules of another one.
   const ask = async (): Promise<Look> => {
     const zone = await phase.zone();
@@ -126,7 +136,7 @@ export const zoneOn = (phase: Phase, hostnames: ReadonlyArray<string>): EdgeZone
 
     const { name, active, room = Number.POSITIVE_INFINITY } = zone;
 
-    if (hostnames.length === 0 || !hostnames.every((hostname) => isIn(hostname, name))) {
+    if (domains.length === 0 || !domains.every((hostname) => isIn(hostname, name))) {
       return { why: { kind: "wrong-zone", name } };
     }
 
@@ -162,7 +172,7 @@ export const zoneOn = (phase: Phase, hostnames: ReadonlyArray<string>): EdgeZone
       return stop(after.why);
     }
 
-    const wrong = wrongAfter(held, after.held, next);
+    const wrong = wrongAfter(refs, held, after.held, next);
 
     return wrong === undefined
       ? run(after, left, { ...done, [next.what]: [...done[next.what], next.ref] })
@@ -175,7 +185,7 @@ export const zoneOn = (phase: Phase, hostnames: ReadonlyArray<string>): EdgeZone
 
       return "why" in found
         ? { kind: "stopped", why: found.why }
-        : { kind: "read", ...oursIn(found.held), others: othersIn(found.held).length };
+        : { kind: "read", ...oursIn(refs, found.held), others: othersIn(refs, found.held).length };
     },
 
     put: async (rules) => {
@@ -185,7 +195,7 @@ export const zoneOn = (phase: Phase, hostnames: ReadonlyArray<string>): EdgeZone
         return { kind: "stopped", why: found.why, done: NOTHING };
       }
 
-      const changes = changesTo(oursIn(found.held), rules);
+      const changes = changesTo(oursIn(refs, found.held), rules);
 
       // What goes makes room for what comes.
       const writes = (["removed", "changed", "added"] as const).flatMap((what) =>

@@ -4,9 +4,9 @@ import { edgeRules, liveZone } from "../../hosting/cloudflare/edge.ts";
 import { edgeZoneContract } from "../contracts/cloudflare-edge-zone.ts";
 import { startZoneApi, type ZoneApi } from "../support/cloudflare-zone-api.ts";
 
-const HOSTNAMES = ["app.example.com"];
+const APP = { name: "harbor", domains: ["app.example.com"] };
 
-const RULES = edgeRules(HOSTNAMES, { challengeCountries: [], challengeNetworks: [] });
+const RULES = edgeRules(APP, { challengeCountries: [], challengeNetworks: [] });
 
 const apis: ZoneApi[] = [];
 
@@ -22,10 +22,10 @@ const start = async (...from: Parameters<typeof startZoneApi>): Promise<ZoneApi>
   return api;
 };
 
-edgeZoneContract("the API of Cloudflare", async ({ hostnames = HOSTNAMES, ...from }) => {
+edgeZoneContract("the API of Cloudflare", async (from) => {
   const api = await start(from);
 
-  return { ...api, zone: liveZone(hostnames, api.env) };
+  return { ...api, zoneOf: (app) => liveZone(app, api.env) };
 });
 
 const writesOf = (api: ZoneApi) => api.asked().filter((request) => !request.startsWith("GET"));
@@ -33,7 +33,7 @@ const writesOf = (api: ZoneApi) => api.asked().filter((request) => !request.star
 it("makes the list of a new zone with its first rule, and then adds one rule at a time", async () => {
   const api = await start({});
 
-  await liveZone(HOSTNAMES, api.env).put(RULES);
+  await liveZone(APP, api.env).put(RULES);
 
   expect(writesOf(api)).toEqual([
     "POST /rulesets",
@@ -43,14 +43,14 @@ it("makes the list of a new zone with its first rule, and then adds one rule at 
   expect(api.sent()[0]).toMatchObject({
     kind: "zone",
     phase: "http_request_firewall_custom",
-    rules: [{ ref: "edge_scanners", action: "block", enabled: true, expression: RULES[0]?.when }],
+    rules: [{ ref: RULES[0]?.ref, action: "block", enabled: true, expression: RULES[0]?.when }],
   });
   expect(api.sent()[1]).toMatchObject({
-    ref: "edge_empty_user_agent",
+    ref: RULES[1]?.ref,
     action: "managed_challenge",
   });
   expect(api.sent()[2]).toEqual({
-    ref: "edge_machines",
+    ref: RULES[2]?.ref,
     description: RULES[2]?.does,
     action: "skip",
     action_parameters: { products: ["bic"] },
@@ -61,10 +61,10 @@ it("makes the list of a new zone with its first rule, and then adds one rule at 
 
 it("never sends the whole list, and names one rule in each write", async () => {
   const api = await start({ theirs: ["mine"] });
-  const zone = liveZone(HOSTNAMES, api.env);
+  const zone = liveZone(APP, api.env);
 
   await zone.put(RULES);
-  api.turnOff("edge_scanners");
+  api.turnOff(RULES[0]?.ref ?? "");
   await zone.put(RULES);
   await zone.put([]);
 
@@ -77,7 +77,7 @@ it("never sends the whole list, and names one rule in each write", async () => {
 
 it("puts its rules on again after the last one was removed", async () => {
   const api = await start({});
-  const zone = liveZone(HOSTNAMES, api.env);
+  const zone = liveZone(APP, api.env);
 
   await zone.put(RULES);
   await zone.put([]);
@@ -97,9 +97,9 @@ it.each([
   "writes nothing when only the list of rules answers with %s",
   async (_name, status, body, why) => {
     const api = await start({ theirs: ["mine"] });
-    const zone = liveZone(HOSTNAMES, api.env);
+    const zone = liveZone(APP, api.env);
 
-    api.answerRules(status, body);
+    api.answerTo("rules", status, body);
 
     expect(await zone.read()).toMatchObject({ kind: "stopped", why: { kind: why } });
     expect(await zone.put(RULES)).toMatchObject({ kind: "stopped", why: { kind: why } });

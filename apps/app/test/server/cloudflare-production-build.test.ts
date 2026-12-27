@@ -196,7 +196,10 @@ describe("a production build", () => {
 
     const host = "app.example.com";
 
-    const rules = edgeRules([host], { challengeCountries: ["SG"], challengeNetworks: [64_496] });
+    const rules = edgeRules(
+      { name: "harbor", domains: [host] },
+      { challengeCountries: ["SG"], challengeNetworks: [64_496] },
+    );
 
     const stopped = names.filter(
       (name) => fateOf(rules, { host, path: `/${name}`, userAgent: "Browser" }).kind !== "passes",

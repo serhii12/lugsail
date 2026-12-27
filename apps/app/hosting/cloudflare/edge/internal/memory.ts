@@ -24,6 +24,8 @@ export interface Start {
   readonly active?: boolean;
   // False for an ID that Cloudflare does not know.
   readonly exists?: boolean;
+  // A paid plan has room for more than one app.
+  readonly paid?: boolean;
   // The names of the rules that a person made, in their order.
   readonly theirs?: ReadonlyArray<string>;
 }
@@ -41,6 +43,8 @@ export interface Bench {
 }
 
 const FREE_ROOM = 5;
+
+const PAID_ROOM = 20;
 
 const LONGEST = 4_096;
 
@@ -60,7 +64,7 @@ const answer = (fault: Fault | undefined): void => {
 };
 
 // Throws what Cloudflare would say to this list of rules in place of the one before.
-const accept = (fault: Fault | undefined, before: number, wanted: ReadonlyArray<HeldRule>) => {
+const accept = (fault: Fault | undefined, room: number, wanted: ReadonlyArray<HeldRule>) => {
   answer(fault);
 
   if (fault === "read-only") {
@@ -71,24 +75,27 @@ const accept = (fault: Fault | undefined, before: number, wanted: ReadonlyArray<
     throw refused("The expression is not valid.");
   }
 
-  if (wanted.length > Math.max(FREE_ROOM, before)) {
+  if (wanted.length > room) {
     throw refused("Too many rules.");
   }
 };
+
+const ofPerson = (name: string): HeldRule => ({
+  id: name,
+  ref: undefined,
+  rule: undefined,
+  whole: { description: name },
+});
 
 // A Free zone in memory, for tests.
 export const memoryPhase = ({
   name = "example.com",
   active = true,
   exists = true,
+  paid = false,
   theirs = [],
 }: Start): Phase & Bench => {
-  let rules: ReadonlyArray<HeldRule> = theirs.map((each) => ({
-    id: each,
-    ref: undefined,
-    rule: undefined,
-    whole: { description: each },
-  }));
+  let rules: ReadonlyArray<HeldRule> = theirs.map(ofPerson);
 
   let fault: Fault | undefined;
   let writes = 0;
@@ -101,7 +108,7 @@ export const memoryPhase = ({
   });
 
   const write = async (wanted: ReadonlyArray<HeldRule>): Promise<void> => {
-    accept(fault, rules.length, wanted);
+    accept(fault, Math.max(paid ? PAID_ROOM : FREE_ROOM, rules.length), wanted);
     writes += 1;
     rules = fault === "moves-others" ? wanted.toReversed() : wanted;
 
@@ -134,7 +141,7 @@ export const memoryPhase = ({
     zone: async () => {
       answer(fault);
 
-      return exists ? { name, active, room: FREE_ROOM } : undefined;
+      return exists ? { name, active, room: paid ? undefined : FREE_ROOM } : undefined;
     },
     read: async () => {
       answer(fault);

@@ -10,7 +10,7 @@ import { EDGE_TOKEN, startZoneApi, type ZoneApi } from "../support/cloudflare-zo
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const [DOMAIN = ""] = PLACEHOLDERS;
+const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
 let app: string;
 let api: ZoneApi;
@@ -21,7 +21,9 @@ beforeEach(async () => {
 
   const config = join(app, "cloudflare.config.ts");
 
-  writeFileSync(config, readFileSync(config, "utf8").replaceAll(DOMAIN, "harbor.example"));
+  const text = readFileSync(config, "utf8");
+
+  writeFileSync(config, text.replaceAll(DOMAIN, "harbor.example").replaceAll(PROJECT, "harbor"));
 });
 
 afterEach(async () => {
@@ -49,9 +51,9 @@ it("prints the rules for the dashboard with no token, and asks nobody", async ()
 
   expect(status).toBe(0);
   expect(output.match(/^edge_\w+(?=:)/gmu)).toEqual([
-    "edge_scanners",
-    "edge_empty_user_agent",
-    "edge_machines",
+    "edge_scanners_harbor",
+    "edge_empty_user_agent_harbor",
+    "edge_machines_harbor",
   ]);
   expect(output.match(/^lower\(http\.host\) eq "app\.harbor\.example" and /gmu)).toHaveLength(3);
   expect(output.match(/^Action: .*$/gmu)).toEqual([
@@ -67,11 +69,18 @@ it("shows what differs and writes nothing, until --put", async () => {
 
   expect(before.status).toBe(0);
   expect(before.output).toContain("not from this repo: 1.");
-  expect(before.output).toContain("- Add: edge_scanners, edge_empty_user_agent, edge_machines");
+  expect(before.output).toContain(
+    "- Add: edge_scanners_harbor, edge_empty_user_agent_harbor, edge_machines_harbor",
+  );
   expect(api.writes()).toBe(0);
 
   expect((await run(["--put"])).status).toBe(0);
-  expect(api.names()).toEqual(["mine", "edge_scanners", "edge_empty_user_agent", "edge_machines"]);
+  expect(api.names()).toEqual([
+    "mine",
+    "edge_scanners_harbor",
+    "edge_empty_user_agent_harbor",
+    "edge_machines_harbor",
+  ]);
   expect((await run([])).output).toContain("The zone holds the rules of this repo.");
 });
 
@@ -81,7 +90,7 @@ it("shows no token, whatever Cloudflare says", async () => {
   const { status, output } = await run(["--put"]);
 
   expect(status).toBe(1);
-  expect(output).toContain("Cloudflare refused the rule edge_scanners.");
+  expect(output).toContain("Cloudflare refused the rule edge_scanners_harbor.");
   expect(output).toContain("<CLOUDFLARE_EDGE_TOKEN>");
   expect(output).not.toContain(EDGE_TOKEN);
 });
@@ -112,15 +121,18 @@ it("names what is missing, and asks nobody", async () => {
   expect(api.asked()).toEqual([]);
 });
 
-it("puts nothing while the hostname is the placeholder", async () => {
+it.each([
+  ["hostname", '"app.harbor.example"', `"app.${DOMAIN}"`, DOMAIN],
+  ["name", 'name: "harbor"', `name: "${PROJECT}"`, PROJECT],
+])("puts nothing while the %s is the placeholder", async (_what, real, placeholder, named) => {
   const config = join(app, "cloudflare.config.ts");
 
-  writeFileSync(config, readFileSync(config, "utf8").replaceAll("harbor.example", DOMAIN));
+  writeFileSync(config, readFileSync(config, "utf8").replaceAll(real, placeholder));
 
   const { status, output } = await run(["--put"]);
 
   expect(status).toBe(1);
-  expect(output).toContain(`still has the placeholder "${DOMAIN}"`);
+  expect(output).toContain(`still has the placeholder "${named}"`);
   expect(api.asked()).toEqual([]);
 });
 

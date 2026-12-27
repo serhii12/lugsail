@@ -1,8 +1,15 @@
+// The Worker of an app: its name, and the hostnames that it answers.
+export interface EdgeApp {
+  readonly name: string;
+  readonly domains: ReadonlyArray<string>;
+}
+
 // One rule at Cloudflare's edge, in front of the Worker.
 export interface EdgeRule {
   // "skip-browser-check" turns off Browser Integrity Check where `when` holds, and nothing else.
   readonly kind: "block" | "challenge" | "skip-browser-check";
-  // The name by which a rule on the zone is known as ours.
+  // Holds the name of the app, because more than one app can have rules on a zone. A rule on the zone is
+  // ours only when it has exactly one of our refs.
   readonly ref: string;
   // What a person reads in the dashboard.
   readonly does: string;
