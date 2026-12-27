@@ -27,6 +27,7 @@ If you are an agent, start here, in this order:
 <!-- end -->
 
 - [docs/launch.md](docs/launch.md): the list to go through before going live
+- [docs/operations.md](docs/operations.md): once it is live: change a secret, a leak, a person who asks for their data, a buyer who got nothing
 
 ## Rules by area
 
