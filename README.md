@@ -19,9 +19,6 @@ One server gives the API and the pages on one origin. It runs on Cloudflare Work
 
 It is not a finished product, a library, or a set of pretty screens. You get one plain landing page and no sample feature.
 
-> [!IMPORTANT]
-> Nobody has run it yet with a real Stripe, Resend or Cloudflare account, or deployed it to a real server. Those parts have tests against fakes. [Before you go live](docs/launch.md) says what to try first.
-
 **Contents:** [What you get](#what-you-get) · [Quick start](#quick-start) · [How a request moves](#how-a-request-moves) · [Where it runs](#where-it-runs) · [Work with agents](#work-with-agents) · [Guides](#guides) · [Commands](#commands) · [Layout](#layout) · [Contributing](#contributing) · [License](#license)
 
 ## What you get
