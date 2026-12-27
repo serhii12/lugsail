@@ -12,18 +12,24 @@ const failed = {
   PaymentsOff: () => Effect.fail(new StepFailed({ outcome: "not-here", code: "payments-are-off" })),
 } as const;
 
+// Only A to Z. The Kelvin sign also has the small letter k, and would make another address the same.
+const inSmallLetters = (address: string): string =>
+  address.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase());
+
 const DAY_MS = 24 * 60 * 60_000;
 
 export const orders = implement(actions, {
-  // Asks nothing about the address here, so that the answer and its time are the same for every one.
+  // Whether the address is known stays in the store, so no answer can tell it. The cause keeps a second
+  // mail of the day out, whatever key the call has.
   resendLinks: (_call, { email }) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const address = yield* Effect.promise(() => sha256Hex(email.toLowerCase()));
-      const cause = `${address}/${Math.floor(now / DAY_MS)}`;
+      const address = inSmallLetters(email);
+      const hash = yield* Effect.promise(() => sha256Hex(address));
+      const cause = `${hash}/${Math.floor(now / DAY_MS)}`;
 
       yield* OrderStore.use((store) =>
-        store.startJobs([newJob(jobs.sendOrderLinks, { email }, { cause, now })]),
+        store.startLinks(address, newJob(jobs.sendOrderLinks, { email }, { cause, now })),
       );
       yield* JobWake.use((wake) => wake.soon);
 
@@ -50,7 +56,13 @@ export const orderJobs = [
   implementJob(jobs.syncStripe, {
     ask_stripe: ({ input, note }) =>
       Orders.use((service) => service.sync(input)).pipe(
-        Effect.tap((said) => Effect.sync(() => note(said))),
+        Effect.tap((said) =>
+          Effect.sync(() => {
+            if (said === "second-payment") {
+              note(said);
+            }
+          }),
+        ),
         Effect.catchTags(failed),
         Effect.as(null),
       ),
@@ -58,7 +70,9 @@ export const orderJobs = [
   implementJob(jobs.sendOrderLinks, {
     write_mail: ({ input: { email: to } }) =>
       Effect.gen(function* () {
-        const [path, ...morePaths] = yield* OrderStore.use((store) => store.paidPages(to));
+        const [path, ...morePaths] = yield* OrderStore.use((store) =>
+          store.paidPages(inSmallLetters(to)),
+        );
 
         return path === undefined
           ? null

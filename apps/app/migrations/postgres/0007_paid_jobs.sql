@@ -47,6 +47,6 @@ CREATE TRIGGER orders_removal BEFORE DELETE ON orders
 CREATE INDEX orders_open ON orders (created_at) WHERE status = 'open';
 
 -- allow: the table is empty, because payments could not be turned on before this release
-CREATE INDEX orders_paid_by ON orders (lower(email)) WHERE status = 'paid';
+CREATE INDEX orders_paid_by ON orders (lower(email COLLATE "C")) WHERE status = 'paid';
 
 GRANT UPDATE (job_id), DELETE ON orders TO lugsail_app;

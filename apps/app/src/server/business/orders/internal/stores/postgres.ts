@@ -129,7 +129,7 @@ const paidPages =
   (sql: SqlClient): OrderStoreContract["paidPages"] =>
   (address) =>
     step(sql, "paidPages", [
-      sql`SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(${address})
+      sql`SELECT page FROM orders WHERE status = 'paid' AND lower(email COLLATE "C") = ${address}
           ORDER BY paid_at DESC LIMIT ${MAX_LINKS}`,
     ]).pipe(
       Effect.flatMap(decodePages),
@@ -178,6 +178,15 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     confirm: confirm(sql),
     noteSecondPayment: noteSecondPayment(sql),
     paidPages: paidPages(sql),
+    startLinks: (address, job) =>
+      run(sql, "startLinks", [
+        startJob(
+          sql,
+          job,
+          sql`SELECT 1 FROM orders
+              WHERE status = 'paid' AND lower(email COLLATE "C") = ${address}`,
+        ),
+      ]).pipe(Effect.asVoid),
     startJobs: (jobs) =>
       run(
         sql,

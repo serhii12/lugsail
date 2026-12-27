@@ -41,10 +41,10 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 
 ## Orders
 
-| Action         | What it does                                                   | Who may    | Needs a person | Can refuse with    | Records |
-| -------------- | -------------------------------------------------------------- | ---------- | -------------- | ------------------ | ------- |
-| `read_order`   | Show whether an order is paid.                                 | **anyone** | no             | `not-found`        | nothing |
-| `resend_links` | Mail the links of paid orders to the address used at Checkout. | **anyone** | no             | `bot-check-failed` | nothing |
+| Action         | What it does                                                   | Who may    | Needs a person | Can refuse with                                                                                    | Records |
+| -------------- | -------------------------------------------------------------- | ---------- | -------------- | -------------------------------------------------------------------------------------------------- | ------- |
+| `read_order`   | Show whether an order is paid.                                 | **anyone** | no             | `not-found`                                                                                        | nothing |
+| `resend_links` | Mail the links of paid orders to the address used at Checkout. | **anyone** | no             | `bot-check-failed`, `idempotency-key-required`, `idempotency-key-in-use`, `idempotency-key-reused` | nothing |
 
 ## Tenants
 

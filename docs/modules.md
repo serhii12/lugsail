@@ -1,6 +1,6 @@
-# Jobs and mails
+# Jobs, mails and payments
 
-How to run work after the answer and how to send a mail. What the app has today is listed in `docs/system.md`.
+How to run work after the answer, how to send a mail and how to sell something. What the app has today is listed in `docs/system.md`.
 
 ## Add a job
 
@@ -54,6 +54,18 @@ The sender is the name of the product, `app.name` in the messages, with the addr
 `path` is an address in this app, such as `/r?id=<id>`. Put the link in the mail, never the result itself.
 
 Locally, no mail leaves the machine. See it at http://localhost:5173/__e2e/mail. In production, set `EMAIL` in `settings.ts`, as `docs/deploy.md` says. Resend keeps the history, and shows bounces and complaints in its dashboard. The app does not hear about them.
+
+## Sell something once
+
+1. Declare the job that makes it, with `input: PaidOrder` from `business/payments/payments.ts`. It may have only `mailSteps`, when the thing is there already.
+2. Its first step calls `Orders.readPaid(action, orderId)`, which gives the input and the email. Fail with `give-up` when it refuses. So an order that was refunded in the meantime makes nothing.
+3. Give the action a `price`, with that job as `makes`. It has no run function. An unpaid call gets a 402 with `payAt`, the page where the buyer pays.
+4. On the page after Checkout, ask `GET /api/public/orders?id=<id>` until the status is `paid`, and then follow its `job` with `GET /api/public/jobs?id=<job>`.
+5. Set `PAYMENTS` in `settings.ts`, and follow `docs/deploy.md`.
+
+The order saves the input, so put no personal data in it. The job starts in the same step that marks the order paid, and never a second time, also when the money comes back after a refund or a dispute. The order also saves the name and the steps of the job. So keep an old job until the last order that names it has ended.
+
+`src/server/e2e/purchase.ts` is a whole example. See it at http://localhost:5173/__e2e/shop.
 
 ## How jobs start
 

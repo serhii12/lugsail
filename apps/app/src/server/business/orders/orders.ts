@@ -48,6 +48,7 @@ export const actions = {
     name: "resend_links",
     does: "Mail the links of paid orders to the address used at Checkout.",
     allowed: "anyone",
+    once: true,
     costs: true,
     input: Schema.Struct({ email: EmailAddress }),
     output: Schema.Null,
@@ -220,6 +221,9 @@ export interface OrderStoreContract {
   readonly confirm: (read: Pick<SavedOrder, "id" | "version">) => Effect.Effect<boolean>;
   // Writes the event for a payment that the order does not hold. True only the first time.
   readonly noteSecondPayment: (id: PublicId, paymentId: string) => Effect.Effect<boolean>;
+  // Adds the job only when something is paid with this address, and does not say whether. The address is
+  // in small letters, here and below.
+  readonly startLinks: (address: string, job: NewJob) => Effect.Effect<void>;
   // The pages of the paid orders of an address, newest first, at most 50.
   readonly paidPages: (address: string) => Effect.Effect<ReadonlyArray<string>>;
   // Adds the jobs whose cause is new.

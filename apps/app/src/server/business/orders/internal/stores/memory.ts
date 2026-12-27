@@ -194,6 +194,10 @@ const confirm =
       return true;
     });
 
+const isPaidBy = ({ order }: Row, address: string): boolean =>
+  order.status === "paid" &&
+  order.email?.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()) === address;
+
 const noteSecondPayment =
   (rows: Rows): OrderStoreContract["noteSecondPayment"] =>
   (id, paymentId) =>
@@ -275,14 +279,17 @@ export const memoryOrderStore = (
     paidPages: (address) =>
       Effect.sync(() =>
         [...rows.values()]
-          .filter(
-            ({ order }) =>
-              order.status === "paid" && order.email?.toLowerCase() === address.toLowerCase(),
-          )
+          .filter((row) => isPaidBy(row, address))
           .toSorted((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
           .slice(0, MAX_LINKS)
           .map(({ order }) => order.page),
       ),
+    startLinks: (address, job) =>
+      Effect.sync(() => {
+        if ([...rows.values()].some((row) => isPaidBy(row, address))) {
+          startJob(jobs, job);
+        }
+      }),
     startJobs: (added) =>
       Effect.sync(() => {
         for (const job of added) {

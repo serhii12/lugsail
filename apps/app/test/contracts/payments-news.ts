@@ -190,6 +190,34 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
         await runJobs();
         expect(mailsTo(nobody)).toEqual([]);
       });
+
+      it("mails an address that paid later the same day", async () => {
+        const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
+        const buyer = address();
+
+        await resendLinks(buyer);
+        await runJobs();
+        await sync(stripe.pay((await ask()).payAt, buyer).id);
+        await runJobs();
+
+        const before = mailsTo(buyer).length;
+
+        await resendLinks(buyer);
+        await runJobs();
+        expect(mailsTo(buyer)).toHaveLength(before + 1);
+      });
+
+      it("never mails the links to an address that only looks the same", async () => {
+        const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
+        const buyer = `k${address()}`;
+        // The Kelvin sign, which has the small letter k.
+        const other = buyer.replace("k", "\u{212A}");
+
+        await sync(stripe.pay((await ask()).payAt, buyer).id);
+        await resendLinks(other);
+        await runJobs();
+        expect(mailsTo(other)).toEqual([]);
+      });
     });
 
     describe("the hourly repair", () => {

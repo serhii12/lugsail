@@ -196,7 +196,7 @@ const paidPages =
     Effect.promise(() =>
       db
         .prepare(
-          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(?1)
+          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = ?1
            ORDER BY paid_at DESC LIMIT ?2`,
         )
         .bind(address, MAX_LINKS)
@@ -257,6 +257,15 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     confirm: confirm(db),
     noteSecondPayment: noteSecondPayment(db),
     paidPages: paidPages(db),
+    startLinks: (address, job) =>
+      Effect.promise(() =>
+        db.batch([
+          ...startJob(db, job, {
+            find: "SELECT 1 FROM orders WHERE status = 'paid' AND lower(email) = ?",
+            values: [address],
+          }),
+        ]),
+      ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startLinks")),
     startJobs: startJobs(db),
     takeUnsettled: takeUnsettled(db),
     purge: (openedBefore) =>

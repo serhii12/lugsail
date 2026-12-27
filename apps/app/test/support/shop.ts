@@ -239,7 +239,11 @@ export const openShop = ({
     signedIn,
     buy,
     resendLinks: (email: string) =>
-      send("/api/public/orders/links", { method: "POST", json: { email } }),
+      send("/api/public/orders/links", {
+        method: "POST",
+        json: { email },
+        headers: { "idempotency-key": crypto.randomUUID() },
+      }),
     mailsTo: (address: string) =>
       resend.mails.flatMap(({ mail }) => (mail.to[0] === address ? [mail.text] : [])),
     runJobs: () => runOnce(runner, STRIPE_ENV),
