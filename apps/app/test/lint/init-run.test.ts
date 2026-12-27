@@ -242,6 +242,36 @@ fs.mkdirSync = (path, ...rest) => {
     expect(readFileSync(join(target, "package.json"), "utf8")).toBe("mine");
   });
 
+  it("goes on when a folder gets a file at the last moment, and says what went wrong", () => {
+    const target = join(newFolder(), "acme");
+    const writer = join(newFolder(), "writer.mjs");
+
+    // Writes a file into the first folder that the script removes, right before it does.
+    writeFileSync(
+      writer,
+      `import fs from "node:fs";
+const { rmdirSync } = fs;
+fs.rmdirSync = (path, ...rest) => {
+  fs.rmdirSync = rmdirSync;
+  fs.writeFileSync(path + "/mine.md", "mine");
+  return rmdirSync(path, ...rest);
+};
+`,
+    );
+
+    const { status, output } = runInit(clone, [...D1, "--to", target], {
+      ...gitWithInit("exit 9"),
+      NODE_OPTIONS: `--import ${writer}`,
+    });
+
+    expect({ status, output }).toEqual({
+      status: 1,
+      output: expect.stringContaining("git init"),
+    });
+    expect(output).not.toContain("ENOTEMPTY");
+    expect([...snapshot(target).keys()].map((path) => basename(path))).toEqual(["mine.md"]);
+  });
+
   it("changes nothing in the template when it is killed", async () => {
     const target = join(newFolder(), "acme");
 

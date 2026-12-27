@@ -23,14 +23,29 @@ const targetOf = (path: string): string => {
   return target;
 };
 
+// Somebody else put something in the folder, or removed it.
+const LEFT_ALONE: ReadonlySet<string> = new Set(["ENOENT", "ENOTEMPTY", "EEXIST"]);
+
+// Never fails, so that the rest is removed too and a person sees the error that came first.
+const tryRemove = (path: string, remove: (path: string) => void): void => {
+  try {
+    remove(path);
+  } catch (error) {
+    if (!LEFT_ALONE.has(Object(error).code)) {
+      console.error(`Could not remove ${path}`);
+    }
+  }
+};
+
 // Remembers each path that it makes, so that a run that breaks off removes these and no others.
 const recorder = () => {
-  const made: string[] = [];
+  const made: Array<{ readonly path: string; readonly remove: (path: string) => void }> = [];
 
   const folder = (path: string): void => {
     if (!fs.existsSync(path)) {
       fs.mkdirSync(path);
-      made.push(path);
+      // Only when it is empty.
+      made.push({ path, remove: (each) => fs.rmdirSync(each) });
     }
   };
 
@@ -40,7 +55,7 @@ const recorder = () => {
     file: (path: string, bytes: Uint8Array, mode: number): void => {
       const file = fs.openSync(path, "wx", mode);
 
-      made.push(path);
+      made.push({ path, remove: (each) => fs.rmSync(each) });
 
       try {
         fs.writeFileSync(file, bytes);
@@ -48,16 +63,10 @@ const recorder = () => {
         fs.closeSync(file);
       }
     },
-    // The last one first. A folder stays when somebody else put something in it.
+    // The last one first.
     undo: (): void => {
-      for (const path of made.toReversed()) {
-        const entry = fs.lstatSync(path, { throwIfNoEntry: false });
-
-        if (entry?.isDirectory() !== true) {
-          fs.rmSync(path, { force: true });
-        } else if (fs.readdirSync(path).length === 0) {
-          fs.rmdirSync(path);
-        }
+      for (const { path, remove } of made.toReversed()) {
+        tryRemove(path, remove);
       }
     },
   };
@@ -85,7 +94,7 @@ const write = (target: string, files: Files): void => {
     git(target, "init", "--quiet");
   } catch (error) {
     if (makesRepo) {
-      fs.rmSync(repo, { recursive: true, force: true });
+      tryRemove(repo, (path) => fs.rmSync(path, { recursive: true, force: true }));
     }
 
     undo();
