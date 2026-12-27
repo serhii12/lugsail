@@ -36,8 +36,8 @@ export const holdJob = (
     .bind(...values),
 ];
 
-// Lets a job that was on hold go on where it stopped, with all the tries of that step. When its runner went
-// silent, that one try still counts, because the runner may answer late.
+// Lets a job that was on hold go on where it stopped, with all the tries of that step. When the lease of its
+// runner is over, the job is taken from that runner, and a late answer of it changes nothing.
 export const releaseJob = (
   db: D1Database,
   { find, values }: Change,
@@ -45,12 +45,16 @@ export const releaseJob = (
 ): ReadonlyArray<D1PreparedStatement> => [
   db
     .prepare(
-      `UPDATE job_steps SET
-         tries = CASE WHEN jobs.status = 'waiting' THEN 0 ELSE min(tries, 1) END,
-         first_tried_at = CASE WHEN jobs.status = 'waiting' OR tries = 0 THEN NULL ELSE ?1 END
-       FROM jobs
-       WHERE jobs.id = job_steps.job_id AND output IS NULL AND jobs.held = 1
-         AND (jobs.status = 'waiting' OR jobs.lease_until <= ?1) AND jobs.id IN (${find})`,
+      `UPDATE job_steps SET tries = 0, first_tried_at = NULL
+       WHERE output IS NULL AND job_id IN (
+         SELECT id FROM jobs WHERE held = 1 AND (status = 'waiting' OR lease_until <= ?1)
+           AND id IN (${find}))`,
+    )
+    .bind(now, ...values),
+  db
+    .prepare(
+      `UPDATE jobs SET status = 'waiting', runner = NULL, lease_until = NULL
+       WHERE held = 1 AND status = 'running' AND lease_until <= ?1 AND id IN (${find})`,
     )
     .bind(now, ...values),
   db

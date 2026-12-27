@@ -195,7 +195,8 @@ export const newsContract = (
     });
 
     describe("a job whose runner went silent", () => {
-      it("is made after a hold of 30 hours, far beyond the time that a step has", async () => {
+      // The hold lifts after 30 hours, far beyond the time that a step has.
+      it.each([30, 54])("is made when the next runner comes after %i hours", async (hours) => {
         const { bought, dieInStep, jobOf, mailsFor, runJobs, stripe, sync } = open();
         const { id, session } = await bought();
 
@@ -210,8 +211,51 @@ export const newsContract = (
 
         refund.status = "failed";
         await sync(session.id);
+        goTo(hours * 60);
         await runJobs();
         expect([mailsFor(id), await jobOf(id)]).toEqual([1, "done"]);
+      });
+
+      it("runs the step again with the same key, and drops the late answer of a slow runner", async () => {
+        const keys: Array<string | null> = [];
+        const entered = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<void>();
+
+        const { bought, jobOf, runJobs, stripe, sync } = open({
+          sendMail: async (_url, init) => {
+            keys.push(new Headers(init.headers).get("idempotency-key"));
+
+            if (keys.length === 1) {
+              entered.resolve();
+              await answer.promise;
+            }
+
+            return Response.json({ id: "1" });
+          },
+        });
+
+        const { id, session } = await bought();
+        const slow = runJobs();
+
+        await entered.promise;
+
+        const refund = stripe.refund(session, 1200);
+
+        await sync(session.id);
+        // Its lease is over by then.
+        goTo(10);
+        refund.status = "failed";
+        await sync(session.id);
+        await runJobs();
+        expect(await jobOf(id)).toBe("done");
+
+        const events = captureEvents();
+
+        answer.resolve();
+        await slow;
+        expect(events.text()).toContain('"job_outcome":"taken-over"');
+        expect(await jobOf(id)).toBe("done");
+        expect(keys).toEqual([expect.any(String), keys[0]]);
       });
     });
 

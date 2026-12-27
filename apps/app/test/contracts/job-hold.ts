@@ -7,7 +7,6 @@ import {
   type JobState,
   LEASE_MARGIN_MS,
   stateOf,
-  TRIES_AFTER_LET_GO,
 } from "../../src/server/business/jobs/internal/moves.ts";
 import { JobStatus } from "../../src/server/business/jobs/jobs.ts";
 import type {
@@ -81,7 +80,7 @@ const STATES: ReadonlyArray<JobState> = [
 
 const triesAfter = (state: JobState, event: JobEvent, tries: number): number => {
   if (event === "let-go") {
-    return Math.min(tries, TRIES_AFTER_LET_GO[state] ?? tries);
+    return HOLD_MOVES[state]["let-go"] === "waiting" ? 0 : tries;
   }
 
   return event === "claim" && HOLD_MOVES[state].claim !== undefined ? tries + 1 : tries;
@@ -96,7 +95,7 @@ const newOne = (store: JobStoreContract, tools: HoldTools) => {
 
   // By the runner that had the job last, also when it lost it.
   const record = (move: JobMove) =>
-    runner === null ? Effect.void : Effect.asVoid(store.record(runner, move, now));
+    runner === null ? Effect.succeed(false) : store.record(runner, move, now);
 
   const happen: Readonly<Record<JobEvent, () => Effect.Effect<void>>> = {
     claim: () =>
@@ -109,9 +108,9 @@ const newOne = (store: JobStoreContract, tools: HoldTools) => {
       Effect.sync(() => {
         now += LEASE;
       }),
-    "step-ended": () => record({ to: "retry", at: now }),
-    "job-done": () => record({ to: "done" }),
-    "job-failed": () => record({ to: "failed", failure: "gone" }),
+    "step-ended": () => Effect.asVoid(record({ to: "retry", at: now })),
+    "job-done": () => Effect.asVoid(record({ to: "done" })),
+    "job-failed": () => Effect.asVoid(record({ to: "failed", failure: "gone" })),
   };
 
   const look = Effect.map(
@@ -192,30 +191,16 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
       expect(held).toBe(true);
     });
 
-    // The runner was silent for longer than its lease, on the third try, and then it answers.
-    it.each<[string, (now: number) => JobMove, object, (letGoAt: number) => object]>([
-      [
-        "failed, and seven tries are left",
-        (now) => ({ to: "retry", at: now }),
-        { state: "waiting", tries: 1 },
-        (letGoAt) => ({ tries: 2, firstTriedAt: letGoAt }),
-      ],
-      [
-        "gives the step back, and all eight tries are left",
-        (now) => ({ to: "back", at: now }),
-        { state: "waiting", tries: 0 },
-        (letGoAt) => ({ tries: 1, firstTriedAt: letGoAt }),
-      ],
-      [
-        "is done",
-        () => ({ to: "done" }),
-        { state: "done", tries: 1 },
-        () => ({ tries: 3, firstTriedAt: NOW }),
-      ],
-    ])("saves a late answer after a let-go: the step %s", async (_case, move, after, next) => {
+    // The runner was silent for longer than its lease, on the third try, and answers after the let-go.
+    it.each<[string, (now: number) => JobMove]>([
+      ["success", () => ({ to: "done" })],
+      ["failure", (now) => ({ to: "retry", at: now })],
+      ["failure for good", () => ({ to: "failed", failure: "gone" })],
+      ["give-back", (now) => ({ to: "back", at: now })],
+    ])("drops a late %s after a let-go, and the step runs again", async (_case, move) => {
       const seen = await run((store) =>
         Effect.gen(function* () {
-          const { happen, last, look, now, record } = yield* newOne(store, tools);
+          const { happen, id, last, look, now, record } = yield* newOne(store, tools);
 
           yield* Effect.forEach(
             [
@@ -231,19 +216,36 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
             (step) => happen[step](),
           );
 
-          const letGoAt = now();
+          const row = Effect.promise(() => tools.read(id));
+          const [silent, before] = [last(), yield* row];
+          const isSaved = yield* record(move(now()));
+          const after = yield* row;
 
-          yield* record(move(now()));
-          const saved = yield* look;
-
-          // A job that ended is not handed out, so the last claim stays the third.
+          // Nobody takes the job for a while.
+          yield* happen["lease-ran-out"]();
           yield* happen.claim();
 
-          return { saved, letGoAt, last: last() };
+          const next = last();
+
+          yield* happen["job-done"]();
+
+          return { silent, before, isSaved, after, next, now: now(), end: yield* look };
         }),
       );
 
-      expect(seen.saved).toEqual(after);
-      expect(seen.last).toMatchObject(next(seen.letGoAt));
+      expect(seen.before).toMatchObject({ status: "waiting", held: false, tries: 0 });
+      expect({ isSaved: seen.isSaved, after: seen.after }).toEqual({
+        isSaved: false,
+        after: seen.before,
+      });
+      // The same job and step, so its key is the same. The 23 hours count from this claim.
+      expect(seen.next).toMatchObject({
+        id: seen.silent?.id,
+        step: "ask",
+        tries: 1,
+        firstTriedAt: seen.now,
+      });
+      expect(seen.next?.runner).not.toBe(seen.silent?.runner);
+      expect(seen.end).toEqual({ state: "done", tries: 1 });
     });
   });

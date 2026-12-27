@@ -46,18 +46,11 @@ export const HOLD_MOVES: Readonly<Record<JobState, Readonly<Partial<Record<JobEv
       ...ENDS_ON_HOLD,
     },
     "lease-over": { claim: "running", "put-on-hold": "lease-over-on-hold", ...ENDS },
-    "lease-over-on-hold": { "let-go": "lease-over", ...ENDS_ON_HOLD },
+    // A let-go takes the job from the silent runner, as another runner would. A late answer changes nothing.
+    "lease-over-on-hold": { "let-go": "waiting", ...ENDS_ON_HOLD },
     done: {},
     failed: {},
   };
-
-// How many tries of the step a let-go leaves counted, at most. The 23 hours start again with it. A state
-// that is not listed keeps its tries and its time. After a lease, one try stays: the runner may still
-// answer, and its answer needs a try to take off, or to be saved with.
-export const TRIES_AFTER_LET_GO: Readonly<Partial<Record<JobState, number>>> = {
-  "on-hold": 0,
-  "lease-over-on-hold": 1,
-};
 
 export interface HoldRow {
   readonly status: JobStatus;

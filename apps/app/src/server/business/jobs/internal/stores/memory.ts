@@ -8,14 +8,7 @@ import {
   type JobStoreContract,
   type NewJob,
 } from "../../store.ts";
-import {
-  type Change,
-  changeFor,
-  HOLD_MOVES,
-  LEASE_MARGIN_MS,
-  stateOf,
-  TRIES_AFTER_LET_GO,
-} from "../moves.ts";
+import { type Change, changeFor, HOLD_MOVES, LEASE_MARGIN_MS, stateOf } from "../moves.ts";
 
 interface Row extends NewJob, Pick<Change, "status" | "failure" | "finishedAt"> {
   readonly step: number;
@@ -68,21 +61,20 @@ export const letGo = (rows: JobRows, id: PublicId, now: number): void => {
     return;
   }
 
-  const state = stateOf(row, now);
-  const next = HOLD_MOVES[state]["let-go"];
+  const next = HOLD_MOVES[stateOf(row, now)]["let-go"];
 
-  if (next !== undefined) {
-    const most = TRIES_AFTER_LET_GO[state];
-    const tries = Math.min(row.tries, most ?? row.tries);
-    const startedAgainAt = tries === 0 ? null : now;
-
+  if (next === "waiting") {
     rows.set(id, {
       ...row,
+      status: "waiting",
       held: false,
-      runAfter: next === "waiting" ? now : row.runAfter,
-      tries,
-      firstTriedAt: most === undefined ? row.firstTriedAt : startedAgainAt,
+      runAfter: now,
+      runner: null,
+      tries: 0,
+      firstTriedAt: null,
     });
+  } else if (next !== undefined) {
+    rows.set(id, { ...row, held: false });
   }
 };
 
