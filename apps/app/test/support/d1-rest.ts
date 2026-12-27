@@ -13,7 +13,7 @@ const decodeRows = Schema.decodeUnknownSync(
   ),
 );
 
-export type Query = ReturnType<typeof decodeQuery>;
+type Query = ReturnType<typeof decodeQuery>;
 
 export interface D1Rest {
   readonly sent: () => ReadonlyArray<Query>;
