@@ -71,10 +71,13 @@ const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   }
 };
 
+// 304 means that the browser has the answer already, and that these headers count for it from now on.
+const isFine = ({ ok, status }: Response): boolean => ok || status === 304;
+
 const noStore = middleware(async (c, next) => {
   await next();
 
-  if (!c.res.ok || !c.res.headers.has("Cache-Control")) {
+  if (!isFine(c.res) || !c.res.headers.has("Cache-Control")) {
     c.header("Cache-Control", "no-store");
   }
 });
@@ -90,7 +93,7 @@ const assetOr404 = async (c: Context<AppEnv>) => {
 
   const response = new Response(asset.body, asset);
 
-  if (asset.status === 200) {
+  if (isFine(asset)) {
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
   }
 

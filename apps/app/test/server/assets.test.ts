@@ -5,7 +5,11 @@ import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { testDependencies, testEnv } from "../support/server.ts";
 
-const assetsServing = (body: string, contentType: string, status = 200): HostEnv["ASSETS"] => ({
+const assetsServing = (
+  body: string | null,
+  contentType: string,
+  status = 200,
+): HostEnv["ASSETS"] => ({
   fetch: () =>
     Promise.resolve(
       new Response(body, {
@@ -36,6 +40,13 @@ describe("hashed assets", () => {
     expect(await response.text()).toBe("export {}");
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect(headersOf(response)).toEqual(STRICT_HEADERS);
+  });
+
+  it("keeps the one-year cache when the browser has the file already", async () => {
+    const response = await request(assetsServing(null, "text/javascript", 304), "/assets/app.js");
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
   });
 
   it.each([500])("never caches a failed asset answer (%i)", async (status) => {
