@@ -83,7 +83,7 @@ const exportTo = (names: ReadonlyArray<string> | null) =>
 
 // One telemetry stream: structured logs plus traces, stored once in Workers Observability.
 // Every request is sampled (rate 1). From 1 Dec 2026, logs are billed: the paid plan
-// includes 50 GB ingested and 12 GB-month stored, then $0.25/GB and $0.10/GB-month.
+// includes 50 GB ingested and 10 GB-month stored, then $0.25/GB and $0.10/GB-month.
 // Lower headSamplingRate when the volume makes that cost matter.
 export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => ({
   enabled: true,
