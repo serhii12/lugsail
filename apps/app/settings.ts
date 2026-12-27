@@ -42,6 +42,10 @@ export interface EmailSender {
 // no mail.
 export const EMAIL: EmailSender | null = null;
 
+// One-time payments through Stripe Checkout, for the actions with a price. It needs STRIPE_SECRET_KEY
+// and STRIPE_WEBHOOK_SECRET. Null for an app that sells nothing, which then carries no code for Stripe.
+export const PAYMENTS: {} | null = null;
+
 // How many jobs may run at once, in all runs together. Each one may wait for a paid AI call.
 export const MAX_RUNNING_JOBS = 20;
 

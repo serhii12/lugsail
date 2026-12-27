@@ -9,6 +9,12 @@ export const SIGN_IN_NAMES = [
 
 type SignInName = (typeof SIGN_IN_NAMES)[number];
 
+const STRIPE_NAMES = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_API"] as const;
+
+type StripeName = (typeof STRIPE_NAMES)[number];
+
+export const STRIPE_ADDRESS = "https://api.stripe.com";
+
 type SettingName = SignInName | "APP_ORIGIN";
 
 type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefined>>>;
@@ -78,10 +84,74 @@ export const mailAddressProblem = (address: string): string | undefined => {
     : "must be one address and no name, such as hello@mail.harbor.example";
 };
 
+// Only the local modes have an http origin. There, the key may be one of a sandbox.
+const isLocal = (origin = ""): boolean => origin.startsWith("http:");
+
+// A secret key (sk_live_) can move money, and one of a sandbox sells for nothing.
+const isGoodKey = (key: string, origin: string | undefined): boolean =>
+  key.startsWith("rk_live_") || (isLocal(origin) && key.startsWith("rk_"));
+
+const stripeProblem = (
+  name: StripeName,
+  values: Values<StripeName | "APP_ORIGIN">,
+): string | undefined => {
+  const value = values[name] ?? "";
+
+  if (isBlank(value)) {
+    return "is empty";
+  }
+
+  if (name === "STRIPE_API") {
+    return value === STRIPE_ADDRESS || isLocal(values.APP_ORIGIN)
+      ? undefined
+      : `must be ${STRIPE_ADDRESS}`;
+  }
+
+  if (name === "STRIPE_WEBHOOK_SECRET") {
+    return value.startsWith("whsec_")
+      ? undefined
+      : "must be the signing secret of the webhook, which starts with whsec_";
+  }
+
+  return isGoodKey(value, values.APP_ORIGIN)
+    ? undefined
+    : "must be a live key with chosen rights, which starts with rk_live_";
+};
+
+export const stripeProblems = (values: Values<StripeName | "APP_ORIGIN">): Problems =>
+  new Map(
+    STRIPE_NAMES.flatMap((name) => {
+      const wrong = stripeProblem(name, values);
+
+      return wrong === undefined ? [] : [[name, wrong] as const];
+    }),
+  );
+
+// What does not fit between PAYMENTS in settings.ts and the actions with a price, or undefined.
+export const paymentsProblem = (
+  areOn: boolean,
+  priced: ReadonlyArray<string>,
+): string | undefined => {
+  if (areOn) {
+    return priced.length === 0 ? "is set, but no action has a price" : undefined;
+  }
+
+  return priced.length === 0
+    ? undefined
+    : `is null, but these actions have a price: ${priced.join(", ")}`;
+};
+
+interface On {
+  readonly signIn: boolean;
+  readonly botCheck: boolean;
+  readonly email: boolean;
+  readonly payments: boolean;
+}
+
 // What would make a request or a job fail, for the parts that are on.
 export const settingsProblems = (
-  env: Values<SettingName | "TURNSTILE_SECRET_KEY" | "RESEND_API_KEY">,
-  on: { readonly signIn: boolean; readonly botCheck: boolean; readonly email: boolean },
+  env: Values<SettingName | StripeName | "TURNSTILE_SECRET_KEY" | "RESEND_API_KEY">,
+  on: On,
 ): Problems =>
   new Map([
     ...problemsOf(["APP_ORIGIN"], env),
@@ -89,5 +159,6 @@ export const settingsProblems = (
       ? [["TURNSTILE_SECRET_KEY", "is empty"] as const]
       : []),
     ...(on.email && isBlank(env.RESEND_API_KEY) ? [["RESEND_API_KEY", "is empty"] as const] : []),
+    ...(on.payments ? stripeProblems(env) : []),
     ...(on.signIn ? signInProblems(env) : []),
   ]);

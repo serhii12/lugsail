@@ -1,0 +1,142 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { captureEvents } from "../support/logs.ts";
+import type { openPurchases } from "../support/purchases.ts";
+
+const MINUTE = 60_000;
+
+// Only the clock stands still. The databases need their timers.
+const setClock = (now: number) => vi.useFakeTimers({ toFake: ["Date"], now });
+
+// How the app hears of a payment when nobody looks at the page.
+export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe("the webhook", () => {
+    it.each(["results", "posters"] as const)(
+      "alone makes and mails the %s when the tab was closed",
+      async (thing) => {
+        const { askFor, mailsFor, runJobs, savedStatus, stripe, tell } = open();
+        const { id, payAt } = await askFor(thing);
+
+        expect((await tell("checkout.session.completed", stripe.pay(payAt))).status).toBe(200);
+        await runJobs();
+        expect([await savedStatus(id), mailsFor(id)]).toEqual(["paid", 1]);
+      },
+    );
+
+    it("makes and mails it once when it comes three times, and the buyer at the same moment", async () => {
+      const { ask, mailsFor, runJobs, statusOf, stripe, tell } = open();
+      const { id, payAt } = await ask();
+      const session = stripe.pay(payAt);
+
+      const send = async () => {
+        await tell("checkout.session.completed", session, "the-same");
+
+        return runJobs();
+      };
+
+      await Promise.all([send(), statusOf(id), send(), send()]);
+      await runJobs();
+      expect([await statusOf(id), mailsFor(id)]).toEqual(["paid", 1]);
+    });
+
+    it("is only a reason to look, so an old event changes nothing", async () => {
+      const { ask, readResult, runJobs, savedStatus, stripe, tell } = open();
+      const { id, payAt } = await ask();
+
+      // It says completed and paid, but Stripe says that the money went back since.
+      const session = stripe.pay(payAt);
+
+      stripe.refund(session, 1200);
+      await tell("checkout.session.completed", session);
+      await runJobs();
+      expect([await savedStatus(id), (await readResult(id)).status]).toEqual(["refunded", 409]);
+    });
+
+    it("closes and opens an order with each refund and dispute", async () => {
+      const { bought, readResult, runJobs, savedStatus, stripe, tell } = open();
+      const { id, session } = await bought();
+
+      const after = async (...news: Parameters<typeof tell>) => {
+        expect((await tell(...news)).status).toBe(200);
+        await runJobs();
+
+        return [await savedStatus(id), (await readResult(id)).status];
+      };
+
+      expect(await after("refund.created", stripe.refund(session, 500))).toEqual(["paid", 200]);
+
+      const rest = stripe.refund(session, 700);
+
+      expect(await after("refund.created", rest)).toEqual(["refunded", 409]);
+      rest.status = "failed";
+      expect(await after("refund.failed", rest)).toEqual(["paid", 200]);
+
+      const dispute = stripe.dispute(session, "needs_response");
+
+      expect(await after("charge.dispute.created", dispute)).toEqual(["disputed", 409]);
+      dispute.status = "won";
+      expect(await after("charge.dispute.closed", dispute)).toEqual(["paid", 200]);
+    });
+
+    it("tells the owner once of a second payment for one order, and pays nothing back", async () => {
+      const { ask, eventsOf, runJobs, savedStatus, stripe, tell } = open();
+      const { id, payAt } = await ask();
+      const again = stripe.openAgain(payAt);
+      const events = captureEvents();
+
+      await tell("checkout.session.completed", stripe.pay(payAt));
+
+      const second = stripe.pay(again);
+
+      await tell("checkout.session.completed", second);
+      await tell("checkout.session.completed", second);
+      await runJobs();
+
+      expect(events.text().split('"job_note":"second-payment"')).toHaveLength(2);
+      expect(await eventsOf(id)).toEqual(["order.opened", "order.paid", "order.second_payment"]);
+      expect([await savedStatus(id), second.payment?.refunds]).toEqual(["paid", []]);
+    });
+  });
+
+  describe("the hourly repair", () => {
+    it("finds the payment that no webhook told of, and makes and mails it once", async () => {
+      // Before the orders of every other test, which share the database and would fill a run.
+      const start = Date.UTC(2019, 0, 5, 10, 30);
+
+      setClock(start);
+
+      const { ask, bought, mailsFor, runJobs, savedStatus, stripe } = open();
+      const { id, payAt } = await ask();
+
+      stripe.pay(payAt);
+      setClock(start + 5 * MINUTE);
+
+      const young = await ask();
+
+      stripe.pay(young.payAt);
+
+      const refunded = await bought();
+      const disputed = await bought();
+
+      stripe.refund(refunded.session, 1200);
+      stripe.dispute(disputed.session, "lost");
+      setClock(start + 12 * MINUTE);
+      await runJobs();
+      expect(await Promise.all([id, young.id].map(savedStatus))).toEqual(["paid", "open"]);
+      expect(await Promise.all([refunded.id, disputed.id].map(savedStatus))).toEqual([
+        "refunded",
+        "disputed",
+      ]);
+
+      setClock(start + 72 * MINUTE);
+      await runJobs();
+      expect(await savedStatus(young.id)).toBe("paid");
+      expect([id, young.id].map(mailsFor)).toEqual([1, 1]);
+    });
+  });
+};

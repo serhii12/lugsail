@@ -3,6 +3,7 @@ import { Effect, Layer, Option } from "effect";
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { type JobRows, startJob } from "../../../jobs/start/memory.ts";
 import {
+  MAX_UNSETTLED,
   type Move,
   ORDER_MOVES,
   OrderStore,
@@ -10,13 +11,15 @@ import {
   type SavedOrder,
   TURN_MS,
 } from "../../orders.ts";
-import { sameOrder } from "../moves.ts";
+import { sameOrder } from "../kept.ts";
 
 interface Row {
   readonly order: SavedOrder;
   readonly requestKey: string;
   readonly paymentId: string | null;
   readonly askedAt: number | null;
+  readonly createdAt: number;
+  readonly otherPayments: ReadonlyArray<string>;
   // The names, oldest first.
   readonly events: ReadonlyArray<string>;
 }
@@ -30,7 +33,7 @@ const isTaken = (rows: Rows, id: PublicId, holds: (row: Row) => boolean): boolea
 
 const open =
   (rows: Rows): OrderStoreContract["open"] =>
-  ({ requestKey, ...order }) =>
+  ({ requestKey, ...order }, now) =>
     Effect.suspend(() => {
       const earlier = [...rows.values()].find((row) => row.requestKey === requestKey)?.order;
 
@@ -49,6 +52,8 @@ const open =
           requestKey,
           paymentId: null,
           askedAt: null,
+          createdAt: now,
+          otherPayments: [],
           events: [],
         });
       }
@@ -185,6 +190,62 @@ const confirm =
       return true;
     });
 
+const noteSecondPayment =
+  (rows: Rows): OrderStoreContract["noteSecondPayment"] =>
+  (id, paymentId) =>
+    Effect.sync(() => {
+      const row = rows.get(id);
+
+      if (
+        row === undefined ||
+        row.paymentId === paymentId ||
+        row.otherPayments.includes(paymentId)
+      ) {
+        return false;
+      }
+
+      rows.set(id, {
+        ...row,
+        order: { ...row.order, version: row.order.version + 1 },
+        otherPayments: [...row.otherPayments, paymentId],
+        events: [...row.events, "order.second_payment"],
+      });
+
+      return true;
+    });
+
+const takeUnsettled =
+  (rows: Rows): OrderStoreContract["takeUnsettled"] =>
+  (openedBefore, now) =>
+    Effect.sync(() =>
+      [...rows.values()]
+        .flatMap((row) => {
+          const { status, checkoutSessionId: session } = row.order;
+
+          return status === "open" && row.createdAt < openedBefore && session !== null
+            ? [{ row, session }]
+            : [];
+        })
+        .toSorted((a, b) => (a.row.askedAt ?? 0) - (b.row.askedAt ?? 0))
+        .slice(0, MAX_UNSETTLED)
+        .map(({ row, session }) => {
+          rows.set(row.order.id, { ...row, askedAt: now });
+
+          return session;
+        }),
+    );
+
+const purge =
+  (rows: Rows): OrderStoreContract["purge"] =>
+  (openedBefore) =>
+    Effect.sync(() => {
+      for (const [id, { order, createdAt }] of rows) {
+        if (order.checkoutSessionId === null && createdAt < openedBefore) {
+          rows.delete(id);
+        }
+      }
+    });
+
 export const memoryOrderStore = (
   rows: Rows = new Map(),
   jobs: JobRows = new Map(),
@@ -198,8 +259,21 @@ export const memoryOrderStore = (
           [...rows.values()].find(({ order }) => order.checkoutSessionId === sessionId)?.order,
         ),
       ),
+    findByPayment: (paymentId) =>
+      Effect.sync(() =>
+        Option.fromNullishOr([...rows.values()].find((row) => row.paymentId === paymentId)?.order),
+      ),
     attach: attach(rows),
     takeTurn: takeTurn(rows),
     move: move(rows, jobs),
     confirm: confirm(rows),
+    noteSecondPayment: noteSecondPayment(rows),
+    startSyncs: (added) =>
+      Effect.sync(() => {
+        for (const job of added) {
+          startJob(jobs, job);
+        }
+      }),
+    takeUnsettled: takeUnsettled(rows),
+    purge: purge(rows),
   });

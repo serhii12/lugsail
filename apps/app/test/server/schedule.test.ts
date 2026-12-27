@@ -56,7 +56,7 @@ const start = (sessions = memorySessionStore()) => {
   const background: Promise<unknown>[] = [];
   const ai = Layer.succeed(Ai)({ ask: ({ prompt }) => Effect.succeed(`Marked answer: ${prompt}`) });
   const services = Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai);
-  const host = { services: () => services, email: null, tracing: null };
+  const host = { services: () => services, email: null, payments: null, tracing: null };
   const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, reportJob]));
 
   const cron = { cron: "* * * * *", scheduledTime: 0, noRetry: () => {} };
@@ -157,7 +157,7 @@ describe("jobs on Cloudflare", () => {
   });
 
   it("stop the start-up when nothing runs one of them", () => {
-    const host = { services: memoryServices(), email: null, tracing: null };
+    const host = { services: memoryServices(), email: null, payments: null, tracing: null };
 
     expect(() => createJobRunner(host, readyJobs)).toThrow("make_report");
   });

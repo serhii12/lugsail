@@ -12,6 +12,9 @@ const steps = { purge: { output: Schema.Null, timeoutMs: 10_000 } };
 // A job that ended is kept this long, so that a page can still show it.
 export const JOBS_KEPT_MS = 30 * 24 * 60 * 60 * 1_000;
 
+// Stripe closes a Checkout session after a day at the latest, and this leaves it an hour more.
+export const UNPAYABLE_AFTER_MS = 25 * 60 * 60 * 1_000;
+
 export const jobs = {
   purgeSessions: job({
     name: "purge_sessions",
@@ -30,6 +33,13 @@ export const jobs = {
   purgeKeys: job({
     name: "purge_idempotency_keys",
     does: "Delete the idempotency keys that are older than a day, with their answers.",
+    input: noInput,
+    steps,
+    everyMinutes: HOUR,
+  }),
+  purgeOrders: job({
+    name: "purge_orders",
+    does: "Delete the orders that never got a place to pay, after 25 hours.",
     input: noInput,
     steps,
     everyMinutes: HOUR,

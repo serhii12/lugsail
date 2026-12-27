@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import {
+  MAX_UNSETTLED,
   type Move,
   type NewOrder,
   ORDER_MOVES,
@@ -265,6 +266,72 @@ export const orderStoreContract = (
       await run((store) => store.move(one, paid, NOW));
       await expect(run((store) => store.move(two, paid, NOW))).rejects.toBeInstanceOf(Error);
       expect((await found(two.id)).status).toBe("open");
+    });
+
+    it("notes a second payment once, also when five calls find it, and never the first one", async () => {
+      const order = await opened();
+      const paid = moveTo("paid");
+
+      await run((store) => store.move(order, paid, NOW));
+
+      const note = (paymentId: string) =>
+        run((store) => store.noteSecondPayment(order.id, paymentId));
+
+      const noted = await Promise.all(Array.from({ length: 5 }, () => note("pi_second")));
+
+      expect(noted.filter(Boolean)).toHaveLength(1);
+      expect(await note(paid.paymentId ?? "")).toBe(false);
+      expect(await rows.events(order.id)).toEqual([
+        "order.opened",
+        "order.paid",
+        "order.second_payment",
+      ]);
+    });
+
+    it("gives the open orders that wait longest, and others the next time", async () => {
+      // Before the orders of every other test here.
+      const longAgo = Date.UTC(2020, 0, 1);
+
+      const openedAt = async (at: number) => {
+        const order = newOrder();
+
+        await run((store) => store.open(order, at));
+
+        return run((store) => store.attach(order.id, `cs_${order.id}`));
+      };
+
+      const old = await Promise.all(
+        Array.from({ length: MAX_UNSETTLED + 1 }, () => openedAt(longAgo)),
+      );
+
+      const noPlace = newOrder();
+
+      await run((store) => store.open(noPlace, longAgo));
+      await openedAt(longAgo + HOUR);
+
+      const take = (now: number) => run((store) => store.takeUnsettled(longAgo + 1, now));
+      const first = await take(NOW);
+      const second = await take(NOW + 1);
+
+      expect([first.length, second.length]).toEqual([MAX_UNSETTLED, MAX_UNSETTLED]);
+      expect(new Set([...first, ...second])).toEqual(new Set(old));
+    });
+
+    it("removes only the old orders that never got a place to pay", async () => {
+      const longAgo = Date.now() - 30 * HOUR;
+      const [old, young, sold] = [newOrder(), newOrder(), newOrder()];
+
+      await run((store) => store.open(old, longAgo));
+      await run((store) => store.open(young, longAgo + 6 * HOUR));
+      await run((store) => store.open(sold, longAgo));
+      await run((store) => store.attach(sold.id, `cs_${sold.id}`));
+      await run((store) => store.purge(longAgo + HOUR));
+
+      const left = await Promise.all(
+        [old, young, sold].map(({ id }) => run((store) => store.find(id))),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
 
     describe.runIf(raw !== null)("which the database guards", () => {

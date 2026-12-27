@@ -26,7 +26,13 @@ const scriptOf = (name: string): string =>
 const declared = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
 
 // Every secret that a setting can turn on.
-const names = ["AUTH_CLIENT_SECRET", "TURNSTILE_SECRET_KEY", "RESEND_API_KEY"];
+const names = [
+  "AUTH_CLIENT_SECRET",
+  "TURNSTILE_SECRET_KEY",
+  "RESEND_API_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+];
 
 let folder: string;
 

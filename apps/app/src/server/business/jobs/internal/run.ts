@@ -13,11 +13,11 @@ const unknownJob = new StepFailed({ outcome: "give-up", code: "unknown-job" });
 const timedOut = Effect.fail(new StepFailed({ outcome: "retry", code: "timed-out" }));
 
 // Fails at the limit of the step. The signal ends too, however the step ends.
-const inLimit = <R>(job: ReadyJob<R>, held: Held) =>
+const inLimit = <R>(job: ReadyJob<R>, held: Held, note: (code: string) => void) =>
   Effect.suspend(() => {
     const stop = new AbortController();
 
-    return Effect.suspend(() => runStep(job, held, stop.signal)).pipe(
+    return Effect.suspend(() => runStep(job, held, { signal: stop.signal, note })).pipe(
       Effect.ensuring(Effect.sync(() => stop.abort())),
       Effect.timeoutOrElse({ duration: held.timeoutMs, orElse: () => timedOut }),
     );
@@ -60,12 +60,18 @@ const attempt = <R>(
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
+      let noted: string | null = null;
+
+      const note = (said: string) => {
+        noted = safeCode({ code: said });
+      };
+
       const refused = job === undefined ? unknownJob : whyNotTry(held, { now: started, endsAt });
 
       const exit = yield* Effect.exit(
         job === undefined || refused !== null
           ? Effect.fail(refused ?? unknownJob)
-          : restore(inLimit(job, held)),
+          : restore(inLimit(job, held, note)),
       );
 
       const now = yield* Clock.currentTimeMillis;
@@ -96,6 +102,7 @@ const attempt = <R>(
         outcome,
         code,
         error,
+        note: noted,
         durationMs: now - started,
       });
     }),

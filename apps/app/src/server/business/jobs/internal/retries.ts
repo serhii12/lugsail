@@ -43,7 +43,8 @@ const waitForAnother = (firstTriedAt: number, now: number): number => {
 };
 
 // A code that anyone may read, whatever the step wrote there.
-export const safeCode = ({ code }: StepFailed): string => (CODE.test(code) ? code : "step-failed");
+export const safeCode = ({ code }: Pick<StepFailed, "code">): string =>
+  CODE.test(code) ? code : "step-failed";
 
 // `jitter` is from 0 to 1, so that jobs that failed together do not all come back together.
 export const moveAfterFailure = (

@@ -1,10 +1,13 @@
 import { Data, Effect, Redacted, Schema } from "effect";
 
+import { PublicId } from "../../../foundation/ids.ts";
 import { type SavedOrder, StripeUnreachable } from "../orders.ts";
 import { CheckoutSession, Dispute, paymentOf, type Reading, Refund } from "./moves.ts";
 
 export interface StripeSettings {
   readonly secretKey: Redacted.Redacted;
+  // The signing secret of the webhook endpoint.
+  readonly webhookSecret: Redacted.Redacted;
   // https://api.stripe.com, or the fake one.
   readonly api: string;
   // Of this app, for the page where a buyer lands after paying.
@@ -53,17 +56,19 @@ const unreachable = () => new StripeUnreachable();
 // Stripe failed at the first try, and gives that same answer for as long as it keeps the key.
 class SavedFailure extends Data.TaggedError("SavedFailure") {}
 
-interface Question {
+interface Question<A> {
   readonly path: string;
   readonly fields: ReadonlyArray<readonly [name: string, value: string]>;
   // Set for a POST. Stripe then does the work once for each key, for at least 24 hours.
   readonly idempotencyKey?: string;
+  // The answer when Stripe does not know the thing. Without it, that is a defect.
+  readonly missing?: A;
 }
 
 const ask = <A>(
   { secretKey, api, fetcher }: StripeSettings,
   answer: Schema.Codec<A, unknown>,
-  { path, fields, idempotencyKey }: Question,
+  { path, fields, idempotencyKey, missing }: Question<NoInfer<A>>,
 ): Effect.Effect<A, StripeUnreachable | SavedFailure> => {
   const form = new URLSearchParams(fields.map(([name, value]) => [name, value]));
   const url = `${api}/v1/${path}`;
@@ -105,6 +110,10 @@ const ask = <A>(
       ({ ok, status, isReplay, body }): Effect.Effect<A, StripeUnreachable | SavedFailure> => {
         if (ok) {
           return Effect.orDie(Schema.decodeUnknownEffect(Schema.fromJsonString(answer))(body));
+        }
+
+        if (status === 404 && missing !== undefined) {
+          return Effect.succeed(missing);
         }
 
         if (isReplay) {
@@ -187,7 +196,7 @@ interface Found<A> {
 const readAll = <A extends { readonly id: string }>(
   settings: StripeSettings,
   page: Schema.Codec<{ readonly data: ReadonlyArray<A>; readonly has_more: boolean }, unknown>,
-  { path, payment }: { readonly path: string; readonly payment: string },
+  { path, only }: { readonly path: string; readonly only: readonly [string, string] },
 ): Effect.Effect<Found<A>, StripeUnreachable | SavedFailure> =>
   Effect.gen(function* () {
     const items: A[] = [];
@@ -198,7 +207,7 @@ const readAll = <A extends { readonly id: string }>(
       const { data, has_more: hasMore } = yield* ask(settings, page, {
         path,
         fields: [
-          ["payment_intent", payment],
+          only,
           ["limit", String(PAGE_SIZE)],
           ...(last === undefined ? [] : [["starting_after", last.id] as const]),
         ],
@@ -233,8 +242,8 @@ export const readSession = (
 
     const [refunds, disputes] = yield* Effect.all(
       [
-        readAll(settings, RefundPage, { path: "refunds", payment }),
-        readAll(settings, DisputePage, { path: "disputes", payment }),
+        readAll(settings, RefundPage, { path: "refunds", only: ["payment_intent", payment] }),
+        readAll(settings, DisputePage, { path: "disputes", only: ["payment_intent", payment] }),
       ],
       { concurrency: 2 },
     );
@@ -249,4 +258,46 @@ export const readSession = (
     // Only an answer to a key is ever saved, and reading sends none.
     Effect.catchTag("SavedFailure", () => Effect.fail(unreachable())),
     Effect.withSpan("stripe.readSession"),
+  );
+
+const Named = Schema.Struct({ client_reference_id: Schema.NullOr(Schema.String) });
+
+const NOBODY = { client_reference_id: null };
+
+// The order that a session is for, or null. Reads no more, because the session may be of another shop.
+export const orderNamedBy = (
+  settings: StripeSettings,
+  sessionId: string,
+): Effect.Effect<PublicId | null, StripeUnreachable> =>
+  ask(settings, Named, {
+    path: `checkout/sessions/${encodeURIComponent(sessionId)}`,
+    fields: [],
+    missing: NOBODY,
+  }).pipe(
+    Effect.map(({ client_reference_id: name }) => (Schema.is(PublicId)(name) ? name : null)),
+    Effect.catchTag("SavedFailure", () => Effect.fail(unreachable())),
+    Effect.withSpan("stripe.orderNamedBy"),
+  );
+
+const ChangedPage = pageOf(
+  Schema.Struct({
+    id: Schema.String,
+    status: Schema.NullOr(Schema.String),
+    payment_intent: Schema.NullOr(Schema.String),
+  }),
+);
+
+// The newest thousand that were made since then. An earlier run saw the ones before.
+export const changedSince = (
+  settings: StripeSettings,
+  path: "refunds" | "disputes",
+  since: number,
+) =>
+  readAll(settings, ChangedPage, {
+    path,
+    only: ["created[gte]", String(Math.floor(since / 1_000))],
+  }).pipe(
+    Effect.map(({ items }) => items),
+    Effect.catchTag("SavedFailure", () => Effect.fail(unreachable())),
+    Effect.withSpan("stripe.changedSince"),
   );

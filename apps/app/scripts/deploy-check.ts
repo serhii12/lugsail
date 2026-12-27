@@ -1,15 +1,17 @@
 import { tooling } from "#database/tooling";
 
 import cloudflareConfig from "../cloudflare.config.ts";
-import { BOT_CHECK, EMAIL, SUPPORT_EMAIL } from "../settings.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, SUPPORT_EMAIL } from "../settings.ts";
 import { declaredEmails } from "../src/server/business/email/email.ts";
 import { checkHostname } from "./deploy-hostname.ts";
 import {
   costProblems,
   emailProblems,
   missingValues,
+  priceProblems,
   secretNames,
   settingProblems,
+  stripeKeyProblems,
 } from "./deploy-rules.ts";
 import { BUSINESS, readFeatures } from "./system-map.ts";
 
@@ -22,6 +24,8 @@ const problems = [
   ...settingProblems(worker),
   ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
   ...costProblems(features, BOT_CHECK),
+  ...priceProblems(features, PAYMENTS !== null),
+  ...stripeKeyProblems(worker.env, process.env),
   ...missingValues(
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,

@@ -4,8 +4,14 @@ import type { Statement } from "effect/sql/Statement";
 
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
 import { startJob } from "../../../jobs/start/postgres.ts";
-import { OrderStore, type OrderStoreContract, SavedOrder, TURN_MS } from "../../orders.ts";
-import { sameOrder, sessionOf } from "../moves.ts";
+import {
+  MAX_UNSETTLED,
+  OrderStore,
+  type OrderStoreContract,
+  SavedOrder,
+  TURN_MS,
+} from "../../orders.ts";
+import { sameOrder, sessionOf } from "../kept.ts";
 
 const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
 
@@ -96,6 +102,44 @@ const confirm =
           WHERE id = ${id} AND version = ${version} RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
+const noteSecondPayment =
+  (sql: SqlClient): OrderStoreContract["noteSecondPayment"] =>
+  (id, paymentId) =>
+    step(sql, "noteSecondPayment", [
+      // Apart, so that the next statement sees the event of another call that this one waited for.
+      sql`SELECT 1 FROM orders WHERE id = ${id} FOR NO KEY UPDATE`,
+      sql`WITH noted AS (
+            UPDATE orders SET version = version + 1
+            WHERE id = ${id} AND payment_id IS DISTINCT FROM ${paymentId} AND NOT EXISTS (
+              SELECT 1 FROM order_events WHERE order_id = ${id} AND name = 'order.second_payment'
+                AND details ->> 'paymentId' = ${paymentId})
+            RETURNING id, version)
+          INSERT INTO order_events (order_id, version, name, details)
+          SELECT id, version, 'order.second_payment',
+            jsonb_build_object('paymentId', ${paymentId}::text)
+          FROM noted RETURNING id`,
+    ]).pipe(Effect.map((rows) => rows.length === 1));
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: Schema.String })),
+);
+
+const takeUnsettled =
+  (sql: SqlClient): OrderStoreContract["takeUnsettled"] =>
+  (openedBefore, now) =>
+    step(sql, "takeUnsettled", [
+      sql`UPDATE orders SET asked_at = ${timestamp(now)} WHERE id IN (
+            SELECT id FROM orders
+            WHERE status = 'open' AND created_at < ${timestamp(openedBefore)}
+              AND checkout_session_id IS NOT NULL
+            ORDER BY asked_at NULLS FIRST LIMIT ${MAX_UNSETTLED})
+          RETURNING checkout_session_id AS session`,
+    ]).pipe(
+      Effect.flatMap(decodeSessions),
+      Effect.map((rows) => rows.map(({ session }) => session)),
+      Effect.orDie,
+    );
+
 export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Layer.effect(
   OrderStore,
 )(
@@ -107,9 +151,27 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
       step(sql, "findBySession", [
         sql`${orders(sql)} WHERE checkout_session_id = ${sessionId}`,
       ]).pipe(Effect.flatMap(orderIn)),
+    findByPayment: (paymentId) =>
+      step(sql, "findByPayment", [sql`${orders(sql)} WHERE payment_id = ${paymentId}`]).pipe(
+        Effect.flatMap(orderIn),
+      ),
     attach: attach(sql),
     takeTurn: takeTurn(sql),
     move: move(sql),
     confirm: confirm(sql),
+    noteSecondPayment: noteSecondPayment(sql),
+    startSyncs: (jobs) =>
+      run(
+        sql,
+        "startSyncs",
+        jobs.map((job) => startJob(sql, job, sql`SELECT 1`)),
+      ).pipe(Effect.asVoid),
+    takeUnsettled: takeUnsettled(sql),
+    purge: (openedBefore) =>
+      step(sql, "purge", [
+        sql`DELETE FROM orders
+            WHERE status = 'open' AND created_at < ${timestamp(openedBefore)}
+              AND checkout_session_id IS NULL`,
+      ]).pipe(Effect.asVoid),
   })),
 );

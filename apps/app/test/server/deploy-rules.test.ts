@@ -9,7 +9,7 @@ import {
   secretNames,
   settingProblems,
 } from "../../scripts/deploy-rules.ts";
-import { BOT_CHECK, EMAIL, SIGN_IN } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN } from "../../settings.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
@@ -308,6 +308,7 @@ describe("secrets", () => {
       ...(SIGN_IN === null ? [] : ["AUTH_CLIENT_SECRET"]),
       ...(BOT_CHECK ? ["TURNSTILE_SECRET_KEY"] : []),
       ...(EMAIL === null ? [] : ["RESEND_API_KEY"]),
+      ...(PAYMENTS === null ? [] : ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]),
     ]);
   });
 

@@ -1,13 +1,14 @@
 import { Clock, Effect } from "effect";
 import { Hono } from "hono";
 
+import { declaredActions } from "../../business/action/action.ts";
 import { DatabaseProbe } from "../../foundation/database-probe.ts";
 import type { AppEnv } from "../env.ts";
 import { runEffect } from "../run-effect.ts";
-import { settingsProblems } from "../settings-rules.ts";
+import { paymentsProblem, settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email">;
+type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email" | "payments">;
 
 // Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
 const PROBE_MS = 3_000;
@@ -64,7 +65,7 @@ const askSometimes = () => {
 };
 
 // Public, so an answer never says what is wrong. The log and the trace do.
-export const healthRoutes = ({ signIn, botCheck, email }: Needs) => {
+export const healthRoutes = ({ signIn, botCheck, email, payments }: Needs) => {
   const databaseState = askSometimes();
 
   return new Hono<AppEnv>()
@@ -74,9 +75,21 @@ export const healthRoutes = ({ signIn, botCheck, email }: Needs) => {
         signIn: signIn !== null,
         botCheck: botCheck !== null,
         email: email !== null,
+        payments: payments !== null,
       });
 
-      const settings = [...wrong].map((problem) => problem.join(" ")).join(", ") || "ready";
+      const priced = [...declaredActions()].flatMap(({ name, price }) =>
+        price === undefined ? [] : [name],
+      );
+
+      const prices = paymentsProblem(payments !== null, priced);
+
+      const problems = [
+        ...[...wrong].map((problem) => problem.join(" ")),
+        ...(prices === undefined ? [] : [`PAYMENTS ${prices}`]),
+      ];
+
+      const settings = problems.join(", ") || "ready";
 
       const database = await runEffect(
         c,
@@ -89,7 +102,7 @@ export const healthRoutes = ({ signIn, botCheck, email }: Needs) => {
       c.var.event.set("database", database);
       c.var.event.set("settings", settings);
 
-      return database === "ready" && wrong.size === 0
+      return database === "ready" && problems.length === 0
         ? c.json({ status: "ready", version: c.env.VERSION.tag }, 200)
         : c.json({ status: "not ready" }, 503);
     });

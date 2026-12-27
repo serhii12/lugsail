@@ -16,7 +16,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { EmailFactory, ServicesFactory } from "./services.ts";
+import type { HostParts, ServicesFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -27,14 +27,12 @@ export interface SignInMethods {
 // Starts a run of the jobs that are due, and does not wait for it.
 export type WakeJobs = (c: Context<AppEnv>) => void;
 
-export interface AppDependencies {
+export interface AppDependencies extends HostParts {
   readonly services: ServicesFactory;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
-  // Null for an app that sends no mail.
-  readonly email: EmailFactory | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs | null;
   // Null when nothing collects traces.
@@ -110,7 +108,7 @@ const strictPolicy = middleware(async (c, next) => {
 // Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
 // holds the pages made from data, each group from `pagesAt`.
 export const createShell = <S extends Schema, P extends Schema, Path extends string>(
-  { services, signIn, botCheck, email, wakeJobs, tracing }: AppDependencies,
+  { services, signIn, botCheck, email, payments, wakeJobs, tracing }: AppDependencies,
   api: HonoBase<AppEnv, S>,
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
@@ -129,7 +127,12 @@ export const createShell = <S extends Schema, P extends Schema, Path extends str
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services, { email, wakeJobs, tracing }));
+  app.use(requestServices(services, { email, payments, wakeJobs, tracing }));
+
+  // Before the limit on the body, because it has its own.
+  if (payments !== null) {
+    app.route("/api/stripe", payments.webhook);
+  }
 
   app.get("/assets/*", assetOr404);
   app.use(

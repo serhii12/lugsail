@@ -2,9 +2,11 @@ import {
   isBlank,
   isHostname,
   mailAddressProblem,
+  paymentsProblem,
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
+  stripeProblems,
 } from "../src/server/app/settings-rules.ts";
 
 interface Binding {
@@ -71,7 +73,7 @@ const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string =>
 
   const wrong = settingsProblems(
     { APP_ORIGIN: origin },
-    { signIn: false, botCheck: false, email: false },
+    { signIn: false, botCheck: false, email: false, payments: false },
   );
 
   const isOurs = domains.some((domain) => origin === `https://${domain}`);
@@ -214,11 +216,32 @@ export const emailProblems = (
   ...(support === null ? [] : addressProblems("SUPPORT_EMAIL", support)),
 ];
 
+// The key and the secret come from the environment of the deploy, so their form is known only here.
+export const stripeKeyProblems = (
+  env: Bindings,
+  values: Readonly<Record<string, string | undefined>>,
+): ReadonlyArray<string> => {
+  if (!("STRIPE_SECRET_KEY" in env)) {
+    return [];
+  }
+
+  const found = stripeProblems({
+    APP_ORIGIN: env["APP_ORIGIN"]?.value,
+    STRIPE_API: env["STRIPE_API"]?.value,
+    STRIPE_SECRET_KEY: values["STRIPE_SECRET_KEY"],
+    STRIPE_WEBHOOK_SECRET: values["STRIPE_WEBHOOK_SECRET"],
+  });
+
+  // missingValues says what to do about an empty one.
+  return [...found].flatMap(([name, wrong]) => (wrong === "is empty" ? [] : [`${name} ${wrong}.`]));
+};
+
 interface Feature {
   readonly actions: ReadonlyArray<{
     readonly name: string;
     readonly allowed: string | ReadonlyArray<string>;
     readonly costs?: boolean;
+    readonly price?: { readonly amount: number };
   }>;
 }
 
@@ -234,3 +257,16 @@ export const costProblems = (
         : [],
     ),
   );
+
+export const priceProblems = (
+  features: ReadonlyArray<Feature>,
+  areOn: boolean,
+): ReadonlyArray<string> => {
+  const priced = features.flatMap(({ actions }) =>
+    actions.flatMap(({ name, price }) => (price === undefined ? [] : [name])),
+  );
+
+  const wrong = paymentsProblem(areOn, priced);
+
+  return wrong === undefined ? [] : [`PAYMENTS in settings.ts ${wrong}.`];
+};

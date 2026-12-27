@@ -5,7 +5,7 @@ import { type ExecutionContext, Hono } from "hono";
 // The Worker entry of the dev and e2e modes. The production entry is src/server/index.ts.
 // The differences, and nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at
 // /__e2e/idp, which approves at once, /__e2e/text answers with text made in the Worker, /__e2e/r has a
-// page made from data, mail goes to the fake Resend (fake-resend.ts), which shows it at /__e2e/mail,
+// page made from data, payments go to the fake Stripe (fake-stripe.ts), with a shop at /__e2e/shop, mail goes to the fake Resend (fake-resend.ts), which shows it at /__e2e/mail,
 // /__e2e/api/public/reports starts a slow job, and the check against bots is off.
 // The database, sessions, cookies, CSRF checks, rate limits and assets are the real thing.
 import { liveServices } from "#database/composition";
@@ -18,11 +18,16 @@ import type { AppEnv } from "../app/env.ts";
 import { createJobRunner, readyJobs } from "../app/jobs.ts";
 import { remoteKeyResolver } from "../app/middleware/authenticate.ts";
 import { oidcProvider } from "../app/oidc.ts";
+import type { PaymentsHost } from "../app/services.ts";
 import { createShell } from "../app/shell.ts";
 import { signInEnv, type SignInEnv } from "../app/sign-in-env.ts";
+import { stripePayments } from "../app/stripe.ts";
+import { STRIPE_VERSION } from "../business/orders/live.ts";
 import { cloudflareTracing } from "../foundation/cloudflare-tracing.ts";
 import { createFakeIdp } from "./fake-idp.ts";
 import { createFakeResend } from "./fake-resend.ts";
+import { createFakeStripe } from "./fake-stripe.ts";
+import { localPrint, printApi, purchasePages } from "./purchase.ts";
 import { localReport, reportApi, reportPages } from "./report.tsx";
 import { resultPages } from "./result-page.tsx";
 import { workerText } from "./text.ts";
@@ -58,13 +63,38 @@ const fakeProvider = (env: SignInEnv) =>
 
 const resend = createFakeResend();
 
+type FakeStripe = ReturnType<typeof createFakeStripe>;
+
+let stripe: FakeStripe | undefined;
+
+const fakeStripeFor = (env: Env): FakeStripe => {
+  stripe ??= createFakeStripe({
+    secretKey: env.STRIPE_SECRET_KEY ?? "",
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET ?? "",
+    version: STRIPE_VERSION,
+    payPage: `${env.APP_ORIGIN}/__e2e/stripe/pay/`,
+  });
+
+  return stripe;
+};
+
+// A sandbox of Stripe takes the place of the fake one when `vp run dev` has its key.
+const payments: PaymentsHost = {
+  ...stripePayments(),
+  layer: (env) =>
+    stripePayments(
+      env.STRIPE_API === "https://stripe.e2e" ? fakeStripeFor(env).fetcher : undefined,
+    ).layer(env),
+};
+
 const host = {
   services: liveServices,
   email: resendEmail(EMAIL ?? { from: "hello@mail.example.com", replyTo: null }, resend.send),
+  payments,
   tracing: cloudflareTracing(tracing),
 };
 
-const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, localReport]));
+const jobs = cloudflareJobs(createJobRunner(host, [...readyJobs, localReport, localPrint]));
 
 const dependencies: AppDependencies = {
   ...host,
@@ -78,9 +108,29 @@ const app = createApp(dependencies);
 
 const pages = createShell(
   dependencies,
-  reportApi,
+  new Hono<AppEnv>().route("/", reportApi).route("/", printApi),
   new Hono<AppEnv>().route("/", resultPages).route("/", reportPages),
 );
+
+const DATA_PAGES = new Set(["/__e2e/r", "/__e2e/report"]);
+
+const SHOP_PATH = /^\/__e2e\/(?:shop|order|stripe)(?:\.js|\/|$)/u;
+
+const shopFor = (origin: string, env: Env, ctx: ExecutionContext) =>
+  new Hono().route(
+    "/__e2e",
+    purchasePages(fakeStripeFor(env), async ({ body, signature }) =>
+      app.fetch(
+        new Request(new URL("/api/stripe/webhook", origin), {
+          method: "POST",
+          headers: { "stripe-signature": signature },
+          body,
+        }),
+        env,
+        ctx,
+      ),
+    ),
+  );
 
 // Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
 // Checked in test/server/worker-types.test.ts instead.
@@ -106,7 +156,7 @@ export default {
       return workerText(url);
     }
 
-    if (url.pathname === "/__e2e/r" || url.pathname === "/__e2e/report") {
+    if (DATA_PAGES.has(url.pathname)) {
       return pages.fetch(request, env, ctx);
     }
 
@@ -114,6 +164,10 @@ export default {
       const inner = new URL(url.pathname.slice("/__e2e".length), url.origin);
 
       return pages.fetch(new Request(inner, request), env, ctx);
+    }
+
+    if (SHOP_PATH.test(url.pathname)) {
+      return shopFor(url.origin, env, ctx).fetch(request, env, ctx);
     }
 
     if (url.pathname.startsWith("/__e2e/mail")) {

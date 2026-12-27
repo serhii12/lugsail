@@ -6,7 +6,7 @@ import { postgresIdempotencyStore } from "../../src/server/business/idempotency/
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
-import { orderStoreContract } from "../contracts/order-store.ts";
+import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
 import { paymentsContract } from "../contracts/payments.ts";
 import { createPostgres } from "../support/postgres.ts";
 
@@ -31,17 +31,23 @@ const client = () => postgresClient(database.app);
 const stores = () =>
   Layer.merge(postgresOrderStore, postgresJobStore).pipe(Layer.provide(client()), Layer.orDie);
 
-paymentsContract(stores, () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie));
+const events: OrderRows["events"] = (id) =>
+  withConnection(database.app, (sql) =>
+    Effect.map(sql`SELECT name FROM order_events WHERE order_id = ${id} ORDER BY id`, (rows) =>
+      decodeNames(rows).map(({ name }) => name),
+    ),
+  );
+
+paymentsContract(
+  stores,
+  () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie),
+  events,
+);
 
 orderStoreContract(
   stores,
   {
-    events: (id) =>
-      withConnection(database.app, (sql) =>
-        Effect.map(sql`SELECT name FROM order_events WHERE order_id = ${id} ORDER BY id`, (rows) =>
-          decodeNames(rows).map(({ name }) => name),
-        ),
-      ),
+    events,
     paymentId: (id) =>
       withConnection(database.app, (sql) =>
         Effect.map(

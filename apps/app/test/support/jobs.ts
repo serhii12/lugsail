@@ -13,13 +13,24 @@ export const BUDGET: Budget = {
   tell: () => {},
 };
 
-// One run, as a schedule starts it.
-export const runOnce = async (run: RunJobs): Promise<void> => {
-  const app = new Hono<AppEnv>().get("/", async (c) => {
-    await run(c.env, BUDGET);
+// Calls something with the environment of a Worker. Only a request has one here.
+export const inWorker = async <A>(
+  use: (env: Env) => Promise<A>,
+  extra: Partial<Env> = {},
+): Promise<A> => {
+  const answer = Promise.withResolvers<A>();
+
+  const app = new Hono<AppEnv>().get("/", (c) => {
+    use(c.env).then(answer.resolve, answer.reject);
 
     return c.body(null, 204);
   });
 
-  await app.request("/", {}, testEnv());
+  await app.request("/", {}, { ...testEnv(), ...extra });
+
+  return answer.promise;
 };
+
+// One run, as a schedule starts it.
+export const runOnce = (run: RunJobs, extra: Partial<Env> = {}): Promise<void> =>
+  inWorker((env) => run(env, BUDGET), extra);

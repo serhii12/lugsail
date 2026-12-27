@@ -1,13 +1,22 @@
+import { signEvent } from "./sign-event.ts";
+
 type RefundStatus = "pending" | "requires_action" | "succeeded" | "failed" | "canceled";
 
-interface Refund {
+interface OfPayment {
   readonly id: string;
+  readonly payment_intent: string;
+  // Unix seconds.
+  readonly created: number;
+}
+
+interface Refund extends OfPayment {
+  readonly object: "refund";
   readonly amount: number;
   status: RefundStatus;
 }
 
-interface Dispute {
-  readonly id: string;
+interface Dispute extends OfPayment {
+  readonly object: "dispute";
   status: string;
 }
 
@@ -46,6 +55,14 @@ const failure = (status: number, type: string): Answer => ({ status, body: { err
 
 const INVALID = failure(400, "invalid_request_error");
 
+// The two filters of these lists that the app uses.
+const matching = <A extends OfPayment>(items: ReadonlyArray<A>, asked: URLSearchParams) =>
+  items.filter(
+    ({ payment_intent: payment, created }) =>
+      payment === (asked.get("payment_intent") ?? payment) &&
+      created >= Number(asked.get("created[gte]") ?? 0),
+  );
+
 // Newest first, ten at a time unless asked otherwise.
 const pageOf = (items: ReadonlyArray<Refund | Dispute>, asked: URLSearchParams): Answer => {
   const limit = Number(asked.get("limit") ?? 10);
@@ -65,14 +82,12 @@ const pageOf = (items: ReadonlyArray<Refund | Dispute>, asked: URLSearchParams):
   };
 };
 
-const PAY_PAGE = "https://checkout.stripe.test/c/pay/";
-
 const paymentIn = (payment: Payment | null, isExpanded: boolean) =>
   payment !== null && isExpanded
     ? { id: payment.id, status: payment.status, metadata: payment.metadata }
     : (payment?.id ?? null);
 
-const bodyOf = (session: Session, asked: URLSearchParams): Answer => {
+const bodyOf = (session: Session, asked: URLSearchParams, payPage: string): Answer => {
   const { payment, email, paymentMetadata: _given, productName: _name, ...shown } = session;
   const expanded = asked.getAll("expand[]");
 
@@ -83,7 +98,7 @@ const bodyOf = (session: Session, asked: URLSearchParams): Answer => {
         body: {
           object: "checkout.session",
           ...shown,
-          url: session.status === "open" ? `${PAY_PAGE}${session.id}` : null,
+          url: session.status === "open" ? `${payPage}${session.id}` : null,
           customer_details: email === null ? null : { email },
           payment_intent: paymentIn(payment, expanded.length > 0),
         },
@@ -126,10 +141,16 @@ const newSession = (form: URLSearchParams): Session | null =>
         payment: null,
       };
 
+const newOf = (prefix: string, payment: Payment | null) => ({
+  id: `${prefix}_${crypto.randomUUID()}`,
+  payment_intent: payment?.id ?? "",
+  created: Math.floor(Date.now() / 1_000),
+});
+
 // What a buyer, a bank or the owner does at Stripe.
-const peopleOf = (sessions: ReadonlyMap<string, Session>) => {
+const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
   const sessionAt = (payAt: string): Session => {
-    const session = sessions.get(payAt.replace(PAY_PAGE, ""));
+    const session = sessions.get(payAt.replace(payPage, ""));
 
     if (session === undefined) {
       throw new Error("There is no such place to pay");
@@ -161,6 +182,22 @@ const peopleOf = (sessions: ReadonlyMap<string, Session>) => {
 
   return {
     pay: (payAt: string) => complete(payAt, true),
+    // Another session for the same order, as when the answer of Stripe was lost. Gives its address.
+    openAgain: (payAt: string) => {
+      const id = `cs_test_${crypto.randomUUID()}`;
+      const { payment: _paid, ...session } = sessionAt(payAt);
+
+      sessions.set(id, {
+        ...session,
+        id,
+        status: "open",
+        payment_status: "unpaid",
+        email: null,
+        payment: null,
+      });
+
+      return `${payPage}${id}`;
+    },
     // With a bank debit, which takes days. `endDebit` says how it ended.
     startDebit: (payAt: string) => complete(payAt, false),
     endDebit: (session: Session, isPaid: boolean) => {
@@ -171,14 +208,14 @@ const peopleOf = (sessions: ReadonlyMap<string, Session>) => {
       sessionAt(payAt).status = "expired";
     },
     refund: ({ payment }: Session, amount: number, status: RefundStatus = "succeeded") => {
-      const refund: Refund = { id: `re_${crypto.randomUUID()}`, amount, status };
+      const refund: Refund = { ...newOf("re", payment), object: "refund", amount, status };
 
       payment?.refunds.push(refund);
 
       return refund;
     },
     dispute: ({ payment }: Session, status: string) => {
-      const dispute: Dispute = { id: `du_${crypto.randomUUID()}`, status };
+      const dispute: Dispute = { ...newOf("du", payment), object: "dispute", status };
 
       payment?.disputes.push(dispute);
 
@@ -189,7 +226,20 @@ const peopleOf = (sessions: ReadonlyMap<string, Session>) => {
 
 const SESSIONS = "/v1/checkout/sessions";
 
-export const createFakeStripe = (secretKey: string, version: string) => {
+interface FakeSettings {
+  readonly secretKey: string;
+  readonly webhookSecret: string;
+  readonly version: string;
+  // Where a person pays. The ID of the session comes after it.
+  readonly payPage?: string;
+}
+
+export const createFakeStripe = ({
+  secretKey,
+  webhookSecret,
+  version,
+  payPage = "https://checkout.stripe.test/c/pay/",
+}: FakeSettings) => {
   const sessions = new Map<string, Session>();
   const keys = new Map<string, { readonly request: string; readonly answer: Answer }>();
   let failures = 0;
@@ -209,7 +259,7 @@ export const createFakeStripe = (secretKey: string, version: string) => {
 
     sessions.set(session.id, session);
 
-    return bodyOf(session, form);
+    return bodyOf(session, form, payPage);
   };
 
   const expire = (id: string, form: URLSearchParams): Answer => {
@@ -221,7 +271,7 @@ export const createFakeStripe = (secretKey: string, version: string) => {
 
     session.status = "expired";
 
-    return bodyOf(session, form);
+    return bodyOf(session, form, payPage);
   };
 
   const write = (pathname: string, form: URLSearchParams): Answer => {
@@ -258,21 +308,21 @@ export const createFakeStripe = (secretKey: string, version: string) => {
     const session = sessions.get(pathname.replace(`${SESSIONS}/`, ""));
 
     if (session !== undefined) {
-      return bodyOf(session, searchParams);
+      return bodyOf(session, searchParams, payPage);
     }
 
-    const payment = [...sessions.values()]
-      .map((held) => held.payment)
-      .find((held) => held?.id === searchParams.get("payment_intent"));
+    const payments = [...sessions.values()].flatMap(({ payment }) => payment ?? []);
 
-    const lists = new Map([
-      ["/v1/refunds", payment?.refunds],
-      ["/v1/disputes", payment?.disputes],
+    const lists = new Map<string, ReadonlyArray<Refund | Dispute>>([
+      ["/v1/refunds", payments.flatMap(({ refunds }) => refunds)],
+      ["/v1/disputes", payments.flatMap(({ disputes }) => disputes)],
     ]);
 
     const list = lists.get(pathname);
 
-    return list === undefined ? failure(404, "invalid_request_error") : pageOf(list, searchParams);
+    return list === undefined
+      ? failure(404, "invalid_request_error")
+      : pageOf(matching(list, searchParams), searchParams);
   };
 
   const answerTo = (
@@ -296,7 +346,20 @@ export const createFakeStripe = (secretKey: string, version: string) => {
   };
 
   return {
-    ...peopleOf(sessions),
+    ...peopleOf(sessions, payPage),
+    // What Stripe sends to the webhook. The same event has the same ID each time.
+    event: async (
+      type: string,
+      about: Session | Refund | Dispute,
+      id: string = crypto.randomUUID(),
+    ) => {
+      const object =
+        "productName" in about ? bodyOf(about, new URLSearchParams(), payPage).body : about;
+
+      const body = JSON.stringify({ id: `evt_${id}`, object: "event", type, data: { object } });
+
+      return { body, signature: await signEvent(webhookSecret, body) };
+    },
     sessions,
     // As Stripe does after a day.
     forgetKeys: () => {

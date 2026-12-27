@@ -12,7 +12,6 @@ import { memorySessionStore } from "../../src/server/business/auth/internal/stor
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
-import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
 import {
   memoryTenantStore,
   type Rows,
@@ -64,15 +63,12 @@ export const memoryServices = (
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
   rows: Rows = { tenants: new Map(), members: new Map(), events: [] },
 ): ((env?: Env) => Layer.Layer<AppServices>) => {
-  const shop = memoryShop();
-
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
-    shop,
+    memoryShop(),
     memoryMemberStore(rows),
     memoryTenantStore(rows),
-    ordersLayer(null).pipe(Layer.provide(shop)),
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 
@@ -105,6 +101,7 @@ export const testApp = (
     },
     botCheck: null,
     email: null,
+    payments: null,
     wakeJobs: null,
     tracing: null,
   };

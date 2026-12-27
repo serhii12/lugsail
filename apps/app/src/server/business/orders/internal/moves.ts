@@ -1,7 +1,6 @@
-import { Effect, Option, Schema } from "effect";
+import { Schema } from "effect";
 
-import { OrderKeyReused } from "../../payments/payments.ts";
-import type { NewOrder, OrderStatus, SavedOrder } from "../orders.ts";
+import type { OrderStatus, SavedOrder } from "../orders.ts";
 
 const SessionStatus = Schema.Literals(["open", "complete", "expired"]);
 const PaymentStatus = Schema.Literals(["paid", "unpaid", "no_payment_required"]);
@@ -128,20 +127,3 @@ export const isForOrder = (
   session.client_reference_id === id &&
   session.amount_total === amount &&
   session.currency === currency;
-
-// The session that an order holds after `attach`.
-export const sessionOf = (
-  found: Option.Option<Pick<SavedOrder, "checkoutSessionId">>,
-): Effect.Effect<string> =>
-  Option.isSome(found) && found.value.checkoutSessionId !== null
-    ? Effect.succeed(found.value.checkoutSessionId)
-    : Effect.die(new Error("There is no such order"));
-
-// The order that a key already has. Refuses when that one is for something else.
-export const sameOrder = (
-  found: Option.Option<SavedOrder>,
-  { action, input }: Pick<NewOrder, "action" | "input">,
-): Effect.Effect<SavedOrder, OrderKeyReused> =>
-  Option.isSome(found) && found.value.action === action && found.value.input === input
-    ? Effect.succeed(found.value)
-    : Effect.fail(new OrderKeyReused());

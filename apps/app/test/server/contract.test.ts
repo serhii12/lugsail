@@ -15,6 +15,7 @@ import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
+import { stripePayments } from "../../src/server/app/stripe.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import {
@@ -48,6 +49,8 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/events/named",
   // The client build. Public files only.
   "GET /assets/*",
+  // The news of Stripe. Only a body that Stripe signed counts, and the answer has no body.
+  "POST /api/stripe/webhook",
   // Browser sign-in. These set or clear cookies. They never return user data.
   "GET /auth/login",
   "GET /auth/callback",
@@ -79,7 +82,7 @@ const loadFeatures = () =>
   );
 
 describe("route inventory", () => {
-  const app = createApp(testDependencies());
+  const app = createApp({ ...testDependencies(), payments: stripePayments() });
 
   it("refuses every non-public route without credentials", async () => {
     const results = await Promise.all(
@@ -171,7 +174,10 @@ describe("route inventory", () => {
     });
 
     expect(() =>
-      createJobRunner({ services: memoryServices(), email: null, tracing: null }, readyJobs),
+      createJobRunner(
+        { services: memoryServices(), email: null, payments: null, tracing: null },
+        readyJobs,
+      ),
     ).not.toThrow();
     expect(names.filter((name) => !map.includes(`\`${name}\``))).toEqual([]);
 

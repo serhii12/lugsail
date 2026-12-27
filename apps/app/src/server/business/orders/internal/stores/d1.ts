@@ -1,12 +1,21 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { startJob } from "../../../jobs/start/d1.ts";
-import { OrderStore, type OrderStoreContract, SavedOrder, TURN_MS } from "../../orders.ts";
-import { sameOrder, sessionOf } from "../moves.ts";
+import {
+  MAX_UNSETTLED,
+  OrderStore,
+  type OrderStoreContract,
+  SavedOrder,
+  TURN_MS,
+} from "../../orders.ts";
+import { sameOrder, sessionOf } from "../kept.ts";
 
 const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
 
-const orderBy = (db: D1Database, column: "id" | "request_key" | "checkout_session_id") =>
+const orderBy = (
+  db: D1Database,
+  column: "id" | "request_key" | "checkout_session_id" | "payment_id",
+) =>
   db.prepare(
     `SELECT id, action, input, title, page, back_to AS backTo, amount, currency, status, version,
        checkout_session_id AS checkoutSessionId, email, makes, job_id AS jobId
@@ -140,6 +149,67 @@ const confirm =
       Effect.withSpan("d1.orders.confirm"),
     );
 
+const noteSecondPayment =
+  (db: D1Database): OrderStoreContract["noteSecondPayment"] =>
+  (id, paymentId) =>
+    Effect.promise(() =>
+      db.batch([
+        db
+          .prepare(
+            `UPDATE orders SET version = version + 1
+             WHERE id = ?1 AND payment_id IS NOT ?2 AND NOT EXISTS (
+               SELECT 1 FROM order_events WHERE order_id = ?1 AND name = 'order.second_payment'
+                 AND details ->> 'paymentId' = ?2)`,
+          )
+          .bind(id, paymentId),
+        db
+          .prepare(
+            `INSERT INTO order_events (order_id, version, name, details)
+             SELECT id, version, 'order.second_payment', json_object('paymentId', ?2)
+             FROM orders WHERE id = ?1 AND changes() = 1`,
+          )
+          .bind(id, paymentId),
+      ]),
+    ).pipe(
+      Effect.map(([noted]) => noted?.meta.changes === 1),
+      Effect.withSpan("d1.orders.noteSecondPayment"),
+    );
+
+const startSyncs =
+  (db: D1Database): OrderStoreContract["startSyncs"] =>
+  (jobs) =>
+    // D1 refuses an empty batch.
+    jobs.length === 0
+      ? Effect.void
+      : Effect.promise(() =>
+          db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
+        ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startSyncs"));
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: Schema.String })),
+);
+
+const takeUnsettled =
+  (db: D1Database): OrderStoreContract["takeUnsettled"] =>
+  (openedBefore, now) =>
+    Effect.promise(() =>
+      db
+        .prepare(
+          `UPDATE orders SET asked_at = ?2 WHERE id IN (
+             SELECT id FROM orders
+             WHERE status = 'open' AND created_at < ?1 AND checkout_session_id IS NOT NULL
+             ORDER BY asked_at NULLS FIRST LIMIT ?3)
+           RETURNING checkout_session_id AS session`,
+        )
+        .bind(openedBefore, now, MAX_UNSETTLED)
+        .all(),
+    ).pipe(
+      Effect.flatMap(({ results }) => decodeSessions(results)),
+      Effect.map((rows) => rows.map(({ session }) => session)),
+      Effect.orDie,
+      Effect.withSpan("d1.orders.takeUnsettled"),
+    );
+
 export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
   Layer.succeed(OrderStore)({
     open: open(db),
@@ -153,8 +223,26 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
         Effect.flatMap(orderIn),
         Effect.withSpan("d1.orders.findBySession"),
       ),
+    findByPayment: (paymentId) =>
+      Effect.promise(() => orderBy(db, "payment_id").bind(paymentId).all()).pipe(
+        Effect.flatMap(orderIn),
+        Effect.withSpan("d1.orders.findByPayment"),
+      ),
     attach: attach(db),
     takeTurn: takeTurn(db),
     move: move(db),
     confirm: confirm(db),
+    noteSecondPayment: noteSecondPayment(db),
+    startSyncs: startSyncs(db),
+    takeUnsettled: takeUnsettled(db),
+    purge: (openedBefore) =>
+      Effect.promise(() =>
+        db
+          .prepare(
+            `DELETE FROM orders
+             WHERE status = 'open' AND created_at < ?1 AND checkout_session_id IS NULL`,
+          )
+          .bind(openedBefore)
+          .run(),
+      ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.purge")),
   });

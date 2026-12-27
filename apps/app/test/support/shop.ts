@@ -1,4 +1,4 @@
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Hono } from "hono";
 
 import { publicArea } from "../../src/server/app/areas.ts";
@@ -7,22 +7,22 @@ import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
 import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
+import { stripePayments } from "../../src/server/app/stripe.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
 import { Email, EmailAddress, mailSteps } from "../../src/server/business/email/email.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { implementJob, job, StepFailed } from "../../src/server/business/jobs/jobs.ts";
 import type { JobStore } from "../../src/server/business/jobs/store.ts";
-import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
 import { STRIPE_VERSION } from "../../src/server/business/orders/internal/stripe.ts";
-import { Orders, type OrderStore } from "../../src/server/business/orders/orders.ts";
+import { Orders, OrderStore } from "../../src/server/business/orders/orders.ts";
 import { PaidOrder, Sold } from "../../src/server/business/payments/payments.ts";
 import { createFakeResend } from "../../src/server/e2e/fake-resend.ts";
 import { createFakeStripe } from "../../src/server/e2e/fake-stripe.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
-import { runOnce } from "./jobs.ts";
+import { inWorker, runOnce } from "./jobs.ts";
 import { emailThrough, reportReady } from "./mails.ts";
 import { requestsTo } from "./requests.ts";
-import { APP_ORIGIN, memoryServices, testApp } from "./server.ts";
+import { memoryServices, testApp } from "./server.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(20));
 
@@ -47,11 +47,12 @@ export const makeResult = job({
   },
 });
 
-const printPoster = job({
-  name: "print_poster",
-  does: "Print a poster.",
+// What was paid for is there already, so the job only sends its link.
+const sendPoster = job({
+  name: "send_poster",
+  does: "Send the link of a poster.",
   input: PaidOrder,
-  steps: { print: { output: Schema.Null, timeoutMs: 5_000 } },
+  steps: mailSteps,
 });
 
 const actions = {
@@ -78,7 +79,7 @@ const actions = {
       title: "Poster",
       page,
       backTo: "/posters?all=1",
-      makes: printPoster,
+      makes: sendPoster,
     },
   }),
   readResult: action({
@@ -120,7 +121,24 @@ const shopJobs = [
     send_mail: ({ made, key }) =>
       Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
   }),
-  implementJob(printPoster, { print: () => Effect.succeed(null) }),
+  implementJob(sendPoster, {
+    write_mail: ({ input: { orderId } }) =>
+      Effect.gen(function* () {
+        const { email } = yield* Orders.use((orders) =>
+          orders.readPaid(actions.buyPoster, orderId),
+        ).pipe(Effect.mapError(({ code }) => new StepFailed({ outcome: "give-up", code })));
+
+        const mail = {
+          to: EmailAddress.make(email ?? ""),
+          values: { name: "Poster" },
+          path: page(orderId),
+        };
+
+        return yield* Email.use((mails) => mails.write(reportReady, mail));
+      }),
+    send_mail: ({ made, key }) =>
+      Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
+  }),
 ];
 
 const shopRoutes = (signIn: AppDependencies["signIn"]) =>
@@ -139,18 +157,25 @@ const shopRoutes = (signIn: AppDependencies["signIn"]) =>
       .route("/orders", orderRoutes),
   );
 
-const SECRET_KEY = "rk_test_only-for-tests";
+export const STRIPE_ENV = {
+  STRIPE_API: "https://api.stripe.test",
+  STRIPE_SECRET_KEY: "rk_test_only-for-tests",
+  STRIPE_WEBHOOK_SECRET: "whsec_only-for-tests",
+};
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface ShopParts {
   // Of one database, so that an order starts its job there.
   readonly stores: Layer.Layer<OrderStore | JobStore>;
+  // The names of the events of an order, oldest first.
+  readonly events?: (id: PublicId) => Promise<ReadonlyArray<string>>;
   // Can lose or hold an answer of Stripe.
   readonly between?: (fetcher: Fetcher) => Fetcher;
   // The store of the gate for the keys.
   readonly keys: Layer.Layer<IdempotencyStore>;
   readonly botCheck?: AppDependencies["botCheck"];
+  readonly tracing?: AppDependencies["tracing"];
 }
 
 interface Bought {
@@ -160,34 +185,43 @@ interface Bought {
 
 export const openShop = ({
   stores,
+  events,
   between = (fetcher) => fetcher,
   keys,
   botCheck = null,
+  tracing = null,
 }: ShopParts) => {
-  const stripe = createFakeStripe(SECRET_KEY, STRIPE_VERSION);
+  const stripe = createFakeStripe({
+    secretKey: STRIPE_ENV.STRIPE_SECRET_KEY,
+    webhookSecret: STRIPE_ENV.STRIPE_WEBHOOK_SECRET,
+    version: STRIPE_VERSION,
+  });
+
   const resend = createFakeResend();
 
-  const payments = ordersLayer({
-    secretKey: Redacted.make(SECRET_KEY),
-    api: "https://api.stripe.test",
-    origin: APP_ORIGIN,
-    fetcher: between(stripe.fetcher),
-  }).pipe(Layer.provide(stores));
+  const payments = stripePayments(between(stripe.fetcher));
 
   const { dependencies, idp } = testApp();
-  const services = Layer.mergeAll(memoryServices()(), payments, stores, keys);
+  const services = Layer.mergeAll(memoryServices()(), stores, keys);
 
   const app = createShell(
-    { ...dependencies, services: () => services, botCheck },
+    { ...dependencies, services: () => services, payments, botCheck, tracing },
     shopRoutes(dependencies.signIn),
   );
 
   const runner = createJobRunner(
-    { services: () => services, email: () => emailThrough(resend.send), tracing: null },
+    { services: () => services, email: () => emailThrough(resend.send), payments, tracing },
     [...readyJobs, ...shopJobs],
   );
 
-  const { send, signedIn } = requestsTo(app, idp);
+  const { send: sendTo, signedIn } = requestsTo(app, idp);
+  const send: typeof sendTo = (path, sent) => sendTo(path, { env: STRIPE_ENV, ...sent });
+
+  const post = (
+    body: string,
+    headers: Readonly<Record<string, string>>,
+    env: Partial<Env> = STRIPE_ENV,
+  ) => send("/api/stripe/webhook", { method: "POST", form: body, headers, env });
 
   const buy = (
     key: string = crypto.randomUUID(),
@@ -204,18 +238,37 @@ export const openShop = ({
     stripe,
     signedIn,
     buy,
-    runJobs: () => runOnce(runner),
+    runJobs: () => runOnce(runner, STRIPE_ENV),
+    post,
+    find: (id: string) =>
+      Effect.runPromise(
+        Effect.provide(
+          OrderStore.use((store) => store.find(PublicId.make(id))),
+          stores,
+        ),
+      ),
+    eventsOf: async (id: string) => events?.(PublicId.make(id)),
+    // As Stripe tells the app that something happened.
+    tell: async (...news: Parameters<typeof stripe.event>) => {
+      const { body, signature } = await stripe.event(...news);
+
+      return post(body, { "stripe-signature": signature });
+    },
     // How many mails link to the page of this order.
     mailsFor: (id: string) =>
       resend.mails.filter(({ mail }) => mail.text.includes(`/r?id=${id}`)).length,
     readOrder: (id: string) => send(`/api/public/orders?id=${id}`),
     readResult: (id: string) => send(`/api/public/result?id=${id}`),
     sync: (id: string) =>
-      Effect.runPromise(
-        Effect.provide(
-          Orders.use((service) => service.sync({ kind: "checkout-session", id })),
-          Layer.merge(payments, noWake),
-        ),
+      inWorker(
+        (env) =>
+          Effect.runPromise(
+            Effect.provide(
+              Orders.use((service) => service.sync({ kind: "checkout-session", id })),
+              Layer.merge(payments.layer(env).pipe(Layer.provide(stores)), noWake),
+            ),
+          ),
+        STRIPE_ENV,
       ),
   };
 };

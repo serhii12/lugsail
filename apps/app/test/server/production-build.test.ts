@@ -16,7 +16,7 @@ import { bindings } from "cf/config";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { SIGN_IN } from "../../settings.ts";
+import { PAYMENTS, SIGN_IN } from "../../settings.ts";
 import { activeDatabase } from "../support/adapter.ts";
 
 // Real builds: about 3 seconds here, and many times that on a busy machine.
@@ -31,10 +31,16 @@ const CODE = [
   "opaque-access-token",
   "make_local_report",
   "invalid_idempotent_request",
+  "Checkout with play money",
+  "buy_local_print",
   "Which inks stay dark",
 ];
 
 const SETTINGS = ["idp.e2e", "e2e-client-secret"];
+
+// Text of the code that talks to Stripe.
+const STRIPE = ["stripe-signature", "checkout/sessions", "stripe-version", "amount_total"];
+
 const MARKERS = [...CODE, ...SETTINGS];
 
 const FILES = [
@@ -101,11 +107,17 @@ const build = (mode: string) => {
 
   const result = run("vp", "build", "--mode", mode);
 
-  const files = globSync(join(copy, ".cloudflare/output/**/*.{js,json,html,map}"))
-    .map((file) => readFileSync(file, "utf8"))
-    .join("\n");
+  const files = globSync(join(copy, ".cloudflare/output/**/*.{js,json,html,map}")).map(
+    (file) => [file, readFileSync(file, "utf8")] as const,
+  );
 
-  return { ...result, found: (text: string) => files.includes(text) };
+  return {
+    ...result,
+    found: (text: string) => files.some(([, code]) => code.includes(text)),
+    // A source map also holds the files that the build read and left out.
+    ships: (text: string) =>
+      files.some(([file, code]) => !file.endsWith(".map") && code.includes(text)),
+  };
 };
 
 describe("the dev mode", () => {
@@ -156,10 +168,11 @@ describe("an unknown mode", () => {
 
 describe("a production build", () => {
   it("has no fake identity provider and no secret of the build machine, and can be deployed", () => {
-    const { status, output, found } = build("production");
+    const { status, output, found, ships } = build("production");
 
     expect({ status, output }).toMatchObject({ status: 0 });
     expect([...MARKERS, "planted-secret"].filter(found)).toEqual([]);
+    expect(STRIPE.filter(ships)).toEqual(PAYMENTS === null ? [] : STRIPE);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
     expect(found(NEWEST ?? "no migration")).toBe(true);
     expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
@@ -207,23 +220,32 @@ describe("a production build that sells something", () => {
   it("starts in the runtime of Cloudflare, which allows less than Node outside a request", async () => {
     const routes = join(copy, "src/server/app/routes/orders.ts");
     const jobs = join(copy, "src/server/app/jobs.ts");
-    const originals = [routes, jobs].map((file) => [file, readFileSync(file, "utf8")] as const);
+    const settings = join(copy, "settings.ts");
+
+    const originals = [routes, jobs, settings].map(
+      (file) => [file, readFileSync(file, "utf8")] as const,
+    );
 
     writeFileSync(routes, PRICED);
     writeFileSync(
+      settings,
+      readFileSync(settings, "utf8").replace(/(PAYMENTS: .*) = .*;/u, "$1 = {};"),
+    );
+    writeFileSync(
       jobs,
       readFileSync(jobs, "utf8")
-        .replace("sendEmail]", "sendEmail, madeIt]")
+        .replace("sendEmail,\n]", "sendEmail, madeIt]")
         .concat('import { madeIt } from "./routes/orders.ts";\n'),
     );
 
-    const { status, output } = build("production");
+    const { status, output, ships } = build("production");
 
     for (const [file, original] of originals) {
       writeFileSync(file, original);
     }
 
     expect({ status, output }).toMatchObject({ status: 0 });
+    expect(STRIPE.filter(ships)).toEqual(STRIPE);
 
     const limiter = bindings.rateLimit({ namespace: "1", simple: { limit: 100, period: 60 } });
     const main = join(copy, ".cloudflare/output/v1/workers/default/bundle/index.js");

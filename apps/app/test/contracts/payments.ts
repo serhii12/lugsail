@@ -9,15 +9,17 @@ import { codeOf } from "../support/requests.ts";
 import type { ShopParts } from "../support/shop.ts";
 import { forgetsKeys } from "./once.ts";
 import { afterwardsContract } from "./payments-afterwards.ts";
+import { newsContract } from "./payments-news.ts";
 
 // From the click to the paid result, against a fake Stripe. The stores are read late, because a real
 // database is opened in beforeAll.
 export const paymentsContract = (
   stores: () => Layer.Layer<OrderStore | JobStore>,
   keys: () => Layer.Layer<IdempotencyStore>,
+  events: NonNullable<ShopParts["events"]>,
 ) => {
   const open = (parts: Partial<Omit<ShopParts, "stores">> = {}) =>
-    openPurchases({ keys: keys(), ...parts, stores: stores() });
+    openPurchases({ keys: keys(), events, ...parts, stores: stores() });
 
   // Each call runs, as if the claim of the one before had lapsed.
   const lapsed = () => Layer.provide(forgetsKeys, keys());
@@ -257,7 +259,7 @@ export const paymentsContract = (
     it("ignores a session that is not ours, and hides the order of another product", async () => {
       const { buy, readOrder, readResult, stripe, sync } = open();
 
-      await expect(sync("cs_of_someone_else")).resolves.toBeUndefined();
+      await expect(sync("cs_of_someone_else")).resolves.toBe("synced");
 
       const poster = await askIn(await buy(undefined, undefined, { thing: "posters" }));
       const { id } = stripe.pay(poster.payAt);
@@ -269,4 +271,5 @@ export const paymentsContract = (
   });
 
   afterwardsContract(open);
+  newsContract(open);
 };

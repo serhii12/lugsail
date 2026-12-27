@@ -2,8 +2,8 @@
 import { Context, Data, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
-import { type Action, action, type Refused } from "../action/action.ts";
-import type { JobWake, NewJob } from "../jobs/jobs.ts";
+import { type Action, action, noInput, type Refused } from "../action/action.ts";
+import { job, type JobWake, type NewJob } from "../jobs/jobs.ts";
 import type { OrderKeyReused, Price } from "../payments/payments.ts";
 
 // open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
@@ -44,16 +44,47 @@ export const actions = {
   }),
 };
 
+// Where Stripe says that something changed. Never what changed: that is always asked.
+export const StripePointer = Schema.Struct({
+  kind: Schema.Literals(["checkout-session", "payment-intent"]),
+  id: Schema.String,
+});
+
+export type StripePointer = typeof StripePointer.Type;
+
+export const jobs = {
+  syncStripe: job({
+    name: "sync_stripe",
+    does: "Ask Stripe about one order and save what it says.",
+    input: StripePointer,
+    steps: { ask_stripe: { output: Schema.Null, timeoutMs: 15_000 } },
+  }),
+  repairOrders: job({
+    name: "repair_orders",
+    does: "Look again at open orders, refunds and disputes, in case a webhook never came.",
+    input: noInput,
+    steps: {
+      open_orders: { output: Schema.Null, timeoutMs: 10_000 },
+      refunds: { output: Schema.Null, timeoutMs: 20_000 },
+      disputes: { output: Schema.Null, timeoutMs: 20_000 },
+    },
+    everyMinutes: 60,
+  }),
+};
+
 type Priced = Action & { readonly price: Price };
 
-// Where Stripe says that something changed. Never what changed: that is always asked.
-interface StripePointer {
-  readonly kind: "checkout-session";
-  readonly id: string;
+// What Stripe sent to the webhook, untouched, because the signature covers each byte.
+interface Delivery {
+  readonly body: Uint8Array;
+  // The Stripe-Signature header.
+  readonly signature: string;
 }
 
 // Stripe gave no answer, or says that it is busy. The same question may work later.
 export class StripeUnreachable extends Data.TaggedError("StripeUnreachable") {}
+
+export class PaymentsOff extends Data.TaggedError("PaymentsOff") {}
 
 export interface OrdersContract {
   // While the order is open, asks Stripe first, at most once in five seconds. When Stripe does not
@@ -69,8 +100,18 @@ export interface OrdersContract {
     Refused<"not-found" | "not-paid">
   >;
   // Asks Stripe about the order behind the pointer, and saves what it says. Safe to repeat, in any
-  // order and at once. Does nothing for a session that is not ours.
-  readonly sync: (pointer: StripePointer) => Effect.Effect<void, StripeUnreachable, JobWake>;
+  // order and at once. Does nothing for what is not ours. second-payment: the buyer paid twice for this
+  // order, and the owner has to pay one back. It says so once.
+  readonly sync: (
+    pointer: StripePointer,
+  ) => Effect.Effect<"synced" | "second-payment", StripeUnreachable | PaymentsOff, JobWake>;
+  // Saves that Stripe has news, so that a job asks about it. False when Stripe did not sign it.
+  readonly hear: (delivery: Delivery) => Effect.Effect<boolean, never, JobWake>;
+  // Starts a job for each order whose news may have got lost. `run` is the same for each try of one run.
+  readonly catchUp: (
+    part: "open-orders" | "refunds" | "disputes",
+    run: string,
+  ) => Effect.Effect<void, StripeUnreachable>;
 }
 
 export class Orders extends Context.Service<Orders, OrdersContract>()("Orders") {}
@@ -124,6 +165,7 @@ export interface OrderStoreContract {
   readonly open: (order: NewOrder, now: number) => Effect.Effect<SavedOrder, OrderKeyReused>;
   readonly find: (id: PublicId) => Effect.Effect<Option.Option<SavedOrder>>;
   readonly findBySession: (checkoutSessionId: string) => Effect.Effect<Option.Option<SavedOrder>>;
+  readonly findByPayment: (paymentId: string) => Effect.Effect<Option.Option<SavedOrder>>;
   // Ties the order to its one Checkout session. The first session stays, and the answer is its ID.
   readonly attach: (id: PublicId, checkoutSessionId: string) => Effect.Effect<string>;
   // True when it is time to ask Stripe about an open order again. Of two calls at once, one gets true.
@@ -138,7 +180,21 @@ export interface OrderStoreContract {
   // Saves that Stripe was asked and nothing changed, so that no older answer lands after this one.
   // Writes no event, and gives false when `move` would.
   readonly confirm: (read: Pick<SavedOrder, "id" | "version">) => Effect.Effect<boolean>;
+  // Writes the event for a payment that the order does not hold. True only the first time.
+  readonly noteSecondPayment: (id: PublicId, paymentId: string) => Effect.Effect<boolean>;
+  // Adds the jobs whose cause is new.
+  readonly startSyncs: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
+  // The sessions of open orders from before this time, those that wait longest for an answer first. At
+  // most a hundred, and the next call gives others.
+  readonly takeUnsettled: (
+    openedBefore: number,
+    now: number,
+  ) => Effect.Effect<ReadonlyArray<string>>;
+  // Removes the orders from before this time that never got a session. At least a day ago.
+  readonly purge: (openedBefore: number) => Effect.Effect<void>;
 }
+
+export const MAX_UNSETTLED = 100;
 
 export const TURN_MS = 5_000;
 
