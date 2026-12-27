@@ -5,10 +5,12 @@ import { askCloudflare, CloudflareFailure } from "./deploy-api.ts";
 const Subscription = Schema.Struct({
   state: Schema.optional(Schema.String),
   rate_plan: Schema.optional(
-    Schema.Struct({
-      public_name: Schema.optional(Schema.String),
-      is_contract: Schema.optional(Schema.Boolean),
-    }),
+    Schema.NullOr(
+      Schema.Struct({
+        public_name: Schema.optional(Schema.NullOr(Schema.String)),
+        is_contract: Schema.optional(Schema.NullOr(Schema.Boolean)),
+      }),
+    ),
   ),
 });
 
@@ -32,6 +34,12 @@ export type PlanAnswer =
       readonly tryAgain: boolean;
     };
 
+type Plan = (typeof Subscription.Type)["rate_plan"];
+
+// Workers Paid can hide behind a plan with no name, and behind a contract, which has a name of its own.
+const isUnclear = (plan: Plan): boolean =>
+  (plan?.public_name ?? "").trim() === "" || plan?.is_contract === true;
+
 const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
   plan: "not-checked",
   reason,
@@ -51,8 +59,8 @@ export const readPlan = async (env: NodeJS.ProcessEnv): Promise<PlanAnswer> => {
       return { plan: "paid" };
     }
 
-    return result.length >= MOST || plans.some((plan) => plan?.is_contract === true)
-      ? notChecked("The list of its plans does not say.")
+    return result.length >= MOST || plans.some(isUnclear)
+      ? notChecked("The list of its plans does not say it clearly.")
       : { plan: "free" };
   } catch (error) {
     if (!(error instanceof CloudflareFailure)) {

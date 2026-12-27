@@ -43,8 +43,12 @@ it("still refuses a hostname of another Worker", async () => {
 });
 
 describe("the plan of the account", () => {
-  it("passes with Workers Paid, also next to another plan", async () => {
-    api.answer(PLANS, [plan("Business Plan"), plan("Workers Paid")]);
+  it("passes with Workers Paid, also next to a plan that nobody can read", async () => {
+    api.answer(PLANS, [
+      plan("Business Plan"),
+      { state: "Paid", rate_plan: { public_name: null, is_contract: null } },
+      plan("Workers Paid"),
+    ]);
 
     expect([await problems(), await notes("Workers Paid")]).toEqual([[], []]);
   });
@@ -54,6 +58,7 @@ describe("the plan of the account", () => {
     ["only another plan", [plan("Business Plan")]],
     ["one that was cancelled", [plan("Workers Paid", "Cancelled")]],
     ["one that ran out", [plan("Workers Paid", "Expired")]],
+    ["one with no name that ran out", [{ state: "Expired" }]],
   ])("is refused with %s", async (_name, plans) => {
     api.answer(PLANS, plans);
 
@@ -63,6 +68,10 @@ describe("the plan of the account", () => {
   it.each([
     ["the answer is no list", null],
     ["a contract can have another name for it", [plan("Enterprise", "Paid", true)]],
+    ["a plan has only an ID", [{ state: "Paid", rate_plan: { id: "unrecognized" } }]],
+    ["the name of a plan is empty", [plan("Business Plan"), plan(" ")]],
+    ["the name of a plan is null", [{ state: "Paid", rate_plan: { public_name: null } }]],
+    ["a subscription names no plan", [{ state: "Paid" }]],
     ["there are more plans than one answer holds", Array(50).fill(plan("Business Plan"))],
   ])("is left to a person when %s", async (_name, plans) => {
     api.answer(PLANS, plans);
