@@ -22,6 +22,10 @@ const statuses: ReadonlyMap<string, (typeof STATUS)[keyof typeof STATUS]> = new 
   Object.entries(STATUS),
 );
 
+// The status of a code. A code that no entry names is a 409, as refuse gives it.
+export const statusOf = (code: string): (typeof STATUS)[keyof typeof STATUS] =>
+  statuses.get(code) ?? 409;
+
 // The one place that turns a code into a response. A code that an action declares itself is a 409,
 // because the input was good and the state of the thing said no.
 export const refuse = (
@@ -41,7 +45,7 @@ export const refuse = (
   }
 
   return anyProblem(c, {
-    status: statuses.get(code) ?? 409,
+    status: statusOf(code),
     code,
     ...(retryAfterSeconds !== null && { headers: { "Retry-After": String(retryAfterSeconds) } }),
   });

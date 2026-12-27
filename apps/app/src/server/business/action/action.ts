@@ -117,6 +117,9 @@ export type GateCode =
 // The gate's own codes that this action can answer with, in the order above.
 export { gateCodesOf } from "./internal/gate.ts";
 
+// The JSON Schema of an input or an output, as the published contract states it.
+export { type WireSchema, wireSchemaOf } from "./internal/wire-schema.ts";
+
 // One bad field of an invalid input, with a code for what is wrong.
 export type { FieldIssue as Issue } from "../../foundation/field-issues.ts";
 

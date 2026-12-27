@@ -11,6 +11,7 @@ import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
 import { servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
+import { manifestOf } from "./manifest.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
 import { requestServices } from "./middleware/request-services.ts";
@@ -185,6 +186,9 @@ export const createShell = <
       authRoutes((env) => signIn.identityProvider(signInEnv(env))),
     );
   }
+
+  // At start-up: a route that answers the wrong action, or none, is a mistake of the code.
+  manifestOf(app);
 
   app.notFound((c) => problems.notFound(c));
   app.onError((error, c) => {

@@ -14,6 +14,7 @@ const GENERATED = [
   "**/dist/**",
   "**/coverage/**",
   "**/*.gen.ts",
+  "docs/actions.json",
   "tools/oxlint/anti-slop/**",
 ];
 

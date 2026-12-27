@@ -4,7 +4,10 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
+import { Hono } from "hono";
 
+import type { AppEnv } from "../src/server/app/env.ts";
+import type { SignInMethods } from "../src/server/app/shell.ts";
 import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
 
 const Listed = Schema.Struct({
@@ -51,6 +54,41 @@ interface Feature {
 }
 
 export const BUSINESS = join(import.meta.dirname, "../src/server/business");
+
+// Only the routes are read here: no token is checked and no provider is called.
+const NO_SIGN_IN: SignInMethods = {
+  resolveKey: () => {
+    throw new Error("The map script checks no token.");
+  },
+  identityProvider: () => {
+    throw new Error("The map script calls no provider.");
+  },
+};
+
+// Keys in order, so that a change of order is not a change of the contract.
+type Json =
+  | boolean
+  | number
+  | string
+  | null
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
+
+const sortKeys = (_key: string, held: Json) =>
+  Predicate.isObject(held) && !Array.isArray(held)
+    ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+    : held;
+
+// The actions as the API serves them, with sign-in on, so the file never depends on a setting.
+// The routes load the business, so they load here, after the features are read. Then the registry
+// of the features holds only the features of the folder that is read.
+export const actionsJson = async (): Promise<string> => {
+  const { manifestOf } = await import("../src/server/app/manifest.ts");
+  const { actionApi } = await import("../src/server/app/routes/actions.ts");
+  const manifest = manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
+
+  return `${JSON.stringify({ actions: manifest.actions }, sortKeys, 2)}\n`;
+};
 
 const code = (value: string): string => `\`${value}\``;
 
@@ -196,9 +234,9 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
   const paths = globSync("**/*.ts", { cwd: business }).toSorted();
   const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
+  const listed = new Set(files.flatMap(({ actions }) => actions));
   const known = declaredActions();
   const declared: ReadonlySet<Listed> = known;
-  const listed = new Set(files.flatMap(({ actions }) => actions));
   const values = files.flatMap((file) => file.values);
   const held = values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value));
 
@@ -229,21 +267,32 @@ const main = async (): Promise<void> => {
       check: { type: "boolean", default: false },
       business: { type: "string", default: BUSINESS },
       page: { type: "string", default: join(import.meta.dirname, "../../../docs/system.md") },
+      actions: {
+        type: "string",
+        default: join(import.meta.dirname, "../../../docs/actions.json"),
+      },
     },
   });
 
-  const map = systemMap(await readFeatures(values.business));
+  const outputs = new Map([
+    [values.page, systemMap(await readFeatures(values.business))],
+    [values.actions, await actionsJson()],
+  ]);
 
   if (!values.check) {
-    writeFileSync(values.page, map);
-    console.log(`Wrote ${values.page}`);
+    for (const [path, text] of outputs) {
+      writeFileSync(path, text);
+      console.log(`Wrote ${path}`);
+    }
 
     return;
   }
 
-  if (!existsSync(values.page) || readFileSync(values.page, "utf8") !== map) {
-    console.error(`${values.page} is stale. Run: node apps/app/scripts/system-map.ts`);
-    process.exitCode = 1;
+  for (const [path, text] of outputs) {
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text) {
+      console.error(`${path} is stale. Run: node apps/app/scripts/system-map.ts`);
+      process.exitCode = 1;
+    }
   }
 };
 

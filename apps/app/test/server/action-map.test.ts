@@ -89,7 +89,15 @@ describe("the system map", () => {
   let folder = "";
 
   const page = () => join(folder, "system.md");
-  const inFolder = () => ["--business", join(folder, "business"), "--page", page()];
+
+  const inFolder = () => [
+    "--business",
+    join(folder, "business"),
+    "--page",
+    page(),
+    "--actions",
+    join(folder, "actions.json"),
+  ];
 
   const write = (path: string, source: string) => {
     const file = join(folder, "business", path);

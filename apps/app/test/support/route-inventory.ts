@@ -21,12 +21,14 @@ const addressProblems = (route: RouterRoute): ReadonlyArray<string> => {
   const { allowed } = found.action;
 
   const taken = Array.isArray(allowed)
-    ? found.addressNames.union(new Set(["tenantId"]))
-    : found.addressNames;
+    ? new Set([...found.path.values(), "tenantId"])
+    : new Set(found.path.values());
 
   return [
     ...[...inAddress.difference(taken)].map((name) => `${route.path} does not use :${name}`),
-    ...[...found.addressNames.difference(inAddress)].map((name) => `${route.path} has no :${name}`),
+    ...[...new Set(found.path.values()).difference(inAddress)].map(
+      (name) => `${route.path} has no :${name}`,
+    ),
   ];
 };
 
