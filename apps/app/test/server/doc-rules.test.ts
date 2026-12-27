@@ -53,6 +53,7 @@ it("reads llms.txt too", () => {
 const OPERATIONS = [
   "## Rotate a secret",
   "## A secret leaked",
+  "## Sign out everyone",
   "## A person asks what you hold on them",
   "## I paid and got nothing",
   "## Restore drill record",

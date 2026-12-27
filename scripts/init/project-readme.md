@@ -62,6 +62,12 @@ In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generate
 
 <!-- end -->
 
+<!-- only: cloudflare, postgres -->
+
+`vp run operator` is for a bad day, as `docs/operations.md` says.
+
+<!-- end -->
+
 <!-- only: own-server -->
 
 `node apps/app/hosting/own-server/check-image.ts` builds the image and starts it on an empty Postgres. It needs Docker.

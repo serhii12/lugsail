@@ -46,6 +46,16 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       'import { startJob } from "../../../jobs/start/sql.ts";',
     ),
     from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
+    from("hosting/operator.ts", 'import { a } from "../src/server/business/auth/operator.ts";'),
+    from(
+      "test/server/x.test.ts",
+      'import { a } from "../../src/server/business/auth/operator.ts";',
+    ),
+    from("hosting/cloudflare/operator.ts", 'import { a } from "../operator.ts";'),
+    // only: own-server
+    from("hosting/own-server/main.ts", 'import { a } from "../operator.ts";'),
+    // end
+    from("database/any/operator.ts", 'import type { A } from "../../hosting/operator.ts";'),
     from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
   ],
   invalid: [
@@ -81,6 +91,22 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/server/app/routes/orders.ts",
       'import { JobStore } from "../../business/jobs/store.ts";',
     ),
+    ...[
+      ["src/server/app/routes/auth.ts", "../../business/auth/operator.ts"],
+      ["src/server/business/auth/internal/ready.ts", "../operator.ts"],
+      ["src/server/e2e/x.ts", "../business/auth/operator.ts"],
+      ["scripts/x.ts", "../src/server/business/auth/operator.ts"],
+      ["database/any/x.ts", "../../src/server/business/auth/operator.ts"],
+      ["src/server/app/x.ts", "../../../hosting/operator.ts"],
+      ["hosting/host.ts", "../src/server/business/auth/operator.ts"],
+      ["hosting/host.ts", "./operator.ts"],
+      ["hosting/cloudflare/entry.ts", "../../src/server/business/auth/operator.ts"],
+      ["hosting/cloudflare/entry.ts", "../operator.ts"],
+      // only: own-server
+      ["hosting/own-server/server.ts", "../../src/server/business/auth/operator.ts"],
+      ["hosting/own-server/server.ts", "../operator.ts"],
+      // end
+    ].map(([path = "", source]) => refused("operator", path, `import { a } from "${source}";`)),
     refused("foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'import { a } from "./../business/auth/auth.ts";'),
     refused("foundation", FOUNDATION, 'export * from "./deep/../../app/app.ts";'),

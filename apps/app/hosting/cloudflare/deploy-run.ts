@@ -1,9 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { once } from "node:events";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
+import { askPerson } from "../ask.ts";
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { questionAfter } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
@@ -34,15 +33,7 @@ const isAgreed = async (question: string): Promise<boolean> => {
     return true;
   }
 
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-
-  // The input ends with no answer when nobody is there, as in a script.
-  const answer = await Promise.race([
-    terminal.question(question).catch(() => undefined),
-    once(terminal, "close").then(() => undefined),
-  ]);
-
-  terminal.close();
+  const answer = await askPerson(question, process.stdout);
 
   if (answer === undefined) {
     console.error("\nNobody answered. Add --yes to deploy without a question.");

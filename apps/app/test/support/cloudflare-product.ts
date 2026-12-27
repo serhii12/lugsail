@@ -47,7 +47,10 @@ export const SECRETS = {
 
 interface Answer {
   readonly status: number | null;
+  // Both streams, as a person sees them.
   readonly output: string;
+  readonly stdout: string;
+  readonly stderr: string;
 }
 
 export interface Product {
@@ -63,13 +66,14 @@ export interface Product {
   readonly live: (...ids: ReadonlyArray<string>) => void;
   // The database is not made yet.
   readonly withoutDatabase: () => void;
-  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`.
+  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`,
+  // `operate`.
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
   // `typed` is the answer to the question. With none, nobody is there.
   readonly run: (
-    script: "deploy-run" | "deploy-check",
+    script: "deploy-run" | "deploy-check" | "operator",
     options?: {
       readonly args?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;
@@ -94,6 +98,17 @@ export const deployOf = () => ({
     appendFileSync("${folder}/calls", "migrate\\n");
     print?.("The stand-in migrates with " + values.STAND_IN_URL);
   },
+  operator: ({ STAND_IN_URL }) =>
+    STAND_IN_URL === ""
+      ? { ok: false, problem: "STAND_IN_URL has no value." }
+      : {
+          ok: true,
+          run: async () => {
+            appendFileSync("${folder}/calls", "operate\\n");
+
+            return { sessions: 3, signIns: 1 };
+          },
+        },
 });
 `;
 
@@ -214,10 +229,12 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
         });
 
         let output = "";
+        const apart = { stdout: "", stderr: "" };
         let isAsked = false;
 
-        const read = (chunk: Buffer) => {
+        const read = (from: "stdout" | "stderr") => (chunk: Buffer) => {
           output += chunk.toString();
+          apart[from] += chunk.toString();
 
           if (typed !== undefined && !isAsked && output.includes("Type yes")) {
             isAsked = true;
@@ -226,15 +243,15 @@ export const createProduct = (account: Readonly<Record<string, string>>): Produc
           }
         };
 
-        command.stdout.on("data", read);
-        command.stderr.on("data", read);
+        command.stdout.on("data", read("stdout"));
+        command.stderr.on("data", read("stderr"));
 
         if (typed === undefined) {
           command.stdin.end();
         }
 
         command.on("close", (status) => {
-          resolve({ status, output });
+          resolve({ status, output, ...apart });
         });
       }),
     remove: () => rmSync(folder, { recursive: true, force: true }),

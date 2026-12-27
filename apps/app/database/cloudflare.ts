@@ -5,6 +5,7 @@ import type { Layer } from "effect";
 import type { Print } from "../hosting/cloudflare/cf.ts";
 import type { Values } from "../hosting/deploy.ts";
 import type { Mode } from "../hosting/modes.ts";
+import type { OnDatabase } from "../hosting/operator.ts";
 import type { AppServices } from "../src/server/app/services.ts";
 
 // In three files, because the config, the Worker and the scripts must not load each other's code.
@@ -47,4 +48,6 @@ export interface DatabaseDeploy {
   // Applies new migrations to the production database. What it says goes to `print`. Its errors never
   // contain a secret.
   readonly migrate: (values: Values, print: Print) => Promise<void>;
+  // The way of `vp run operator` to the production database. Connects to nothing until a program runs.
+  readonly operator: (values: Values) => OnDatabase;
 }

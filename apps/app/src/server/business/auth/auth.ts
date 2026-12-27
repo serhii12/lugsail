@@ -148,6 +148,11 @@ export interface SessionStoreContract {
   // Removes the sessions last used, or made, at these times or before.
   readonly purgeSessions: (usedUntil: number, madeUntil: number) => Effect.Effect<void>;
   readonly purgeAttempts: (expiredBefore: number) => Effect.Effect<void>;
+  // Removes up to this many sessions, of anyone. Returns how many: fewer than `atMost` only when none was
+  // left.
+  readonly removeSome: (atMost: number) => Effect.Effect<number>;
+  // Removes every attempt, of anyone. Returns how many.
+  readonly removeAttempts: Effect.Effect<number>;
 }
 
 export class SessionStore extends Context.Service<SessionStore, SessionStoreContract>()(

@@ -15,6 +15,9 @@ import { postgresOrderStore } from "../../src/server/business/orders/internal/st
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
 import { postgresProbe } from "../../src/server/foundation/postgres-probe.ts";
 
+// The stores that a command of a person needs.
+export const operatorStores = postgresSessionStore;
+
 // The stores and the readiness check, all on this client.
 export const servicesOn = (client: Layer.Layer<SqlClient, SqlError>): Layer.Layer<AppServices> =>
   Layer.mergeAll(

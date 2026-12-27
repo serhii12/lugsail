@@ -15,6 +15,7 @@ import { deployOf } from "../../database/d1/cloudflare/deploy.ts";
 import made from "../../database/d1/cloudflare/made.json" with { type: "json" };
 import { migrationFiles, MIGRATIONS_DIR } from "../../database/d1/migrations.ts";
 import { CF } from "../../hosting/cloudflare/cf.ts";
+import { operate } from "../../hosting/operator.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
@@ -52,6 +53,18 @@ describe("the production D1 ID", () => {
     expect(missingDatabase(ID)).toBeUndefined();
     expect(placeholderProblems({ DB: { type: "d1", id: ID } })).toEqual([]);
     expect(placeholderProblems({ DB: { type: "d1", id: PLACEHOLDERS[1] } })).toHaveLength(1);
+  });
+
+  it("gives a command of a person no way in, also with --yes", async () => {
+    const io = { args: ["sign-out-everyone", "--yes"], ask: async () => "yes" };
+
+    expect(await operate(io, deployOf(ID).operator({}))).toEqual({
+      exitCode: 1,
+      stdout: "",
+      stderr: expect.stringMatching(
+        /^This command cannot reach a D1 database.*nothing changed.*\n$/u,
+      ),
+    });
   });
 
   it("is the one in made.json, where the Worker reads it", () => {

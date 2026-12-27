@@ -122,4 +122,11 @@ export const deployOf = (id: string): DatabaseDeploy => ({
       throw new Error(`The database does not have these migrations: ${missing.join(", ")}.`);
     }
   },
+
+  // The store needs the binding, and only a Worker has it.
+  operator: () => ({
+    ok: false,
+    problem:
+      "This command cannot reach a D1 database from a terminal yet, so nothing changed: docs/operations.md says what to run instead.",
+  }),
 });

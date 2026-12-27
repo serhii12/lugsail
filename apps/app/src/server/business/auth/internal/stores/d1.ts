@@ -148,8 +148,31 @@ const endedSessions = (
     ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.purge")),
 });
 
+const operator = (db: D1Database): Pick<SessionStoreContract, "removeSome" | "removeAttempts"> => ({
+  removeSome: (atMost) =>
+    Effect.promise(() =>
+      db
+        .prepare("DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions LIMIT ?1)")
+        .bind(atMost)
+        .run(),
+    ).pipe(
+      Effect.map(({ meta }) => meta.changes),
+      Effect.withSpan("d1.sessions.remove_some"),
+    ),
+
+  removeAttempts: Effect.promise(() => db.prepare("DELETE FROM login_attempts").run()).pipe(
+    Effect.map(({ meta }) => meta.changes),
+    Effect.withSpan("d1.login_attempts.remove_all"),
+  ),
+});
+
 export const d1SessionStore = (db: D1Database): Layer.Layer<SessionStore> =>
-  Layer.succeed(SessionStore)({ ...loginAttempts(db), ...sessions(db), ...endedSessions(db) });
+  Layer.succeed(SessionStore)({
+    ...loginAttempts(db),
+    ...sessions(db),
+    ...endedSessions(db),
+    ...operator(db),
+  });
 
 const IdentityRow = Schema.Struct({ userId: UserId });
 const decodeFound = Schema.decodeUnknownEffect(Schema.Array(IdentityRow));

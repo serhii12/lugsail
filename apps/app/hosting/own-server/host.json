@@ -6,6 +6,7 @@
     "deploy:verify": null,
     "edge": null,
     "migrate": null,
+    "operator": null,
     "types": null
   }
 }

@@ -10,10 +10,9 @@ import {
   type UserId,
 } from "../../auth.ts";
 
-const loginAttempts = (): Pick<
-  SessionStoreContract,
-  "saveAttempt" | "takeAttempt" | "purgeAttempts"
-> => {
+type AboutAttempts = "saveAttempt" | "takeAttempt" | "purgeAttempts" | "removeAttempts";
+
+const loginAttempts = (): Pick<SessionStoreContract, AboutAttempts> => {
   const attempts = new Map<string, LoginAttempt>();
 
   return {
@@ -49,13 +48,18 @@ const loginAttempts = (): Pick<
           }
         }
       }),
+
+    removeAttempts: Effect.sync(() => {
+      const { size } = attempts;
+
+      attempts.clear();
+
+      return size;
+    }),
   };
 };
 
-const browserSessions = (): Omit<
-  SessionStoreContract,
-  "saveAttempt" | "takeAttempt" | "purgeAttempts"
-> => {
+const browserSessions = (): Omit<SessionStoreContract, AboutAttempts> => {
   const sessions = new Map<string, SessionRecord>();
   const sessionOf = new Map<string, string>();
 
@@ -118,6 +122,12 @@ const browserSessions = (): Omit<
           }
         }
       }),
+
+    removeSome: (atMost) =>
+      Effect.sync(
+        () =>
+          [...sessions.keys()].slice(0, atMost).filter((idHash) => sessions.delete(idHash)).length,
+      ),
   };
 };
 

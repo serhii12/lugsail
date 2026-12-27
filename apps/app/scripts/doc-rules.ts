@@ -50,6 +50,7 @@ const PARTS: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
     [
       "## Rotate a secret",
       "## A secret leaked",
+      "## Sign out everyone",
       "## A person asks what you hold on them",
       "## I paid and got nothing",
       "## Restore drill record",
