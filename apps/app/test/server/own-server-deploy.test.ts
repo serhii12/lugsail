@@ -244,6 +244,16 @@ describe("the check before a deploy", () => {
       "AUTH_PROVIDERS[1].issuer, from settings.ts, is the issuer of another provider too",
     ],
     [
+      "the fake provider of the local modes",
+      withSecond({ issuer: "https://idp.e2e/" }),
+      "AUTH_PROVIDERS[1].issuer, from settings.ts, must be a real https address",
+    ],
+    [
+      "fake keys",
+      withSecond({ jwksUrl: "https://idp.e2e/jwks" }),
+      "AUTH_PROVIDERS[1].jwksUrl, from settings.ts, must be a real https address",
+    ],
+    [
       "a placeholder in the second provider",
       withSecond({ issuer: `https://login.${["example", "com"].join(".")}/` }),
       "SIGN_IN in settings.ts still has the placeholder",

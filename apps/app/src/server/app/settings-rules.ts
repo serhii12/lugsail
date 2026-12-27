@@ -3,7 +3,7 @@ import { Option, Schema } from "effect";
 import { isHostname } from "../../../hosting/addresses.ts";
 import type { SignInProvider } from "../../../settings.ts";
 
-export const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
+const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
 type SignInName = (typeof SIGN_IN_NAMES)[number];
 
@@ -65,11 +65,10 @@ const Records = Schema.fromJsonString(
 const decodeRecords = Schema.decodeUnknownOption(Records);
 
 // The providers as they are written, also with mistakes in them. None when the text is no such list.
-export const readRecords = (text = ""): ReadonlyArray<ProviderRecord> =>
+const readRecords = (text = ""): ReadonlyArray<ProviderRecord> =>
   Option.getOrElse(decodeRecords(text), () => []);
 
-export const providerField = (index: number, field: string): string =>
-  `AUTH_PROVIDERS[${index}].${field}`;
+const providerField = (index: number, field: string): string => `AUTH_PROVIDERS[${index}].${field}`;
 
 // The database takes no longer one. A token names its issuer as text, so a space would never match.
 const isIssuer = (value: string): boolean =>
@@ -139,6 +138,19 @@ const providersProblems = (text: string | undefined) => {
 
   return [...records.flatMap(recordProblems), ...listProblems(records)];
 };
+
+const isFake = (address = ""): boolean =>
+  URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
+
+// The fake provider of the local modes lives on a .e2e host. Only a deploy check may refuse it.
+export const fakeProviderProblems = (providers: string | undefined) =>
+  readRecords(providers).flatMap((record, index) =>
+    (["issuer", "jwksUrl"] as const).flatMap((field) =>
+      isFake(record[field])
+        ? [[providerField(index, field), "must be a real https address"] as const]
+        : [],
+    ),
+  );
 
 // Sign-in sends people back to the app, so it needs the origin too.
 export const signInProblems = (values: Values<SettingName>): Problems =>

@@ -1,9 +1,7 @@
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import {
+  fakeProviderProblems,
   isBlank,
-  providerField,
-  readRecords,
-  SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
 } from "../../src/server/app/settings-rules.ts";
@@ -37,8 +35,7 @@ interface ProductionSettings {
 
 const ENTRY = "./hosting/cloudflare/entry.ts";
 
-const isFake = (address = ""): boolean =>
-  URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
+const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
 // The rules of the running app, and two that only the config can answer.
 const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, string]> => {
@@ -51,16 +48,9 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
     ]),
   );
 
-  // The fake provider of the local modes lives on a .e2e host.
-  const fake = readRecords(env["AUTH_PROVIDERS"]?.value).flatMap((record, index) =>
-    (["issuer", "jwksUrl"] as const).flatMap((field) =>
-      isFake(record[field]) ? [providerField(index, field)] : [],
-    ),
-  );
-
   return [
     ...signInProblems(values),
-    ...fake.map((name) => [name, "must be a real https address"] as const),
+    ...fakeProviderProblems(values["AUTH_PROVIDERS"]),
     ...(secret === undefined || secret.type === "secret"
       ? []
       : [["AUTH_CLIENT_SECRET", "must be a secret, with no value in Git"] as const]),
