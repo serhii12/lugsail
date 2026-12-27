@@ -1,38 +1,29 @@
 import { Effect, type Layer, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  type Move,
-  type NewOrder,
-  ORDER_MOVES,
-  OrderStatus,
-  OrderStore,
-  type OrderStoreContract,
-  TURN_MS,
-} from "../../src/server/business/orders/orders.ts";
+import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
+import { MAX_UNSETTLED, TURN_MS } from "../../src/server/business/orders/internal/kept.ts";
+import { ORDER_MOVES, OrderStatus } from "../../src/server/business/orders/orders.ts";
+import { OrderStore, type OrderStoreContract } from "../../src/server/business/orders/store.ts";
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
+import {
+  HOUR,
+  moveTo,
+  newJob,
+  newOrder,
+  NOW,
+  orderDatabaseContract,
+  type RawOrders,
+} from "./order-database.ts";
 
-const NOW = Date.UTC(2026, 11, 26);
+const openedAt = (at: number) => {
+  const order = newOrder();
 
-const newOrder = (): NewOrder => ({
-  id: newPublicId(),
-  requestKey: crypto.randomUUID(),
-  action: "buy_result",
-  input: '{"text":"hello"}',
-  title: "Full result",
-  page: "/r?id=1",
-  backTo: "/",
-  amount: 1200,
-  currency: "usd",
-});
-
-const moveTo = (status: Move["status"]): Move => ({
-  status,
-  paymentId: status === "expired" ? null : `pi_${crypto.randomUUID()}`,
-  email: status === "expired" ? null : "ana@example.com",
-});
-
-type Columns = Readonly<Record<string, string | number>>;
+  return OrderStore.use((store) =>
+    Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
+  );
+};
 
 // What the contract of the store does not show.
 export interface OrderRows {
@@ -41,15 +32,9 @@ export interface OrderRows {
   readonly paymentId: (id: PublicId) => Promise<string | null>;
 }
 
-// With the rights of the app, and past every rule of the store.
-export interface RawOrders {
-  readonly set: (id: PublicId, columns: Columns) => Promise<void>;
-  readonly remove: (id: PublicId) => Promise<void>;
-}
-
 // `raw` is null for a store that is not a database.
 export const orderStoreContract = (
-  services: () => Layer.Layer<OrderStore>,
+  services: () => Layer.Layer<OrderStore | JobStore>,
   rows: OrderRows,
   raw: RawOrders | null,
 ) => {
@@ -66,6 +51,17 @@ export const orderStoreContract = (
 
     return Option.getOrThrow(await run((store) => store.findBySession(session)));
   };
+
+  const inJobs = <A>(use: (store: JobStore["Service"]) => Effect.Effect<A>) =>
+    Effect.runPromise(JobStore.use(use).pipe(Effect.provide(services())));
+
+  // Which of these jobs were started.
+  const started = (jobs: ReadonlyArray<NewJob>) =>
+    Effect.runPromise(
+      JobStore.use((store) =>
+        Effect.filter(jobs, ({ id }) => Effect.map(store.find(id), Option.isSome)),
+      ).pipe(Effect.provide(services())),
+    );
 
   const found = async (id: PublicId) => Option.getOrThrow(await run((store) => store.find(id)));
 
@@ -127,6 +123,100 @@ export const orderStoreContract = (
       expect(await run((store) => store.move(order, moveTo("expired"), NOW))).toBe(false);
       expect(await found(order.id)).toMatchObject({ status: "paid", version: order.version + 1 });
       expect(await rows.events(order.id)).toEqual(["order.opened", "order.paid"]);
+    });
+
+    it("starts the job of the call that moved it, and never a second one", async () => {
+      const order = await opened();
+      const paid = moveTo("paid");
+      const jobs = [newJob(), newJob(), newJob()];
+
+      await Promise.all(
+        jobs.map((job) => run((store) => store.move(order, { ...paid, job }, NOW))),
+      );
+
+      const [job, ...more] = await started(jobs);
+      const after = await found(order.id);
+
+      expect(more).toEqual([]);
+      expect(after.jobId).toBe(job?.id);
+
+      await run((store) => store.move(after, moveTo("refunded"), NOW));
+
+      const refunded = await found(order.id);
+      const late = newJob();
+
+      await run((store) => store.move(refunded, { ...paid, job: late }, NOW));
+      expect(await found(order.id)).toMatchObject({ status: "paid", jobId: job?.id });
+      expect(await started([late])).toEqual([]);
+    });
+
+    it("puts the job on hold with the order, also while it runs, and lets it go on after", async () => {
+      const order = await opened();
+      const job = { ...newJob(), name: crypto.randomUUID() };
+
+      const claimAt = async (now: number) =>
+        Option.getOrNull(
+          await inJobs((store) =>
+            store.claim({
+              names: [job.name],
+              fitsMs: 60_000,
+              maxRunning: 1_000,
+              now,
+              anyDueBefore: 0,
+            }),
+          ),
+        );
+
+      const moveNow = async (status: "paid" | "refunded" | "disputed", now: number) => {
+        const move = { ...moveTo(status), job: null };
+
+        await run((store) =>
+          Effect.flatMap(store.find(order.id), (saved) =>
+            store.move(Option.getOrThrow(saved), move, now),
+          ),
+        );
+      };
+
+      await run((store) => store.move(order, { ...moveTo("paid"), job }, NOW));
+
+      const running = await claimAt(NOW);
+
+      await moveNow("disputed", NOW + 1);
+      // From one hold to another.
+      await moveNow("refunded", NOW + 2);
+      await inJobs((store) => store.record(running!, { to: "back", at: NOW + 3 }, NOW + 3));
+
+      expect(running).toMatchObject({ id: job.id, tries: 1 });
+      expect(await claimAt(NOW + 30 * HOUR)).toBeNull();
+
+      await moveNow("paid", NOW + 30 * HOUR);
+
+      const again = await claimAt(NOW + 30 * HOUR);
+
+      expect(again).toMatchObject({ id: job.id, tries: 1, firstTriedAt: NOW + 30 * HOUR });
+      await inJobs((store) => store.record(again!, { to: "done" }, NOW + 31 * HOUR));
+      await moveNow("refunded", NOW + 32 * HOUR);
+      await moveNow("paid", NOW + 33 * HOUR);
+      expect(await claimAt(NOW + 34 * HOUR)).toBeNull();
+    });
+
+    it("is not paid without its job", async () => {
+      const order = await opened();
+
+      await expect(
+        run((store) => store.move(order, { ...moveTo("paid"), job: null }, NOW)),
+      ).rejects.toBeInstanceOf(Error);
+      expect((await found(order.id)).status).toBe("open");
+    });
+
+    it.runIf(raw !== null)("stays open when its job cannot be saved", async () => {
+      const order = await opened();
+      const job = newJob([{ name: "make", timeoutMs: 0 }]);
+
+      await expect(
+        run((store) => store.move(order, { ...moveTo("paid"), job }, NOW)),
+      ).rejects.toBeInstanceOf(Error);
+      expect((await found(order.id)).status).toBe("open");
     });
 
     it("keeps the first payment and email when the order moves on", async () => {
@@ -201,30 +291,78 @@ export const orderStoreContract = (
       expect((await found(two.id)).status).toBe("open");
     });
 
-    describe.runIf(raw !== null)("which the database guards", () => {
-      it.each<[string, OrderStatus, Columns]>([
-        ["a closed order that opens again", "expired", { status: "open", version: 9 }],
-        ["paid with no payment", "open", { status: "paid", version: 9 }],
-        ["a move that keeps the version", "open", { status: "expired" }],
-        ["a version that goes down", "paid", { version: 1 }],
-        ["a version below one", "open", { version: 0 }],
-        ["a second session", "open", { checkout_session_id: "cs_other" }],
-        ["a second payment", "paid", { payment_id: "pi_other" }],
-        ["another amount", "open", { amount: 1 }],
-        ["another input", "paid", { input: "{}" }],
-        ["another way back", "open", { back_to: "/other" }],
-      ])("against %s", async (_case, status, columns) => {
-        const { id } = await inStatus(status);
+    it("notes a second payment once, also when five calls find it, and never the first one", async () => {
+      const order = await opened();
+      const paid = moveTo("paid");
 
-        await expect(raw?.set(id, columns)).rejects.toBeInstanceOf(Error);
-      });
+      await run((store) => store.move(order, paid, NOW));
 
-      it("against the removal of an order, also of one that nobody can pay yet", async () => {
-        const order = newOrder();
+      const note = (paymentId: string) =>
+        run((store) => store.noteSecondPayment(order.id, paymentId));
 
-        await run((store) => store.open(order, NOW));
-        await expect(raw?.remove(order.id)).rejects.toBeInstanceOf(Error);
-      });
+      const noted = await Promise.all(Array.from({ length: 5 }, () => note("pi_second")));
+
+      expect(noted.filter(Boolean)).toHaveLength(1);
+      expect(await note(paid.paymentId ?? "")).toBe(false);
+      expect(await rows.events(order.id)).toEqual([
+        "order.opened",
+        "order.paid",
+        "order.second_payment",
+      ]);
     });
+
+    // Some two hundred calls, which take seconds on a busy machine.
+    it(
+      "gives the open orders that wait longest, and others the next time",
+      { timeout: 30_000 },
+      async () => {
+        // Before the orders of every other test here.
+        const longAgo = Date.UTC(2020, 0, 1);
+
+        // Each older than the next, so that the age alone would give the same ones again. One at a time,
+        // because a local database drops some of many calls at once on a busy machine.
+        const old = await Effect.runPromise(
+          Effect.forEach(
+            Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => longAgo - index),
+            openedAt,
+            { concurrency: 1 },
+          ).pipe(Effect.provide(services())),
+        );
+
+        const noPlace = newOrder();
+
+        await run((store) => store.open(noPlace, longAgo));
+        await Effect.runPromise(Effect.provide(openedAt(longAgo + HOUR), services()));
+
+        const take = (now: number) => run((store) => store.takeUnsettled(longAgo + 1, now));
+        const first = await take(NOW);
+        const second = await take(NOW + 1);
+
+        expect([first.length, second.length]).toEqual([MAX_UNSETTLED, MAX_UNSETTLED]);
+        // A test that broke may have left an older one of its own.
+        expect(new Set(old).isSubsetOf(new Set([...first, ...second]))).toBe(true);
+      },
+    );
+
+    it("removes only the old orders that never got a place to pay", async () => {
+      const longAgo = Date.now() - 30 * HOUR;
+      const [old, young, sold] = [newOrder(), newOrder(), newOrder()];
+
+      await run((store) => store.open(old, longAgo));
+      await run((store) => store.open(young, longAgo + 6 * HOUR));
+      await run((store) => store.open(sold, longAgo));
+      await run((store) => store.attach(sold.id, `cs_${sold.id}`));
+      await run((store) => store.purge(longAgo + HOUR));
+
+      const left = await Promise.all(
+        [old, young, sold].map(({ id }) => run((store) => store.find(id))),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, true, true]);
+    });
+
+    if (raw !== null) {
+      orderDatabaseContract(raw, { run, inStatus, found });
+    }
   });
 };

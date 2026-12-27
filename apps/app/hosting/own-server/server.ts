@@ -3,7 +3,7 @@ import { Layer, ManagedRuntime } from "effect";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
 import { createJobRunner } from "../../src/server/app/jobs.ts";
-import type { EmailFactory, Services } from "../../src/server/app/services.ts";
+import type { EmailFactory, PaymentsHost, Services } from "../../src/server/app/services.ts";
 import type { AppDependencies } from "../../src/server/app/shell.ts";
 import type { ReadyJob } from "../../src/server/business/jobs/jobs.ts";
 import type { OwnServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
@@ -20,7 +20,7 @@ const MAX_CONNECTIONS = 10;
 
 type HostDependencies = Pick<
   AppDependencies<OwnServerEnv>,
-  "services" | "email" | "wakeJobs" | "tracing" | "callerAddress"
+  "services" | "email" | "payments" | "wakeJobs" | "tracing" | "callerAddress"
 >;
 
 // What differs between production and the local modes.
@@ -30,6 +30,8 @@ export interface Program {
   readonly env?: Partial<HostEnv>;
   // Null for an app that sends no mail.
   readonly email: EmailFactory | null;
+  // Null for an app that sells nothing.
+  readonly payments: PaymentsHost | null;
   readonly jobs: ReadonlyArray<ReadyJob<Services>>;
   readonly appOn: (host: HostDependencies) => {
     readonly fetch: (request: Request, env: OwnServerEnv) => Response | Promise<Response>;
@@ -54,7 +56,13 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
   // Every request gets the same services. Its own runtime closes at its end, and these stay.
   const shared = Layer.effectContext(services.contextEffect);
 
-  const host = { services: () => shared, email: program.email, tracing };
+  const host = {
+    services: () => shared,
+    email: program.email,
+    payments: program.payments,
+    tracing,
+  };
+
   const env = { ...envFor(settings, program.mode, files), ...program.env };
 
   const jobs = serverJobs({

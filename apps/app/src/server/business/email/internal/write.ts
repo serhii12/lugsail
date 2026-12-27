@@ -15,6 +15,7 @@ export interface AnyMail {
   readonly to: string;
   readonly values: Readonly<Record<string, string>>;
   readonly path?: string | undefined;
+  readonly morePaths?: ReadonlyArray<string> | undefined;
 }
 
 const ESCAPES: ReadonlyMap<string, string> = new Map([
@@ -45,7 +46,7 @@ const addressIn = (origin: string, path: string): Effect.Effect<string, StepFail
 export const writeMail = (
   { from, replyTo, origin }: Address,
   { subject, paragraphs, link }: EmailKind,
-  { to, values, path }: AnyMail,
+  { to, values, path, morePaths = [] }: AnyMail,
 ): Effect.Effect<Written, StepFailed> =>
   Effect.gen(function* () {
     const catalog = yield* Effect.promise(() => loadCatalog("en"));
@@ -53,11 +54,17 @@ export const writeMail = (
     const title = say(subject).replaceAll(/\s+/gu, " ");
     const lines = paragraphs.map(say);
     const button = link === undefined ? null : say(link);
-    const href = button === null ? "" : yield* addressIn(origin, path ?? "");
+
+    const hrefs =
+      button === null
+        ? []
+        : yield* Effect.forEach([path ?? "", ...morePaths], (each) => addressIn(origin, each));
+
+    const links = hrefs.map((href) => ({ href, text: button ?? "" }));
 
     const body = [
       ...lines.map((line) => `<p>${escaped(line)}</p>`),
-      ...(button === null ? [] : [`<p><a href="${escaped(href)}">${escaped(button)}</a></p>`]),
+      ...links.map(({ href, text }) => `<p><a href="${escaped(href)}">${escaped(text)}</a></p>`),
     ];
 
     return {
@@ -65,7 +72,7 @@ export const writeMail = (
       replyTo,
       to,
       subject: title,
-      text: [...lines, ...(button === null ? [] : [`${button}: ${href}`])].join("\n\n"),
+      text: [...lines, ...links.map(({ href, text }) => `${text}: ${href}`)].join("\n\n"),
       html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escaped(title)}</title></head><body>${body.join("")}</body></html>`,
     };
   });

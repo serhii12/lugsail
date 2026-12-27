@@ -43,6 +43,17 @@ export interface DataPage {
   };
 }
 
+// Why there is no page to show.
+export interface Refusal {
+  readonly status: number;
+  // Of a problem, with its text in messages/*.json.
+  readonly code: string;
+  // Where the reader can still pay for what they asked for.
+  readonly payAt: string | null;
+  // Of the reader.
+  readonly language: Language;
+}
+
 // The files that every page loads.
 export interface SiteAssets {
   readonly styles: ReadonlyArray<string>;

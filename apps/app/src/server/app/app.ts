@@ -21,6 +21,7 @@ import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes, type Readiness, readinessOf } from "./routes/health.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { meRoutes } from "./routes/me.ts";
+import { orderLinkRoutes } from "./routes/order-links.ts";
 import { orderRoutes } from "./routes/orders.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
 import { tenantRoutes } from "./routes/tenants.ts";
@@ -29,16 +30,25 @@ import { type AppDependencies, createShell } from "./shell.ts";
 export type { AppDependencies };
 
 const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
+
+// With payments off, a release leaves this to one that has them on.
+const noOrderLinks: typeof orderLinkRoutes = new Hono<AppEnv>();
 const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = (dependencies: Pick<AppDependencies, "signIn">, readiness: Readiness) =>
+const createApi = (
+  dependencies: Pick<AppDependencies, "signIn" | "payments">,
+  readiness: Readiness,
+) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes(readiness))
     .route("/events", eventRoutes)
     .route(
       "/public",
-      publicArea(dependencies.signIn).route("/jobs", jobRoutes).route("/orders", orderRoutes),
+      publicArea(dependencies.signIn)
+        .route("/jobs", jobRoutes)
+        .route("/orders", orderRoutes)
+        .route("/orders/links", dependencies.payments === null ? noOrderLinks : orderLinkRoutes),
     )
     .route(
       "/v1",

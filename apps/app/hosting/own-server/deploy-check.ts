@@ -5,8 +5,16 @@ import { parse } from "yaml";
 
 import { costProblems } from "../../scripts/cost-rules.ts";
 import { emailProblems } from "../../scripts/email-rules.ts";
+import { isUsed, priceProblems } from "../../scripts/price-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
-import { BOT_CHECK, EMAIL, PRODUCTION_ORIGIN, SIGN_IN, SUPPORT_EMAIL } from "../../settings.ts";
+import {
+  BOT_CHECK,
+  EMAIL,
+  PAYMENTS,
+  PRODUCTION_ORIGIN,
+  SIGN_IN,
+  SUPPORT_EMAIL,
+} from "../../settings.ts";
 import { declaredEmails } from "../../src/server/business/email/email.ts";
 import { deployProblems } from "./deploy-rules.ts";
 
@@ -22,6 +30,14 @@ const read = (path: string) =>
 // Reading them also declares their mails.
 const features = await readFeatures(BUSINESS);
 
+const sells = PAYMENTS !== null;
+
+const used = features.map(({ actions }) => ({
+  actions: actions.filter(({ name }) => isUsed(name, sells)),
+}));
+
+const mails = [...declaredEmails().keys()].filter((name) => isUsed(name, sells));
+
 const problems = [
   ...deployProblems({
     origin: PRODUCTION_ORIGIN,
@@ -29,8 +45,9 @@ const problems = [
     kamal: read("config/deploy.yml"),
     callers: Object.fromEntries(CALLERS.map((path) => [path, read(path)])),
   }),
-  ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, [...declaredEmails().keys()]),
-  ...costProblems(features, BOT_CHECK),
+  ...emailProblems({ email: EMAIL, support: SUPPORT_EMAIL }, mails),
+  ...costProblems(used, BOT_CHECK),
+  ...priceProblems(features, sells),
 ];
 
 if (problems.length > 0) {

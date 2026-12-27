@@ -40,8 +40,11 @@ export type Mail<K extends EmailKind = EmailKind> = {
   readonly values: Readonly<Record<K["values"][number], string>>;
 } & (K extends { readonly link: MessageKey }
   ? // An address in this app, such as /r?id=<id>.
-    { readonly path: string }
-  : { readonly path?: EmailKind extends K ? string | undefined : never });
+    { readonly path: string; readonly morePaths?: ReadonlyArray<string> }
+  : {
+      readonly path?: EmailKind extends K ? string | undefined : never;
+      readonly morePaths?: never;
+    });
 
 // A finished mail: all that the reader gets. The output of a step, so a retry sends the same bytes.
 export const Written = Schema.Struct({

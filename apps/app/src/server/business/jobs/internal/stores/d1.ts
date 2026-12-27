@@ -75,6 +75,7 @@ const takeDue = (
          JOIN job_steps s ON s.job_id = due.id AND s.position = due.step
          WHERE ((due.status = 'waiting' AND due.run_after <= ?2)
              OR (due.status = 'running' AND due.lease_until <= ?2))
+           AND due.held = 0
            AND (due.name IN (SELECT value FROM json_each(?4)) OR due.run_after < ?7)
            AND s.timeout_ms <= ?5
            AND ?6 > (

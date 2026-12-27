@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import { readProblem } from "../../src/client/problem.ts";
 import { openShop, type ShopParts } from "./shop.ts";
@@ -24,6 +24,12 @@ export const openPurchases = (parts: ShopParts) => {
   const statusOf = async (id: string) =>
     decodeStatus(await (await shop.readOrder(id)).json()).status;
 
+  // As it is saved. The page would ask Stripe itself.
+  const savedStatus = async (id: string) => Option.getOrThrow(await shop.find(id)).status;
+
+  const askFor = async (thing: "results" | "posters") =>
+    askIn(await shop.buy(undefined, thing === "posters" ? {} : undefined, { thing }));
+
   const bought = async () => {
     const { id, payAt } = await ask();
     const session = shop.stripe.pay(payAt);
@@ -33,5 +39,5 @@ export const openPurchases = (parts: ShopParts) => {
     return { id, session };
   };
 
-  return { ...shop, ask, bought, statusOf };
+  return { ...shop, ask, askIn, askFor, bought, savedStatus, statusOf };
 };

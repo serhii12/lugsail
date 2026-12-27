@@ -57,6 +57,7 @@ const settingProblems = (
     signIn: provider !== null,
     botCheck: false,
     email: false,
+    payments: false,
   });
 
   return [

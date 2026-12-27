@@ -18,13 +18,15 @@ export type JobServices<Rs> = Rs[keyof Rs] extends (
   ? R
   : never;
 
+type Around = Pick<StepCall<Job>, "signal" | "note">;
+
 const RUN: unique symbol = Symbol("run");
 
 // A job with its step functions, ready for a runner.
 export interface ReadyJob<R> {
   readonly job: Job;
   // Gives the output as JSON.
-  readonly [RUN]: (held: Held, signal: AbortSignal) => Effect.Effect<string, StepFailed, R>;
+  readonly [RUN]: (held: Held, on: Around) => Effect.Effect<string, StepFailed, R>;
 }
 
 const MAX_OUTPUT_BYTES = 64 * 1024;
@@ -60,7 +62,7 @@ export function bindJob<J extends Job, Rs extends StepRuns<J>>(
 export function bindJob(job: Job, runs: StepRuns<Job>): ReadyJob<unknown> {
   return {
     job,
-    [RUN]: (held, signal) =>
+    [RUN]: (held, on) =>
       Effect.gen(function* () {
         const [step, run] = [job.steps[held.step], runs[held.step]];
 
@@ -78,7 +80,7 @@ export function bindJob(job: Job, runs: StepRuns<Job>): ReadyJob<unknown> {
           input,
           made: (wanted) => outputOf(job, held, wanted),
           key: `${held.name}/${held.step}/${held.id}`,
-          signal,
+          ...on,
         });
 
         return yield* toJson(step, output);
@@ -89,5 +91,5 @@ export function bindJob(job: Job, runs: StepRuns<Job>): ReadyJob<unknown> {
 export const runStep = <R>(
   ready: ReadyJob<R>,
   held: Held,
-  signal: AbortSignal,
-): Effect.Effect<string, StepFailed, R> => ready[RUN](held, signal);
+  on: Around,
+): Effect.Effect<string, StepFailed, R> => ready[RUN](held, on);

@@ -1,9 +1,12 @@
 // Orders: what was sold for a price, and whether Stripe says that it is paid.
-import { Context, Data, type Effect, type Option, Schema } from "effect";
+import { Context, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
-import { type Action, action, type Refused } from "../action/action.ts";
-import type { OrderKeyReused, Price } from "../payments/payments.ts";
+import { type Action, action, noInput, type Refused } from "../action/action.ts";
+import { email, EmailAddress, mailSteps, Written } from "../email/email.ts";
+import { job, type JobWake } from "../jobs/jobs.ts";
+import type { Price } from "../payments/payments.ts";
+import { StripePointer } from "./internal/stripe-news.ts";
 
 // open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
 // closed, and may open again.
@@ -26,6 +29,8 @@ export const Order = Schema.Struct({
   status: OrderStatus,
   amount: Schema.Int,
   currency: Schema.String,
+  // The one that makes what was paid for, for read_job. Null until the order is paid.
+  job: Schema.NullOr(PublicId),
 });
 
 export type Order = typeof Order.Type;
@@ -39,98 +44,100 @@ export const actions = {
     output: Order,
     refuses: ["not-found"],
   }),
+  // Always the same answer. One mail a day for an address, with only the paid orders of that address.
+  resendLinks: action({
+    name: "resend_links",
+    does: "Mail the links of paid orders to the address used at Checkout.",
+    allowed: "anyone",
+    once: true,
+    costs: true,
+    input: Schema.Struct({ email: EmailAddress }),
+    output: Schema.Null,
+    refuses: [],
+  }),
+};
+
+export const emails = {
+  orderLinks: email({
+    name: "order_links",
+    does: "Give a buyer the links to what they bought.",
+    values: [],
+    subject: "orderLinks.subject",
+    paragraphs: ["orderLinks.found"],
+    link: "orderLinks.open",
+  }),
+};
+
+// What an app that sells nothing declares too, and never uses. So the deploy check asks nothing for them.
+export const ONLY_FOR_SALES: ReadonlySet<string> = new Set([
+  actions.resendLinks.name,
+  emails.orderLinks.name,
+]);
+
+export const jobs = {
+  syncStripe: job({
+    name: "sync_stripe",
+    does: "Ask Stripe about one order and save what it says.",
+    input: StripePointer,
+    steps: { ask_stripe: { output: Schema.Null, timeoutMs: 15_000 } },
+  }),
+  sendOrderLinks: job({
+    name: "send_order_links",
+    does: "Mail an address the links of what it paid for, when there is something.",
+    input: Schema.Struct({ email: EmailAddress }),
+    // Null when nothing was paid with the address, and then nothing is sent.
+    steps: {
+      write_mail: { ...mailSteps.write_mail, output: Schema.NullOr(Written) },
+      send_mail: mailSteps.send_mail,
+    },
+  }),
+  repairOrders: job({
+    name: "repair_orders",
+    does: "Look again at open orders, refunds and disputes, in case a webhook never came.",
+    input: noInput,
+    steps: {
+      open_orders: { output: Schema.Null, timeoutMs: 10_000 },
+      refunds: { output: Schema.Null, timeoutMs: 20_000 },
+      disputes: { output: Schema.Null, timeoutMs: 20_000 },
+    },
+    everyMinutes: 60,
+  }),
 };
 
 type Priced = Action & { readonly price: Price };
 
-// Where Stripe says that something changed. Never what changed: that is always asked.
-interface StripePointer {
-  readonly kind: "checkout-session";
-  readonly id: string;
+// What Stripe sent to the webhook, untouched, because the signature covers each byte.
+interface Delivery {
+  readonly body: Uint8Array;
+  // The Stripe-Signature header.
+  readonly signature: string;
 }
 
-// Stripe gave no answer, or says that it is busy. The same question may work later.
-export class StripeUnreachable extends Data.TaggedError("StripeUnreachable") {}
+export interface WayToPay {
+  readonly isOpen: boolean;
+  // Null when nobody can pay there now, or when it is not the time to ask Stripe.
+  readonly payAt: string | null;
+}
 
 export interface OrdersContract {
   // While the order is open, asks Stripe first, at most once in five seconds. When Stripe does not
   // answer, gives the order as it is saved.
-  readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>>;
+  readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>, never, JobWake>;
   // What was ordered, only while the order is paid. Nothing else gives the input back, so make and show
-  // what was paid for from here. `email` is what the buyer gave to Stripe.
+  // what was paid for from here. `email` is what the buyer gave to Stripe. An order whose input was
+  // erased is not found. order-closed: refunded, disputed or never paid in time.
   readonly readPaid: <A extends Priced>(
     sold: A,
     id: PublicId,
   ) => Effect.Effect<
     { readonly input: A["input"]["Type"]; readonly email: string | null },
-    Refused<"not-found" | "not-paid">
+    Refused<"not-found" | "not-paid" | "order-closed">
   >;
-  // Asks Stripe about the order behind the pointer, and saves what it says. Safe to repeat, in any
-  // order and at once. Does nothing for a session that is not ours.
-  readonly sync: (pointer: StripePointer) => Effect.Effect<void, StripeUnreachable>;
+  // For a page that `readPaid` refused with not-paid. Looks at Stripe again only when this request did not,
+  // with the same limit as `read`. When the order is not open any more, the refusal is out of date.
+  readonly wayToPay: (id: PublicId) => Effect.Effect<WayToPay, never, JobWake>;
+  // Saves that Stripe has news, so that a job asks about it. False when Stripe did not sign it.
+  readonly hear: (delivery: Delivery) => Effect.Effect<boolean, never, JobWake>;
 }
 
 export class Orders extends Context.Service<Orders, OrdersContract>()("Orders") {}
-
-// An order as it is saved. The fields up to `currency` never change.
-export const SavedOrder = Schema.Struct({
-  id: PublicId,
-  action: Schema.String,
-  // JSON.
-  input: Schema.String,
-  title: Schema.String,
-  // The path where the buyer lands after paying.
-  page: Schema.String,
-  // The path where the buyer lands without paying.
-  backTo: Schema.String,
-  amount: Schema.Int,
-  currency: Schema.String,
-  status: OrderStatus,
-  // Goes up by one each time that an answer of Stripe is saved, also when it changes nothing.
-  version: Schema.Int,
-  checkoutSessionId: Schema.NullOr(Schema.String),
-  email: Schema.NullOr(Schema.String),
-});
-
-export type SavedOrder = typeof SavedOrder.Type;
-
-export interface NewOrder extends Pick<
-  SavedOrder,
-  "id" | "action" | "input" | "title" | "page" | "backTo" | "amount" | "currency"
-> {
-  readonly requestKey: string;
-}
-
-export interface Move {
-  readonly status: Exclude<OrderStatus, "open">;
-  // The PaymentIntent, null only for an order that expired. The first one stays.
-  readonly paymentId: string | null;
-  readonly email: string | null;
-}
-
-// Where orders are kept. Each method is one atomic step, and `now` is in Unix milliseconds.
-export interface OrderStoreContract {
-  // Makes one order for each request key, for good. Gives the first one when the action and the input are
-  // the same.
-  readonly open: (order: NewOrder, now: number) => Effect.Effect<SavedOrder, OrderKeyReused>;
-  readonly find: (id: PublicId) => Effect.Effect<Option.Option<SavedOrder>>;
-  readonly findBySession: (checkoutSessionId: string) => Effect.Effect<Option.Option<SavedOrder>>;
-  // Ties the order to its one Checkout session. The first session stays, and the answer is its ID.
-  readonly attach: (id: PublicId, checkoutSessionId: string) => Effect.Effect<string>;
-  // True when it is time to ask Stripe about an open order again. Of two calls at once, one gets true.
-  readonly takeTurn: (id: PublicId, now: number) => Effect.Effect<boolean>;
-  // Moves the order and writes the event. Does nothing and gives false when another answer of Stripe
-  // was saved since the order was read, because this one may be older.
-  readonly move: (
-    read: Pick<SavedOrder, "id" | "version">,
-    move: Move,
-    now: number,
-  ) => Effect.Effect<boolean>;
-  // Saves that Stripe was asked and nothing changed, so that no older answer lands after this one.
-  // Writes no event, and gives false when `move` would.
-  readonly confirm: (read: Pick<SavedOrder, "id" | "version">) => Effect.Effect<boolean>;
-}
-
-export const TURN_MS = 5_000;
-
-export class OrderStore extends Context.Service<OrderStore, OrderStoreContract>()("OrderStore") {}

@@ -21,7 +21,7 @@ It is in TypeScript, and runs on Cloudflare Workers or on your own server. One s
 - Health checks, traces, and one log line for each request.
 - A CI workflow with one required check, and a guide for the first deploy.
 
-**It is not finished.** You cannot turn payments on yet: their settings and the webhook are still missing. There is no MCP door for agents. Nobody has run it yet with a real Stripe, Resend or Cloudflare account, or deployed it to a real server. `docs/launch.md` says what to try first.
+**It is not finished.** There is no MCP door for agents. Nobody has run it yet with a real Stripe, Resend or Cloudflare account, or deployed it to a real server. `docs/launch.md` says what to try first.
 
 ## Guides
 

@@ -17,7 +17,14 @@ const Listed = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Boolean),
   once: Schema.optionalKey(Schema.Boolean),
   costs: Schema.optionalKey(Schema.Boolean),
-  price: Schema.optionalKey(Schema.Struct({ amount: Schema.Int, currency: Schema.String })),
+  price: Schema.optionalKey(
+    Schema.Struct({
+      amount: Schema.Int,
+      currency: Schema.String,
+      title: Schema.String,
+      makes: Schema.Struct({ name: Schema.String }),
+    }),
+  ),
   refuses: Schema.Array(Schema.String),
   records: Schema.optionalKey(Schema.String),
 });
@@ -110,6 +117,34 @@ const COLUMNS: Columns<Listed> = [
   ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
 
+interface Sale {
+  readonly name: string;
+  readonly price: NonNullable<Listed["price"]>;
+}
+
+// The smallest unit is not always a hundredth: 1200 JPY is 1,200 yen.
+const money = ({ amount, currency }: Sale["price"]): string => {
+  const format = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency,
+    currencyDisplay: "code",
+  });
+
+  const { maximumFractionDigits: digits = 2 } = format.resolvedOptions();
+
+  return format.format(amount / 10 ** digits).replaceAll("\u{A0}", " ");
+};
+
+const SALE_COLUMNS: Columns<Sale> = [
+  ["Action", ({ name }) => code(name)],
+  ["What the buyer pays for", ({ price }) => price.title.replaceAll("|", String.raw`\|`)],
+  ["Price", ({ price }) => money(price)],
+  ["Job that makes it", ({ price }) => code(price.makes.name)],
+];
+
+const SALES_INTRO =
+  "One-time payments through Stripe Checkout. The price is in the code. The job starts once, when Stripe says that the order is paid.";
+
 const startOf = ({ everyMinutes }: ListedJob): string =>
   everyMinutes === undefined ? "with a change" : `by itself, every ${everyMinutes} minutes`;
 
@@ -152,6 +187,10 @@ export const systemMap = (features: ReadonlyArray<Feature>): string => {
   const jobs = features.flatMap((feature) => feature.jobs ?? []);
   const emails = features.flatMap((feature) => feature.emails ?? []);
 
+  const sales = features.flatMap(({ actions }) =>
+    actions.flatMap(({ name, price }) => (price === undefined ? [] : [{ name, price }])),
+  );
+
   const sections = features.flatMap(({ title, actions }) =>
     actions.length === 0 ? [] : [`## ${title}\n\n${table(COLUMNS, actions)}\n`],
   );
@@ -159,6 +198,7 @@ export const systemMap = (features: ReadonlyArray<Feature>): string => {
   return [
     INTRO,
     ...(sections.length === 0 ? ["There are no features yet.\n"] : sections),
+    `# What it sells\n\n${sales.length === 0 ? "Nothing. No action has a price." : `${SALES_INTRO}\n\n${table(SALE_COLUMNS, sales)}`}\n`,
     ...(jobs.length === 0
       ? []
       : [`# What runs in the background\n\n${JOBS_INTRO}\n\n${table(JOB_COLUMNS, jobs)}\n`]),

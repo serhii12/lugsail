@@ -79,6 +79,7 @@ export const actions = {
       title: "Ticket",
       page: (id) => `/t?id=${id}`,
       backTo: "/tickets",
+      makes: sendTicket,
     },
   }),
 };
@@ -87,14 +88,14 @@ export const actions = {
 - `amount` is in the smallest unit: 900 with `usd` is 9.00 USD. The price is in the code. No caller can send one.
 - The action has no run function. The gate asks for the money, and you never call Stripe yourself. The start-up refuses a priced action that breaks a rule.
 - `input` is saved in the order. So send what the buyer chose, never something that you work out from it: a caller can make that up. Give each text and list a maximum. Put nothing in it that you may not keep.
+- `makes` is the job that starts when the order is paid. Step 5 declares it.
 - `page` is where the buyer lands after paying. `backTo` is where they land when they go back.
 
 Give it a route with `serveJson`, in `publicArea`. The page calls it with two headers: `idempotency-key`, a new `crypto.randomUUID()` for each purchase, and `x-pay-with: checkout`. The answer is 402, which means "pay first". `call` from `src/client/api.ts` throws an `ApiError`, and its `problem` has `payment.payAt`. Send the browser there.
 
 A priced action must have `costs: true`, and that needs the check against bots. `docs/deploy.md` has the steps.
 
-Payments are off in the app until the settings for Stripe exist.
-Lands with payments part 2: `PAYMENTS` in `settings.ts`, with the keys of Stripe.
+Payments are off until you set `PAYMENTS` in `settings.ts` and give the app its two secrets of Stripe. `docs/deploy.md` has the steps. Locally, a fake Stripe takes the money: http://localhost:5173/__e2e/shop shows a purchase from start to end.
 
 ### 4. Show the ticket at `/t?id=<id>`
 
@@ -103,7 +104,7 @@ The ID is the order ID. It is in the query string and never in the path, because
 1. Declare a second public action, one that takes the ID and shows the ticket. Give it no price.
 2. In its run function, call `Orders.read` first. While the order is open, it asks Stripe. Then call `Orders.readPaid`. It gives back the input of a paid order, and nothing for any other.
 3. Make the ticket from that input.
-4. When `Orders.readPaid` says `not-paid`, do not refuse. Answer with an empty ticket, and let the page say "We are waiting for your payment. Reload in a few seconds." A refusal would show "Something broke on our side", to a person who just paid.
+4. List `not-paid` and `order-closed` in `refuses`, and let `Orders.readPaid` refuse. The page then says in the language of the reader that the order is not paid yet, and links to Checkout as long as the order can still be paid. An order that was refunded, is in dispute or has expired says so, with no link to pay.
 5. Draw the page with `pagesAt` and `showPage`. The part "Add a page made from data" in `docs/rules/public-pages.md` has the steps.
 
 The ticket is made from the order each time, so there is no table for tickets. Add a table only for a thing that cannot be made again, such as a text from an AI model.
@@ -112,12 +113,20 @@ After a refund, `Orders.readPaid` stops giving the input, so the page closes by 
 
 ### 5. Start the job after the payment
 
-The buyer may close the browser right after paying. So the mail cannot depend on the page. It is a job, and the payment starts it.
+The buyer may close the browser right after paying. So the mail cannot depend on the page. It is a job, and the payment starts it. This one only sends the link, because the page makes the ticket by itself:
 
-- Declare the job in `jobs` of the feature, with `mailSteps` as its last steps. `docs/modules.md` shows how.
-- Name the job in the price, as `makes`. The step that marks the order as paid adds the job, so there is never a paid order without its job. Its input is the order ID.
-  Lands with payments part 2.
-- Call `Orders.readPaid` in the first step. Then a refunded order makes nothing. It also gives the `email` that the buyer typed at Stripe.
+```ts
+const sendTicket = job({
+  name: "send_ticket",
+  does: "Send the link of a ticket that was paid for.",
+  input: PaidOrder,
+  steps: mailSteps,
+});
+```
+
+- List the job in `jobs` of the feature, with `mailSteps` as its last steps. `docs/modules.md` shows how.
+- Name the job in the price, as `makes`. The step that marks the order as paid adds the job, so there is never a paid order without its job. Its input is `PaidOrder`, which holds the order ID.
+- Call `readPaidInJob` in the first step. While an order is refunded or in dispute, its job waits. It also gives the `email` that the buyer typed at Stripe.
 - If something slow has to be made first, that is one more step in front of the mail, and a step that saves the result.
 
 ### 6. Send the link by mail
@@ -126,8 +135,7 @@ Declare the mail in `emails` of the feature. Its `path` is `/t?id=<id>`. Send th
 
 Stripe sends the receipt. Your mail sends only the link.
 
-A buyer who lost the mail types their address and gets the links again, with the action `resend_links`.
-Lands with payments part 2.
+A buyer who lost the mail types their address and gets the links again, with the action `resend_links`. The mail goes to the address that was used at Checkout, not to the typed one, and at most once a day.
 
 ### 7. When Stripe is late
 
@@ -135,9 +143,7 @@ You do not build this part. It is here so that you know what happens:
 
 - The page asks Stripe, at most once in five seconds, while the order is open.
 - Stripe also calls the app when something changes. The app does not trust the call. It asks Stripe what is true.
-  Lands with payments part 2.
 - Every hour, a job looks for orders that both of these missed.
-  Lands with payments part 2.
 
 ### 8. Try it, then ship it
 
@@ -147,13 +153,13 @@ Then deploy, and go through `docs/launch.md` before you tell people.
 
 <!-- only: cloudflare -->
 
-On Cloudflare, `docs/deploy.md` has the first deploy. The secrets of this example, for Turnstile and Resend, go in the `production` environment on GitHub. The jobs start from a cron trigger, which can take 15 minutes to begin after the first deploy.
+On Cloudflare, `docs/deploy.md` has the first deploy. The secrets of this example, for Turnstile, Resend and Stripe, go in the `production` environment on GitHub. The jobs start from a cron trigger, which can take 15 minutes to begin after the first deploy.
 
 <!-- end -->
 
 <!-- only: own-server -->
 
-On your own server, the deploy guide has the first deploy. The secrets of this example, for Turnstile and Resend, go in Infisical, and their names in `config/deploy.yml` and `.kamal/secrets`. The jobs start from a timer in the server itself, so there is nothing to set up. A deploy cuts off a step of a job after 18 seconds, and it runs again. If a step asks an AI model for a long text, you then pay for that twice.
+On your own server, the deploy guide has the first deploy. The secrets of this example, for Turnstile, Resend and Stripe, go in Infisical, and their names in `config/deploy.yml` and `.kamal/secrets`. The jobs start from a timer in the server itself, so there is nothing to set up. A deploy cuts off a step of a job after 18 seconds, and it runs again. If a step asks an AI model for a long text, you then pay for that twice.
 
 <!-- end -->
 

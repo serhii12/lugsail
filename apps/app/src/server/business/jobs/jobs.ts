@@ -61,6 +61,8 @@ export interface StepCall<J extends Job> {
   readonly key: string;
   // Ends at the limit of the step, or when the host stops. Give it to every call to another service.
   readonly signal: AbortSignal;
+  // Puts one code on the log line of this try, for what somebody should see though nothing failed.
+  readonly note: (code: string) => void;
 }
 
 export type { ReadyJob } from "./internal/bind.ts";
@@ -123,6 +125,8 @@ export interface StepEnd {
   readonly code: string | null;
   // The name of an unexpected error.
   readonly error: string | null;
+  // What the step noted, such as second-payment.
+  readonly note: string | null;
   readonly durationMs: number;
 }
 

@@ -1,5 +1,5 @@
-import { SIGN_IN } from "../../settings.ts";
-import { isBlank } from "../../src/server/app/settings-rules.ts";
+import { PAYMENTS, SIGN_IN } from "../../settings.ts";
+import { isBlank, STRIPE_ADDRESS } from "../../src/server/app/settings-rules.ts";
 import type { HostEnv } from "../host.ts";
 import { limitsFor } from "../limits.ts";
 import { type Mode, ORIGINS } from "../modes.ts";
@@ -11,6 +11,8 @@ export const SECRETS = [
   "AUTH_CLIENT_SECRET",
   "TURNSTILE_SECRET_KEY",
   "RESEND_API_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
 ] as const satisfies ReadonlyArray<keyof HostEnv>;
 
 type Secrets = Readonly<Partial<Record<(typeof SECRETS)[number], string>>>;
@@ -88,5 +90,6 @@ export const envFor = (
   AUTH_JWKS_URL: SIGN_IN?.jwksUrl,
   AUTH_CLIENT_ID: SIGN_IN?.clientId,
   AUTH_ID_TOKEN_ALG: SIGN_IN?.idTokenAlgorithm,
+  STRIPE_API: PAYMENTS === null ? undefined : STRIPE_ADDRESS,
   ...secrets,
 });

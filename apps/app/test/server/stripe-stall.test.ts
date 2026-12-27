@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
+import { memoryShop } from "../support/memory-shop.ts";
 import { askIn } from "../support/purchases.ts";
 import { openShop } from "../support/shop.ts";
 
@@ -14,7 +14,7 @@ it("ends the connection when Stripe starts to answer and then stalls", async () 
   let isStalling = false;
 
   const { buy, stripe, sync } = openShop({
-    orders: memoryOrderStore(),
+    stores: memoryShop(),
     keys: memoryIdempotencyStore(),
     between: (fetcher) => async (url, init) => {
       if (!isStalling) {

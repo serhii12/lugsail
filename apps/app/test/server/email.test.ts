@@ -292,6 +292,7 @@ describe("a mail job", () => {
       {
         services: () => Layer.merge(memoryServices()(), store),
         email: () => emailThrough(async () => problem(422, "validation_error")),
+        payments: null,
         tracing: { tracer, traceId: () => undefined },
       },
       readyJobs,

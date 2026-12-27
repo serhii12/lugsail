@@ -70,7 +70,7 @@ const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string =>
 
   const wrong = settingsProblems(
     { APP_ORIGIN: origin },
-    { signIn: false, botCheck: false, email: false },
+    { signIn: false, botCheck: false, email: false, payments: false },
   );
 
   const isOurs = domains.some((domain) => origin === `https://${domain}`);
@@ -171,3 +171,28 @@ export const missingValues = (
       ? [`${name} has no value. Add it to the production environment on GitHub.`]
       : [],
   );
+
+// The key and the secret come from the environment of the deploy, so their form is known only here.
+export const stripeKeyProblems = (
+  env: Bindings,
+  values: Readonly<Record<string, string | undefined>>,
+): ReadonlyArray<string> => {
+  if (!("STRIPE_SECRET_KEY" in env)) {
+    return [];
+  }
+
+  const found = settingsProblems(
+    {
+      APP_ORIGIN: env["APP_ORIGIN"]?.value,
+      STRIPE_API: env["STRIPE_API"]?.value,
+      STRIPE_SECRET_KEY: values["STRIPE_SECRET_KEY"],
+      STRIPE_WEBHOOK_SECRET: values["STRIPE_WEBHOOK_SECRET"],
+    },
+    { signIn: false, botCheck: false, email: false, payments: true },
+  );
+
+  // settingProblems checks the origin, and missingValues says what to do about an empty one.
+  return [...found].flatMap(([name, wrong]) =>
+    name === "APP_ORIGIN" || wrong === "is empty" ? [] : [`${name} ${wrong}.`],
+  );
+};

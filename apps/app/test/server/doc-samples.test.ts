@@ -9,7 +9,7 @@ import { expect, it } from "vite-plus/test";
 import { action } from "../../src/server/business/action/action.ts";
 import { email, Email, EmailAddress, mailSteps } from "../../src/server/business/email/email.ts";
 import { implementJob, job } from "../../src/server/business/jobs/jobs.ts";
-import { Sold } from "../../src/server/business/payments/payments.ts";
+import { PaidOrder, Sold } from "../../src/server/business/payments/payments.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 
 const Numbers = Schema.Array(Schema.Int);
@@ -63,6 +63,13 @@ export const makeReport = implementJob(jobs.makeReport, {
     Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
 });
 
+const sendTicket = job({
+  name: "send_ticket",
+  does: "Send the link of a ticket that was paid for.",
+  input: PaidOrder,
+  steps: mailSteps,
+});
+
 export const actions = {
   buyTicket: action({
     name: "buy_ticket",
@@ -79,6 +86,7 @@ export const actions = {
       title: "Ticket",
       page: (id) => `/t?id=${id}`,
       backTo: "/tickets",
+      makes: sendTicket,
     },
   }),
 };

@@ -9,6 +9,7 @@ import { host } from "#hosting/build";
 
 import { modeOf } from "./hosting/modes.ts";
 import { messagesPlugin } from "./scripts/messages-plugin.ts";
+import { paymentsPlugin } from "./scripts/payments-plugin.ts";
 import { sitePlugin } from "./scripts/site-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
@@ -92,6 +93,7 @@ export default defineConfig(({ command, mode }) => {
       // A test run only reads the generated file, so that the check still sees a stale one.
       mode === "test" ? null : messagesPlugin(),
       sitePlugin(mode),
+      paymentsPlugin(),
       ...clientPlugins(mode),
       // Tests run in Node and happy-dom, with no host.
       ...(mode === "test" ? [] : host.pluginsFor(modeOf(mode))),

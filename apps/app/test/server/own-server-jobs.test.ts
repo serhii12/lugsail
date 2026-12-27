@@ -47,6 +47,7 @@ const container = (send: Send | null) => {
     program: {
       mode: "production",
       email: send === null ? null : resendEmail(SENDER, send),
+      payments: null,
       jobs: readyJobs,
       appOn: ({ wakeJobs }) => ({
         fetch: (_request, env) => {
@@ -166,7 +167,13 @@ describe("the jobs of the own server", () => {
   it("start by themselves, the daily ones too", async () => {
     container(null).startJobs();
 
-    const names = ["purge_idempotency_keys", "purge_jobs", "purge_sessions", "purge_sign_ins"];
+    const names = [
+      "purge_idempotency_keys",
+      "purge_jobs",
+      "purge_orders",
+      "purge_sessions",
+      "purge_sign_ins",
+    ];
 
     await until(async () =>
       expect(

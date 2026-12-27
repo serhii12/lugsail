@@ -18,7 +18,7 @@ import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
 import { authRoutes } from "./routes/auth.ts";
-import type { AppServices, EmailFactory } from "./services.ts";
+import type { AppServices, HostParts } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
 
 export interface SignInMethods {
@@ -35,14 +35,12 @@ interface Wakes<E extends HostEnv> {
 // Starts a run of the jobs that are due, and does not wait for it.
 export type WakeJobs<E extends HostEnv = HostEnv> = Wakes<E>["wake"];
 
-export interface AppDependencies<E extends HostEnv = HostEnv> {
+export interface AppDependencies<E extends HostEnv = HostEnv> extends HostParts {
   services(this: void, env: E): Layer.Layer<AppServices>;
   // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
   // Null when the check is off.
   readonly botCheck: BotCheck | null;
-  // Null for an app that sends no mail.
-  readonly email: EmailFactory | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs<E> | null;
   // Null when nothing collects traces.
@@ -141,7 +139,7 @@ export const createShell = <
   pages?: HonoBase<AppEnv, P, Path>,
 ): Hono<AppEnv> => {
   const { services, signIn, botCheck, tracing, callerAddress }: AppDependencies = dependencies;
-  const { email, wakeJobs }: AppDependencies = dependencies;
+  const { email, payments, wakeJobs }: AppDependencies = dependencies;
   const app = new Hono<AppEnv>();
 
   app.use(wideEvent(tracing));
@@ -157,7 +155,12 @@ export const createShell = <
   );
   app.use(noStore);
   // Inside the headers above, so the answer at the deadline has them too.
-  app.use(requestServices(services, { email, wakeJobs, tracing }));
+  app.use(requestServices(services, { email, payments, wakeJobs, tracing }));
+
+  // Before the limit on the body, because it has its own.
+  if (payments !== null) {
+    app.route("/api/stripe", payments.webhook);
+  }
 
   app.get("/assets/*", assetOr404);
   app.use(limitBody);

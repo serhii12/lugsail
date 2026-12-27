@@ -80,6 +80,14 @@ const rowFor = (allowed: "anyone" | "signed-in") =>
     },
   ]);
 
+const forSale = (name: string, amount: number, currency: string) => ({
+  name,
+  does: "Buy it.",
+  allowed: "anyone" as const,
+  refuses: [],
+  price: { amount, currency, title: "It", makes: { name: "make_it" } },
+});
+
 describe("the system map", () => {
   let folder = "";
 
@@ -236,6 +244,23 @@ describe("the system map", () => {
     expect(rowFor("anyone")).toContain(
       "`bot-check-failed`, `idempotency-key-required`, `idempotency-key-in-use`, `idempotency-key-reused`",
     );
+  });
+
+  it("lists what is for sale, with its price as a person writes it", () => {
+    const map = systemMap([
+      {
+        title: "Shop",
+        actions: [forSale("buy_one", 1250, "usd"), forSale("buy_two", 1200, "jpy")],
+      },
+    ]);
+
+    expect(map).toContain(
+      "| `buy_one` | It                      | USD 12.50 | `make_it`         |",
+    );
+    expect(map).toContain(
+      "| `buy_two` | It                      | JPY 1,200 | `make_it`         |",
+    );
+    expect(systemMap([])).toContain("No action has a price.");
   });
 
   it("says that any action refuses a malformed idempotency key", () => {
