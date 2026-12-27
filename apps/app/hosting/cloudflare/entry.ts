@@ -11,10 +11,10 @@ import { resendEmail } from "../../src/server/app/email.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { remoteKeyResolver } from "../../src/server/app/middleware/authenticate.ts";
 import { envIdentityProvider } from "../../src/server/app/oidc.ts";
-import { releaseCheck } from "../../src/server/app/release.ts";
 import { cloudflareTracing } from "../../src/server/foundation/cloudflare-tracing.ts";
 import { callerAddress } from "./caller-address.ts";
 import { cloudflareJobs } from "./jobs.ts";
+import { releaseCheck } from "./release-check.ts";
 
 const host = {
   services: liveServices,

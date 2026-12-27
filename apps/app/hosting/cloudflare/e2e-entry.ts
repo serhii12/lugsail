@@ -5,11 +5,11 @@ import { liveServices } from "#database/cloudflare/composition";
 
 import { SIGN_IN } from "../../settings.ts";
 import { createJobRunner } from "../../src/server/app/jobs.ts";
-import { releaseCheck } from "../../src/server/app/release.ts";
 import { localApp, localEmail, localJobs, localPayments } from "../../src/server/e2e/app.ts";
 import { cloudflareTracing } from "../../src/server/foundation/cloudflare-tracing.ts";
 import { callerAddress } from "./caller-address.ts";
 import { cloudflareJobs } from "./jobs.ts";
+import { releaseCheck } from "./release-check.ts";
 
 const host = {
   services: liveServices,

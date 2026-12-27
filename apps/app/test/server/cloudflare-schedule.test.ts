@@ -3,12 +3,12 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { cloudflareJobs } from "../../hosting/cloudflare/jobs.ts";
+import { releaseCheck } from "../../hosting/cloudflare/release-check.ts";
 import type { HostEnv } from "../../hosting/host.ts";
 import { publicArea } from "../../src/server/app/areas.ts";
 import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
-import { releaseCheck } from "../../src/server/app/release.ts";
 import { jobRoutes } from "../../src/server/app/routes/jobs.ts";
 import { createShell } from "../../src/server/app/shell.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
