@@ -28,9 +28,10 @@ export const eraseContract = (
 ) =>
   describe("a buyer who wants to be forgotten", () => {
     it("is gone from every table after two commands, and nobody else is", async () => {
-      const { ask, readOrder, readResult, runJobs, stripe, sync } = open({
-        sendMail: async () => Response.json({ name: "validation_error" }, { status: 422 }),
-      });
+      const { ask, eventsOf, readOrder, readResult, runJobs, savedStatus, stripe, sync, tell } =
+        open({
+          sendMail: async () => Response.json({ name: "validation_error" }, { status: 422 }),
+        });
 
       const mark = crypto.randomUUID();
       const [gone, stays] = [`Ana.${mark}@reader.example`, `not-ana.${mark}@reader.example`];
@@ -38,12 +39,14 @@ export const eraseContract = (
       const buy = async (email: string) => {
         const { id, payAt } = await ask();
 
-        await sync(stripe.pay(payAt, email).id);
+        const session = stripe.pay(payAt, email);
 
-        return id;
+        await sync(session.id);
+
+        return { id, session };
       };
 
-      const [erased, kept] = [await buy(gone), await buy(stays)];
+      const [{ id: erased, session }, { id: kept }] = [await buy(gone), await buy(stays)];
 
       // The mail is refused for good, so both jobs keep the address that they were for.
       await runJobs();
@@ -64,5 +67,12 @@ export const eraseContract = (
       // It is still paid, but nobody can say for what.
       expect(answers.map(({ status }) => status)).toEqual([404, 200]);
       expect(await (await readOrder(erased)).json()).toMatchObject({ status: "paid" });
+
+      // Stripe still has the address, and gives it with every answer.
+      await tell("refund.created", stripe.refund(session, 1200));
+      await runJobs();
+      expect(await savedStatus(erased)).toBe("refunded");
+      expect(await eventsOf(erased)).toEqual(["order.opened", "order.paid", "order.refunded"]);
+      expect(await dumpWith(run)).not.toContain(gone);
     });
   });

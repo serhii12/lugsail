@@ -9,6 +9,12 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
 
+  -- Input that is {} says that the buyer was erased, so the address goes with it and never comes back.
+  IF NEW.input = '{}' AND (TG_OP = 'INSERT' OR NEW.email IS NOT NULL) THEN
+    RAISE EXCEPTION 'An erased order has no address, and no new one is erased.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
   IF NEW.status = 'paid' AND NEW.job_id IS NULL THEN
     RAISE EXCEPTION 'A paid order has started its job.' USING ERRCODE = 'check_violation';
   END IF;

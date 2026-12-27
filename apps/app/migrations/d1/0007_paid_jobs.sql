@@ -6,9 +6,9 @@ ALTER TABLE orders ADD COLUMN job_id TEXT;
 
 -- allow: payments could not be turned on before this release, so no running release writes an order
 CREATE TRIGGER orders_makes BEFORE INSERT ON orders
-WHEN NEW.makes IS NULL
+WHEN NEW.makes IS NULL OR NEW.input = '{}'
 BEGIN
-  SELECT RAISE(ABORT, 'An order names the job that makes what was paid for.');
+  SELECT RAISE(ABORT, 'An order names its job, and has input that nobody erased.');
 END;
 
 -- allow: payments could not be turned on before this release, so no running release writes an order
@@ -49,6 +49,14 @@ WHEN (NEW.input IS NOT OLD.input AND NEW.input <> '{}')
   OR NEW.created_at IS NOT OLD.created_at
 BEGIN
   SELECT RAISE(ABORT, 'The terms of an order never change.');
+END;
+
+-- Input that is {} says that the buyer was erased, so the address goes with it and never comes back.
+-- allow: no release writes {} as input, so no running release meets it
+CREATE TRIGGER orders_erased BEFORE UPDATE OF input, email ON orders
+WHEN NEW.input = '{}' AND NEW.email IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'An erased order has no address.');
 END;
 
 -- allow: the table is empty, because payments could not be turned on before this release

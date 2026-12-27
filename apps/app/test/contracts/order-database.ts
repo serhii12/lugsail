@@ -95,13 +95,29 @@ export const orderDatabaseContract = (raw: RawOrders, { run, inStatus, found }: 
 
     it.each<[string, Columns]>([
       ["another input", { input: '{"text":"bye"}' }],
-      ["an amount beside it", { input: "{}", amount: 1 }],
-      ["an action beside it", { input: "{}", action: "buy_poster" }],
-      ["a title beside it", { input: "{}", title: "Other" }],
+      ["the input but not the address", { input: "{}" }],
+      ["an amount beside it", { input: "{}", email: null, amount: 1 }],
+      ["an action beside it", { input: "{}", email: null, action: "buy_poster" }],
+      ["a title beside it", { input: "{}", email: null, title: "Other" }],
     ])("also against the owner who changes %s", async (_case, columns) => {
       const { id } = await inStatus("paid");
 
       await expect(raw.setAsOwner(id, columns)).rejects.toBeInstanceOf(Error);
+    });
+
+    it("against an address for an order that was erased, also before it was paid", async () => {
+      const open = await inStatus("open");
+
+      await raw.setAsOwner(open.id, { email: null, input: "{}" });
+      await expect(raw.set(open.id, { email: "ana@example.com" })).rejects.toBeInstanceOf(Error);
+      await run((store) => store.move(open, moveTo("paid"), NOW));
+      expect(await found(open.id)).toMatchObject({ status: "paid", email: null });
+    });
+
+    it("against a new order that looks erased", async () => {
+      await expect(
+        run((store) => store.open({ ...newOrder(), input: "{}" }, NOW)),
+      ).rejects.toBeInstanceOf(Error);
     });
 
     it("against the removal of an order, but for an old one with no place to pay", async () => {
