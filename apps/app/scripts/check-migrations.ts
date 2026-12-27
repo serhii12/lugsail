@@ -2,16 +2,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { listMigrations, MIGRATIONS } from "../database/migration-files.ts";
+// only: postgres
+import { REFUSED_TYPES } from "../database/postgres/refused-types.ts";
+// end
 import { transactionProblems } from "../database/transaction-rules.ts";
 import { compareWithBase } from "./migration-history.ts";
-import { migrationProblems } from "./migration-rules.ts";
+import { migrationProblems, type RefusedTypes } from "./migration-rules.ts";
 
+const refusedTypes = new Map<string | undefined, RefusedTypes>();
+
+// only: postgres
+refusedTypes.set("postgres", REFUSED_TYPES);
+
+// end
 const problemsIn = (path: string): ReadonlyArray<string> => {
   const sql = readFileSync(join(MIGRATIONS, path), "utf8");
 
-  return [...transactionProblems(sql), ...migrationProblems(sql)].map(
-    (problem) => `${path}: ${problem}`,
-  );
+  return [
+    ...transactionProblems(sql),
+    ...migrationProblems(sql, refusedTypes.get(path.split("/")[0])),
+  ].map((problem) => `${path}: ${problem}`);
 };
 
 const { paths, problems: misplaced } = listMigrations(MIGRATIONS);
