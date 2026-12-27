@@ -8,7 +8,7 @@ import type { Job, JobWake } from "../jobs/jobs.ts";
 // `readPaid`, so it makes nothing for an order that was refunded in the meantime.
 export const PaidOrder = Schema.Struct({ orderId: PublicId });
 
-export interface PaidJob extends Job {
+interface PaidJob extends Job {
   readonly input: typeof PaidOrder;
 }
 

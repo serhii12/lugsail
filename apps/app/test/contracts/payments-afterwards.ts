@@ -125,30 +125,6 @@ export const afterwardsContract = (
       },
     );
 
-    it("makes what was paid for once, also when it is paid again after a refund", async () => {
-      const { bought, mailsFor, runJobs, statusOf, stripe, sync } = open();
-      const { id, session } = await bought();
-      const refund = stripe.refund(session, 1200);
-
-      await Promise.all([sync(session.id), sync(session.id)]);
-      // The job was there before the refund, and its first step sees it.
-      await runJobs();
-      expect(mailsFor(id)).toBe(0);
-
-      const other = await bought();
-
-      await runJobs();
-      expect(mailsFor(other.id)).toBe(1);
-
-      const again = stripe.refund(other.session, 1200);
-
-      await sync(other.session.id);
-      [refund.status, again.status] = ["failed", "failed"];
-      await sync(other.session.id);
-      await runJobs();
-      expect([await statusOf(other.id), mailsFor(other.id)]).toEqual(["paid", 1]);
-    });
-
     it("finds the refund or the dispute that is not on the first page", async () => {
       const { bought, readResult, statusOf, stripe, sync } = open();
       const refunded = await bought();

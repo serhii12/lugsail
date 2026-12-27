@@ -37,7 +37,7 @@ const sale = {
 
 const page = (id: PublicId) => `/r?id=${id}`;
 
-export const makeResult = job({
+const makeResult = job({
   name: "make_result",
   does: "Make the full result and send its link.",
   input: PaidOrder,

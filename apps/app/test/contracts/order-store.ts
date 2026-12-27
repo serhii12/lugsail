@@ -288,40 +288,45 @@ export const orderStoreContract = (
       ]);
     });
 
-    it("gives the open orders that wait longest, and others the next time", async () => {
-      // Before the orders of every other test here.
-      const longAgo = Date.UTC(2020, 0, 1);
+    // Some two hundred calls, which take seconds on a busy machine.
+    it(
+      "gives the open orders that wait longest, and others the next time",
+      { timeout: 30_000 },
+      async () => {
+        // Before the orders of every other test here.
+        const longAgo = Date.UTC(2020, 0, 1);
 
-      const openedAt = (at: number) => {
-        const order = newOrder();
+        const openedAt = (at: number) => {
+          const order = newOrder();
 
-        return OrderStore.use((store) =>
-          Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
+          return OrderStore.use((store) =>
+            Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
+          );
+        };
+
+        // Each older than the next, so that the age alone would give the same ones again. A few at a time,
+        // because a local database does not take a hundred calls at once.
+        const old = await Effect.runPromise(
+          Effect.forEach(
+            Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => longAgo - index),
+            openedAt,
+            { concurrency: 10 },
+          ).pipe(Effect.provide(services())),
         );
-      };
 
-      // Each older than the next, so that the age alone would give the same ones again. A few at a time,
-      // because a local database does not take a hundred calls at once.
-      const old = await Effect.runPromise(
-        Effect.forEach(
-          Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => longAgo - index),
-          openedAt,
-          { concurrency: 10 },
-        ).pipe(Effect.provide(services())),
-      );
+        const noPlace = newOrder();
 
-      const noPlace = newOrder();
+        await run((store) => store.open(noPlace, longAgo));
+        await Effect.runPromise(Effect.provide(openedAt(longAgo + HOUR), services()));
 
-      await run((store) => store.open(noPlace, longAgo));
-      await Effect.runPromise(Effect.provide(openedAt(longAgo + HOUR), services()));
+        const take = (now: number) => run((store) => store.takeUnsettled(longAgo + 1, now));
+        const first = await take(NOW);
+        const second = await take(NOW + 1);
 
-      const take = (now: number) => run((store) => store.takeUnsettled(longAgo + 1, now));
-      const first = await take(NOW);
-      const second = await take(NOW + 1);
-
-      expect([first.length, second.length]).toEqual([MAX_UNSETTLED, MAX_UNSETTLED]);
-      expect(new Set([...first, ...second])).toEqual(new Set(old));
-    });
+        expect([first.length, second.length]).toEqual([MAX_UNSETTLED, MAX_UNSETTLED]);
+        expect(new Set([...first, ...second])).toEqual(new Set(old));
+      },
+    );
 
     it("removes only the old orders that never got a place to pay", async () => {
       const longAgo = Date.now() - 30 * HOUR;

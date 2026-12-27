@@ -13,7 +13,7 @@ const STRIPE_NAMES = ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_API"
 
 type StripeName = (typeof STRIPE_NAMES)[number];
 
-export const STRIPE_ADDRESS = "https://api.stripe.com";
+const STRIPE_ADDRESS = "https://api.stripe.com";
 
 type SettingName = SignInName | "APP_ORIGIN";
 
