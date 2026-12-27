@@ -345,10 +345,10 @@ vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, fin
 
 ## Run a failed job again
 
-When a job has failed for good and you fixed the cause, such as a wrong key. The job goes on at the step that failed. The earlier steps do not run again, and what they made is kept.
+When a job has failed for good and you fixed the cause, such as a wrong key. The job goes on at the step that failed. The earlier steps do not run again, and what they made is kept. When the job belongs to an order, run it again only if the order is `paid`.
 
 1. **Find the whole ID of the job.** For an order, it is `job_id` in the first command of the part above. In the log, `job_ref` has the first 8 characters: `SELECT id, name, failure FROM jobs WHERE id LIKE '<job_ref>%'`. For a job that asks Stripe: `SELECT id, cause, failure FROM jobs WHERE name = 'sync_stripe' AND status = 'failed'`. Keep the ID to yourself, because whoever has it can read the job. A job is removed 30 days after it ended.
-2. **Run the command.** It asks for the ID, shows the job, and asks for a typed `yes`. It never takes the ID as an argument, because other people on the machine can see those.
+2. **Run the command.** It asks for the ID, shows the job, and asks for a typed `yes`. It never takes the ID as an argument, because other people on the machine can see those. An ID that you type shows on the screen, so when that is shared or recorded, send the ID from a file and add `--yes`. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
 
 <!-- only: cloudflare, postgres -->
 
@@ -393,7 +393,7 @@ What it can say:
 - **A mail of it can go out twice.** The first try of the step was 23 hours ago or more, so the step starts new. Resend forgets the key of a mail after a day, and would send it again. Before you type `yes`, look for the mail under **Emails** in Resend, by address, subject and time. With `--yes`, nobody sees this warning. A step that calls another service has the same problem, so look there too.
 - **This job is on hold.** Its order is refunded or in dispute. Do not work around it, or you make what nobody pays for. When a dispute is won, the hold goes away by itself, and then you can run the command.
 - **Only a failed job can run again.** It waits, runs or is done already, or it changed while you read the question.
-- **It did not finish.** Run the command again. It never starts a job that is not failed.
+- **It did not finish.** Run the command again. It never starts a job that is not failed. If it says this each time, look at the order: the database also refuses a job whose order is not paid.
 
 `sync_stripe` and `repair_orders` may run again too. They only ask Stripe and save what it says, so one more run does no harm, also next to a newer one. A job that runs again does not count as a new one, so the repair still starts at most three.
 
