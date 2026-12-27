@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
-import { APP_DIR, CF, childEnv } from "./cf.ts";
+import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { describeRelease, describeStep, refusalOf } from "./deploy-report.ts";
-import { target, valuesOf } from "./deploy-target.ts";
+import { printWith, target, valuesOf } from "./deploy-target.ts";
 
 // `vp run deploy`: a person deploys the commit that is checked out.
 const values = valuesOf(process.env);
@@ -15,8 +15,13 @@ const { yes } = parseArgs({ options: { yes: { type: "boolean", default: false } 
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8" }).trim();
 
-const run = (command: string, ...args: ReadonlyArray<string>): boolean =>
-  spawnSync(command, args, { cwd: APP_DIR, env: childEnv({}), stdio: "inherit" }).status === 0;
+// Prints nothing of its own but the state of the new version.
+const verify = (commit: string): boolean =>
+  spawnSync(process.execPath, [join(import.meta.dirname, "deploy-verify.ts"), commit], {
+    cwd: APP_DIR,
+    env: childEnv({}),
+    stdio: "inherit",
+  }).status === 0;
 
 const isAgreed = async (): Promise<boolean> => {
   if (yes) {
@@ -68,7 +73,10 @@ const deploy = async (): Promise<boolean> => {
   );
 
   // Built before the migrations, so a build that fails changes nothing.
-  if (!(await isAgreed()) || !run(CF, "build", "--mode", "production")) {
+  if (
+    !(await isAgreed()) ||
+    !(await runCf({}, ["build", "--mode", "production"], printWith(values)))
+  ) {
     console.error("Nothing was deployed.");
 
     return false;
@@ -78,10 +86,7 @@ const deploy = async (): Promise<boolean> => {
 
   console.log(describeRelease(released));
 
-  return (
-    (released.kind === "released" || released.kind === "uncertain") &&
-    run(process.execPath, join(import.meta.dirname, "deploy-verify.ts"), commit)
-  );
+  return (released.kind === "released" || released.kind === "uncertain") && verify(commit);
 };
 
 if (!(await deploy())) {

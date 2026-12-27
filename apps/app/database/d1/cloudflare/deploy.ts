@@ -1,7 +1,4 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-
-import { APP_DIR, canAsk, CF, childEnv } from "../../../hosting/cloudflare/cf.ts";
+import { canAsk, runCf } from "../../../hosting/cloudflare/cf.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { migrationFiles, MIGRATIONS_DIR, newestMigration } from "../migrations.ts";
 import {
@@ -51,7 +48,7 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     return databaseProblems(id, env);
   },
 
-  migrate: async (env) => {
+  migrate: async (env, print) => {
     const problem = missingDatabase(id)?.fix ?? idProblems(id)[0];
 
     if (problem !== undefined) {
@@ -61,23 +58,13 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     // Throws on a file that `cf` would leave out in silence.
     const expected = migrationFiles().map(({ name }) => name);
 
-    console.log(
+    print(
       `To undo these migrations, and every write after them, run in apps/app: vp exec cf d1 time-travel restore ${id} ${await restorePoint(id, env)}`,
     );
 
-    const applying = spawn(
-      CF,
-      ["d1", "migrations", "apply", id, "--mode", "production", "--dir", MIGRATIONS_DIR],
-      {
-        cwd: APP_DIR,
-        env: childEnv(env),
-        stdio: "inherit",
-      },
-    );
+    const applying = ["migrations", "apply", id, "--mode", "production", "--dir", MIGRATIONS_DIR];
 
-    const [status] = await once(applying, "exit");
-
-    if (status !== 0) {
+    if (!(await runCf(env, ["d1", ...applying], print))) {
       throw new Error("cf could not apply the D1 migrations.");
     }
 

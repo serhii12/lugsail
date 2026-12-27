@@ -1,5 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { promisify } from "node:util";
 
 import type { Values } from "../deploy.ts";
@@ -59,4 +62,36 @@ export const askCf = async (
   });
 
   return stdout;
+};
+
+// Takes one line for a person. It hides the secrets, so a program never writes to the terminal itself.
+export type Print = (line: string) => void;
+
+const printLines = async (from: Readable, print: Print): Promise<void> => {
+  for await (const line of createInterface({ input: from })) {
+    print(line);
+  }
+};
+
+// A command that takes a while or changes something. False when it failed. Nobody can answer it, so `cf`
+// takes the answer that it takes in a pipeline.
+export const runCf = async (
+  values: Values,
+  args: ReadonlyArray<string>,
+  print: Print,
+  cf = CF,
+): Promise<boolean> => {
+  const running = spawn(cf, args, {
+    cwd: APP_DIR,
+    env: childEnv(values),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const [[status]] = await Promise.all([
+    once(running, "close"),
+    printLines(running.stdout, print),
+    printLines(running.stderr, print),
+  ]);
+
+  return status === 0;
 };

@@ -24,8 +24,18 @@ const database: DatabaseDeploy = {
 };
 
 let folder: string;
+let printed: string[];
+
+const parts = {
+  worker,
+  database,
+  secrets: ["SESSION_SECRET"],
+  print: (line: string) => void printed.push(line),
+  cf: CF,
+};
 
 beforeEach(() => {
+  printed = [];
   folder = mkdtempSync(join(tmpdir(), "live-cloud-"));
 });
 
@@ -58,7 +68,7 @@ const values = () => ({ RECORD: folder, SESSION_SECRET: `value "of" $it`, OTHER:
 
 describe("shipping with cf", () => {
   it("sends the commit and only the declared secrets, and makes nothing", async () => {
-    await liveCloud({ worker, database, cf: recordingCf(0) }).ship("abc123", values());
+    await liveCloud({ ...parts, cf: recordingCf(0) }).ship("abc123", values());
 
     expect(read("arguments").split("\n").slice(0, -1)).toEqual([
       "deploy",
@@ -80,7 +90,7 @@ describe("shipping with cf", () => {
 
     vi.stubEnv("TMPDIR", temporary);
 
-    const shipped = await liveCloud({ worker, database, cf: recordingCf(code) })
+    const shipped = await liveCloud({ ...parts, cf: recordingCf(code) })
       .ship("abc123", values())
       .then(
         () => true,
@@ -97,7 +107,7 @@ describe("shipping with cf", () => {
 it("says that a check of the database broke, and does not say that it is missing", async () => {
   const broken = { ...database, migrateTo: () => Promise.reject(new Error("A file is wrong.")) };
 
-  expect(await liveCloud({ worker, database: broken, cf: CF }).findDatabase({})).toEqual({
+  expect(await liveCloud({ ...parts, database: broken }).findDatabase({})).toEqual({
     missing: undefined,
     problems: ["A file is wrong."],
     migrateTo: undefined,
@@ -106,7 +116,7 @@ it("says that a check of the database broke, and does not say that it is missing
 
 // The real `cf` command, against a server here in place of Cloudflare.
 describe("the versions of the Worker", () => {
-  const cloud = liveCloud({ worker, database, cf: CF });
+  const cloud = liveCloud(parts);
 
   const VERSIONS = "/workers/workers/harbor/versions?per_page=100";
   const DEPLOYMENTS = "/workers/scripts/harbor/deployments";

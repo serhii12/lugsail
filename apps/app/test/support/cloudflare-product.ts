@@ -83,7 +83,10 @@ export const deployOf = () => ({
   check: async () => ({ problems: [], notes: [], migrateTo: "0001_init.sql" }),
   deployProblems: async () => [],
   migrateTo: async () => "0001_init.sql",
-  migrate: async () => appendFileSync("${folder}/calls", "migrate\\n"),
+  migrate: async (values, print) => {
+    appendFileSync("${folder}/calls", "migrate\\n");
+    print?.("The stand-in migrates with " + values.STAND_IN_URL);
+  },
 });
 `;
 

@@ -30,7 +30,7 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     return problems.flat();
   },
 
-  migrate: async (env) => {
+  migrate: async (env, print) => {
     const owner = readOwnerUrl(env["DATABASE_OWNER_URL"]);
 
     if (!owner.ok) {
@@ -41,6 +41,6 @@ export const deployOf = (id: string): DatabaseDeploy => ({
       throw new Error(`With DATABASE_OWNER_URL: ${error.message}`);
     });
 
-    console.log(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
+    print(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
   },
 });

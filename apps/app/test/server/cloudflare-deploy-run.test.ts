@@ -76,6 +76,20 @@ describe("a deploy that does not end well", () => {
 });
 
 describe("what a deploy shows and hands on", () => {
+  it("prints no secret that cf prints", async () => {
+    product.onCf("build", `echo "build says ${SECRETS.STAND_IN_URL}"`);
+    product.onCf(
+      "deploy",
+      `echo "token $CLOUDFLARE_API_TOKEN" >&2; cat "$SECRETS"; echo "cf says no"; exit 1`,
+    );
+
+    const { output } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(output).toContain("cf says no");
+    expect(output).toContain("<CLOUDFLARE_API_TOKEN>");
+    expect(Object.values(SECRETS).filter((secret) => output.includes(secret))).toEqual([]);
+  });
+
   it("gives cf nothing else of the shell", async () => {
     const { status } = await product.run("deploy-run", {
       args: ["--yes"],

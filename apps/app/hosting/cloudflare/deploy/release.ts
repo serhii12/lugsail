@@ -1,4 +1,5 @@
 import type { DeployTarget, Plan, Released, RolledBack, Step, Values } from "../../deploy.ts";
+import { hidden } from "../hide.ts";
 import type { Address, Cloud } from "./cloud.ts";
 
 interface App {
@@ -23,13 +24,6 @@ const NO_ROLLBACK: RolledBack = {
 
 const UNSEEN: Address = { problems: [], notes: [] };
 
-const hidden = (text: string, { secrets }: App, values: Values): string =>
-  secrets.reduce((shown, name) => {
-    const secret = values[name]?.trim() ?? "";
-
-    return secret === "" ? shown : shown.replaceAll(secret, `<${name}>`);
-  }, text);
-
 const look = async (cloud: Cloud, app: App, values: Values) => {
   const { missing, migrateTo, problems: found } = await cloud.findDatabase(values);
   const problems = [...app.problems(values), ...found];
@@ -43,12 +37,12 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   const migrate: Migrate | undefined =
     migrateTo === undefined ? undefined : { kind: "migrate", upTo: migrateTo };
 
-  const fixes = missing === undefined ? [] : [missing.fix];
-  const hide = (text: string) => hidden(text, app, values);
+  const hide = (text: string) => hidden(text, app.secrets, values);
+  const fixes = missing === undefined ? [] : [hide(missing.fix)];
 
   const plan: Plan = {
     problems: [...problems, ...address.problems].map(hide),
-    notes: [...fixes, ...address.notes, ...app.notes].map(hide),
+    notes: [...fixes, ...[...address.notes, ...app.notes].map(hide)],
     steps: [...provision, ...(migrate === undefined ? [] : [migrate]), SHIP],
   };
 
@@ -74,7 +68,7 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
 
       return undefined;
     } catch (error) {
-      return hidden(error instanceof Error ? error.message : "Unknown error.", app, values);
+      return hidden(error instanceof Error ? error.message : "Unknown error.", app.secrets, values);
     }
   };
 

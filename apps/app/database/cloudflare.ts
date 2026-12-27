@@ -2,6 +2,7 @@
 import type { WorkerConfig } from "cf/config";
 import type { Layer } from "effect";
 
+import type { Print } from "../hosting/cloudflare/cf.ts";
 import type { Values } from "../hosting/deploy.ts";
 import type { Mode } from "../hosting/modes.ts";
 import type { AppServices } from "../src/server/app/services.ts";
@@ -34,8 +35,8 @@ export interface DatabaseDeploy {
   readonly secrets: ReadonlyArray<string>;
   // The newest migration, or undefined when the database has them all. Changes nothing.
   readonly migrateTo: (env: Values) => Promise<string | undefined>;
-  // Applies new migrations to the production database. Its errors never contain a secret.
-  readonly migrate: (env: Values) => Promise<void>;
+  // Applies new migrations to the production database. What it says goes to `print`. Its errors never contain a secret.
+  readonly migrate: (values: Values, print: Print) => Promise<void>;
   // What must be fixed before a deploy, one plain sentence each. Never contains a secret.
   readonly deployProblems: (env: Values) => Promise<ReadonlyArray<string>>;
 }

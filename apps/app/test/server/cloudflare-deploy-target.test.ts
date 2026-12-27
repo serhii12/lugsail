@@ -26,7 +26,7 @@ const FAULTS = {
 const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }) => {
   const cloud = memoryCloud({
     database: {
-      missing: missing ? MISSING : undefined,
+      missing: missing ? { ...MISSING, fix: `${MISSING.fix} Not ${leaks}.` } : undefined,
       problems: [],
       migrateTo: "0002_add_notes.sql",
     },

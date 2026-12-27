@@ -30,7 +30,7 @@ describe("the production D1 ID", () => {
       fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
     });
     expect(await database.deployProblems({})).toEqual([]);
-    await expect(database.migrate({})).rejects.toThrow("The production D1 ID is empty.");
+    await expect(database.migrate({}, () => {})).rejects.toThrow("The production D1 ID is empty.");
   });
 
   // Or a release would make a second database next to the one that a person meant.
@@ -41,7 +41,7 @@ describe("the production D1 ID", () => {
     expect(await database.deployProblems({})).toEqual([
       "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
     ]);
-    await expect(database.migrate({})).rejects.toThrow("is not a real one");
+    await expect(database.migrate({}, () => {})).rejects.toThrow("is not a real one");
   });
 
   it("passes when it is real", () => {
@@ -96,7 +96,6 @@ describe("a deploy to D1", () => {
     askedBefore = [];
     vi.spyOn(console, "log").mockImplementation((line: string) => {
       printed.push(line);
-      askedBefore.push(api.asked().length);
     });
   });
 
@@ -104,6 +103,11 @@ describe("a deploy to D1", () => {
     vi.restoreAllMocks();
     await api.stop();
   });
+
+  const print = (line: string) => {
+    printed.push(line);
+    askedBefore.push(api.asked().length);
+  };
 
   // What Cloudflare answers when each file runs, and what the database holds after that.
   const answerMigrations = (applied: ReadonlyArray<{ readonly name: string }>) => {
@@ -152,11 +156,11 @@ describe("a deploy to D1", () => {
     api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark: "00000085-marked" });
     answerMigrations(migrationFiles());
 
-    await deployOf(ID).migrate(api.env);
+    await deployOf(ID).migrate(api.env, print);
 
     expect(api.asked()[0]).toBe(`/d1/database/${ID}/time_travel/bookmark`);
     // Printed after that one request, so it is in the log also when a migration breaks.
-    expect(askedBefore).toEqual([1]);
+    expect(askedBefore[0]).toBe(1);
     expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
     expect(printed.join("\n")).toContain(`restore ${ID} --bookmark 00000085-marked`);
   });
@@ -164,7 +168,7 @@ describe("a deploy to D1", () => {
   it("migrates without a bookmark too, and prints the time in its place", async () => {
     answerMigrations(migrationFiles());
 
-    await deployOf(ID).migrate(api.env);
+    await deployOf(ID).migrate(api.env, print);
 
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
     expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
@@ -176,9 +180,9 @@ describe("a deploy to D1", () => {
       api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark });
       answerMigrations(migrationFiles());
 
-      await deployOf(ID).migrate(api.env);
+      await deployOf(ID).migrate(api.env, print);
 
-      expect(printed.join("\n")).toMatch(/restore [\w-]+ --timestamp \d{4}-\d\d-\d\dT[\d:.]+Z$/u);
+      expect(printed.join("\n")).toMatch(/restore [\w-]+ --timestamp \d{4}-\d\d-\d\dT[\d:.]+Z$/mu);
     },
   );
 
@@ -192,7 +196,7 @@ describe("a deploy to D1", () => {
       failed?.name,
     );
 
-    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow(
+    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
       `The database does not have these migrations: ${failed?.name}.`,
     );
   });
@@ -200,7 +204,9 @@ describe("a deploy to D1", () => {
   it("stops when it cannot see which migrations the database has", async () => {
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
 
-    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow("cf could not read the list");
+    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
+      "cf could not read the list",
+    );
   });
 
   it("names the newest migration until the database has them all", async () => {
@@ -224,7 +230,7 @@ describe("a deploy to D1", () => {
   });
 
   it("stops when a migration fails", async () => {
-    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow(
+    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
       "cf could not apply the D1 migrations.",
     );
   });

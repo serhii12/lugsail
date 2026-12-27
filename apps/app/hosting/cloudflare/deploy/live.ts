@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,9 +6,10 @@ import { Option, Schema } from "effect";
 
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
-import { APP_DIR, askCf, childEnv } from "../cf.ts";
+import { askCf, type Print, runCf } from "../cf.ts";
 import { checkHostname } from "../deploy-hostname.ts";
 import { secretValues } from "../deploy-rules.ts";
+import { hidden } from "../hide.ts";
 import type { Cloud, Database, Version } from "./cloud.ts";
 
 interface Parts {
@@ -20,6 +19,10 @@ interface Parts {
     readonly env: Parameters<typeof secretValues>[0];
   };
   readonly database: DatabaseDeploy;
+  // The names of the values that nothing may show.
+  readonly secrets: ReadonlyArray<string>;
+  // Shows a person what `cf` says, once the secrets are out.
+  readonly print: Print;
   // The path of the `cf` command.
   readonly cf: string;
 }
@@ -73,7 +76,15 @@ const findDatabase = async (database: DatabaseDeploy, values: Values): Promise<D
   }
 };
 
-const ship = async ({ worker, cf }: Parts, commit: string, values: Values): Promise<void> => {
+const printFor =
+  ({ secrets, print }: Parts, values: Values): Print =>
+  (line) => {
+    print(hidden(line, secrets, values));
+  };
+
+const ship = async (parts: Parts, commit: string, values: Values): Promise<void> => {
+  const { worker, cf } = parts;
+
   // A Worker that does not exist yet cannot hold secrets, so they go with the version. Nobody else can
   // open the folder.
   const folder = await mkdtemp(join(tmpdir(), "release-"));
@@ -86,15 +97,7 @@ const ship = async ({ worker, cf }: Parts, commit: string, values: Values): Prom
     const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
     const names = ["--tag", commit, "--message", commit, "--secrets-file", secrets];
 
-    const deploying = spawn(cf, ["deploy", ...flags, ...names], {
-      cwd: APP_DIR,
-      env: childEnv(values),
-      stdio: "inherit",
-    });
-
-    const [status] = await once(deploying, "exit");
-
-    if (status !== 0) {
+    if (!(await runCf(values, ["deploy", ...flags, ...names], printFor(parts, values), cf))) {
       throw new Error("cf could not deploy the build. Its own message is above.");
     }
   } finally {
@@ -165,7 +168,7 @@ export const liveCloud = (parts: Parts): Cloud => ({
   make: (what, name) =>
     Promise.reject(new Error(`No command makes the ${what} ${name} yet. See docs/deploy.md.`)),
 
-  migrate: (values) => parts.database.migrate(values),
+  migrate: (values) => parts.database.migrate(values, printFor(parts, values)),
 
   ship: (commit, values) => ship(parts, commit, values),
 

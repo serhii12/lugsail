@@ -1,5 +1,5 @@
 // only: cloudflare
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { DeployTarget, Released, Runner, Step, Values } from "../../hosting/deploy.ts";
 
@@ -149,7 +149,16 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
     it("shows no secret, whatever the host says", async () => {
       const leaks = "planted-secret-value";
       const { target, values, breakAt } = rigWith({ leaks });
+      const missing = rigWith({ leaks, missing: true });
       const refused = rigWith({ leaks, problem: `The value ${leaks} is wrong.` });
+
+      const printed: string[] = [];
+
+      for (const method of ["log", "error", "warn", "info"] as const) {
+        vi.spyOn(console, method).mockImplementation((...words: ReadonlyArray<string>) => {
+          printed.push(words.join(" "));
+        });
+      }
 
       breakAt("migrate");
 
@@ -163,12 +172,16 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         await target.plan(values),
         await refused.target.plan(values),
         await refused.target.release("abc", values, "person"),
+        await missing.target.plan(values),
+        await missing.target.release("abc", values, "person"),
         await target.rollBack("abc", values),
       ].map((answer) => JSON.stringify(answer));
 
+      vi.restoreAllMocks();
+
       expect(Object.values(values)).toContain(leaks);
       expect(migrated.kind).toBe("failed");
-      expect(texts.filter((text) => text.includes(leaks))).toEqual([]);
+      expect([...texts, ...printed].filter((text) => text.includes(leaks))).toEqual([]);
     });
   });
 };
