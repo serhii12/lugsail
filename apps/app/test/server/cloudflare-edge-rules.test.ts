@@ -157,6 +157,40 @@ describe("the addresses of the app", () => {
     }
   });
 
+  // Or Cloudflare refuses a script or a webhook before our rules can let it through.
+  it("skip Browser Integrity Check where machines call, and nowhere else", () => {
+    const skipped = ADDRESSES.filter((path) => {
+      const fate = fateOf(RULES, { host: HOST, path, ...CALLERS.browser });
+
+      return fate.kind === "passes" && !fate.browserCheck;
+    });
+
+    expect(skipped).toEqual(
+      expect.arrayContaining([
+        "/api/openapi.json",
+        "/api/actions.md",
+        "/api/stripe/webhook",
+        ...WELL_KNOWN,
+      ]),
+    );
+    expect(skipped).toEqual(
+      ADDRESSES.filter((path) => /^\/(?:api|webhooks|\.well-known)\//u.test(path)),
+    );
+    expect(ADDRESSES).toContain("/blog/ink");
+    expect(skipped).not.toContain("/blog/ink");
+  });
+
+  it("skip Browser Integrity Check on our own hostname only", () => {
+    expect(fateOf(RULES, { host: "other.example.com", path: "/api/openapi.json" })).toEqual({
+      kind: "passes",
+      browserCheck: true,
+    });
+    expect(fateOf(RULES, { host: HOST, path: "/webhooks/any" })).toEqual({
+      kind: "passes",
+      browserCheck: false,
+    });
+  });
+
   // On purpose: the rules spare only the API, the webhooks and /.well-known/.
   it.each(["/", "/up", "/version.json", "/auth/login", "/auth/callback", "/blog/ink.md"])(
     "%s is challenged for the callers that a rule names",

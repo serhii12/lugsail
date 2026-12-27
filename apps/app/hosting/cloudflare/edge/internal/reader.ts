@@ -238,6 +238,8 @@ const ENDS = { block: "blocked", challenge: "challenged" } as const;
 
 // What the rules do with one request. The first one that blocks or challenges it decides.
 export const fateOf = (rules: ReadonlyArray<EdgeRule>, request: EdgeRequest): Fate => {
+  let browserCheck = true;
+
   for (const rule of rules) {
     const found = matches(rule, request);
 
@@ -248,7 +250,9 @@ export const fateOf = (rules: ReadonlyArray<EdgeRule>, request: EdgeRequest): Fa
     if (found && rule.kind !== "skip-browser-check") {
       return { kind: ENDS[rule.kind], by: rule.ref };
     }
+
+    browserCheck &&= !found;
   }
 
-  return { kind: "passes" };
+  return { kind: "passes", browserCheck };
 };
