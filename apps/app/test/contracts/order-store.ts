@@ -294,7 +294,7 @@ export const orderStoreContract = (
       { timeout: 30_000 },
       async () => {
         // Before the orders of every other test here.
-        const longAgo = Date.UTC(2020, 0, 1);
+        const longAgo = Date.UTC(2010, 0, 1);
 
         const openedAt = (at: number) => {
           const order = newOrder();
