@@ -118,3 +118,17 @@ it("prints what a person has to look at, and stops nothing", async () => {
   expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
   expect(output).toContain('Warning: "Always Use HTTPS" is off');
 });
+
+it("refuses a setting that no rule at the edge can hold", async () => {
+  const settings = join(app, "settings.ts");
+
+  writeFileSync(
+    settings,
+    readFileSync(settings, "utf8").replace("challengeCountries: []", 'challengeCountries: ["de"]'),
+  );
+
+  const { status, output } = await check();
+
+  expect(status).toBe(1);
+  expect(output).toContain("The setting EDGE.challengeCountries must have codes");
+});

@@ -26,6 +26,8 @@ export interface ZoneApi extends Bench {
   readonly asked: () => ReadonlyArray<string>;
   // The body of each write.
   readonly sent: () => ReadonlyArray<Raw>;
+  // From now on, the list of the rules gets this answer. The zone itself still answers.
+  readonly answerRules: (status: number, body: string) => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -80,6 +82,7 @@ export const startZoneApi = async ({
   let fault: Fault | undefined;
   let writes = 0;
   let made = 0;
+  let rulesAnswer: { readonly status: number; readonly body: string } | undefined;
   const asked: string[] = [];
   const sent: Raw[] = [];
 
@@ -148,7 +151,9 @@ export const startZoneApi = async ({
   const read = (path: string, response: ServerResponse) => {
     const isPhase = path === "/rulesets/phases/http_request_firewall_custom/entrypoint";
 
-    if (path === "" && exists) {
+    if (isPhase && rulesAnswer !== undefined) {
+      response.writeHead(rulesAnswer.status).end(rulesAnswer.body);
+    } else if (path === "" && exists) {
       const status = active ? "active" : "pending";
 
       answer(response, 200, { id: ZONE_ID, name, status, plan: { legacy_id: "free" } });
@@ -201,6 +206,9 @@ export const startZoneApi = async ({
       CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${port}/client/v4`,
       CLOUDFLARE_EDGE_TOKEN: EDGE_TOKEN,
       CLOUDFLARE_ZONE_ID: ZONE_ID,
+    },
+    answerRules: (status, body) => {
+      rulesAnswer = { status, body };
     },
     asked: () => asked,
     sent: () => sent,

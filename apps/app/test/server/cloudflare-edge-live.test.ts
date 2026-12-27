@@ -85,3 +85,24 @@ it("puts its rules on again after the last one was removed", async () => {
   expect(await zone.read()).toMatchObject({ kind: "read", ours: [] });
   expect(await zone.put(RULES)).toMatchObject({ kind: "put" });
 });
+
+it.each([
+  ["no JSON", 200, "<html>", "unknown"],
+  ["no list", 200, '{"success":true,"result":null}', "unknown"],
+  ["a rule with no ID", 200, '{"result":{"id":"r","rules":[{"action":"block"}]}}', "unknown"],
+  ["an outage", 502, "", "unknown"],
+  ["a bad request", 400, "", "unknown"],
+  ["no right", 403, "", "denied"],
+])(
+  "writes nothing when only the list of rules answers with %s",
+  async (_name, status, body, why) => {
+    const api = await start({ theirs: ["mine"] });
+    const zone = liveZone(HOSTNAMES, api.env);
+
+    api.answerRules(status, body);
+
+    expect(await zone.read()).toMatchObject({ kind: "stopped", why: { kind: why } });
+    expect(await zone.put(RULES)).toMatchObject({ kind: "stopped", why: { kind: why } });
+    expect(writesOf(api)).toEqual([]);
+  },
+);
