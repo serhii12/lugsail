@@ -26,6 +26,7 @@ const HoldRow = Schema.Struct({
   held: Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]),
   leaseUntil: Schema.NullOr(Schema.Number),
   tries: Schema.Int,
+  firstTriedAt: Schema.NullOr(Schema.Number),
 });
 
 const decodeRow = Schema.decodeUnknownSync(HoldRow);
@@ -41,7 +42,7 @@ export interface HoldTools {
   // As the store of a feature does it, with `jobs/start`.
   readonly hold: (id: PublicId, now: number) => Promise<void>;
   readonly letGo: (id: PublicId, now: number) => Promise<void>;
-  // The row as it is saved. `tries` is of the step that is next.
+  // The row as it is saved. `tries` and `firstTriedAt` are of the step that is next.
   readonly read: (id: PublicId) => Promise<ReturnType<typeof decodeHoldRow>>;
 }
 
@@ -65,6 +66,7 @@ const WAYS: Readonly<Record<JobState, ReadonlyArray<JobEvent>>> = {
   "lease-over-on-hold": ["claim", "put-on-hold", "lease-ran-out"],
   done: ["claim", "job-done"],
   failed: ["claim", "job-failed"],
+  "failed-on-hold": ["claim", "put-on-hold", "job-failed"],
 };
 
 const STATES: ReadonlyArray<JobState> = [
@@ -76,6 +78,7 @@ const STATES: ReadonlyArray<JobState> = [
   "lease-over-on-hold",
   "done",
   "failed",
+  "failed-on-hold",
 ];
 
 const triesAfter = (state: JobState, event: JobEvent, tries: number): number => {
@@ -159,7 +162,6 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
 
     it.each<[string, ReadonlyArray<JobEvent>]>([
       ["is done", ["claim", "put-on-hold", "job-done"]],
-      ["failed", ["claim", "put-on-hold", "job-failed"]],
       ["is done after its lease", ["claim", "put-on-hold", "lease-ran-out", "job-done"]],
     ])("is not on hold any more when it %s", async (_case, way) => {
       const held = await run((store) =>
@@ -173,6 +175,59 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
       );
 
       expect(held).toBe(false);
+    });
+
+    it.each<[string, ReadonlyArray<JobEvent>]>([
+      ["it fails", ["claim", "put-on-hold", "job-failed"]],
+      ["it fails after its lease", ["claim", "put-on-hold", "lease-ran-out", "job-failed"]],
+      ["the hold comes after it failed", ["claim", "job-failed", "put-on-hold"]],
+    ])("is failed and on hold when %s", async (_case, way) => {
+      const row = await run((store) =>
+        Effect.gen(function* () {
+          const { happen, id } = yield* newOne(store, tools);
+
+          yield* Effect.forEach(way, (step) => happen[step]());
+
+          return yield* Effect.promise(() => tools.read(id));
+        }),
+      );
+
+      expect(row).toMatchObject({ status: "failed", held: true });
+    });
+
+    it("stays failed after a let-go, with its tries and its first try, and no runner takes it", async () => {
+      const seen = await run((store) =>
+        Effect.gen(function* () {
+          const { happen, id, last } = yield* newOne(store, tools);
+          const row = Effect.promise(() => tools.read(id));
+
+          // The second try fails, so the tries and the first try are both worth keeping.
+          yield* Effect.forEach(
+            ["claim", "lease-ran-out", "claim", "job-failed", "put-on-hold"] as const,
+            (step) => happen[step](),
+          );
+
+          const [runner, before] = [last(), yield* row];
+
+          yield* happen["let-go"]();
+
+          const after = yield* row;
+
+          yield* happen["lease-ran-out"]();
+          yield* happen.claim();
+
+          return { before, after, isTaken: last() !== runner };
+        }),
+      );
+
+      expect(seen.before).toMatchObject({
+        status: "failed",
+        held: true,
+        tries: 2,
+        firstTriedAt: NOW,
+      });
+      expect(seen.after).toEqual({ ...seen.before, held: false });
+      expect(seen.isTaken).toBe(false);
     });
 
     it("stays on hold when its runner gives it back", async () => {

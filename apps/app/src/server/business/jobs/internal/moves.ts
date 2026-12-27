@@ -14,7 +14,9 @@ export type JobState =
   | "lease-over"
   | "lease-over-on-hold"
   | "done"
-  | "failed";
+  | "failed"
+  // Its order is refunded or disputed, so whoever runs a failed job again must leave this one alone.
+  | "failed-on-hold";
 
 export type JobEvent =
   | "claim"
@@ -30,7 +32,12 @@ export type JobEvent =
 
 const ENDS = { "step-ended": "waiting", "job-done": "done", "job-failed": "failed" } as const;
 
-const ENDS_ON_HOLD = { ...ENDS, "step-ended": "on-hold" } as const;
+// Only a job that is done drops the hold, because nothing of it can run any more.
+const ENDS_ON_HOLD = {
+  ...ENDS,
+  "step-ended": "on-hold",
+  "job-failed": "failed-on-hold",
+} as const;
 
 // What each event does to a job. One that is not listed changes nothing. A database says the same
 // in the conditions of its SQL, so that it decides between two writers at once. test/contracts/job-hold.ts
@@ -49,7 +56,9 @@ export const HOLD_MOVES: Readonly<Record<JobState, Readonly<Partial<Record<JobEv
     // A let-go takes the job from the silent runner, as another runner would. A late answer changes nothing.
     "lease-over-on-hold": { "let-go": "waiting", ...ENDS_ON_HOLD },
     done: {},
-    failed: {},
+    failed: { "put-on-hold": "failed-on-hold" },
+    // It stays failed. A let-go starts nothing.
+    "failed-on-hold": { "let-go": "failed" },
   };
 
 export interface HoldRow {
@@ -64,7 +73,11 @@ export const stateOf = ({ status, held, leaseUntil }: HoldRow, now: number): Job
     return held ? "on-hold" : "waiting";
   }
 
-  if (status !== "running") {
+  if (status === "failed") {
+    return held ? "failed-on-hold" : "failed";
+  }
+
+  if (status === "done") {
     return status;
   }
 

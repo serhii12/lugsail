@@ -2,6 +2,7 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
+import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
@@ -10,6 +11,7 @@ import { postgresOrderStore } from "../../src/server/business/orders/internal/st
 import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { failedJobsHoldContract } from "../contracts/failed-jobs-hold.ts";
 import { operationsContract } from "../contracts/operations-queries.ts";
 import { moveTo, newJob, newOrder, NOW } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
@@ -47,6 +49,13 @@ const events: OrderRows["events"] = (id) =>
   );
 
 const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie);
+
+failedJobsHoldContract(stores, {
+  files: migrationFiles(),
+  // A migration runs as the owner of the tables.
+  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+  no: "false",
+});
 
 paymentsContract(stores, keys, events);
 
