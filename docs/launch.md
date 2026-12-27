@@ -1,0 +1,144 @@
+# Before you go live
+
+Go through this list before you tell people about the app. An agent can do much of it. Each line says who holds it:
+
+- **Held by** a check: it fails by itself when the line is not true.
+- **You do this:** no tool can see it.
+
+## Never tried on real accounts
+
+These parts have tests against a fake, and nobody has run them against the real thing yet:
+
+- a real payment at Stripe
+- a real mail through Resend
+- a real deploy to Cloudflare, with its real database connection
+
+<!-- only: template -->
+
+- a real `kamal deploy` to your own server. That part is still being built, and is not in the repo yet
+
+<!-- end -->
+
+So do each one yourself, once, with a small amount and your own address. If one breaks, look at the log line of the request first. **You do this.**
+
+## The app
+
+- [ ] The full check passes. **Held by** `vp run check`, and by CI on each pull request.
+- [ ] The settings, the names and the secrets are whole. **Held by** `vp run deploy:check`.
+- [ ] No name, address or text is left from the example. `deploy:check` finds the settings that still have one. The texts in `messages/` and the landing page: **you do this.**
+- [ ] A native speaker read the Spanish, German, French and Japanese texts. **You do this.**
+- [ ] You read `docs/system.md`, and each action in it that says **anyone** is right. **You do this.**
+- [ ] You went through the main path on a phone, on the real address. **You do this.**
+
+## The database
+
+- [ ] The app cannot do more in the database than it needs. **Held by** `deploy:check`, and by `/api/health/ready` while the app runs.
+- [ ] Backups are on, and go back far enough. `docs/database.md` says what you get. **You do this.**
+- [ ] You restored a backup once, and wrote down how long it took. The steps are at the end of `docs/database.md`. **You do this.**
+
+## Sign-in
+
+Skip this when `SIGN_IN` is `null`.
+
+- [ ] Everyone who can change the sign-in provider uses a second factor there. **You do this.**
+- [ ] The provider asks your users for a second factor, or at least the owners of a workspace. The app has no such setting, because it never sees a password. **You do this.**
+- [ ] The accounts at Cloudflare, GitHub, the database host, Stripe, Resend and your domain have a second factor too. Whoever has one of them has the app. **You do this.**
+- [ ] You know what to do when a person leaves. `docs/accounts.md` has the steps.
+
+## Stripe
+
+Skip this part when you sell nothing.
+
+- [ ] **Stripe sends the receipts.** In the live mode of the dashboard, under Settings, Business, Customer emails, turn on [successful payments and refunds](https://docs.stripe.com/receipts). The app sends only the link to what was bought. Test payments send no receipt by themselves. **You do this.**
+- [ ] **No invoice for a one-time payment.** The app does not set [`invoice_creation`](https://docs.stripe.com/receipts#paid-invoice-receipts), and Stripe charges for it apart. Turn it on only when your buyers need an invoice.
+- [ ] **Risky ways to pay are off.** Checkout shows [what is on in the dashboard](https://dashboard.stripe.com/settings/payment_methods), and some are on from the start. Turn off what you do not need. One [well-known guide](https://github.com/t3dotgg/stripe-recommendations) says to turn off Cash App Pay, because most of its cancelled payments came from there. That is the experience of one author, not a rule of Stripe. **You do this.**
+- [ ] **You decided about tax.** Ask someone who knows the rules where you live and where you sell. **You do this.** The app collects none. See below.
+- [ ] **The key of Stripe can do little.** Use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys), which starts with `rk_live_`, not one that can do everything.
+      Lands with payments part 2: `deploy:check` holds this.
+- [ ] **You bought your own product with a real card, and refunded it.** The page opens after the payment, and closes after a full refund. **You do this.**
+
+### To turn tax on
+
+1. In Stripe, add a [registration](https://docs.stripe.com/tax/checkout/page) for each place where you must collect tax. Without one, Stripe adds nothing.
+2. In `business/orders/internal/stripe.ts`, add [`automatic_tax[enabled]`](https://docs.stripe.com/tax/checkout/page) to the fields of `createSession`. To ask business buyers for their tax number, add [`tax_id_collection[enabled]`](https://docs.stripe.com/tax/checkout/tax-ids) too.
+3. **Make the price include the tax**, with [`tax_behavior`](https://docs.stripe.com/tax/products-prices-tax-codes-tax-behavior) set to `inclusive`. Set it in the same fields, because Stripe adds tax on top for USD and CAD when it may choose. The app compares what Stripe took with the price in the code. If tax comes on top, the two differ, and a paid order never opens.
+4. Both hold for every product. To have it for one product only, add a field to `Price`, and save it in the order like the title.
+5. Try it in a sandbox of Stripe first, with an address in a place where you are registered.
+
+## Pages that people and Stripe look for
+
+Stripe [looks at your site](https://docs.stripe.com/get-started/checklist/website) and can ask you to add what is missing. Write these as public pages, as `docs/rules/public-pages.md` says. **You do this:** no tool knows your business, and a text from an AI is a draft for a lawyer.
+
+- [ ] **What you sell**, in plain words, with the price and its currency.
+- [ ] **Terms:** what the buyer gets, and what you do not promise.
+- [ ] **Privacy:** what you keep, why, for how long, and who else gets it. That is at least Cloudflare, the database host, the sign-in provider, Stripe and Resend. The next part helps you fill it in.
+- [ ] **Refunds:** when a buyer gets the money back, and how to ask.
+- [ ] **Contact:** an address that a person reads, not only a form. Set it once, in `SUPPORT_EMAIL`.
+
+## Delete the data of a person
+
+People may ask for this, and in many places the law gives you a deadline. Nothing does it for you yet. This is where data about a person can be:
+
+| Where                                | What is there                                   | It goes away                                                                                                                                    |
+| ------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `orders`                             | The mail address, and what they typed to buy    | Never by itself                                                                                                                                 |
+| `jobs`, `job_steps`                  | The address and text of a mail, and other input | When the job is done. A failed one after 30 days                                                                                                |
+| `idempotency_keys`                   | The answer to a call                            | After a day                                                                                                                                     |
+| `sessions`                           | The user ID                                     | About a week after the sign-in                                                                                                                  |
+| `members`, `tenants`, `audit_events` | The user ID, and the names that they gave       | Never by itself                                                                                                                                 |
+| Logs                                 | IDs, no names and no addresses                  | [After 7 days at most](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) at Cloudflare. Another tool has its own rule |
+| Backups                              | All of the tables above                         | When the backup gets too old                                                                                                                    |
+| Stripe, Resend, the sign-in provider | Name, address, mails, payments                  | You ask each one                                                                                                                                |
+
+- [ ] You tried it once for a made-up person. **You do this.**
+
+<!-- only: postgres -->
+
+For a buyer with no account, run this as the owner role. It keeps the order, because you need the amount for your books, and takes out the person:
+
+```sql
+UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = lower('<address>');
+DELETE FROM jobs WHERE strpos(lower(input), lower('<address>')) > 0;
+```
+
+The link of that order stops working after this. Tell the person first.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+A trigger keeps the input of an order as it is, so that a buyer gets what they paid for. So this takes a migration that drops `orders_terms`, clears `email` and `input` of the orders, and makes the trigger again. Take the text of the trigger from the migration that made it. Try it on a copy first.
+
+<!-- end -->
+
+At Stripe, a buyer who has no account with you is a guest. Stripe [removes the data of a guest when you ask its support](https://docs.stripe.com/privacy/redaction). A payment without its data can no longer be refunded, so refund first.
+
+## Mail
+
+Skip this part when the app sends none.
+
+- [ ] **Mail goes out from a subdomain**, such as `mail.<your-domain>`. A problem there then does not hurt the mail of your main domain. **You do this.** `deploy:check` holds only that the address is well formed.
+- [ ] **The records of Resend are in your DNS**, exactly [as its dashboard shows them](https://resend.com/docs/add-a-domain): SPF, DKIM, and the MX record for mails that come back. In Cloudflare, turn the proxy off for a CNAME among them. **You do this.**
+- [ ] **You added a DMARC record by hand.** Resend shows [how](https://resend.com/docs/dashboard/domains/dmarc). It is a TXT record with the name `_dmarc.<your-domain>`. Start with `v=DMARC1; p=none; rua=mailto:<your-inbox>`. [Gmail](https://support.google.com/a/answer/81126) and [Yahoo](https://senders.yahooinc.com/best-practices/) ask for it from those who send a lot, and it helps everyone else. **You do this.**
+- [ ] **An answer reaches a person.** Set `replyTo` of `EMAIL` in `settings.ts`. **You do this.**
+- [ ] **You sent one of each mail** to Gmail and to Outlook, and it was not in the spam folder. **You do this.**
+
+## Know when it breaks
+
+- [ ] **One alert on errors.** In the Cloudflare dashboard, turn on [Issues](https://developers.cloudflare.com/workers/observability/issues/) for the Worker. It groups failures and can tell your chat or your phone. It is a beta. Also set `issues: { enabled: true }` in `observabilityWith` in `cloudflare.config.ts`, or the next deploy can turn it off. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert for jobs that failed.** They have `job_failed: true` in the log. No person sees an error when a mail does not go out. **You do this.**
+- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/ready` each minute. It answers 200 or 503. **You do this.**
+- [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
+- [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
+
+## Decide now when to roll back
+
+In a bad moment, nobody decides well. So decide before. A good first rule: **roll back when one of these holds for five minutes after a deploy.**
+
+- More than 1% of requests end in a 500.
+- Nobody can sign in, or nobody can pay.
+- `/api/health/ready` answers 503.
+
+Roll back first, and look for the reason after. "Roll back" in `docs/deploy.md` has the commands. A rollback does not undo a migration or data.
+
+- [ ] You rolled back once on purpose, on a quiet day. **You do this.**
