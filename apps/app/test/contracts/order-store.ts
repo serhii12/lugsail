@@ -304,13 +304,13 @@ export const orderStoreContract = (
           );
         };
 
-        // Each older than the next, so that the age alone would give the same ones again. A few at a time,
-        // because a local database does not take a hundred calls at once.
+        // Each older than the next, so that the age alone would give the same ones again. One at a time,
+        // because a local database drops some of many calls at once on a busy machine.
         const old = await Effect.runPromise(
           Effect.forEach(
             Array.from({ length: MAX_UNSETTLED + 1 }, (_value, index) => longAgo - index),
             openedAt,
-            { concurrency: 10 },
+            { concurrency: 1 },
           ).pipe(Effect.provide(services())),
         );
 
