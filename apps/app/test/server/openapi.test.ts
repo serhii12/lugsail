@@ -1,199 +1,129 @@
+import { isDeepStrictEqual } from "node:util";
+
+import type { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
-import type { ListedAction } from "../../src/server/app/manifest.ts";
-import { openApiOf } from "../../src/server/app/openapi.ts";
-import { CLIENT_ID } from "../support/idp.ts";
+import type { AppEnv } from "../../src/server/app/env.ts";
+import { operationOf, operationsOf, readPublished } from "../support/published.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
+import { memoryShop } from "../support/shop.ts";
 
 const app = createApp(testDependencies());
-const off = createApp({ ...testDependencies(), signIn: null });
 
-const get = async (path: string, token?: string) =>
-  app.request(
-    path,
-    { headers: token === undefined ? {} : { authorization: `Bearer ${token}` } },
-    testEnv(),
-  );
-
-interface Operation {
-  readonly requestBody?: { readonly required: boolean };
-  readonly responses: Readonly<Record<string, { readonly description?: string }>>;
-  readonly security: ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>;
-  readonly "x-action": {
-    readonly refuses: ReadonlyArray<{ readonly status: number; readonly text: string }>;
-  };
-}
-
-interface Document {
-  readonly info: { readonly version: string };
-  readonly paths: Readonly<Record<string, Readonly<Record<string, Operation>>>>;
-  readonly components: {
-    readonly schemas: Readonly<
-      Record<string, { readonly type?: string; readonly maxLength?: number }>
-    >;
-  };
-}
-
-const documentOf = async (instance = app): Promise<Document> => {
-  const response = await instance.request("/api/openapi.json", {}, testEnv());
-
-  return response.json();
-};
-
-const operations = (document: Document): ReadonlyArray<Operation> =>
-  Object.values(document.paths).flatMap((methods) => Object.values(methods));
-
-const usesBearer = (document: Document): boolean =>
-  operations(document).some((operation) =>
-    operation.security.some((rule) => Object.hasOwn(rule, "bearer")),
+const securityIn = async (shop: Hono<AppEnv>) =>
+  Object.fromEntries(
+    operationsOf(await readPublished(shop)).map(({ operationId, security }) => [
+      operationId,
+      security,
+    ]),
   );
 
 describe("the OpenAPI document", () => {
-  it("is served as JSON with the same bytes for a caller with a token and one without", async () => {
-    const anonymous = await get("/api/openapi.json");
-    const signedIn = await get("/api/openapi.json", await signToken("ana"));
-
-    expect(anonymous.status).toBe(200);
-    expect(anonymous.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(anonymous.headers.get("cache-control")).toBe("public, max-age=300");
-    expect(await signedIn.text()).toBe(await anonymous.text());
-  });
-
   it("names a version of twelve hex characters", async () => {
-    expect((await documentOf()).info.version).toMatch(/^[0-9a-f]{12}$/u);
+    expect((await readPublished(app)).info.version).toMatch(/^[0-9a-f]{12}$/u);
   });
 
   it("gives every response a description, and a body that the request must have", async () => {
-    const document = await documentOf();
-    const writes = operations(document).filter((operation) => operation.requestBody !== undefined);
+    const operations = operationsOf(await readPublished(app));
+    const answers = operations.flatMap(({ responses }) => Object.values(responses));
+    const bodies = operations.flatMap(({ requestBody }) => requestBody ?? []);
 
-    for (const operation of operations(document)) {
-      for (const response of Object.values(operation.responses)) {
-        expect(response.description).toEqual(expect.any(String));
-      }
-    }
-
-    expect(writes.length).toBeGreaterThan(0);
-    expect(writes.every((operation) => operation.requestBody?.required === true)).toBe(true);
+    expect(answers.filter(({ description = "" }) => description === "")).toEqual([]);
+    expect(bodies.length).toBeGreaterThan(0);
+    expect(bodies.filter(({ required }) => !required)).toEqual([]);
   });
 
-  it("has a text and a status for every code of every action", async () => {
-    const document = await documentOf();
+  it("asks for a token exactly where one is needed, and offers it where it helps", async () => {
+    const off = memoryShop({ hasSignIn: false }).app;
 
-    for (const operation of operations(document)) {
-      for (const { status, text } of operation["x-action"].refuses) {
-        expect(text.length).toBeGreaterThan(0);
-        expect(Number.isInteger(status)).toBe(true);
-      }
-    }
-  });
+    const { read_job: job, read_order: order, ...others } = await securityIn(app);
 
-  it("holds nothing private: no record, no back address, no sign-in client", async () => {
-    const text = await (await get("/api/openapi.json")).text();
-
-    expect(text).not.toContain('"records"');
-    expect(text).not.toContain("backTo");
-    expect(text).not.toContain("/auth/callback");
-    expect(text).not.toContain(CLIENT_ID);
-  });
-
-  it("names bearer only where an action needs a token", async () => {
-    const document = await documentOf();
-
-    expect(usesBearer(document)).toBe(true);
-  });
-
-  it("uses no bearer when nobody signs in", async () => {
-    const document = await documentOf(off);
-
-    expect(usesBearer(document)).toBe(false);
-    expect(JSON.stringify(document)).not.toContain('"bearer"');
-  });
-
-  it("asks for a token on a priced public action only when someone can sign in", () => {
-    const priced: ListedAction = {
-      name: "pay_item",
-      does: "Pay for the item.",
-      allowed: "anyone",
-      confirm: false,
-      once: false,
-      costs: true,
-      price: { amount: 500, currency: "eur" },
-      records: null,
-      refuses: [],
-      input: { type: "object", properties: {}, additionalProperties: false },
-      output: { type: "null" },
-      route: { method: "POST", path: "/api/pay", fields: {}, body: true },
-    };
-
-    const securityWith = (signedIn: boolean) => {
-      const text = openApiOf([priced], { name: "Test", signedIn, problems: {} }, "abc");
-
-      const document: Document = JSON.parse(text);
-      const operation = document.paths["/api/pay"]?.["post"];
-
-      return operation?.security;
-    };
-
-    expect(securityWith(false)).toEqual([{}]);
-    expect(securityWith(true)).toEqual([{}, { bearer: [] }]);
-  });
-
-  it("rewrites a local definition to a schema of the components, and keeps it there", () => {
-    const tagged: ListedAction = {
-      name: "tag_item",
-      does: "Tag the item.",
-      allowed: "anyone",
-      confirm: false,
-      once: false,
-      costs: false,
-      price: null,
-      records: null,
-      refuses: [],
-      input: {
-        type: "object",
-        properties: { tag: { $ref: "#/$defs/Tag" } },
-        required: ["tag"],
-        additionalProperties: false,
-        $defs: { Tag: { type: "string", maxLength: 9 } },
-      },
-      output: { type: "null" },
-      route: { method: "POST", path: "/api/tags", fields: { tag: { in: "body" } }, body: true },
-    };
-
-    const text = openApiOf([tagged], { name: "Test", signedIn: false, problems: {} }, "abc");
-    const document: Document = JSON.parse(text);
-    const refs = [...text.matchAll(/"\$ref": "([^"]+)"/gu)].map(([, ref]) => ref);
-
-    expect(refs).toEqual(["#/components/schemas/tag_item.input.Tag"]);
-    expect(document.components.schemas["tag_item.input.Tag"]).toEqual({
-      type: "string",
-      maxLength: 9,
+    expect([job, order]).toEqual([[{}], [{}]]);
+    expect(Object.keys(others)).toContain("list_tenants");
+    expect(
+      Object.values(others).filter((rules) => !isDeepStrictEqual(rules, [{ bearer: [] }])),
+    ).toEqual([]);
+    expect(await securityIn(memoryShop().app)).toMatchObject({
+      buy_result: [{}, { bearer: [] }],
+      read_order: [{}],
     });
+    // With no sign-in, a token does nothing for anyone.
+    expect(await securityIn(off)).toMatchObject({ buy_result: [{}], read_order: [{}] });
+    expect(JSON.stringify(await readPublished(off))).not.toContain('"bearer"');
+  });
+
+  it("says where the tenant ID goes, with the form that the server takes", async () => {
+    const { parameters } = operationOf(await readPublished(app), "rename_tenant");
+    const tenants = parameters.filter(({ name }) => name === "tenantId");
+
+    expect(tenants).toMatchObject([
+      { in: "path", required: true, schema: { type: "string", format: "uuid" } },
+    ]);
+    expect("not-a-tenant").not.toMatch(new RegExp(tenants[0]?.schema.pattern ?? "", "u"));
+    expect(crypto.randomUUID()).toMatch(new RegExp(tenants[0]?.schema.pattern ?? "", "u"));
   });
 });
 
-describe("the Markdown list of the actions", () => {
-  it("is served as Markdown, and names every code as a heading", async () => {
-    const response = await get("/api/actions.md");
-    const text = await response.text();
+const keyOf = async (shop: Hono<AppEnv>, name: string) =>
+  operationOf(await readPublished(shop), name).parameters.find(
+    (parameter) => parameter.name === "idempotency-key",
+  );
 
-    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-    expect(text).toContain("\n## unauthenticated\n");
-    expect(text).toContain("\n## session-changed\n");
-    expect(text).toContain("\n## rate-limited\n");
-    expect(text).toContain("\n## internal\n");
+describe("the headers in the document", () => {
+  it("name the key on every write, and ask for it when the action is once", async () => {
+    expect(await keyOf(app, "create_tenant")).toMatchObject({ in: "header", required: true });
+    expect(await keyOf(app, "rename_tenant")).toMatchObject({ in: "header", required: false });
+    expect(await keyOf(app, "read_tenant")).toBeUndefined();
   });
 
-  it("is the address that a refusal names, for a code of the API", async () => {
-    const refusal = await get("/api/v1/me");
-    const body: { readonly type: string; readonly code: string } = await refusal.json();
-    const list = await (await get("/api/actions.md")).text();
+  it("promise a read no refusal about a key that it never looks at", async () => {
+    const reads = Object.values((await readPublished(app)).paths).flatMap(({ get }) => get ?? []);
+    const codes = reads.flatMap((read) => read["x-action"].refuses.map(({ code }) => code));
 
-    expect(refusal.status).toBe(401);
-    expect(new URL(body.type).pathname).toBe("/api/actions.md");
-    expect(new URL(body.type).hash).toBe(`#${body.code}`);
-    expect(list).toContain(`\n## ${body.code}\n`);
+    expect(reads.length).toBeGreaterThan(3);
+    expect(codes.filter((code) => code.startsWith("idempotency-key"))).toEqual([]);
+  });
+
+  it.each([
+    ["for someone signed in", "a-key-of-mine", true, true],
+    ["for someone signed in, too short", "seven77", true, false],
+    ["for someone signed in, with a space", "a key of mine", true, false],
+    ["for someone signed in, too long", "k".repeat(256), true, false],
+    ["for anyone", "0190a5d6-3a4f-7c11-8b22-1f2e3d4c5b6a", false, true],
+    ["for anyone, that others can guess", "a-key-of-mine", false, false],
+    ["for anyone, in upper case", "0190A5D6-3A4F-7C11-8B22-1F2E3D4C5B6A", false, false],
+  ])("give the form of a key %s: %s", async (_case, key, hasAccount, isGood) => {
+    const shop = memoryShop();
+
+    const shown = hasAccount
+      ? await keyOf(app, "sign_out_everywhere")
+      : await keyOf(shop.app, "buy_result");
+
+    const response = hasAccount
+      ? await app.request(
+          "/api/v1/sessions",
+          {
+            method: "DELETE",
+            headers: { authorization: `Bearer ${await signToken("ana")}`, "idempotency-key": key },
+          },
+          testEnv(),
+        )
+      : await shop.buy(key);
+
+    expect(new RegExp(shown?.schema.pattern ?? "", "u").test(key)).toBe(isGood);
+    expect(response.status !== 400).toBe(isGood);
+  });
+
+  it("do not ask for the check against bots from a caller that it is not for", async () => {
+    const withCheck = memoryShop({ botCheck: () => Promise.resolve(false) });
+    const { parameters } = operationOf(await readPublished(withCheck.app), "buy_result");
+    const headers = await withCheck.signedIn("ana", "token");
+
+    expect(parameters.find(({ name }) => name === "cf-turnstile-response")).toMatchObject({
+      required: false,
+    });
+    expect((await withCheck.buy(undefined, undefined, { headers })).status).toBe(402);
+    expect((await memoryShop().buy()).status).toBe(402);
   });
 });

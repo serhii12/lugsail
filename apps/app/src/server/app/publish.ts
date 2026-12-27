@@ -3,16 +3,10 @@
 import type { Hono } from "hono";
 
 import { actionListOf } from "./actions-md.ts";
+import { publicLimit } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
 import { manifestOf } from "./manifest.ts";
-import { openApiOf, type Texts } from "./openapi.ts";
-
-export interface About extends Texts {
-  // The name of the app, for the title of the document.
-  readonly name: string;
-  // False when nobody signs in. Then no action is listed with a token in its security.
-  readonly signedIn: boolean;
-}
+import { type About, openApiOf } from "./openapi.ts";
 
 interface Documents {
   readonly openapi: string;
@@ -59,7 +53,7 @@ export const publishActions = (app: Hono<AppEnv>, about: About): void => {
     return documents;
   };
 
-  app.get("/api/openapi.json", async (c) => {
+  app.get("/api/openapi.json", publicLimit, async (c) => {
     const { openapi } = await documentsOf();
 
     return c.body(openapi, 200, {
@@ -68,7 +62,7 @@ export const publishActions = (app: Hono<AppEnv>, about: About): void => {
     });
   });
 
-  app.get("/api/actions.md", async (c) => {
+  app.get("/api/actions.md", publicLimit, async (c) => {
     const { actions } = await documentsOf();
 
     return c.body(actions, 200, {

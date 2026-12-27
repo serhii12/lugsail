@@ -26,7 +26,6 @@ const HOW_TO = `## How to call
 - A \`once\` action needs an \`idempotency-key\` header. Use the same key only to retry the same call.
 `;
 
-// Every code, in the order of the status table, so that a new code shows up here by itself.
 const codeSection = (code: string, status: number, texts: Texts): string => {
   const text = texts.problems[code];
 
@@ -38,7 +37,15 @@ const codeSection = (code: string, status: number, texts: Texts): string => {
 };
 
 export const actionListOf = (actions: ReadonlyArray<ListedAction>, texts: Texts): string => {
-  const codes = Object.entries(STATUS).map(([code, status]) => codeSection(code, status, texts));
+  // The codes of the API, then those that the actions here have of their own. Each one once.
+  const own = actions
+    .flatMap(({ refuses }) => refuses)
+    .toSorted((a, b) => a.code.localeCompare(b.code))
+    .map(({ code, status }) => [code, status] as const);
+
+  const codes = [...new Map([...Object.entries(STATUS), ...own])].map(([code, status]) =>
+    codeSection(code, status, texts),
+  );
 
   return [
     "# The actions of the API",

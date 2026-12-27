@@ -3,16 +3,20 @@
 // its codes, so a client can read each refusal from the document alone.
 import { Predicate } from "effect";
 
-import type { WireSchema } from "../business/action/action.ts";
+import { keyPatternOf, type WireSchema, wireSchemaOf } from "../business/action/action.ts";
+import { PublicId, TenantId } from "../foundation/ids.ts";
 import type { ListedAction, Place } from "./manifest.ts";
-import { STATUS } from "./refusals.ts";
+import type { ProblemCode } from "./problem.ts";
+import { STATUS, statusOf } from "./refusals.ts";
 
 export interface Texts {
   readonly problems: Readonly<Record<string, string>>;
 }
 
 export interface About extends Texts {
+  // The name of the app, for the title of the document.
   readonly name: string;
+  // False when nobody signs in. Then no action is listed with a token in its security.
   readonly signedIn: boolean;
 }
 
@@ -98,8 +102,15 @@ const sideOf = (
 
 const requiredOf = (input: WireSchema): ReadonlyArray<string> => input.required ?? [];
 
-const propertyOf = (input: WireSchema, field: string): WireSchema =>
-  input.properties?.[field] ?? {};
+const propertyOf = ({ name, input }: ListedAction, field: string): Json => {
+  const schema = input.properties?.[field];
+
+  if (schema === undefined) {
+    throw new Error(`${name}: the JSON Schema of the input does not show ${field}.`);
+  }
+
+  return rewriteRefs(schema, `${name}.input`);
+};
 
 const securityOf = (action: ListedAction, signedIn: boolean): ReadonlyArray<Requirement> => {
   if (action.allowed !== "anyone") {
@@ -121,7 +132,7 @@ const parameterOf = (
     return undefined;
   }
 
-  const schema = rewriteRefs(propertyOf(action.input, field), `${action.name}.input`);
+  const schema = propertyOf(action, field);
   const name = place.in === "path" ? place.name : field;
   const required = place.in === "path" || requiredOf(action.input).includes(field);
 
@@ -132,12 +143,13 @@ const headersOf = (action: ListedAction): ReadonlyArray<JsonObject> => {
   const codes = new Set(action.refuses.map(({ code }) => code));
   const headers: JsonObject[] = [];
 
-  if (action.once) {
+  if (action.route.method !== "GET") {
     headers.push({
       name: "idempotency-key",
       in: "header",
-      required: true,
-      schema: { type: "string" },
+      required: action.once,
+      description: "A new key for each new call. The same key again only retries that call.",
+      schema: { type: "string", pattern: keyPatternOf(action.allowed).source },
     });
   }
 
@@ -145,7 +157,9 @@ const headersOf = (action: ListedAction): ReadonlyArray<JsonObject> => {
     headers.push({
       name: "cf-turnstile-response",
       in: "header",
-      required: true,
+      required: false,
+      description:
+        "The token of the check against bots. Needed when the check is on and the call has no valid bearer token.",
       schema: { type: "string" },
     });
   }
@@ -155,6 +169,7 @@ const headersOf = (action: ListedAction): ReadonlyArray<JsonObject> => {
       name: "x-pay-with",
       in: "header",
       required: false,
+      description: "How a person pays: on the page that the 402 names.",
       schema: { enum: ["checkout"] },
     });
   }
@@ -173,12 +188,7 @@ const bodyOf = (action: ListedAction): JsonObject | undefined => {
 
   const required = names.filter((field) => requiredOf(action.input).includes(field));
 
-  const properties = Object.fromEntries(
-    names.map((field) => [
-      field,
-      rewriteRefs(propertyOf(action.input, field), `${action.name}.input`),
-    ]),
-  );
+  const properties = Object.fromEntries(names.map((field) => [field, propertyOf(action, field)]));
 
   const schema: JsonObject = { type: "object", properties, additionalProperties: false };
 
@@ -192,18 +202,45 @@ const bodyOf = (action: ListedAction): JsonObject | undefined => {
   };
 };
 
-// The body of a refusal. Its code is one of `codes`, and its status is `status` when one is named.
-const problemSchema = (codes: ReadonlyArray<string>, status?: number): JsonObject => ({
+// Where a person pays, as paymentProblem in problem.ts writes it.
+const PAYMENT: JsonObject = {
   type: "object",
-  required: ["type", "status", "code", "errors", "traceId"],
+  required: ["pay", "id", "payAt"],
   properties: {
-    type: { type: "string" },
-    status: status === undefined ? { type: "integer" } : { const: status },
-    code: { enum: codes },
-    errors: { type: ["array", "null"] },
-    traceId: { type: "string" },
+    pay: { const: "checkout" },
+    id: wireSchemaOf(PublicId),
+    payAt: { type: "string", format: "uri" },
   },
-});
+};
+
+// The body of a refusal. Its code is one of `codes`, and its status is `status` when one is named.
+const problemSchema = (codes: ReadonlyArray<string>, status?: number): JsonObject => {
+  const payment: JsonObject = status === STATUS["payment-required"] ? { payment: PAYMENT } : {};
+
+  return {
+    type: "object",
+    required: ["type", "status", "code", "errors", "traceId", ...Object.keys(payment)],
+    properties: {
+      type: { type: "string" },
+      status: status === undefined ? { type: "integer" } : { const: status },
+      code: { enum: codes },
+      errors: { type: ["array", "null"] },
+      traceId: { type: "string" },
+      ...payment,
+    },
+  };
+};
+
+// What the server can say before the gate runs: about the body, and about the session of a browser.
+const codesBeforeGate = ({ allowed, route }: ListedAction): ReadonlyArray<ProblemCode> => {
+  const ofBody = ["malformed-json", "unsupported-media-type"] as const;
+  const ofSession = route.method === "GET" ? [] : (["forbidden"] as const);
+
+  return [
+    ...(route.body ? ofBody : []),
+    ...(allowed === "anyone" ? [] : (["session-changed", ...ofSession] as const)),
+  ];
+};
 
 const textOf = (texts: Texts, code: string): string => {
   const text = texts.problems[code];
@@ -215,25 +252,21 @@ const textOf = (texts: Texts, code: string): string => {
   return text;
 };
 
-// One response per status that the action can refuse with, and a default for every other code.
+// One response per status, with every code that can come with it: a client reads the exact status
+// first, and `default` only for a status that is not here.
 const errorsOf = (action: ListedAction, texts: Texts): JsonObject => {
-  const statuses = [...new Set(action.refuses.map(({ status }) => status))].toSorted(
-    (a, b) => a - b,
-  );
+  const listed = new Set([...action.refuses.map(({ code }) => code), ...codesBeforeGate(action)]);
 
+  const byStatus = [...Map.groupBy(listed, statusOf)].toSorted(([a], [b]) => a - b);
   const answers: Record<string, JsonObject> = {};
 
-  for (const status of statuses) {
-    const refusals = action.refuses.filter((refusal) => refusal.status === status);
-    const codes = refusals.map(({ code }) => code);
-
+  for (const [status, codes] of byStatus) {
     answers[String(status)] = {
       description: codes.map((code) => textOf(texts, code)).join(" "),
       content: { "application/problem+json": { schema: problemSchema(codes, status) } },
     };
   }
 
-  const listed = new Set(action.refuses.map(({ code }) => code));
   const rest = Object.keys(STATUS).filter((code) => !listed.has(code));
 
   return {
@@ -271,23 +304,14 @@ const operationOf = (action: ListedAction, components: Components, about: About)
     }
   }
 
-  // The tenant of a role route comes from the address, and is no field of the input.
-  const named = new Set(
-    Object.values(action.route.fields).flatMap((place) =>
-      place.in === "path" ? [place.name] : [],
-    ),
-  );
-
-  for (const [, name = ""] of action.route.path.matchAll(/\{(\w+)\}/gu)) {
-    if (!named.has(name)) {
-      parameters.push({
-        name,
-        in: "path",
-        required: true,
-        schema: { type: "string" },
-        description: "The tenant of the address. It is no field of the input.",
-      });
-    }
+  if (Array.isArray(action.allowed)) {
+    parameters.push({
+      name: "tenantId",
+      in: "path",
+      required: true,
+      schema: wireSchemaOf(TenantId),
+      description: "The tenant of the address. It is no field of the input.",
+    });
   }
 
   const operation = {

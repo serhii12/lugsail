@@ -8,7 +8,9 @@ import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import { action, implement } from "../../src/server/business/action/action.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
+import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
+import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import { STRIPE_VERSION } from "../../src/server/business/orders/internal/stripe.ts";
 import { Orders, type OrderStore } from "../../src/server/business/orders/orders.ts";
 import { Sold } from "../../src/server/business/payments/payments.ts";
@@ -89,6 +91,8 @@ export interface ShopParts {
   // The store of the gate for the keys.
   readonly keys: Layer.Layer<IdempotencyStore>;
   readonly botCheck?: AppDependencies["botCheck"];
+  // False for an app where nobody signs in.
+  readonly hasSignIn?: boolean;
 }
 
 interface Bought {
@@ -101,6 +105,7 @@ export const openShop = ({
   between = (fetcher) => fetcher,
   keys,
   botCheck = null,
+  hasSignIn = true,
 }: ShopParts) => {
   const stripe = createFakeStripe(SECRET_KEY, STRIPE_VERSION);
 
@@ -111,7 +116,8 @@ export const openShop = ({
     fetcher: between(stripe.fetcher),
   }).pipe(Layer.provide(orders));
 
-  const { dependencies, idp } = testApp();
+  const { dependencies: all, idp } = testApp();
+  const dependencies = hasSignIn ? all : { ...all, signIn: null };
   const services = Layer.mergeAll(memoryServices()(), payments, keys);
 
   const app = createShell(
@@ -133,6 +139,8 @@ export const openShop = ({
     });
 
   return {
+    app,
+    send,
     stripe,
     signedIn,
     buy,
@@ -147,3 +155,7 @@ export const openShop = ({
       ),
   };
 };
+
+// A new shop with nothing in it.
+export const memoryShop = (parts: Partial<ShopParts> = {}) =>
+  openShop({ orders: memoryOrderStore(), keys: memoryIdempotencyStore(), ...parts });
