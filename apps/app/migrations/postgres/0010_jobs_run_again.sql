@@ -1,5 +1,6 @@
 -- A person may run a failed job again, but never one on hold: its order is refunded or in dispute. The hold
 -- counts before and after the change, so no one statement can take it off and start the job.
+-- The order itself counts too. A release before 0009 can still take a hold off while this one rolls out.
 -- allow: it takes all that the one before did, and one more move, which no running release makes
 CREATE OR REPLACE FUNCTION check_job_move() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -10,6 +11,10 @@ BEGIN
   ELSIF (OLD.status, NEW.status) = ('failed', 'waiting') THEN
     IF OLD.held OR NEW.held THEN
       RAISE EXCEPTION 'A failed job on hold stays failed.' USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM orders WHERE job_id = NEW.id AND status <> 'paid') THEN
+      RAISE EXCEPTION 'The order of this job is not paid.' USING ERRCODE = 'check_violation';
     END IF;
   ELSIF (OLD.status, NEW.status) NOT IN (
     ('waiting', 'running'),

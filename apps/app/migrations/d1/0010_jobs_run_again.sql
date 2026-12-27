@@ -3,12 +3,14 @@ DROP TRIGGER jobs_moves;
 
 -- A person may run a failed job again, but never one on hold: its order is refunded or in dispute. The hold
 -- counts before and after the change, so no one statement can take it off and start the job.
+-- The order itself counts too. A release before 0009 can still take a hold off while this one rolls out.
 -- allow: it takes all that the one before did, and one more move, which no running release makes
 CREATE TRIGGER jobs_moves BEFORE UPDATE OF status ON jobs
 WHEN (OLD.status, NEW.status) NOT IN (VALUES
   ('waiting', 'running'),
   ('running', 'running'), ('running', 'waiting'), ('running', 'done'), ('running', 'failed')
-) AND NOT (OLD.status = 'failed' AND NEW.status = 'waiting' AND OLD.held = 0 AND NEW.held = 0)
+) AND NOT (OLD.status = 'failed' AND NEW.status = 'waiting' AND OLD.held = 0 AND NEW.held = 0
+  AND NOT EXISTS (SELECT 1 FROM orders WHERE job_id = NEW.id AND status <> 'paid'))
 BEGIN
   SELECT RAISE(ABORT, 'A job cannot move like this.');
 END;

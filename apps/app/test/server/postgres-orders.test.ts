@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
+import { operatorOn } from "../../database/postgres/operator.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { releaseJob, startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
@@ -56,6 +57,10 @@ failedJobsHoldContract(stores, {
   // A migration runs as the owner of the tables.
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
   no: "false",
+  roles: {
+    "the app role": () => operatorOn(database.app),
+    "the owner role": () => operatorOn(database.owner),
+  },
 });
 
 paymentsContract(stores, keys, events);
