@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -16,22 +16,32 @@ const PLANTED = [
   ["a socket", 'export const open = () => new WebSocket("wss://example.test/socket");'],
 ] as const;
 
-const lint = (file: string) =>
-  spawnSync("pnpm", ["exec", "vp", "lint", file], { cwd: REPO, encoding: "utf8" });
+const lint = (...files: ReadonlyArray<string>) =>
+  spawnSync("pnpm", ["exec", "vp", "lint", ...files], { cwd: REPO, encoding: "utf8" });
+
+const PLACES = ["src/client/routes", "src/site"];
 
 describe("the lint of the client and the site", () => {
-  it.each(PLANTED)("refuses %s in a route file", (_case, source) => {
-    const file = join(REPO, "apps/app/src/client/routes", `planted-network-${process.pid}.ts`);
+  it.each(PLACES)("refuses every raw network call in %s", (place) => {
+    const files = PLANTED.map(([name, source], index) => {
+      const file = join(REPO, "apps/app", place, `planted-network-${process.pid}-${index}.ts`);
 
-    writeFileSync(file, `${source}\n`);
+      writeFileSync(file, `${source}\n`);
+
+      return { name, file };
+    });
 
     try {
-      const result = lint(file);
+      const { status, stdout, stderr } = lint(...files.map(({ file }) => file));
+      const missed = files.filter(({ file }) => !`${stdout}${stderr}`.includes(basename(file)));
 
-      expect(result.status).not.toBe(0);
-      expect(`${result.stdout}${result.stderr}`).toContain("typed client");
+      expect(status).not.toBe(0);
+      expect(`${stdout}${stderr}`.split("typed client").length - 1).toBe(PLANTED.length);
+      expect(missed.map(({ name }) => name)).toEqual([]);
     } finally {
-      rmSync(file);
+      for (const { file } of files) {
+        rmSync(file);
+      }
     }
   });
 

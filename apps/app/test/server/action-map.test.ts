@@ -250,8 +250,20 @@ describe("the system map", () => {
     expect(systemMap([])).toContain("`idempotency-key-required`");
   });
 
-  it("matches docs/system.md in this repo", () => {
+  it("matches docs/system.md and docs/actions.json in this repo", () => {
     expect(runMap("--check")).toEqual(PASSED);
+  });
+
+  it("fails the check when only the contract in docs/actions.json is old", () => {
+    const old = join(folder, "actions.json");
+    const now = readFileSync(join(APP, "../../docs/actions.json"), "utf8");
+
+    writeFileSync(old, now.replace('"rename_tenant"', '"rename_team"'));
+
+    expect(runMap("--check", "--actions", old)).toEqual({
+      status: 1,
+      stderr: `${old} is stale. Run: node apps/app/scripts/system-map.ts\n`,
+    });
   });
 });
 
