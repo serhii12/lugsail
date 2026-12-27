@@ -67,11 +67,13 @@ export const checkHostname = async (
           `${hostname} belongs to the Worker ${owner}. A deploy would take it over. Choose a free hostname.`,
         );
   } catch (error) {
-    const isOutage = error instanceof CloudflareFailure && error.kind === "outage";
+    // An outage can be over in a minute, and a deploy that goes on could take the hostname over.
+    if (error instanceof CloudflareFailure && error.kind === "outage") {
+      return refuse(
+        `Nobody could check whether ${hostname} is in use. ${error.message} Try again in a few minutes.`,
+      );
+    }
 
-    return leaveToPerson(
-      hostname,
-      isOutage ? error.message : "The API token cannot list the domains of Workers.",
-    );
+    return leaveToPerson(hostname, "The API token cannot list the domains of Workers.");
   }
 };

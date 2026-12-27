@@ -209,7 +209,7 @@ Choose a hostname that nothing uses. **A deploy takes the hostname over without 
 
 In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `apps/app/settings.ts`, set `PRODUCTION_ORIGIN` to `https://` and the domain. The first deploy creates the DNS record and the certificate.
 
-`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you.
+`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 ## 4. API token
 

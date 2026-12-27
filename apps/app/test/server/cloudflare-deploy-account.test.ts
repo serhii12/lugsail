@@ -108,6 +108,7 @@ describe("the plan of the account", () => {
 
     expect(await problems()).toEqual([
       expect.stringMatching(/Workers Paid plan.*no answer.*Try again/u),
+      expect.stringMatching(/app\.harbor\.invalid is in use.*no answer.*Try again/u),
     ]);
   });
 });
