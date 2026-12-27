@@ -215,7 +215,7 @@ In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `app
 
 Create an account API token in the Cloudflare dashboard with only these rights:
 
-- Workers, `Admin`, all Workers. Only `Admin` can create a Worker.
+- Workers, `Admin`, all Workers. Only `Admin` can create a Worker and upload its files.
 - Zone, Workers Routes Write, on the one zone. It attaches the domain.
 
 <!-- only: postgres -->
@@ -235,7 +235,7 @@ Two more rights are optional. Without them, `deploy:check` prints "Not checked",
 - Billing Read, on the account. It shows the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
 - Zone Read, on the one zone. Before the first deploy, it shows whether plain `http://` goes to `https://`. After that, the Workers right is enough.
 
-After the first deploy, you can lower the Workers right to `Editor`. **Keep it on all Workers.** A right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations), so the next deploy could fail.
+**Keep the Workers right as it is after the first deploy.** Do not lower it to `Editor`, and do not narrow it to one Worker. The next deploy would break: only `Admin` on all Workers [may upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and a right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
 
 ## 5. GitHub environment
 
