@@ -311,6 +311,48 @@ It makes no database. With no ID in `made.json`, it stops and names step 1.
 
 Do not use it while the pipeline deploys. Nothing stops two deploys at once.
 
+### Rules at the edge (optional)
+
+Cloudflare can stop a request before it reaches the Worker. The repo holds rules for that, and no deploy puts them on your zone. A person does it, once and after each change of the rules:
+
+| Rule                    | What it does                                                                       | At the start |
+| ----------------------- | ---------------------------------------------------------------------------------- | ------------ |
+| `edge_scanners`         | Blocks paths that scanners try, such as `/.env` and `/wp-login.php`                | On           |
+| `edge_empty_user_agent` | A call with no User-Agent has to solve a challenge                                 | On           |
+| `edge_machines`         | Turns Browser Integrity Check off for `/api/`, `/webhooks/` and `/.well-known/`    | On           |
+| `edge_countries`        | Visitors from the countries in `challengeCountries` have to solve a challenge once | Off          |
+| `edge_networks`         | The same for the networks in `challengeNetworks`                                   | Off          |
+
+**Why `edge_machines`:** [Browser Integrity Check](https://developers.cloudflare.com/waf/tools/browser-integrity-check/) is on for every new zone, and refuses calls with no User-Agent or an odd one. The rule is for every caller that is not a browser, such as a script of yours, a webhook or an agent. A person in a browser passes the check anyway.
+
+**What gets a challenge.** Only a browser can solve one. No rule here challenges a call to `/api/` or `/webhooks/`. Every other address can be challenged, also `/up`, `/version.json` and `/auth/`. So a tool that asks one of those must send a User-Agent. A bot that Cloudflare [knows as a good one](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.client.bot/), such as a search engine, passes the rules for countries and networks.
+
+**What it saves.** An unknown address is a static 404, which costs nothing. The block saves calls of the Worker only under `/api/`, `/auth/` and `/assets/`. Elsewhere it keeps scanners away from your pages, and that is all.
+
+**Choose the command or the dashboard, not both.** The command does not know a rule that you pasted, and adds a second one.
+
+With the command:
+
+1. Create an API token for yourself, with Zone WAF Write and Zone Read, on the one zone. Never give it to the pipeline. Delete it when you are done.
+2. Set `CLOUDFLARE_EDGE_TOKEN` to it, and `CLOUDFLARE_ZONE_ID` to [the ID of the zone](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/), in your shell.
+3. Run `vp run edge`. It shows what differs and changes nothing.
+4. Run `vp run edge --put`. It writes one rule at a time and looks at the zone after each. It never changes a rule that you made yourself. When it stops, run it again: it does only what is left.
+
+In the dashboard:
+
+1. Run `vp run edge --print`. It needs no token, and prints the name, the action and the expression of each rule.
+2. Make [a custom rule](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/) for each one, and paste the expression in the expression editor.
+
+**Free has room for [five custom rules](https://developers.cloudflare.com/waf/custom-rules/).** Three are taken at the start, and all five with both settings on. Then none is left for a rule of your own.
+
+**The two settings** are in `EDGE` in `apps/app/settings.ts`. An empty list means no rule. Think twice before you fill one:
+
+- They stop agents, uptime checks and previews of shared pages from there, not only bad bots. The API stays open.
+- The rule for countries has no exception for `/.well-known/`. Cloudflare's own checks for a certificate [still pass](https://developers.cloudflare.com/waf/troubleshooting/faq/). Any other file there gets a challenge.
+- The rule for networks hits hosting companies, and with them people on a VPN. The repo keeps no list, because it would age. Look first at which networks really come, in [Security Analytics](https://developers.cloudflare.com/waf/analytics/security-analytics/) of your zone. Public lists exist too, such as [bad-asn-list](https://github.com/brianhama/bad-asn-list).
+
+**When you add a page or a route,** `test/server/cloudflare-edge-rules.test.ts` asks the rules about its address. If it says `blocked`, cut the word that hits it out of `apps/app/hosting/cloudflare/edge/internal/rules.ts`, and put the rules on the zone again before you deploy. A visitor who is blocked never reaches the app, so its log shows nothing: look in Security Events of the zone.
+
 ## 8. Watch the deploy
 
 The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
