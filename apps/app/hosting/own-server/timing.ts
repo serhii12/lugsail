@@ -8,7 +8,7 @@ export const TIMEOUTS = {
   headersTimeout: 66_000,
 };
 
-// How long a stop waits for requests. The longest one takes 18 seconds.
+// How long a stop waits for requests and job steps. The longest request takes 18 seconds. A mail has 15.
 export const DRAIN_MS = 18_000;
 
 // Then the process ends itself, before Docker kills it.

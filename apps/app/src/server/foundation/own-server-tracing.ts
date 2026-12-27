@@ -1,5 +1,5 @@
 // Tracing on a server of your own: sends Effect's spans to an OpenTelemetry collector over HTTP, one
-// trace for each request.
+// trace for each request and for each run of the jobs.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { Context, Exit, Layer, ManagedRuntime, Option, Tracer } from "effect";
@@ -11,6 +11,8 @@ import type { HostTracing } from "./tracing.ts";
 export interface OwnServerTracing extends HostTracing {
   // Answers one request inside a trace of its own. The method is all that the trace keeps of it.
   readonly inRequest: (method: string, answer: () => Promise<Response>) => Promise<Response>;
+  // The same for work that no request asked for.
+  readonly inWork: (name: string, work: () => Promise<void>) => Promise<void>;
   // Sends what is left, for at most 3 seconds.
   readonly close: () => Promise<void>;
 }
@@ -29,6 +31,19 @@ class ServerError extends Error {
 const now = (): bigint =>
   BigInt(Math.round((performance.timeOrigin + performance.now()) * 1_000_000));
 
+// Starts a trace.
+const startRoot = (sender: Tracer.Tracer, name: string, kind: Tracer.SpanKind): Tracer.Span =>
+  sender.span({
+    name,
+    parent: Option.none(),
+    annotations: Context.empty(),
+    links: [],
+    startTime: now(),
+    kind,
+    root: true,
+    sampled: true,
+  });
+
 export const ownServerTracing = async ({
   endpoint,
   service,
@@ -42,37 +57,25 @@ export const ownServerTracing = async ({
   );
 
   const sender = Context.get(await exporter.context(), Tracer.Tracer);
-  const requests = new AsyncLocalStorage<Tracer.Span>();
-
-  const startRequest = (method: string): Tracer.Span =>
-    sender.span({
-      name: method,
-      parent: Option.none(),
-      annotations: Context.empty(),
-      links: [],
-      startTime: now(),
-      kind: "server",
-      root: true,
-      sampled: true,
-    });
+  const roots = new AsyncLocalStorage<Tracer.Span>();
 
   return {
     tracer: Tracer.make({
       span: (options) => {
-        const request = requests.getStore();
+        const root = roots.getStore();
 
         return sender.span(
-          request !== undefined && Option.isNone(options.parent)
-            ? { ...options, parent: Option.some(request), root: false }
+          root !== undefined && Option.isNone(options.parent)
+            ? { ...options, parent: Option.some(root), root: false }
             : options,
         );
       },
     }),
 
-    traceId: () => requests.getStore()?.traceId,
+    traceId: () => roots.getStore()?.traceId,
 
     inRequest: async (method, answer) => {
-      const request = startRequest(method);
+      const request = startRoot(sender, method, "server");
 
       request.attribute("http.request.method", method);
 
@@ -82,7 +85,7 @@ export const ownServerTracing = async ({
       };
 
       try {
-        const response = await requests.run(request, answer);
+        const response = await roots.run(request, answer);
 
         end(response.status);
 
@@ -90,6 +93,16 @@ export const ownServerTracing = async ({
       } catch (error) {
         end(500);
         throw error;
+      }
+    },
+
+    inWork: async (name, work) => {
+      const root = startRoot(sender, name, "internal");
+
+      try {
+        await roots.run(root, work);
+      } finally {
+        root.end(now(), Exit.void);
       }
     },
 

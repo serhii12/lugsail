@@ -1,124 +1,19 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { Agent, request as startRequest } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { dropDatabase } from "../../database/postgres/local-databases.ts";
 import { ownerUrl } from "../../database/postgres/local.ts";
 import { limitsFor } from "../../hosting/limits.ts";
 import { startCollector } from "../support/own-server-collector.ts";
-import { createPostgres } from "../support/postgres.ts";
+import { APP_DIR, builtProgram, COMMIT } from "../support/own-server-program.ts";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-const APP_DIR = join(import.meta.dirname, "../..");
-const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-
-const FILES = [
-  "src",
-  "database",
-  "hosting",
-  "messages",
-  "migrations",
-  "scripts",
-  "app-shell.html",
-  "package.json",
-  "tsconfig.json",
-  "tsr.config.json",
-  "vite.config.ts",
-  "settings.ts",
-];
-
-let copy: string;
-let image: string;
-let program: string;
-let database: Awaited<ReturnType<typeof createPostgres>>;
-
-// A copy, so a build here does not replace the output that another task reads.
-beforeAll(async () => {
-  database = await createPostgres();
-  copy = mkdtempSync(join(tmpdir(), "own-server-"));
-
-  for (const file of FILES) {
-    cpSync(join(APP_DIR, file), join(copy, file), { recursive: true });
-  }
-
-  const manifest = readFileSync(join(copy, "package.json"), "utf8");
-
-  writeFileSync(
-    join(copy, "package.json"),
-    manifest.replace(/("#hosting\/\*": )".*"/u, '$1"./hosting/own-server/*.ts"'),
-  );
-  symlinkSync(join(APP_DIR, "node_modules"), join(copy, "node_modules"));
-
-  const { status, stdout, stderr } = spawnSync(
-    join(APP_DIR, "node_modules/.bin/vp"),
-    ["build", "--mode", "production"],
-    { cwd: copy, encoding: "utf8" },
-  );
-
-  if (status !== 0) {
-    throw new Error(stdout + stderr);
-  }
-
-  // Away from every node_modules, as in the image.
-  image = mkdtempSync(join(tmpdir(), "own-server-image-"));
-  cpSync(join(copy, "dist/app"), image, { recursive: true });
-  program = join(image, "main.js");
-});
-
-let running: ChildProcess | undefined;
-
-afterEach(() => {
-  running?.kill("SIGKILL");
-  running = undefined;
-});
-
-afterAll(async () => {
-  rmSync(copy, { recursive: true, force: true });
-  rmSync(image, { recursive: true, force: true });
-  await database.dispose();
-});
-
-const start = (command: string, env: Readonly<Record<string, string>>) => {
-  const child = spawn(process.execPath, [program, command], {
-    env: { PATH: process.env["PATH"], GIT_SHA: COMMIT, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  let output = "";
-
-  running = child;
-  child.stdout.on("data", (chunk) => (output += String(chunk)));
-  child.stderr.on("data", (chunk) => (output += String(chunk)));
-
-  return {
-    child,
-    output: () => output,
-    ended: new Promise<number | null>((resolve) => child.once("exit", resolve)),
-  };
-};
-
-const serve = async (url = database.app, env: Readonly<Record<string, string>> = {}) => {
-  const server = start("serve", { DATABASE_URL: url, PORT: "0", ...env });
-
-  const port = await vi.waitFor(
-    () => {
-      const found = /"port":(\d+)/u.exec(server.output())?.[1];
-
-      expect(found).toBeDefined();
-
-      return Number(found);
-    },
-    { timeout: 10_000 },
-  );
-
-  return { ...server, port, ask: (path: string) => fetch(`http://127.0.0.1:${port}${path}`) };
-};
+const { start, serve, keep, copy, code, database } = builtProgram();
 
 describe("the dev server", () => {
   it("runs the server beside the pages", async () => {
@@ -127,10 +22,10 @@ describe("the dev server", () => {
     const child = spawn(
       join(APP_DIR, "node_modules/.bin/vp"),
       ["dev", "--mode", "dev", "--host", "127.0.0.1", "--port", "0"],
-      { cwd: copy, env: { ...process.env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "ignore"] },
+      { cwd: copy(), env: { ...process.env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "ignore"] },
     );
 
-    running = child;
+    keep(child);
     child.stdout.on("data", (chunk) => (output += String(chunk)));
 
     const origin = await vi.waitFor(
@@ -265,7 +160,7 @@ describe("the program of the own server", () => {
   it("sends traces to the collector that its environment names", async () => {
     const collector = await startCollector();
 
-    const { child, ended, ask } = await serve(database.app, {
+    const { child, ended, ask } = await serve(database().app, {
       OTEL_EXPORTER_OTLP_ENDPOINT: collector.endpoint,
     });
 
@@ -306,11 +201,15 @@ describe("the program of the own server", () => {
     expect(wrong.output()).not.toMatch(/Sesame|kite/u);
   });
 
-  it("has no code of the fake identity provider", () => {
-    const code = readFileSync(program, "utf8");
+  it("has no code of the local modes", () => {
+    const marks = [
+      "/__e2e/idp",
+      "fake-idp-key",
+      "idp.e2e",
+      "make_local_report",
+      "invalid_idempotent_request",
+    ];
 
-    expect(["/__e2e/idp", "fake-idp-key", "idp.e2e"].filter((mark) => code.includes(mark))).toEqual(
-      [],
-    );
+    expect(marks.filter((mark) => code().includes(mark))).toEqual([]);
   });
 });

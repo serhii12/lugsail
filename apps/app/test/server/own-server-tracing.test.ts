@@ -2,6 +2,7 @@ import { Layer, ManagedRuntime } from "effect";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
+import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { ownServerTracing } from "../../src/server/foundation/own-server-tracing.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { startCollector } from "../support/own-server-collector.ts";
@@ -45,7 +46,7 @@ const start = async (endpoint: string) => {
       ),
     );
 
-  return { ask, close: tracing.close };
+  return { ask, tracing, close: tracing.close };
 };
 
 const isStatement = ({ attributes }: { attributes: ReadonlyArray<{ key: string }> }): boolean =>
@@ -110,6 +111,37 @@ it("keeps requests apart that share one connection", async () => {
   // Each request runs the same statements, so one that lost a statement has given it to another.
   expect(new Set(counts).size).toBe(1);
   expect(counts[0]).toBeGreaterThanOrEqual(3);
+});
+
+it("gives each run of the jobs a trace of its own, also when a request starts it", async () => {
+  const collector = await startCollector();
+  const { tracing, close } = await start(collector.endpoint);
+  const heard = listen();
+  const host = { services: () => Layer.effectContext(pool.contextEffect), email: null, tracing };
+  const run = createJobRunner(host, readyJobs);
+  const env = { ...testEnv(), ASSETS: { fetch: () => Promise.resolve(new Response()) } };
+  const work = () => run(env, { forMs: 60_000, atOnce: 3, atMost: 100 });
+
+  await tracing.inRequest("POST", async () => {
+    await tracing.inWork("jobs", work);
+
+    return new Response();
+  });
+  await close();
+  collector.stop();
+
+  const spans = collector.spans();
+  const trace = spans.find(({ name }) => name === "jobs")?.traceId;
+  const inRun = spans.filter(({ traceId }) => traceId === trace).map(({ name }) => name);
+  const others = spans.filter(({ traceId }) => traceId !== trace).map(({ name }) => name);
+
+  expect(inRun).toEqual(expect.arrayContaining(["run_jobs", "run_step", "postgres.jobs.claim"]));
+  expect(others).toEqual(["POST"]);
+
+  const lines = heard().filter((line) => "job_name" in line);
+
+  expect(lines).toHaveLength(4);
+  expect(new Set(lines.map((line) => line.host_trace_id))).toEqual(new Set([trace]));
 });
 
 it("marks a crash as an error, and sends nothing that a caller sent", async () => {

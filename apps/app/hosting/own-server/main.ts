@@ -50,6 +50,7 @@ const serve = async (program: Program, folder: string): Promise<void> => {
     },
     ({ port }) => {
       console.log(JSON.stringify({ message: "listening", port, version: settings.commit }));
+      opened.startJobs();
     },
   );
 
@@ -65,7 +66,10 @@ const serve = async (program: Program, folder: string): Promise<void> => {
       50,
     );
 
-    await Promise.race([closed, sleep(DRAIN_MS, undefined, { ref: false })]);
+    await Promise.race([
+      Promise.all([closed, opened.finishJobs()]),
+      sleep(DRAIN_MS, undefined, { ref: false }),
+    ]);
     clearInterval(sweep);
 
     if ("closeAllConnections" in server) {

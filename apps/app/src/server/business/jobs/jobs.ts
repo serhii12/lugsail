@@ -133,6 +133,8 @@ export interface Budget {
   // How many steps in all.
   readonly atMost: number;
   readonly maxRunning: number;
+  // Once it ends, no other step starts, and those that run go on.
+  readonly closing?: AbortSignal | undefined;
   readonly tell: (end: StepEnd) => void;
 }
 

@@ -69,3 +69,9 @@ Not used, and why:
 - **Queues** may deliver twice, so the table would stay. A message can later be one more way to start the runner sooner.
 
 <!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, the runner is in the process of the server: `hosting/own-server/jobs.ts`. A timer starts it, and it needs no other container. During a deploy the old and the new container both take jobs. When a container is stopped, it takes no new step, and those that run have 18 seconds to end. A longer one is cut off and given back with the code `host-stopped`, which uses up one of its tries. So a step that costs money can be paid for twice when a deploy cuts it off.
+
+<!-- end -->

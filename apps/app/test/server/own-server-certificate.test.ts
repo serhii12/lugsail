@@ -4,6 +4,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { type OwnServerEnv, readDatabase, readSettings } from "../../hosting/own-server/env.ts";
 import { openServer } from "../../hosting/own-server/server.ts";
 import { createApp } from "../../src/server/app/app.ts";
+import { readyJobs } from "../../src/server/app/jobs.ts";
 import { createCertificate } from "../support/certificate.ts";
 import { type Listener, startPostgresListener } from "../support/postgres-listener.ts";
 
@@ -45,12 +46,12 @@ const serveOn = async (ca: string) => {
     program: {
       mode: "production",
       email: null,
+      jobs: readyJobs,
       appOn: (host) =>
         createApp<OwnServerEnv>({
           ...host,
           signIn: null,
           botCheck: null,
-          wakeJobs: null,
         }),
     },
     settings: readSettings({

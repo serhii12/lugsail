@@ -26,10 +26,19 @@ export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [...Object.values(cl
 // Leaves it to the schedule.
 export const noWake: Layer.Layer<JobWake> = Layer.succeed(JobWake)({ soon: Effect.void });
 
+// For a host that ends while the server runs, such as in a deploy.
+interface Ending {
+  // Once it ends, no other step starts.
+  readonly closing: AbortSignal;
+  // Cuts off the steps that still run then. Each one is given back, for another server to try again.
+  readonly cut: AbortSignal;
+}
+
 // `E` is what this host gives beyond a HostEnv.
 export type RunJobs<E = HostEnv> = (
   env: E & HostEnv,
   budget: Pick<Budget, "forMs" | "atOnce" | "atMost">,
+  ending?: Ending,
 ) => Promise<void>;
 
 const fieldsOf = (end: StepEnd) => ({
@@ -64,12 +73,15 @@ export const createJobRunner = <E, R>(
     throw new Error(`Nothing runs these jobs: ${names}. Add them to readyJobs in app/jobs.ts.`);
   }
 
-  return async (env, budget) => {
+  return async (env, budget, ending) => {
+    // Now, because the host may not know the trace any more when a step ends.
+    const hostTraceId = attempt(() => tracing?.traceId()) ?? null;
+
     const log = (fields: Readonly<Record<string, FieldValue>>) =>
       emit(
         createWideEvent({
           version: env.VERSION.id,
-          host_trace_id: attempt(() => tracing?.traceId()) ?? null,
+          host_trace_id: hostTraceId,
           ...fields,
         }),
       );
@@ -88,11 +100,14 @@ export const createJobRunner = <E, R>(
       runDueJobs(jobs, {
         ...budget,
         maxRunning: MAX_RUNNING_JOBS,
+        closing: ending?.closing,
         tell: (end) => log(fieldsOf(end)),
-      }),
+        // One parent for every span of the run, whatever wakes it later.
+      }).pipe(Effect.withSpan("run_jobs")),
+      { signal: ending?.cut },
     );
 
-    if (Exit.isFailure(exit)) {
+    if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
       const defect = Cause.squash(exit.cause);
       const failure = summarizeFailure(defect instanceof Error ? defect : new Error("Unknown"));
 

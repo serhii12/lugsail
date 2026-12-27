@@ -1,4 +1,4 @@
-import { localApp, localEmail } from "../../src/server/e2e/app.ts";
+import { localApp, localEmail, localJobs } from "../../src/server/e2e/app.ts";
 import { modeOf } from "../modes.ts";
 import type { OwnServerEnv } from "./env.ts";
 import type { Program } from "./server.ts";
@@ -7,8 +7,9 @@ import type { Program } from "./server.ts";
 export const local: Program = {
   mode: modeOf(import.meta.env.MODE),
   email: localEmail,
+  jobs: localJobs,
   appOn: (host) => {
-    const app = localApp<OwnServerEnv>({ ...host, wakeJobs: null });
+    const app = localApp<OwnServerEnv>(host);
 
     return {
       fetch: (request, env) =>
