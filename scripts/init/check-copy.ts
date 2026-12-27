@@ -5,9 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { missingMigrations } from "../../apps/app/database/d1/cloudflare/deploy-checks.ts";
-import { migrationFiles } from "../../apps/app/database/d1/migrations.ts";
-
 const TEMPLATE = join(import.meta.dirname, "../..");
 
 const { on, db, only, shard } = parseArgs({
@@ -109,6 +106,12 @@ try {
 
     // The tests apply the files with code of our own. A deploy uses this command.
     runWith("pnpm", ["exec", "vp", "exec", "cf", ...apply], join(project, "apps/app"));
+
+    // Loaded here, because only a D1 run has the packages of these files.
+    const { missingMigrations } =
+      await import("../../apps/app/database/d1/cloudflare/deploy-checks.ts");
+
+    const { migrationFiles } = await import("../../apps/app/database/d1/migrations.ts");
 
     const missing = await missingMigrations(
       LOCAL_D1,
