@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { HostEnv } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
 import { captureEvents } from "../support/logs.ts";
@@ -17,7 +18,10 @@ const LIVE = {
   STRIPE_WEBHOOK_SECRET: "whsec_1",
 };
 
-const readiness = async (payments: ReturnType<typeof stripePayments> | null, env: Partial<Env>) => {
+const readiness = async (
+  payments: ReturnType<typeof stripePayments> | null,
+  env: Partial<HostEnv>,
+) => {
   const events = captureEvents();
   const app = createApp({ ...testDependencies(), payments });
   const { status } = await app.request("/api/health/ready", {}, { ...testEnv(), ...env });

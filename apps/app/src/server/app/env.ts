@@ -4,6 +4,7 @@ import type { ManagedRuntime } from "effect";
 import type { HostEnv } from "../../../hosting/host.ts";
 import type { DataPage } from "../../site/site.ts";
 import type { Membership, User } from "../business/action/action.ts";
+import type { PublicId } from "../foundation/ids.ts";
 import type { WideEvent } from "../foundation/telemetry.ts";
 import type { BotCheck } from "./bot-check.ts";
 import type { Services } from "./services.ts";
@@ -28,5 +29,7 @@ export interface AppEnv {
     holdsKey?: boolean;
     // Set by a route that answers with a page made from data.
     page?: DataPage;
+    // The open order that a page was refused for.
+    unpaidOrder?: PublicId;
   };
 }

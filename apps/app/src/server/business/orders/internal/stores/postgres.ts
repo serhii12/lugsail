@@ -80,7 +80,7 @@ const move =
     run(sql, "move", [
       sql`WITH moved AS (
             UPDATE orders SET status = ${status}, version = version + 1,
-              email = coalesce(email, ${email}),
+              email = CASE WHEN payment_id IS NULL THEN ${email} ELSE email END,
               payment_id = coalesce(payment_id, ${paymentId}),
               job_id = coalesce(job_id, ${job?.id ?? null}),
               paid_at = coalesce(paid_at, ${paymentId === null ? null : timestamp(now)})

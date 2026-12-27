@@ -26,6 +26,7 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
     });
 
     describe("the webhook", () => {
+      // The poster is bought with no input at all.
       it.each(["results", "posters"] as const)(
         "alone makes and mails the %s when the tab was closed",
         async (thing) => {

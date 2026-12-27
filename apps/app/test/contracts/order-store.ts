@@ -5,8 +5,6 @@ import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import {
   MAX_UNSETTLED,
-  type Move,
-  type NewOrder,
   ORDER_MOVES,
   OrderStatus,
   OrderStore,
@@ -14,52 +12,29 @@ import {
   TURN_MS,
 } from "../../src/server/business/orders/orders.ts";
 import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
+import {
+  HOUR,
+  moveTo,
+  newJob,
+  newOrder,
+  NOW,
+  orderDatabaseContract,
+  type RawOrders,
+} from "./order-database.ts";
 
-const NOW = Date.UTC(2026, 11, 26);
-const HOUR = 60 * 60_000;
+const openedAt = (at: number) => {
+  const order = newOrder();
 
-const newOrder = (): NewOrder => ({
-  id: newPublicId(),
-  requestKey: crypto.randomUUID(),
-  action: "buy_result",
-  input: '{"text":"hello"}',
-  title: "Full result",
-  page: "/r?id=1",
-  backTo: "/",
-  amount: 1200,
-  currency: "usd",
-  makes: "{}",
-});
-
-const newJob = (steps: NewJob["steps"] = [{ name: "make", timeoutMs: 1_000 }]): NewJob => ({
-  id: newPublicId(),
-  name: "make_result",
-  cause: crypto.randomUUID(),
-  input: "{}",
-  steps,
-  now: NOW,
-});
-
-const moveTo = (status: Move["status"]): Move => ({
-  status,
-  paymentId: status === "expired" ? null : `pi_${crypto.randomUUID()}`,
-  email: status === "expired" ? null : "ana@example.com",
-  job: status === "paid" ? newJob() : null,
-});
-
-type Columns = Readonly<Record<string, string | number>>;
+  return OrderStore.use((store) =>
+    Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
+  );
+};
 
 // What the contract of the store does not show.
 export interface OrderRows {
   // The names of the events of an order, oldest first.
   readonly events: (id: PublicId) => Promise<ReadonlyArray<string>>;
   readonly paymentId: (id: PublicId) => Promise<string | null>;
-}
-
-// With the rights of the app, and past every rule of the store.
-export interface RawOrders {
-  readonly set: (id: PublicId, columns: Columns) => Promise<void>;
-  readonly remove: (id: PublicId) => Promise<void>;
 }
 
 // `raw` is null for a store that is not a database.
@@ -296,14 +271,6 @@ export const orderStoreContract = (
         // Before the orders of every other test here.
         const longAgo = Date.UTC(2020, 0, 1);
 
-        const openedAt = (at: number) => {
-          const order = newOrder();
-
-          return OrderStore.use((store) =>
-            Effect.andThen(store.open(order, at), store.attach(order.id, `cs_${order.id}`)),
-          );
-        };
-
         // Each older than the next, so that the age alone would give the same ones again. One at a time,
         // because a local database drops some of many calls at once on a busy machine.
         const old = await Effect.runPromise(
@@ -346,40 +313,8 @@ export const orderStoreContract = (
       expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
 
-    describe.runIf(raw !== null)("which the database guards", () => {
-      it.each<[string, OrderStatus, Columns]>([
-        ["a closed order that opens again", "expired", { status: "open", version: 9 }],
-        ["paid with no payment", "open", { status: "paid", version: 9 }],
-        ["a move that keeps the version", "open", { status: "expired" }],
-        ["a version that goes down", "paid", { version: 1 }],
-        ["a version below one", "open", { version: 0 }],
-        ["a second session", "open", { checkout_session_id: "cs_other" }],
-        ["a second payment", "paid", { payment_id: "pi_other" }],
-        ["another amount", "open", { amount: 1 }],
-        ["another input", "paid", { input: "{}" }],
-        ["another job to start", "open", { makes: '{"name":"other"}' }],
-        ["a second job", "paid", { job_id: "other" }],
-        ["another way back", "open", { back_to: "/other" }],
-      ])("against %s", async (_case, status, columns) => {
-        const { id } = await inStatus(status);
-
-        await expect(raw?.set(id, columns)).rejects.toBeInstanceOf(Error);
-      });
-
-      it("against the removal of an order, but for an old one with no place to pay", async () => {
-        const [young, old, sold] = [newOrder(), newOrder(), newOrder()];
-        const longAgo = Date.now() - 25 * HOUR;
-
-        await run((store) => store.open(young, Date.now() - 23 * HOUR));
-        await run((store) => store.open(old, longAgo));
-        await run((store) => store.open(sold, longAgo));
-        await run((store) => store.attach(sold.id, `cs_${sold.id}`));
-
-        await expect(raw?.remove(young.id)).rejects.toThrow(/./u);
-        await expect(raw?.remove(sold.id)).rejects.toThrow(/./u);
-        await raw?.remove(old.id);
-        expect(await run((store) => store.find(old.id))).toEqual(Option.none());
-      });
-    });
+    if (raw !== null) {
+      orderDatabaseContract(raw, { run, inStatus, found });
+    }
   });
 };

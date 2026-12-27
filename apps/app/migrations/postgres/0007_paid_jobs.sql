@@ -17,6 +17,16 @@ BEGIN
     RAISE EXCEPTION 'An order starts one job.' USING ERRCODE = 'check_violation';
   END IF;
 
+  -- The app has no right to change these. This holds the owner too, who may only erase what a buyer typed.
+  IF TG_OP = 'UPDATE' AND ((NEW.input <> OLD.input AND NEW.input <> '{}')
+    OR (NEW.id, NEW.request_key, NEW.action, NEW.title, NEW.page, NEW.back_to, NEW.amount,
+        NEW.currency, NEW.created_at, NEW.makes)
+      IS DISTINCT FROM
+       (OLD.id, OLD.request_key, OLD.action, OLD.title, OLD.page, OLD.back_to, OLD.amount,
+        OLD.currency, OLD.created_at, OLD.makes)) THEN
+    RAISE EXCEPTION 'The terms of an order never change.' USING ERRCODE = 'check_violation';
+  END IF;
+
   RETURN NEW;
 END
 $$;

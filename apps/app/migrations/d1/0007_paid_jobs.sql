@@ -33,6 +33,24 @@ BEGIN
   SELECT RAISE(ABORT, 'Only an old order with no place to pay is removed.');
 END;
 
+-- allow: the next statement puts the guard back in the same step
+DROP TRIGGER orders_terms;
+
+-- The buyer gets what was on sale when they paid. Only what they typed may be erased, by hand.
+-- allow: it refuses all that the one before did, but for input that becomes {}, which no release writes
+CREATE TRIGGER orders_terms
+BEFORE UPDATE OF id, request_key, action, input, title, page, back_to, amount, currency, created_at
+ON orders
+WHEN (NEW.input IS NOT OLD.input AND NEW.input <> '{}')
+  OR NEW.id IS NOT OLD.id OR NEW.request_key IS NOT OLD.request_key
+  OR NEW.action IS NOT OLD.action OR NEW.title IS NOT OLD.title
+  OR NEW.page IS NOT OLD.page OR NEW.back_to IS NOT OLD.back_to
+  OR NEW.amount IS NOT OLD.amount OR NEW.currency IS NOT OLD.currency
+  OR NEW.created_at IS NOT OLD.created_at
+BEGIN
+  SELECT RAISE(ABORT, 'The terms of an order never change.');
+END;
+
 -- allow: the table is empty, because payments could not be turned on before this release
 CREATE INDEX orders_open ON orders (created_at) WHERE status = 'open';
 

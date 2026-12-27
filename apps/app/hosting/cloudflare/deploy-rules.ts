@@ -4,7 +4,6 @@ import {
   SIGN_IN_NAMES,
   settingsProblems,
   signInProblems,
-  stripeProblems,
 } from "../../src/server/app/settings-rules.ts";
 import { isHostname } from "../addresses.ts";
 
@@ -182,13 +181,18 @@ export const stripeKeyProblems = (
     return [];
   }
 
-  const found = stripeProblems({
-    APP_ORIGIN: env["APP_ORIGIN"]?.value,
-    STRIPE_API: env["STRIPE_API"]?.value,
-    STRIPE_SECRET_KEY: values["STRIPE_SECRET_KEY"],
-    STRIPE_WEBHOOK_SECRET: values["STRIPE_WEBHOOK_SECRET"],
-  });
+  const found = settingsProblems(
+    {
+      APP_ORIGIN: env["APP_ORIGIN"]?.value,
+      STRIPE_API: env["STRIPE_API"]?.value,
+      STRIPE_SECRET_KEY: values["STRIPE_SECRET_KEY"],
+      STRIPE_WEBHOOK_SECRET: values["STRIPE_WEBHOOK_SECRET"],
+    },
+    { signIn: false, botCheck: false, email: false, payments: true },
+  );
 
-  // missingValues says what to do about an empty one.
-  return [...found].flatMap(([name, wrong]) => (wrong === "is empty" ? [] : [`${name} ${wrong}.`]));
+  // settingProblems checks the origin, and missingValues says what to do about an empty one.
+  return [...found].flatMap(([name, wrong]) =>
+    name === "APP_ORIGIN" || wrong === "is empty" ? [] : [`${name} ${wrong}.`],
+  );
 };

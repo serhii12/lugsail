@@ -130,7 +130,8 @@ export interface OrdersContract {
   // answer, gives the order as it is saved.
   readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>, never, JobWake>;
   // What was ordered, only while the order is paid. Nothing else gives the input back, so make and show
-  // what was paid for from here. `email` is what the buyer gave to Stripe.
+  // what was paid for from here. `email` is what the buyer gave to Stripe. An order whose input was
+  // erased is not found.
   readonly readPaid: <A extends Priced>(
     sold: A,
     id: PublicId,
@@ -138,6 +139,8 @@ export interface OrdersContract {
     { readonly input: A["input"]["Type"]; readonly email: string | null },
     Refused<"not-found" | "not-paid">
   >;
+  // Where the buyer can pay for an open order. Null when they cannot, or when Stripe does not answer.
+  readonly payAt: (id: PublicId) => Effect.Effect<string | null, never, JobWake>;
   // Asks Stripe about the order behind the pointer, and saves what it says. Safe to repeat, in any
   // order and at once. Does nothing for what is not ours. second-payment: the buyer paid twice for this
   // order, and the owner has to pay one back. It says so once.
@@ -159,7 +162,7 @@ export class Orders extends Context.Service<Orders, OrdersContract>()("Orders") 
 export const SavedOrder = Schema.Struct({
   id: PublicId,
   action: Schema.String,
-  // JSON.
+  // JSON. {} when somebody erased what the buyer typed, and null for an action that takes no input.
   input: Schema.String,
   title: Schema.String,
   // The path where the buyer lands after paying.
@@ -192,6 +195,7 @@ export interface Move {
   readonly status: Exclude<OrderStatus, "open">;
   // The PaymentIntent, null only for an order that expired. The first one stays.
   readonly paymentId: string | null;
+  // Saved with the first payment only, so that one that was erased does not come back.
   readonly email: string | null;
   // Starts in the same step. The database takes no paid order that never started one.
   readonly job: NewJob | null;

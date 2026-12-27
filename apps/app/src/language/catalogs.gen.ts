@@ -45,7 +45,8 @@ export type Messages = {
   "error": {
     "title": "Something went wrong",
     "tryAgain": "Try again",
-    "reference": "Reference: {id}"
+    "reference": "Reference: {id}",
+    "payNow": "Pay now"
   },
   "userChanged": {
     "title": "Someone else signed in",

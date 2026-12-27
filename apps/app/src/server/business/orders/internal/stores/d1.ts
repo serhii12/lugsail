@@ -111,7 +111,7 @@ const move =
       db.batch([
         db
           .prepare(
-            `UPDATE orders SET status = ?3, version = version + 1, email = coalesce(email, ?5),
+            `UPDATE orders SET status = ?3, version = version + 1, email = CASE WHEN payment_id IS NULL THEN ?5 ELSE email END,
                payment_id = coalesce(payment_id, ?4), job_id = coalesce(job_id, ?7),
                paid_at = coalesce(paid_at, CASE WHEN ?4 IS NULL THEN NULL ELSE ?6 END)
              WHERE id = ?1 AND version = ?2`,

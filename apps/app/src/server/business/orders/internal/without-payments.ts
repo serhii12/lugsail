@@ -18,6 +18,7 @@ export const ordersWithoutPayments: Layer.Layer<Orders | Payments, never, OrderS
     Effect.map(OrderStore, (store) => ({
       read: (id) => Effect.map(store.find(id), Option.map(publicPart)),
       readPaid: readPaid(store),
+      payAt: () => Effect.succeed(null),
       hear: () => Effect.succeed(false),
       // During a deploy, the other release may have payments on.
       sync: () => Effect.fail(new PaymentsOff()),

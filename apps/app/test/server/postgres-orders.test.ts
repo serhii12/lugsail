@@ -1,14 +1,17 @@
 import { Effect, Layer, Schema } from "effect";
-import { afterAll, beforeAll } from "vite-plus/test";
+import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
+import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
 import { createPostgres } from "../support/postgres.ts";
+import { openPurchases } from "../support/purchases.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -38,11 +41,29 @@ const events: OrderRows["events"] = (id) =>
     ),
   );
 
-paymentsContract(
-  stores,
-  () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie),
-  events,
+const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie);
+
+paymentsContract(stores, keys, events);
+
+eraseContract(
+  (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
+  (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+  {
+    jobs: `DELETE FROM jobs WHERE status <> 'running' AND (
+      cause IN (SELECT id FROM orders WHERE lower(email) = '<address>')
+      OR strpos(lower(input), '"<address>"') > 0
+      OR id IN (SELECT job_id FROM job_steps WHERE strpos(lower(output), '"<address>"') > 0))`,
+    orders: "UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = '<address>'",
+  },
 );
+
+it("gives the app no right to touch what a buyer typed", async () => {
+  const id = newPublicId();
+
+  await expect(
+    withConnection(database.app, (sql) => sql`UPDATE orders SET input = '{}' WHERE id = ${id}`),
+  ).rejects.toThrow("permission denied");
+});
 
 orderStoreContract(
   stores,
@@ -59,6 +80,10 @@ orderStoreContract(
   {
     set: (id, columns) =>
       withConnection(database.app, (sql) =>
+        Effect.asVoid(sql`UPDATE orders SET ${sql.update(columns)} WHERE id = ${id}`),
+      ),
+    setAsOwner: (id, columns) =>
+      withConnection(database.owner, (sql) =>
         Effect.asVoid(sql`UPDATE orders SET ${sql.update(columns)} WHERE id = ${id}`),
       ),
     remove: (id) =>

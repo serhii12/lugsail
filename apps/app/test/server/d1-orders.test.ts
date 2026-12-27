@@ -4,9 +4,12 @@ import { afterAll, beforeAll } from "vite-plus/test";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
+import type { RawOrders } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
+import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
 import { createD1 } from "../support/d1.ts";
+import { openPurchases } from "../support/purchases.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 
@@ -31,6 +34,15 @@ const events: OrderRows["events"] = async (id) => {
   return decodeNames(results).map(({ name }) => name);
 };
 
+const set: RawOrders["set"] = async (id, columns) => {
+  const names = Object.keys(columns).map((name, index) => `${name} = ?${index + 2}`);
+
+  await database.db
+    .prepare(`UPDATE orders SET ${names.join(", ")} WHERE id = ?1`)
+    .bind(id, ...Object.values(columns))
+    .run();
+};
+
 orderStoreContract(
   stores,
   {
@@ -42,14 +54,9 @@ orderStoreContract(
         .first<string>("payment_id"),
   },
   {
-    set: async (id, columns) => {
-      const names = Object.keys(columns).map((name, index) => `${name} = ?${index + 2}`);
-
-      await database.db
-        .prepare(`UPDATE orders SET ${names.join(", ")} WHERE id = ?1`)
-        .bind(id, ...Object.values(columns))
-        .run();
-    },
+    set,
+    // D1 has one role for everything.
+    setAsOwner: set,
     remove: async (id) => {
       await database.db.prepare("DELETE FROM orders WHERE id = ?1").bind(id).run();
     },
@@ -57,3 +64,16 @@ orderStoreContract(
 );
 
 paymentsContract(stores, () => d1IdempotencyStore(database.db), events);
+
+eraseContract(
+  (parts) =>
+    openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
+  async (statement) => (await database.db.prepare(statement).all()).results,
+  {
+    jobs: `DELETE FROM jobs WHERE status <> 'running' AND (
+      cause IN (SELECT id FROM orders WHERE lower(email) = '<address>')
+      OR instr(lower(input), '"<address>"') > 0
+      OR id IN (SELECT job_id FROM job_steps WHERE instr(lower(output), '"<address>"') > 0))`,
+    orders: "UPDATE orders SET email = NULL, input = '{}' WHERE lower(email) = '<address>'",
+  },
+);

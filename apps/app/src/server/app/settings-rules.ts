@@ -117,7 +117,7 @@ const stripeProblem = (
     : "must be a live key with chosen rights, which starts with rk_live_";
 };
 
-export const stripeProblems = (values: Values<StripeName | "APP_ORIGIN">): Problems =>
+const stripeProblems = (values: Values<StripeName | "APP_ORIGIN">): Problems =>
   new Map(
     STRIPE_NAMES.flatMap((name) => {
       const wrong = stripeProblem(name, values);

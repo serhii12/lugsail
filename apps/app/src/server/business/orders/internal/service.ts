@@ -29,6 +29,17 @@ const read =
       return Option.map(synced, publicPart);
     });
 
+const payAt =
+  (shop: Shop): OrdersContract["payAt"] =>
+  (id) =>
+    Effect.gen(function* () {
+      const order = Option.getOrNull(yield* shop.store.find(id));
+
+      return order?.status === "open" && order.checkoutSessionId !== null
+        ? (Option.getOrNull(yield* syncSession(shop, order.checkoutSessionId))?.url ?? null)
+        : null;
+    }).pipe(Effect.catchTag("StripeUnreachable", () => Effect.succeed(null)));
+
 export const ordersThroughStripe = (
   stripe: StripeSettings,
 ): Layer.Layer<Orders | Payments, never, OrderStore> =>
@@ -43,6 +54,7 @@ export const ordersThroughStripe = (
         return {
           read: read(shop),
           readPaid: readPaid(store),
+          payAt: payAt(shop),
           hear: hear(shop),
           sync: sync(shop),
           catchUp: catchUp(shop),

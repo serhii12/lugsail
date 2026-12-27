@@ -148,7 +148,7 @@ const moved = ({ order, paymentId, paidAt, ...row }: Row, to: Move, now: number)
     ...order,
     status: to.status,
     version: order.version + 1,
-    email: order.email ?? to.email,
+    email: paymentId === null ? to.email : order.email,
     jobId: order.jobId ?? to.job?.id ?? null,
   },
   events: [...row.events, `order.${to.status}`],

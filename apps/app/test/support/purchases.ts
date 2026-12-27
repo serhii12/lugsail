@@ -28,7 +28,7 @@ export const openPurchases = (parts: ShopParts) => {
   const savedStatus = async (id: string) => Option.getOrThrow(await shop.find(id)).status;
 
   const askFor = async (thing: "results" | "posters") =>
-    askIn(await shop.buy(undefined, undefined, { thing }));
+    askIn(await shop.buy(undefined, thing === "posters" ? {} : undefined, { thing }));
 
   const bought = async () => {
     const { id, payAt } = await ask();

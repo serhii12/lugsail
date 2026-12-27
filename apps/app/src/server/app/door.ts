@@ -203,6 +203,10 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
               c.var.event.set("access_denied", refused.code);
             }
 
+            if (refused.payFor !== null) {
+              c.set("unpaidOrder", refused.payFor);
+            }
+
             return isBadAddress(refused.issues)
               ? refuse(c, "not-found")
               : refuse(c, refused.code, refused);

@@ -6,6 +6,7 @@ import { publicArea } from "../../src/server/app/areas.ts";
 import { serve, serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, noWake, readyJobs } from "../../src/server/app/jobs.ts";
+import { pagesAt, showPage } from "../../src/server/app/pages.ts";
 import { orderRoutes } from "../../src/server/app/routes/orders.ts";
 import { type AppDependencies, createShell } from "../../src/server/app/shell.ts";
 import { stripePayments } from "../../src/server/app/stripe.ts";
@@ -21,7 +22,7 @@ import { createFakeResend } from "../../src/server/e2e/fake-resend.ts";
 import { createFakeStripe } from "../../src/server/e2e/fake-stripe.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
 import { withEnv, runOnce } from "./jobs.ts";
-import { emailThrough, reportReady } from "./mails.ts";
+import { emailThrough, reportReady, type Send } from "./mails.ts";
 import { requestsTo } from "./requests.ts";
 import { memoryServices, testApp } from "./server.ts";
 
@@ -74,6 +75,7 @@ const actions = {
     ...sale,
     name: "buy_poster",
     does: "Buy a poster.",
+    input: Schema.Struct({ text: Schema.optionalKey(Text) }),
     price: {
       amount: 100,
       currency: "eur",
@@ -142,6 +144,20 @@ const shopJobs = [
   }),
 ];
 
+// Without JSX, because the text of a page is no concern here.
+const resultPages = pagesAt("/r").get(
+  "/",
+  serve(ready.readResult, {
+    query: { id: String },
+    respond: (c, { text }) =>
+      showPage(c, {
+        name: "result",
+        language: "en",
+        draw: () => ({ title: text, description: text, content: text }),
+      }),
+  }),
+);
+
 const shopRoutes = (signIn: AppDependencies["signIn"]) =>
   new Hono<AppEnv>().route(
     "/public",
@@ -177,6 +193,8 @@ export interface ShopParts {
   readonly keys: Layer.Layer<IdempotencyStore>;
   readonly botCheck?: AppDependencies["botCheck"];
   readonly tracing?: AppDependencies["tracing"];
+  // Takes the place of Resend.
+  readonly sendMail?: Send;
 }
 
 interface Bought {
@@ -191,6 +209,7 @@ export const openShop = ({
   keys,
   botCheck = null,
   tracing = null,
+  sendMail,
 }: ShopParts) => {
   const stripe = createFakeStripe({
     secretKey: STRIPE_ENV.STRIPE_SECRET_KEY,
@@ -208,10 +227,16 @@ export const openShop = ({
   const app = createShell(
     { ...dependencies, services: () => services, payments, botCheck, tracing },
     shopRoutes(dependencies.signIn),
+    resultPages,
   );
 
   const runner = createJobRunner(
-    { services: () => services, email: () => emailThrough(resend.send), payments, tracing },
+    {
+      services: () => services,
+      email: () => emailThrough(sendMail ?? resend.send),
+      payments,
+      tracing,
+    },
     [...readyJobs, ...shopJobs],
   );
 
@@ -267,6 +292,8 @@ export const openShop = ({
     mailsFor: (id: string) =>
       resend.mails.filter(({ mail }) => mail.text.includes(`/r?id=${id}`)).length,
     readOrder: (id: string) => send(`/api/public/orders?id=${id}`),
+    openPage: (id: string, language: string) =>
+      send(`/r?id=${id}`, { headers: { "accept-language": language } }),
     readResult: (id: string) => send(`/api/public/result?id=${id}`),
     sync: (id: string) =>
       withEnv(

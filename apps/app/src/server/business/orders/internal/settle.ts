@@ -10,6 +10,7 @@ import {
 } from "../../payments/payments.ts";
 import type { SavedOrder } from "../orders.ts";
 import { saleJob } from "./paid-job.ts";
+import { textOfInput } from "./saved.ts";
 import { createSession, expireSession } from "./stripe.ts";
 import { checkSession, type Shop, syncSession } from "./sync.ts";
 
@@ -30,7 +31,7 @@ const openOrder = ({ store }: Shop, { action, input, price, requestKey }: Sale) 
         id,
         requestKey: yield* Effect.promise(() => sha256Hex(requestKey)),
         action,
-        input: canonical(input),
+        input: textOfInput(canonical(input)),
         title: price.title,
         page: price.page(id),
         backTo: price.backTo,
