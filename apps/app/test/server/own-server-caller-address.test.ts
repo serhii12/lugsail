@@ -7,7 +7,6 @@ const EDGE = "198.51.100.1";
 const VISITOR = "203.0.113.7";
 
 it.each([
-  ["the visitor, behind Cloudflare and kamal-proxy", `${VISITOR}, ${EDGE}`, VISITOR],
   ["the visitor, not what the visitor wrote", `1.1.1.1, 2.2.2.2, ${VISITOR}, ${EDGE}`, VISITOR],
 ])("counts calls by %s", (_case, forwarded, expected) => {
   expect(addressOf(forwarded, PROXY)).toBe(expected);

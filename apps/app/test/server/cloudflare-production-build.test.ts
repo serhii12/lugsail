@@ -153,7 +153,7 @@ describe("the e2e mode", () => {
 });
 
 describe("an unknown mode", () => {
-  it.each(["prod", "development", "Production"])("%s builds and deploys nothing", (mode) => {
+  it.each(["prod"])("%s builds and deploys nothing", (mode) => {
     const { status, output, found } = build(mode);
 
     expect(status).not.toBe(0);

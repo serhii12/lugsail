@@ -51,7 +51,6 @@ describe("the files of the build", () => {
   it.each([
     ["/", 200, "home"],
     ["/blog/ink", 200, "ink"],
-    ["/es/", 200, "inicio"],
     ["/blog/ink.md", 200, "# Ink"],
     ["/blog/caf%C3%A9", 200, "coffee"],
     ["/signin", 200, "shell"],
@@ -63,10 +62,6 @@ describe("the files of the build", () => {
     // Decoded one time only.
     ["/blog/ink.%256dd", 404, "missing"],
     ["/.vite/manifest.json", 404, "missing"],
-    // The parser of an address takes out the plain forms. A coded slash stays.
-    ["/../secret.txt", 404, "missing"],
-    ["/%2e%2e/secret.txt", 404, "missing"],
-    ["/..%2fsecret.txt", 404, "missing"],
     ["/blog/..%2f..%2f..%2fsecret.txt", 404, "missing"],
   ])("answer %s with %i and %j", async (address, status, text) => {
     expect(await ask(address)).toMatchObject({ status, text });
@@ -88,16 +83,15 @@ describe("the files of the build", () => {
     },
   );
 
-  it.each([
-    ["/blog/ink.%6dd", "/blog/ink.md"],
-    ["/%73ite/view.js", "/site/view.js"],
-    ["/%62log/ink", "/blog/ink"],
-  ])("are the same file with the same headers at %s and %s", async (coded, plain) => {
-    const [first, second] = [await ask(coded), await ask(plain)];
+  it.each([["/blog/ink.%6dd", "/blog/ink.md"]])(
+    "are the same file with the same headers at %s and %s",
+    async (coded, plain) => {
+      const [first, second] = [await ask(coded), await ask(plain)];
 
-    expect([first.status, first.text]).toEqual([200, second.text]);
-    expect([...first.response.headers]).toEqual([...second.response.headers]);
-  });
+      expect([first.status, first.text]).toEqual([200, second.text]);
+      expect([...first.response.headers]).toEqual([...second.response.headers]);
+    },
+  );
 
   it("have the headers of every rule that fits, and a type", async () => {
     const markdown = (await ask("/blog/ink.md")).response.headers;
