@@ -69,4 +69,15 @@ export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<
   traces: null,
   logs: null,
 };
+
+export interface EdgeSettings {
+  // Codes of two letters, such as DE.
+  readonly challengeCountries: ReadonlyArray<string>;
+  // Numbers of networks (ASN), such as those of hosting companies.
+  readonly challengeNetworks: ReadonlyArray<number>;
+}
+
+// Who solves a challenge of Cloudflare before a page opens. Off by default. It also stops agents and
+// previews of shared pages from there, but not the API. docs/deploy.md says how to choose.
+export const EDGE: EdgeSettings = { challengeCountries: [], challengeNetworks: [] };
 // end

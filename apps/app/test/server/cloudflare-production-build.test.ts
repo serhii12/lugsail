@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   globSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,12 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { bindings } from "cf/config";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { edgeRules, fateOf } from "../../hosting/cloudflare/edge.ts";
 import { PAYMENTS, SIGN_IN } from "../../settings.ts";
 import { activeDatabase } from "../support/adapter.ts";
 
@@ -67,6 +70,15 @@ const NEWEST = readdirSync(join(APP_DIR, "migrations", activeDatabase))
 
 let copy: string;
 
+// What a product adds for its visitors. Neither has to be there.
+const SHIPPED = ["public", "content"];
+
+const copyShipped = (from: string): void => {
+  for (const folder of SHIPPED.filter((name) => existsSync(join(from, name)))) {
+    cpSync(join(from, folder), join(copy, folder), { recursive: true });
+  }
+};
+
 // A copy, so a build here does not replace the output that another task reads.
 beforeAll(() => {
   copy = mkdtempSync(join(tmpdir(), "production-build-"));
@@ -75,6 +87,7 @@ beforeAll(() => {
     cpSync(join(APP_DIR, file), join(copy, file), { recursive: true });
   }
 
+  copyShipped(APP_DIR);
   symlinkSync(join(APP_DIR, "node_modules"), join(copy, "node_modules"));
 });
 
@@ -118,6 +131,38 @@ const build = (mode: string) => {
     ships: (text: string) =>
       files.some(([file, code]) => !file.endsWith(".map") && code.includes(text)),
   };
+};
+
+// Files that begin with a dot too.
+const filesIn = (folder: string): ReadonlyArray<string> =>
+  existsSync(folder)
+    ? readdirSync(folder, { recursive: true, withFileTypes: true })
+        .flatMap((entry) =>
+          entry.isFile() ? [relative(folder, join(entry.parentPath, entry.name))] : [],
+        )
+        .toSorted()
+    : [];
+
+const builtFiles = () => filesIn(join(copy, ".cloudflare/output/v1/workers/default/assets"));
+
+// Cloudflare serves a page with no .html, and leads its other address there:
+// https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/
+const addressesOf = (name: string): ReadonlyArray<string> =>
+  name.endsWith(".html")
+    ? [`/${name}`, `/${name}`.replace(/(?<=\/)index\.html$|\.html$/u, "")]
+    : [`/${name}`];
+
+const stoppedIn = (names: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const host = "app.example.com";
+
+  const rules = edgeRules(
+    { name: "harbor", domains: [host] },
+    { challengeCountries: ["SG"], challengeNetworks: [64_496] },
+  );
+
+  return names
+    .flatMap(addressesOf)
+    .filter((path) => fateOf(rules, { host, path, userAgent: "Browser" }).kind !== "passes");
 };
 
 describe("the dev mode", () => {
@@ -179,6 +224,38 @@ describe("a production build", () => {
     const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
 
     expect(run("cf", "deploy", "--dry-run", ...flags).status).toBe(0);
+  });
+
+  it("has no address that a rule at the edge stops, but for one that no page asks for", () => {
+    const { status, output } = build("production");
+    const names = builtFiles();
+
+    expect({ status, output }).toMatchObject({ status: 0 });
+    expect(names.filter((name) => /^assets\/.+\.js$/u.test(name)).length).toBeGreaterThan(5);
+    // Every file that this app has in public/ is asked too.
+    expect(filesIn(join(APP_DIR, "public")).filter((name) => !names.includes(name))).toEqual([]);
+    expect(names.flatMap(addressesOf)).toEqual(
+      expect.arrayContaining(["/", "/app-shell", "/404", "/robots.txt"]),
+    );
+    expect(stoppedIn(names)).toEqual(["/.vite/manifest.json"]);
+  });
+
+  it("ships what is in public/, and names a file there that a rule stops", () => {
+    const folder = mkdtempSync(join(tmpdir(), "public-files-"));
+
+    try {
+      mkdirSync(join(folder, "public/downloads"), { recursive: true });
+      writeFileSync(join(folder, "public/downloads/manual.zip"), "planted");
+      writeFileSync(join(folder, "public/downloads/manual.pdf"), "planted");
+      copyShipped(folder);
+
+      expect(build("production").status).toBe(0);
+      expect(builtFiles()).toContain("downloads/manual.pdf");
+      expect(stoppedIn(builtFiles())).toEqual(["/.vite/manifest.json", "/downloads/manual.zip"]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(join(copy, "public/downloads"), { recursive: true, force: true });
+    }
   });
 });
 

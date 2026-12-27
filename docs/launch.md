@@ -15,6 +15,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 <!-- only: cloudflare -->
 
 - a real deploy to Cloudflare, with its real database connection
+- the rules at the edge, on a real zone
 
 <!-- end -->
 
@@ -274,6 +275,9 @@ Skip this part when the app sends none.
 
 - [ ] On Cloudflare, the account has the Workers Paid plan. The app and its jobs need it. **Held by** `deploy:check` when the token has Billing Read. If it prints "Not checked", **you do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
+- [ ] **The rules at the edge are on the zone,** or you decided against them. `vp run edge` says whether the zone holds them. The part "Rules at the edge" in `docs/deploy.md` has the steps. After that, open the app in a browser and call `/api/health/ready` with no User-Agent: both must work. **You do this.**
+- [ ] **Bot Fight Mode is off** when scripts, webhooks or agents call the API. It [can challenge them, and no rule can skip it](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/). Leave Browser Integrity Check on: the rules turn it off only where machines call. **You do this.**
+- [ ] **You decided what AI crawlers and agents may read.** A new domain [allows them](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/). If you block them, nobody reads `/llms.txt` and the Markdown pages. **You do this.**
 - [ ] **You set a spending limit for Workers, or an alert, or decided against both.** Read the next part first. **You do this.**
 
 <!-- end -->
