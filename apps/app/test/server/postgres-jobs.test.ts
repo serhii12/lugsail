@@ -2,15 +2,25 @@ import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
+import { holdJob, releaseJob } from "../../src/server/business/jobs/start/postgres.ts";
 import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
-import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
-import { jobStoreContract } from "../contracts/job-store.ts";
+import { decodeHoldRow, jobHoldContract } from "../contracts/job-hold.ts";
+import {
+  claimOf,
+  held as taken,
+  job as newJob,
+  jobStoreContract,
+  NOW,
+  runWith,
+} from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
 import { postgresReportStore, REPORTS_TABLE } from "../support/postgres-reports.ts";
-import { asSuperuser, createPostgres } from "../support/postgres.ts";
+import { asSuperuser, createPostgres, duringTransaction } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -43,6 +53,27 @@ jobDatabaseContract(jobStore, {
   run: (statement) => superuser.runPromise(SqlClient.use((sql) => sql.unsafe(statement))),
   now: "now()",
   runner: "gen_random_uuid()",
+});
+
+jobHoldContract(jobStore, {
+  hold: (id) =>
+    withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, holdJob(sql, sql`SELECT ${id}::text`))),
+    ),
+  letGo: (id, now) =>
+    withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, releaseJob(sql, sql`SELECT ${id}::text`, now))),
+    ),
+  read: async (id) => {
+    const [row] = await withConnection(
+      database.app,
+      (sql) => sql`SELECT status, held, tries,
+          (extract(epoch FROM lease_until) * 1000)::float8 AS "leaseUntil"
+        FROM jobs JOIN job_steps ON job_id = id AND position = step WHERE id = ${id}`,
+    );
+
+    return decodeHoldRow(row);
+  },
 });
 
 // Starts the claims one after another while another transaction holds `rows`, each when the one before it
@@ -136,5 +167,52 @@ describe("two claims at once on Postgres", () => {
     );
 
     expect({ found, endedWhileHeld }).toEqual({ found: [second.id], endedWhileHeld: 1 });
+  });
+});
+
+describe("a let-go and a late answer at once on Postgres", () => {
+  const inStore = runWith(jobStore);
+
+  it.each(["the answer", "the let-go"])("both end when %s comes first", async (first) => {
+    const name = crypto.randomUUID();
+    const added = newJob(name);
+    const later = NOW + 90_000;
+
+    const silent = await inStore((store) =>
+      Effect.andThen(store.add([added]), taken(store.claim(claimOf(name)))),
+    );
+
+    await withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, holdJob(sql, sql`SELECT ${added.id}::text`))),
+    );
+
+    const answer = () =>
+      inStore((store) => store.record(silent, { to: "next", output: '"made"' }, later));
+
+    const letGo = () =>
+      withConnection(database.app, (sql) =>
+        Effect.as(oneStep(sql, releaseJob(sql, sql`SELECT ${added.id}::text`, later)), "let go"),
+      );
+
+    const isAnswerFirst = first === "the answer";
+
+    // Both wait for the job, in this order.
+    const ended = await duringTransaction<boolean | string>(
+      database.superuser,
+      (sql) => sql`SELECT 1 FROM jobs WHERE id = ${added.id} FOR UPDATE`,
+      isAnswerFirst ? [answer, letGo] : [letGo, answer],
+    );
+
+    expect(ended.map((each) => (each.status === "fulfilled" ? each.value : "broke"))).toEqual(
+      isAnswerFirst ? [true, "let go"] : ["let go", false],
+    );
+
+    const next = await inStore((store) => taken(store.claim(claimOf(name, { now: later }))));
+
+    expect(next).toMatchObject({
+      step: isAnswerFirst ? "save" : "ask",
+      tries: 1,
+      firstTriedAt: later,
+    });
   });
 });

@@ -11,6 +11,9 @@ import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 // Any number that no other lock of the app uses.
 const CLAIM_LOCK = 7_301_608;
 
+// The same for the next job of a series.
+export const SERIES_LOCK = 7301609;
+
 const HeldRow = Schema.Struct({
   id: PublicId,
   name: Schema.String,
@@ -118,7 +121,7 @@ const recordMove =
             UPDATE jobs SET status = ${status}, step = step + ${ahead},
               run_after = coalesce(${optional(runAfter)}::timestamptz, run_after),
               runner = NULL, lease_until = NULL, failure = ${failure},
-              finished_at = ${optional(finishedAt)},
+              finished_at = ${optional(finishedAt)}, held = held AND ${finishedAt === null},
               input = CASE WHEN ${status} = 'done' THEN '{}' ELSE input END
             WHERE id = ${id} AND status = 'running' AND runner = ${runner}
             RETURNING id)

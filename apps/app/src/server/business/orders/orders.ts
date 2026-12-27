@@ -23,6 +23,23 @@ export const ORDER_MOVES: Readonly<Record<OrderStatus, ReadonlyArray<OrderStatus
   disputed: ["paid", "refunded"],
 };
 
+interface OrderRule {
+  // What `readPaid` gives: what was ordered, or this refusal.
+  readonly reader: "input" | "not-paid" | "order-closed";
+  // Whether the job that makes what was paid for goes on, or is on hold. An order that was never paid has
+  // started none.
+  readonly job: "runs" | "waits";
+}
+
+// What each status means. Input that was erased is not found, whatever the status.
+export const ORDER_RULES: Readonly<Record<OrderStatus, OrderRule>> = {
+  open: { reader: "not-paid", job: "waits" },
+  paid: { reader: "input", job: "runs" },
+  expired: { reader: "order-closed", job: "waits" },
+  refunded: { reader: "order-closed", job: "waits" },
+  disputed: { reader: "order-closed", job: "waits" },
+};
+
 // What anyone with the ID may see. `amount` is in the smallest unit of the currency.
 export const Order = Schema.Struct({
   id: PublicId,

@@ -10,6 +10,7 @@ import type { ShopParts } from "../support/shop.ts";
 import { forgetsKeys } from "./once.ts";
 import { afterwardsContract } from "./payments-afterwards.ts";
 import { newsContract } from "./payments-news.ts";
+import { repairContract } from "./payments-repair.ts";
 
 // From the click to the paid result, against a fake Stripe. The stores are read late, because a real
 // database is opened in beforeAll.
@@ -272,4 +273,6 @@ export const paymentsContract = (
 
   afterwardsContract(open);
   newsContract(open);
+
+  repairContract(open);
 };

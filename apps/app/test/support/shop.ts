@@ -184,6 +184,13 @@ export const openShop = ({
           stores,
         ),
       ),
+    // Takes the job that is due, as a runner that is never heard of again.
+    dieInStep: (name: string, now: number) =>
+      Effect.runPromise(
+        JobStore.use((store) =>
+          store.claim({ names: [name], fitsMs: 60_000, maxRunning: 1_000, now, anyDueBefore: 0 }),
+        ).pipe(Effect.map(Option.isSome), Effect.provide(stores)),
+      ),
     // The status of the job that makes what was paid for.
     jobOf: async (id: string) =>
       Effect.runPromise(

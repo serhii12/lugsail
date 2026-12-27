@@ -275,7 +275,7 @@ vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, fin
    - The event `order.second_payment`: they paid twice. Refund the payment that it names, in Stripe.
 3. **Look at the session in Stripe.** A bank debit can take days. If Stripe says paid and the app says `open`, open the buyer's link, because the page asks Stripe again. Still `open`? Check:
    - The deliveries of the webhook. A 400 means that `STRIPE_WEBHOOK_SECRET` is wrong. Fix it, then **Resend** the event.
-   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour.
+   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour. It starts at most three jobs for one status of a refund or a dispute, each with eight tries. When all three have failed, it stops, and command three with the ID of the refund or the dispute shows them.
    - `error_name` in the log. `StripeRefused/401/...` is a wrong key, `StripeRefused/403/...` a missing right. `PaymentMismatch` means that Stripe took another amount than the price in the code, such as with tax on top.
 4. **Look at the job that makes the thing**, with command five. No row means that it ended more than 30 days ago.
    - `waiting` or `running`: it still works, or tries again at `run_after`.

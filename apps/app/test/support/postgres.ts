@@ -44,6 +44,51 @@ export const asSuperuser = (url: string, statements: ReadonlyArray<string>): Pro
     Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true }),
   );
 
+// Starts the calls one after another while a transaction with `first` is open, each when the one before it
+// ended or waits for a lock. Then the transaction ends. So the order never depends on who is faster.
+export const duringTransaction = async <A>(
+  url: string,
+  first: (sql: SqlClient) => Effect.Effect<unknown, SqlError>,
+  calls: ReadonlyArray<() => Promise<A>>,
+): Promise<ReadonlyArray<PromiseSettledResult<A>>> => {
+  const { running } = await withConnection(url, (sql) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        yield* first(sql);
+
+        let ended = 0;
+
+        // A transaction keeps the first look at pg_stat_activity until this clears it.
+        const waiting = Effect.andThen(
+          sql`SELECT pg_stat_clear_snapshot()`,
+          sql`SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+
+        const started = yield* Effect.forEach(calls, (call, index) =>
+          Effect.gen(function* () {
+            const run = Promise.allSettled([call()]).then(([result]) => {
+              ended += 1;
+
+              return result;
+            });
+
+            while (ended + (yield* waiting).length <= index) {
+              yield* Effect.sleep("10 millis");
+            }
+
+            return run;
+          }),
+        );
+
+        return { running: started };
+      }),
+    ),
+  );
+
+  return Promise.all(running);
+};
+
 const decodeKeyTables = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ table: Schema.String, isUnique: Schema.Boolean })),
 );

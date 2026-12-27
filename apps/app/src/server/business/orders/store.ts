@@ -2,7 +2,7 @@
 import { Context, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
-import type { NewJob } from "../jobs/jobs.ts";
+import type { NewJob, Series } from "../jobs/jobs.ts";
 import type { OrderKeyReused } from "../payments/payments.ts";
 import { OrderStatus } from "./orders.ts";
 
@@ -49,6 +49,11 @@ export interface Move {
   readonly job: NewJob | null;
 }
 
+// With `again`, the job is one of a series, and starts only when every earlier one failed for good.
+export interface Ask extends NewJob {
+  readonly again?: Series;
+}
+
 // Where orders are kept. Each method is one atomic step, and `now` is in Unix milliseconds.
 export interface OrderStoreContract {
   // Makes one order for each request key, for good. Gives the first one when the action and the input are
@@ -78,8 +83,11 @@ export interface OrderStoreContract {
   readonly savedAddresses: (address: string) => Effect.Effect<ReadonlyArray<string>>;
   // The pages of the paid orders of a saved address, newest first, at most 50.
   readonly paidPages: (savedAddress: string) => Effect.Effect<ReadonlyArray<string>>;
+  // Adds the job of a mail to a saved address when its cause is new. Adds nothing when no paid order holds
+  // the address in that step, so one that was erased is never saved again.
+  readonly startMail: (savedAddress: string, job: NewJob) => Effect.Effect<void>;
   // Adds the jobs whose cause is new.
-  readonly startJobs: (jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
+  readonly startJobs: (jobs: ReadonlyArray<Ask>) => Effect.Effect<void>;
   // The sessions of open orders from before this time, those that wait longest for an answer first. At
   // most a hundred, and the next call gives others.
   readonly takeUnsettled: (

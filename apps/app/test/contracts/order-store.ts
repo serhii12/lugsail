@@ -16,6 +16,8 @@ import {
   orderDatabaseContract,
   type RawOrders,
 } from "./order-database.ts";
+import { orderRulesContract } from "./order-rules.ts";
+import { orderSeriesContract } from "./order-series.ts";
 
 const openedAt = (at: number) => {
   const order = newOrder();
@@ -344,6 +346,26 @@ export const orderStoreContract = (
       },
     );
 
+    it("adds a mail only for an address that a paid order holds, and once for each cause", async () => {
+      const order = await opened();
+      const address = `Ana-${order.id}@b.example`;
+      const paid = { ...moveTo("paid"), email: address };
+      const [early, sent, again, other, late] = Array.from({ length: 5 }, () => newJob());
+      const mail = (to: string, job = early!) => run((store) => store.startMail(to, job));
+
+      await mail(address);
+      await run((store) => store.move(order, paid, NOW));
+      await mail(address, sent);
+      await mail(address, { ...again!, cause: sent!.cause });
+      await mail(address.toLowerCase(), other);
+
+      const saved = await found(order.id);
+
+      await run((store) => store.move(saved, moveTo("refunded"), NOW));
+      await mail(address, late);
+      expect(await started([early!, sent!, again!, other!, late!])).toEqual([sent]);
+    });
+
     it("removes only the old orders that never got a place to pay", async () => {
       const longAgo = Date.now() - 30 * HOUR;
       const [old, young, sold] = [newOrder(), newOrder(), newOrder()];
@@ -360,6 +382,13 @@ export const orderStoreContract = (
 
       expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
+
+    orderSeriesContract(run, started);
+
+    orderRulesContract(
+      services,
+      raw === null ? null : (id) => raw.setAsOwner(id, { email: null, input: "{}" }),
+    );
 
     if (raw !== null) {
       orderDatabaseContract(raw, { run, inStatus, found });

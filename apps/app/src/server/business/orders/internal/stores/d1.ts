@@ -1,7 +1,8 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { holdJob, releaseJob, startJob } from "../../../jobs/start/d1.ts";
+import { holdJob, releaseJob, startJob, startJobAgain } from "../../../jobs/start/d1.ts";
+import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
@@ -106,7 +107,7 @@ const jobAfter = (db: D1Database, id: PublicId, status: Move["status"], now: num
     values: [id, status],
   };
 
-  return status === "paid" ? releaseJob(db, ofOrder, now) : holdJob(db, ofOrder);
+  return ORDER_RULES[status].job === "runs" ? releaseJob(db, ofOrder, now) : holdJob(db, ofOrder);
 };
 
 const move =
@@ -190,8 +191,27 @@ const startJobs =
     jobs.length === 0
       ? Effect.void
       : Effect.promise(() =>
-          db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
+          db.batch(
+            jobs.flatMap(({ again, ...job }) =>
+              again === undefined
+                ? startJob(db, job, { find: "SELECT 1", values: [] })
+                : startJobAgain(db, job, again),
+            ),
+          ),
         ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startJobs"));
+
+const startMail =
+  (db: D1Database): OrderStoreContract["startMail"] =>
+  (address, job) =>
+    Effect.promise(() =>
+      db.batch([
+        ...startJob(db, job, {
+          find: `SELECT 1 FROM orders
+                 WHERE status = 'paid' AND lower(email) = lower(?) AND email = ?`,
+          values: [address, address],
+        }),
+      ]),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startMail"));
 
 const decodeAddresses = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ email: Schema.String })),
@@ -287,6 +307,7 @@ export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
     noteSecondPayment: noteSecondPayment(db),
     paidPages: paidPages(db),
     savedAddresses: savedAddresses(db),
+    startMail: startMail(db),
     startJobs: startJobs(db),
     takeUnsettled: takeUnsettled(db),
     purge: (openedBefore) =>

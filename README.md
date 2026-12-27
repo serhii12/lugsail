@@ -82,7 +82,7 @@ With flags it asks nothing: `node lugsail/scripts/init.ts my-app --on cloudflare
 | `--yes`             | Ask nothing, and write                                                             |
 | `--dry-run`         | Show what it would write, and write nothing                                        |
 
-In a terminal and without `--yes`, it asks for what you leave out.
+In a terminal and without `--yes`, it asks for what you leave out. When a run fails, it removes what it made, by path, and leaves everything else in the folder.
 
 </details>
 
