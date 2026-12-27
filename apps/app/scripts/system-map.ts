@@ -7,6 +7,7 @@ import { Predicate, Schema } from "effect";
 import { Hono } from "hono";
 
 import type { AppEnv } from "../src/server/app/env.ts";
+import type { Manifest } from "../src/server/app/manifest.ts";
 import type { SignInMethods } from "../src/server/app/shell.ts";
 import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
 
@@ -82,13 +83,15 @@ const sortKeys = (_key: string, held: Json) =>
 // The actions as the API serves them, with sign-in on, so the file never depends on a setting.
 // The routes load the business, so they load here, after the features are read. Then the registry
 // of the features holds only the features of the folder that is read.
-export const actionsJson = async (): Promise<string> => {
+const loadManifest = async (): Promise<Manifest> => {
   const { manifestOf } = await import("../src/server/app/manifest.ts");
   const { actionApi } = await import("../src/server/app/routes/actions.ts");
-  const manifest = manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
 
-  return `${JSON.stringify({ actions: manifest.actions }, sortKeys, 2)}\n`;
+  return manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
 };
+
+export const actionsJson = (manifest: Manifest): string =>
+  `${JSON.stringify({ actions: manifest.actions }, sortKeys, 2)}\n`;
 
 const code = (value: string): string => `\`${value}\``;
 
@@ -142,8 +145,10 @@ type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => strin
 const sentence = ({ does }: { readonly does: string }): string =>
   does.replaceAll("|", String.raw`\|`);
 
-const COLUMNS: Columns<Action> = [
+// The route of each action comes from the manifest of the app. A folder with no route says so.
+const actionColumns = (routes: ReadonlyMap<string, string>): Columns<Action> => [
   ["Action", ({ name }) => code(name)],
+  ["Route", ({ name }) => code(routes.get(name) ?? "not served")],
   ["What it does", sentence],
   ["Who may", whoMay],
   ["Needs a person", ({ confirm }) => (confirm === true ? "yes" : "no")],
@@ -189,12 +194,15 @@ const table = <T>(shown: Columns<T>, rows: ReadonlyArray<T>): string => {
   return [line(0), line(1), ...rows.map((_row, index) => line(index + 2))].join("\n");
 };
 
-export const systemMap = (features: ReadonlyArray<Feature>): string => {
+export const systemMap = (
+  features: ReadonlyArray<Feature>,
+  routes: ReadonlyMap<string, string> = new Map(),
+): string => {
   const jobs = features.flatMap((feature) => feature.jobs ?? []);
   const emails = features.flatMap((feature) => feature.emails ?? []);
 
   const sections = features.flatMap(({ title, actions }) =>
-    actions.length === 0 ? [] : [`## ${title}\n\n${table(COLUMNS, actions)}\n`],
+    actions.length === 0 ? [] : [`## ${title}\n\n${table(actionColumns(routes), actions)}\n`],
   );
 
   return [
@@ -274,9 +282,16 @@ const main = async (): Promise<void> => {
     },
   });
 
+  const features = await readFeatures(values.business);
+  const manifest = await loadManifest();
+
+  const routes = new Map(
+    manifest.actions.map(({ name, route }) => [name, `${route.method} ${route.path}`] as const),
+  );
+
   const outputs = new Map([
-    [values.page, systemMap(await readFeatures(values.business))],
-    [values.actions, await actionsJson()],
+    [values.page, systemMap(features, routes)],
+    [values.actions, actionsJson(manifest)],
   ]);
 
   if (!values.check) {

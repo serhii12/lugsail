@@ -55,10 +55,10 @@ const PLAIN = '{ name: "x_y", does: "X.", allowed: ["owner"], refuses: [] }';
 
 const TABLE = `## Shared boards
 
-| Action         | What it does               | Who may      | Needs a person | Can refuse with                  | Records         |
-| -------------- | -------------------------- | ------------ | -------------- | -------------------------------- | --------------- |
-| \`rename_board\` | Rename the board.          | owner, admin | no             | \`version-conflict\`, \`name-taken\` | \`board.renamed\` |
-| \`delete_board\` | Delete the board for good. | owner        | yes            | \`needs-confirmation\`             | nothing         |
+| Action         | Route        | What it does               | Who may      | Needs a person | Can refuse with                  | Records         |
+| -------------- | ------------ | -------------------------- | ------------ | -------------- | -------------------------------- | --------------- |
+| \`rename_board\` | \`not served\` | Rename the board.          | owner, admin | no             | \`version-conflict\`, \`name-taken\` | \`board.renamed\` |
+| \`delete_board\` | \`not served\` | Delete the board for good. | owner        | yes            | \`needs-confirmation\`             | nothing         |
 `;
 
 const runMap = (...args: ReadonlyArray<string>) => {

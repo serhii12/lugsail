@@ -124,6 +124,17 @@ describe("a join that does not hold", () => {
       "does not use :boardId",
     ],
     [
+      "a GET that reads a body",
+      (api, ready) => api.get("/boards", serveJson(ready.renameBoard, { respond })),
+      "a GET reads no body",
+    ],
+    [
+      "a path slot whose name the address lacks",
+      (api, ready) =>
+        api.get("/boards/:board/more", serve(ready.openBoard, { path: { id: "id" }, respond })),
+      "has no :id",
+    ],
+    [
       "a handler for every method",
       (api) => api.all("/boards/everything", (c) => c.body(null, 204)),
       "answers every method",
