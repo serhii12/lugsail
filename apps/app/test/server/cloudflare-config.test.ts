@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { rateLimitNamespace } from "../../cloudflare.config.ts";
+import { settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -30,5 +31,31 @@ describe("the namespaces of the rate limits", () => {
     expect([API_LIMITER, IP_LIMITER, AUTH_LIMITER].map(({ namespace }) => namespace)).toEqual(
       namespacesOf(worker.name),
     );
+  });
+});
+
+type Observability = NonNullable<Parameters<typeof settingProblems>[0]["observability"]>;
+
+const problemsWith = (change: Observability) =>
+  settingProblems({ ...worker, observability: { ...worker.observability, ...change } }).filter(
+    (problem) => problem.includes("enabled"),
+  );
+
+describe("logs and Issues", () => {
+  it("are on, and a release passes only with both", () => {
+    expect(worker.observability).toMatchObject({ enabled: true, issues: { enabled: true } });
+    expect(problemsWith({})).toEqual([]);
+  });
+
+  it.each([
+    ["observability is off", { enabled: false }, "observability.enabled"],
+    ["observability is not set", { enabled: undefined }, "observability.enabled"],
+    ["only its logs are off", { logs: { enabled: false } }, "observability.logs.enabled"],
+    ["Issues is off", { issues: { enabled: false } }, "observability.issues.enabled"],
+    ["Issues is not set", { issues: undefined }, "observability.issues.enabled"],
+  ])("stop a release when %s", (_name, change, setting) => {
+    expect(problemsWith(change)).toEqual([
+      expect.stringContaining(`The production setting ${setting} must be true`),
+    ]);
   });
 });

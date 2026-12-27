@@ -87,6 +87,9 @@ const exportTo = (names: ReadonlyArray<string> | null) =>
 // Lower headSamplingRate when the volume makes that cost matter.
 export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => ({
   enabled: true,
+  // Groups the failures, so that one alert covers them. A deploy turns it off when only the dashboard
+  // has it on. deploy:check asks for this and for the logs.
+  issues: { enabled: true },
   // Traces keep the path of a request. The ID of a shared page is in the query string, so
   // this line keeps it out. deploy:check asks for it.
   redactQueryString: true,
