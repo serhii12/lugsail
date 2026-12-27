@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 
 import { Schema } from "effect";
 
+import type { Missing } from "../../cloudflare.ts";
 import type { OwnerTarget } from "./owner-url.ts";
 
 const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
@@ -99,12 +100,14 @@ const userProblems = (
     : [`Hyperdrive ${id} connects as ${user}. It must connect as ${expected}.`];
 };
 
-export const emptyIdProblems = (id: string): ReadonlyArray<string> =>
+// All zeros is the value before a config exists.
+export const missingHyperdrive = (id: string): Missing | undefined =>
   /^[0\s]*$/u.test(id)
-    ? [
-        "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/binding.ts.",
-      ]
-    : [];
+    ? {
+        what: "Hyperdrive config",
+        fix: "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/made.json.",
+      }
+    : undefined;
 
 export const hyperdriveProblems = async (
   expected: Expected,

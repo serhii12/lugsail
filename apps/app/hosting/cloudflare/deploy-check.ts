@@ -1,4 +1,5 @@
-import { deploy } from "#database/cloudflare/deploy";
+import { databaseFor } from "#database/cloudflare/binding";
+import { deployOf } from "#database/cloudflare/deploy";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { costProblems } from "../../scripts/cost-rules.ts";
@@ -14,6 +15,8 @@ const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
 // Reading them also declares their mails.
 const features = await readFeatures(BUSINESS);
+
+const database = deployOf(databaseFor("production").binding.id ?? "");
 
 const sells = PAYMENTS !== null;
 
@@ -33,7 +36,8 @@ const problems = [
     ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...secretNames(worker.env)],
     process.env,
   ),
-  ...(await deploy.deployProblems(process.env)),
+  ...(database.missing === undefined ? [] : [database.missing.fix]),
+  ...(await database.deployProblems(process.env)),
 ];
 
 // Only for finished settings and a token: before that, there is no hostname to ask about.

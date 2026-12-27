@@ -6,8 +6,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { databaseFor } from "../../database/d1/cloudflare/binding.ts";
-import { CF, idProblems, missingMigrations } from "../../database/d1/cloudflare/deploy-checks.ts";
-import { deploy, deployOf } from "../../database/d1/cloudflare/deploy.ts";
+import {
+  CF,
+  idProblems,
+  missingDatabase,
+  missingMigrations,
+} from "../../database/d1/cloudflare/deploy-checks.ts";
+import { deployOf } from "../../database/d1/cloudflare/deploy.ts";
+import made from "../../database/d1/cloudflare/made.json" with { type: "json" };
 import { migrationFiles, MIGRATIONS_DIR } from "../../database/d1/migrations.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
@@ -16,22 +22,37 @@ import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-ap
 const ID = "5b0c6a1e-7d3f-4c52-9a86-0f1e2d3c4b5a";
 
 describe("the production D1 ID", () => {
-  it.each(["00000000-0000-0000-0000-000000000000", "harbor-db"])("is not %j", (id) => {
-    expect(idProblems(id)).toEqual([
-      "The production D1 ID is not a real one. Create the database, then put its ID in database/d1/cloudflare/binding.ts.",
+  it("is missing while it is all zeros, which is no problem to repair", async () => {
+    const database = deployOf("00000000-0000-0000-0000-000000000000");
+
+    expect(database.missing).toEqual({
+      what: "D1 database",
+      fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
+    });
+    expect(await database.deployProblems({})).toEqual([]);
+    await expect(database.migrate({})).rejects.toThrow("The production D1 ID is empty.");
+  });
+
+  // Or a release would make a second database next to the one that a person meant.
+  it("is wrong, and not missing, when it is other text", async () => {
+    const database = deployOf("harbor-db");
+
+    expect(database.missing).toBeUndefined();
+    expect(await database.deployProblems({})).toEqual([
+      "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
     ]);
+    await expect(database.migrate({})).rejects.toThrow("is not a real one");
   });
 
   it("passes when it is real", () => {
     expect(idProblems(ID)).toEqual([]);
+    expect(missingDatabase(ID)).toBeUndefined();
     expect(placeholderProblems({ DB: { type: "d1", id: ID } })).toEqual([]);
     expect(placeholderProblems({ DB: { type: "d1", id: PLACEHOLDERS[1] } })).toHaveLength(1);
   });
 
-  it("is checked where the Worker reads it", async () => {
-    const { id } = databaseFor("production").binding;
-
-    expect(await deploy.deployProblems({})).toEqual(idProblems(id ?? ""));
+  it("is the one in made.json, where the Worker reads it", () => {
+    expect(databaseFor("production").binding.id).toBe(made.id);
   });
 });
 
@@ -77,14 +98,9 @@ describe("a deploy to D1", () => {
       printed.push(line);
       askedBefore.push(api.asked().length);
     });
-
-    for (const [name, value] of Object.entries(api.env)) {
-      vi.stubEnv(name, value);
-    }
   });
 
   afterEach(async () => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await api.stop();
   });
@@ -136,7 +152,7 @@ describe("a deploy to D1", () => {
     api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark: "00000085-marked" });
     answerMigrations(migrationFiles());
 
-    await deployOf(ID).migrate();
+    await deployOf(ID).migrate(api.env);
 
     expect(api.asked()[0]).toBe(`/d1/database/${ID}/time_travel/bookmark`);
     // Printed after that one request, so it is in the log also when a migration breaks.
@@ -148,7 +164,7 @@ describe("a deploy to D1", () => {
   it("migrates without a bookmark too, and prints the time in its place", async () => {
     answerMigrations(migrationFiles());
 
-    await deployOf(ID).migrate();
+    await deployOf(ID).migrate(api.env);
 
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
     expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
@@ -160,7 +176,7 @@ describe("a deploy to D1", () => {
       api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark });
       answerMigrations(migrationFiles());
 
-      await deployOf(ID).migrate();
+      await deployOf(ID).migrate(api.env);
 
       expect(printed.join("\n")).toMatch(/restore [\w-]+ --timestamp \d{4}-\d\d-\d\dT[\d:.]+Z$/u);
     },
@@ -176,7 +192,7 @@ describe("a deploy to D1", () => {
       failed?.name,
     );
 
-    await expect(deployOf(ID).migrate()).rejects.toThrow(
+    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow(
       `The database does not have these migrations: ${failed?.name}.`,
     );
   });
@@ -184,10 +200,32 @@ describe("a deploy to D1", () => {
   it("stops when it cannot see which migrations the database has", async () => {
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
 
-    await expect(deployOf(ID).migrate()).rejects.toThrow("cf could not read the list");
+    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow("cf could not read the list");
+  });
+
+  it("names the newest migration until the database has them all", async () => {
+    const files = migrationFiles();
+    const newest = files.at(-1)?.name;
+
+    // No list yet, as in a new database.
+    expect(await deployOf(ID).migrateTo(api.env)).toBe(newest);
+
+    answerMigrations(files.slice(0, -1));
+    expect(await deployOf(ID).migrateTo(api.env)).toBe(newest);
+
+    answerMigrations(files);
+    expect(await deployOf(ID).migrateTo(api.env)).toBeUndefined();
+    expect(queries()).toEqual([]);
+  });
+
+  it("asks nothing about migrations without a token", async () => {
+    expect(await deployOf(ID).migrateTo({})).toBe(migrationFiles().at(-1)?.name);
+    expect(api.asked()).toEqual([]);
   });
 
   it("stops when a migration fails", async () => {
-    await expect(deployOf(ID).migrate()).rejects.toThrow("cf could not apply the D1 migrations.");
+    await expect(deployOf(ID).migrate(api.env)).rejects.toThrow(
+      "cf could not apply the D1 migrations.",
+    );
   });
 });

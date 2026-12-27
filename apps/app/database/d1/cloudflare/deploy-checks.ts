@@ -4,6 +4,8 @@ import { promisify } from "node:util";
 
 import { Schema } from "effect";
 
+import type { Missing } from "../../cloudflare.ts";
+
 export const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
 // A person pastes it into a shell. A new database can have an empty one.
@@ -37,14 +39,20 @@ const ask = async (env: NodeJS.ProcessEnv, ...args: ReadonlyArray<string>): Prom
   return stdout;
 };
 
-// A UUID that is not all zeros, which is the value before a database exists.
-const REAL_ID = /^(?=.*[1-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+// All zeros is the value before a database exists.
+export const missingDatabase = (id: string): Missing | undefined =>
+  /^[0\s-]*$/u.test(id)
+    ? {
+        what: "D1 database",
+        fix: "The production D1 ID is empty. Create the database, then put its ID in database/d1/cloudflare/made.json.",
+      }
+    : undefined;
 
 export const idProblems = (id: string): ReadonlyArray<string> =>
-  REAL_ID.test(id)
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(id)
     ? []
     : [
-        "The production D1 ID is not a real one. Create the database, then put its ID in database/d1/cloudflare/binding.ts.",
+        "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
       ];
 
 export const databaseProblems = async (
@@ -66,11 +74,12 @@ export const missingMigrations = async (
   id: string,
   expected: ReadonlyArray<string>,
   where: ReadonlyArray<string> = [],
+  env: NodeJS.ProcessEnv = {},
 ): Promise<ReadonlyArray<string>> => {
   const query = "SELECT name FROM d1_migrations ORDER BY id";
 
   try {
-    const [{ results }] = decodeApplied(await ask({}, "raw", id, "--sql", query, ...where));
+    const [{ results }] = decodeApplied(await ask(env, "raw", id, "--sql", query, ...where));
     const applied = new Set(results.rows.flat());
 
     return expected.filter((name) => !applied.has(name));

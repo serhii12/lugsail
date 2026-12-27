@@ -73,7 +73,7 @@ The second command matters. Caching is on by default and serves reads up to a mi
 
 Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. If the host signs with its own authority, as Supabase does, upload that root certificate as the same page says, and add `--mtls-ca-certificate-id <id> --mtls-sslmode verify-full` to the first command.
 
-In `database/postgres/cloudflare/binding.ts`, set the ID, and set `placement` to the region of the database.
+Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to it, set `placement` to the region of the database.
 
 <!-- end -->
 
@@ -85,7 +85,7 @@ In `database/postgres/cloudflare/binding.ts`, set the ID, and set `placement` to
 vp exec cf d1 create --name <name>
 ```
 
-Put the ID that it prints in `database/d1/cloudflare/binding.ts`. The migrations and the Worker both use that ID.
+Put the ID that it prints in `database/d1/cloudflare/made.json`, and commit it. The migrations and the Worker both use that ID.
 
 <!-- end -->
 

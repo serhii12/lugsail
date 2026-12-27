@@ -15,13 +15,26 @@ export interface CloudflareDatabase<Binding> {
   };
   // cloudflare/composition.ts: gives one request its stores and its readiness check, all on this database.
   readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<AppServices>;
-  // cloudflare/deploy.ts: what the pipeline runs before a deploy.
-  readonly deploy: DatabaseDeploy;
+  // cloudflare/deploy.ts: what a release does with the production database, or its pool, of this ID.
+  readonly deployOf: (id: string) => DatabaseDeploy;
+}
+
+export interface Missing {
+  // The thing in plain words, for a person.
+  readonly what: string;
+  // One sentence that says how a person makes it.
+  readonly fix: string;
 }
 
 export interface DatabaseDeploy {
-  // Applies new migrations to the production database.
-  readonly migrate: () => Promise<void>;
+  // What nobody made yet. A wrong ID is a problem, and not missing: a second one must not be made.
+  readonly missing: Missing | undefined;
+  // The names of the values that no text may show.
+  readonly secrets: ReadonlyArray<string>;
+  // The newest migration, or undefined when the database has them all. Changes nothing.
+  readonly migrateTo: (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
+  // Applies new migrations to the production database. Its errors never contain a secret.
+  readonly migrate: (env: NodeJS.ProcessEnv) => Promise<void>;
   // What must be fixed before a deploy, one plain sentence each. Never contains a secret.
   readonly deployProblems: (env: NodeJS.ProcessEnv) => Promise<ReadonlyArray<string>>;
 }
