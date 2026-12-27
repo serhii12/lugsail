@@ -1,4 +1,6 @@
 // only: cloudflare
+import { inspect } from "node:util";
+
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { DeployTarget, Released, Runner, Step, Values } from "../../hosting/deploy.ts";
@@ -152,13 +154,9 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       const missing = rigWith({ leaks, missing: true });
       const refused = rigWith({ leaks, problem: `The value ${leaks} is wrong.` });
 
-      const printed: string[] = [];
-
-      for (const method of ["log", "error", "warn", "info"] as const) {
-        vi.spyOn(console, method).mockImplementation((...words: ReadonlyArray<string>) => {
-          printed.push(words.join(" "));
-        });
-      }
+      const spies = (["log", "error", "warn", "info"] as const).map((method) =>
+        vi.spyOn(console, method).mockImplementation(() => {}),
+      );
 
       breakAt("migrate");
 
@@ -176,6 +174,9 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         await missing.target.release("abc", values, "person"),
         await target.rollBack("abc", values),
       ].map((answer) => JSON.stringify(answer));
+
+      // Objects too, with all that they hold.
+      const printed = spies.map(({ mock }) => inspect(mock.calls, { depth: null }));
 
       vi.restoreAllMocks();
 
