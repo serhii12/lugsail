@@ -121,8 +121,8 @@ describe("migrations", () => {
       "0004_browser_sessions.sql",
       "0005_orders.sql",
       "0006_jobs.sql",
-      "0007_identities.sql",
       "0007_paid_jobs.sql",
+      "0008_identities.sql",
       "9999_probe.sql",
     ]);
   });
