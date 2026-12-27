@@ -1,11 +1,18 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { holdJob, type JobRows, releaseJob, startJob } from "../../../jobs/start/memory.ts";
-import { ORDER_MOVES } from "../../orders.ts";
+import {
+  holdJob,
+  type JobRows,
+  releaseJob,
+  startJob,
+  startJobAgain,
+} from "../../../jobs/start/memory.ts";
+import { ORDER_MOVES, ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, type SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder } from "../kept.ts";
+import { ERASED_INPUT } from "../saved.ts";
 
 interface Row {
   readonly order: SavedOrder;
@@ -141,7 +148,7 @@ const moved = ({ order, paymentId, paidAt, ...row }: Row, to: Move, now: number)
     ...order,
     status: to.status,
     version: order.version + 1,
-    email: paymentId === null && order.input !== "{}" ? to.email : order.email,
+    email: paymentId === null && order.input !== ERASED_INPUT ? to.email : order.email,
     jobId: order.jobId ?? to.job?.id ?? null,
   },
   events: [...row.events, `order.${to.status}`],
@@ -168,7 +175,7 @@ const move =
       if (row.order.jobId === null && to.job !== null) {
         startJob(jobs, to.job);
       } else if (row.order.jobId !== null) {
-        (to.status === "paid" ? releaseJob : holdJob)(jobs, row.order.jobId, now);
+        (ORDER_RULES[to.status].job === "runs" ? releaseJob : holdJob)(jobs, row.order.jobId, now);
       }
 
       return Effect.succeed(true);
@@ -192,6 +199,9 @@ const confirm =
 const isPaidBy = ({ order }: Row, address: string): boolean =>
   order.status === "paid" &&
   order.email?.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()) === address;
+
+const holdsPaid = ({ status, email }: SavedOrder, savedAddress: string): boolean =>
+  status === "paid" && email === savedAddress;
 
 const noteSecondPayment =
   (rows: Rows): OrderStoreContract["noteSecondPayment"] =>
@@ -274,7 +284,7 @@ export const memoryOrderStore = (
     paidPages: (address) =>
       Effect.sync(() =>
         [...rows.values()]
-          .filter(({ order }) => order.status === "paid" && order.email === address)
+          .filter(({ order }) => holdsPaid(order, address))
           .toSorted((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))
           .slice(0, MAX_LINKS)
           .map(({ order }) => order.page),
@@ -289,10 +299,20 @@ export const memoryOrderStore = (
           ),
         ].slice(0, MAX_ADDRESSES),
       ),
+    startMail: (address, job) =>
+      Effect.sync(() => {
+        if ([...rows.values()].some(({ order }) => holdsPaid(order, address))) {
+          startJob(jobs, job);
+        }
+      }),
     startJobs: (added) =>
       Effect.sync(() => {
-        for (const job of added) {
-          startJob(jobs, job);
+        for (const { again, ...job } of added) {
+          if (again === undefined) {
+            startJob(jobs, job);
+          } else {
+            startJobAgain(jobs, job, again);
+          }
         }
       }),
     takeUnsettled: takeUnsettled(rows),

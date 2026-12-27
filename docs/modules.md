@@ -32,6 +32,7 @@ What holds for each step:
 
 - It can run more than once, so a second run must do no harm. Give `key` to the other service as its idempotency key, and `signal` to the call.
 - A step that breaks or takes too long runs again after 15 seconds, then after 1, 5 and 30 minutes, then after 2, 6 and 12 hours. After 8 tries, or 23 hours, the job is `failed`. Fail with `StepFailed` and `give-up` when a new try cannot help.
+- A job of an order that is refunded or disputed is on hold. When it goes on, its step has all of its time again, so it can run more than 23 hours after its first try. By then the other service may have forgotten the `key`. So a step that costs money asks the service first what the earlier try did, as Actions 8 in `AGENTS.md` says.
 - A step can be paid for twice only when it is cut off after the other service did the work.
 - The input and the outputs are deleted when the job is done. A failed job keeps them. Both are deleted 30 days after the end.
 - During a deploy, two releases take jobs. One that does not know a step, or has mail off, leaves the step to the other. If no release can run it, the job fails after 23 hours, with a code such as `unknown-step`, `unknown-job` or `mail-is-off`.

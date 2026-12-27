@@ -4,7 +4,8 @@ import type { Statement } from "effect/sql/Statement";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
-import { holdJob, releaseJob, startJob } from "../../../jobs/start/postgres.ts";
+import { holdJob, releaseJob, startJob, startJobAgain } from "../../../jobs/start/postgres.ts";
+import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
@@ -73,7 +74,7 @@ const takeTurn =
 const jobAfter = (sql: SqlClient, id: PublicId, status: Move["status"], now: number) => {
   const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}`;
 
-  return status === "paid" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
+  return ORDER_RULES[status].job === "runs" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
 };
 
 const move =
@@ -141,6 +142,21 @@ const savedAddresses =
       Effect.orDie,
     );
 
+const startMail =
+  (sql: SqlClient): OrderStoreContract["startMail"] =>
+  (address, job) =>
+    run(sql, "startMail", [
+      // The lock makes it wait for an erase that still runs, and an erase wait for it. So the job is not
+      // added after the erase, and the owner who then deletes the jobs of the address finds it.
+      startJob(
+        sql,
+        job,
+        sql`SELECT 1 FROM orders
+            WHERE status = 'paid' AND lower(email COLLATE "C") = lower(${address} COLLATE "C") AND email = ${address}
+            LIMIT 1 FOR SHARE`,
+      ),
+    ]).pipe(Effect.asVoid);
+
 const decodePages = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ page: Schema.String })),
 );
@@ -199,11 +215,16 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
     noteSecondPayment: noteSecondPayment(sql),
     paidPages: paidPages(sql),
     savedAddresses: savedAddresses(sql),
+    startMail: startMail(sql),
     startJobs: (jobs) =>
       run(
         sql,
         "startJobs",
-        jobs.map((job) => startJob(sql, job, sql`SELECT 1`)),
+        jobs.flatMap(({ again, ...job }) =>
+          again === undefined
+            ? [startJob(sql, job, sql`SELECT 1`)]
+            : startJobAgain(sql, job, again),
+        ),
       ).pipe(Effect.asVoid),
     takeUnsettled: takeUnsettled(sql),
     purge: (openedBefore) =>

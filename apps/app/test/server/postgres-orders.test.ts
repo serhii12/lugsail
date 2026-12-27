@@ -1,17 +1,21 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
+import { startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
+import { OrderStore } from "../../src/server/business/orders/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { operationsContract } from "../contracts/operations-queries.ts";
+import { moveTo, newJob, newOrder, NOW } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
 import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
-import { createPostgres } from "../support/postgres.ts";
+import { createPostgres, duringTransaction } from "../support/postgres.ts";
 import { openPurchases } from "../support/purchases.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
@@ -47,6 +51,7 @@ const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.
 paymentsContract(stores, keys, events);
 
 eraseContract({
+  stores,
   inGuide: /^```sql\n([^]*?);\n```$/gmu,
   open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
@@ -74,6 +79,56 @@ operationsContract({
   admin: (statements) => inOneSession(database.superuser, statements),
   seed: (statements) => inOneSession(database.superuser, ["BEGIN", ...statements, "COMMIT"]),
   now: "now()",
+});
+
+const inStores = <A>(use: Effect.Effect<A, unknown, OrderStore | JobStore>) =>
+  Effect.runPromise(Effect.provide(use, stores()));
+
+it("adds no mail to an address while an erase of it still runs", async () => {
+  const order = newOrder();
+  const address = `${order.id}@b.example`;
+  const job = newJob();
+
+  await inStores(
+    OrderStore.use((store) =>
+      Effect.gen(function* () {
+        yield* store.open(order, NOW);
+        yield* store.attach(order.id, `cs_${order.id}`);
+        yield* store.move({ id: order.id, version: 1 }, { ...moveTo("paid"), email: address }, NOW);
+      }),
+    ),
+  );
+
+  await duringTransaction(
+    database.superuser,
+    (sql) => sql`UPDATE orders SET email = NULL, input = '{}' WHERE id = ${order.id}`,
+    [() => inStores(OrderStore.use((store) => store.startMail(address, job)))],
+  );
+  expect(await inStores(JobStore.use((store) => store.find(job.id)))).toEqual(Option.none());
+});
+
+it("starts one job of a series when two repairs run at the same moment", async () => {
+  const series = crypto.randomUUID();
+  const again = { series, atMost: 3 };
+  const [first, second] = [newJob(), newJob()];
+
+  await duringTransaction(
+    database.superuser,
+    (sql) =>
+      Effect.forEach(startJobAgain(sql, { ...first, cause: `${series}/1` }, again), (each) => each),
+    [
+      () =>
+        inStores(
+          OrderStore.use((store) => store.startJobs([{ ...second, cause: `${series}/2`, again }])),
+        ),
+    ],
+  );
+
+  const found = await inStores(
+    JobStore.use((store) => Effect.forEach([first.id, second.id], store.find)),
+  );
+
+  expect(found.map(Option.isSome)).toEqual([true, false]);
 });
 
 it("gives the app no right to touch what a buyer typed", async () => {

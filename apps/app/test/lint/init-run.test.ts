@@ -193,6 +193,85 @@ describe("a run that breaks off", () => {
     expect(readdirSync(folder)).toEqual([]);
   });
 
+  it("keeps what somebody else put there while it ran, and says what went wrong", () => {
+    const folder = newFolder();
+    const target = join(folder, "acme");
+    const others = "echo mine > mine.txt && echo mine > docs/mine.md && mkdir -p .git";
+
+    const { status, output } = runInit(
+      clone,
+      [...D1, "--to", target],
+      gitWithInit(`${others} && exit 9`),
+    );
+
+    expect({ status, output }).toEqual({
+      status: 1,
+      output: expect.stringContaining("git init"),
+    });
+    expect([...snapshot(target).keys()].toSorted()).toEqual(
+      ["docs/mine.md", "mine.txt"].map((path) => join(target, path)),
+    );
+  });
+
+  it("keeps a file of somebody else that has the name of one of ours", () => {
+    const target = join(newFolder(), "acme");
+    const writer = join(newFolder(), "writer.mjs");
+
+    // Writes the file right after the script made the folder.
+    writeFileSync(
+      writer,
+      `import fs from "node:fs";
+const { mkdirSync } = fs;
+fs.mkdirSync = (path, ...rest) => {
+  const made = mkdirSync(path, ...rest);
+  if (path === ${JSON.stringify(target)}) {
+    fs.mkdirSync = mkdirSync;
+    fs.writeFileSync(path + "/package.json", "mine");
+  }
+  return made;
+};
+`,
+    );
+
+    const { status, output } = runInit(clone, [...D1, "--to", target], {
+      NODE_OPTIONS: `--import ${writer}`,
+    });
+
+    expect({ status, output }).toEqual({ status: 1, output: expect.stringContaining("EEXIST") });
+    expect(readdirSync(target)).toEqual(["package.json"]);
+    expect(readFileSync(join(target, "package.json"), "utf8")).toBe("mine");
+  });
+
+  it("goes on when a folder gets a file at the last moment, and says what went wrong", () => {
+    const target = join(newFolder(), "acme");
+    const writer = join(newFolder(), "writer.mjs");
+
+    // Writes a file into the first folder that the script removes, right before it does.
+    writeFileSync(
+      writer,
+      `import fs from "node:fs";
+const { rmdirSync } = fs;
+fs.rmdirSync = (path, ...rest) => {
+  fs.rmdirSync = rmdirSync;
+  fs.writeFileSync(path + "/mine.md", "mine");
+  return rmdirSync(path, ...rest);
+};
+`,
+    );
+
+    const { status, output } = runInit(clone, [...D1, "--to", target], {
+      ...gitWithInit("exit 9"),
+      NODE_OPTIONS: `--import ${writer}`,
+    });
+
+    expect({ status, output }).toEqual({
+      status: 1,
+      output: expect.stringContaining("git init"),
+    });
+    expect(output).not.toContain("ENOTEMPTY");
+    expect([...snapshot(target).keys()].map((path) => basename(path))).toEqual(["mine.md"]);
+  });
+
   it("changes nothing in the template when it is killed", async () => {
     const target = join(newFolder(), "acme");
 

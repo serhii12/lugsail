@@ -23,24 +23,81 @@ const targetOf = (path: string): string => {
   return target;
 };
 
+// Somebody else put something in the folder, or removed it.
+const LEFT_ALONE: ReadonlySet<string> = new Set(["ENOENT", "ENOTEMPTY", "EEXIST"]);
+
+// Never fails, so that the rest is removed too and a person sees the error that came first.
+const tryRemove = (path: string, remove: (path: string) => void): void => {
+  try {
+    remove(path);
+  } catch (error) {
+    if (!LEFT_ALONE.has(Object(error).code)) {
+      console.error(`Could not remove ${path}`);
+    }
+  }
+};
+
+// Remembers each path that it makes, so that a run that breaks off removes these and no others.
+const recorder = () => {
+  const made: Array<{ readonly path: string; readonly remove: (path: string) => void }> = [];
+
+  const folder = (path: string): void => {
+    if (!fs.existsSync(path)) {
+      fs.mkdirSync(path);
+      // Only when it is empty.
+      made.push({ path, remove: (each) => fs.rmdirSync(each) });
+    }
+  };
+
+  return {
+    folder,
+    // Fails when the file is there.
+    file: (path: string, bytes: Uint8Array, mode: number): void => {
+      const file = fs.openSync(path, "wx", mode);
+
+      made.push({ path, remove: (each) => fs.rmSync(each) });
+
+      try {
+        fs.writeFileSync(file, bytes);
+      } finally {
+        fs.closeSync(file);
+      }
+    },
+    // The last one first.
+    undo: (): void => {
+      for (const { path, remove } of made.toReversed()) {
+        tryRemove(path, remove);
+      }
+    },
+  };
+};
+
 const write = (target: string, files: Files): void => {
-  const isNew = fs.mkdirSync(target, { recursive: true }) !== undefined;
+  const { folder, file, undo } = recorder();
+  const repo = join(target, ".git");
+  let makesRepo = false;
 
   try {
+    folder(target);
+
     for (const [path, { bytes, mode }] of files) {
-      fs.mkdirSync(dirname(join(target, path)), { recursive: true });
-      fs.writeFileSync(join(target, path), bytes, { mode, flag: "wx" });
+      const names = path.split("/");
+
+      for (const depth of names.keys()) {
+        folder(join(target, ...names.slice(0, depth)));
+      }
+
+      file(join(target, path), bytes, mode);
     }
 
+    makesRepo = !fs.existsSync(repo);
     git(target, "init", "--quiet");
   } catch (error) {
-    for (const path of [".git", ...files.keys()]) {
-      fs.rmSync(join(target, path.split("/")[0] ?? path), { recursive: true, force: true });
+    if (makesRepo) {
+      tryRemove(repo, (path) => fs.rmSync(path, { recursive: true, force: true }));
     }
 
-    if (isNew) {
-      fs.rmdirSync(target);
-    }
+    undo();
 
     throw error;
   }

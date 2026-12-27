@@ -67,6 +67,7 @@ orderStoreContract(
 paymentsContract(stores, () => d1IdempotencyStore(database.db), events);
 
 eraseContract({
+  stores,
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
   open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
