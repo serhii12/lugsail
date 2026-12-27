@@ -1,98 +1,91 @@
 # Run the app
 
-For the person who runs the app once it is live. Run the `vp exec cf` commands in `apps/app`. Fill in each `<...>` value. In SQL, double an apostrophe: `o''neil@buyer.example`.
-
-<!-- only: own-server -->
-
-On your own server, open a shell and run `docker exec -it -u postgres platform-db psql <database>`. That user is the superuser, so read each command twice.
-
-<!-- end -->
-
-## Rotate a secret
-
-Always in this order. Make the new one. Put it where the app reads it. Deploy or restart. Test the one thing that uses it. Revoke the old one. `/api/health/ready` only checks that a setting is there. The test is what proves a service accepts the key.
+For the person who runs the app once it is live. Fill in each `<...>` value. In SQL, write an apostrophe twice: `o''neil@buyer.example`.
 
 <!-- only: cloudflare -->
 
-**Put it in place.** Set the secret on GitHub, then rerun the last deploy. The deploy job reads its secrets when it starts.
-
-```sh
-gh secret set <NAME> --env production
-gh run rerun <run-id>
-```
-
-A rerun deploys the same commit. Check it with `vp exec cf workers deployments list --worker <name>`.
-
-<!-- end -->
-
-<!-- only: own-server -->
-
-**Put it in place.** Change the value in Infisical, then rerun the last `deploy` run on GitHub. A container reads its secrets only when it starts.
-
-<!-- end -->
-
-### Stripe key
-
-`STRIPE_SECRET_KEY`. [Both keys work for up to 7 days](https://docs.stripe.com/keys#rotate-an-api-key) after you rotate.
-
-1. Rotate in Stripe, with an expiration a few days out. Deploy the new key.
-2. Test: start a purchase and open the Stripe page. Do not pay.
-3. When the old key's request logs go quiet, expire it.
-
-### Stripe webhook secret
-
-`STRIPE_WEBHOOK_SECRET`. Use **Roll secret** with a delay. Stripe signs with both secrets for up to 7 days.
-
-1. Roll the secret in the endpoint and pick a delay.
-2. Deploy the new `whsec_` value.
-3. Test: choose **Resend** on a recent event. It must show 200.
-
-A wrong secret gives 400. Stripe retries for 3 days, so orders close a bit later.
-
-### Resend key
-
-`RESEND_API_KEY`. [Old and new keys both work](https://resend.com/docs/knowledge-base/how-to-handle-api-keys) until you delete one.
-
-1. Make a key with **Sending access** only. Deploy it.
-2. Test: send one mail, such as the links of an order you bought yourself.
-3. Delete the old key. A mail refused with 401 or 403 is tried again for up to 23 hours.
-
-### Sign-in client secret and Turnstile
-
-`AUTH_CLIENT_SECRET`: make a new one at the provider, keep the old one active, deploy, then test a sign-in from a private window. A failure writes `auth_error` to the log. Remove the old one after.
-
-`TURNSTILE_SECRET_KEY` (only with `BOT_CHECK`): [old and new work for 2 hours](https://developers.cloudflare.com/turnstile/troubleshooting/rotate-secret-key/). Deploy inside that time.
-
-<!-- only: postgres -->
-
-### Database passwords
-
-A new password ends the old one at once. Set it with `\password` in `psql`, so it stays out of the shell history.
-
-**The owner role** runs migrations. Set the new password, then store the full string as a secret in the same sitting. Until you do, the next deploy fails.
-
-```sh
-gh secret set DATABASE_OWNER_URL --env production
-```
-
-Test: `vp run deploy:check`.
+Run the `vp exec cf` commands in `apps/app`.
 
 <!-- end -->
 
 <!-- only: cloudflare, postgres -->
 
-**The app role** serves the site. Its password lives in Hyperdrive, so new connections fail between two steps.
+Run the SQL in `psql` as the owner role, `lugsail_owner`, unless a step names another one.
 
-1. `vp exec cf hyperdrive get <hyperdrive-id>` shows the settings.
-2. In `psql`, run `\password lugsail_app`.
-3. Right away, write the password to a file with no line break, outside the repo. Then:
+<!-- end -->
+
+<!-- only: own-server -->
+
+Run the SQL on the server, with `docker exec -it -u postgres platform-db psql <database>`. That is the superuser, so read each command twice.
+
+<!-- end -->
+
+## Rotate a secret
+
+Always in this order: make the new one, put it in place, test the thing that uses it, revoke the old one. `/api/health/ready` only sees that a setting is there, not that a service accepts it.
+
+<!-- only: cloudflare -->
+
+**Put it in place.** Set the secret on GitHub. Then run the `deploy` job of the last deploy again. It [reads the secrets when it starts](https://docs.github.com/en/actions/reference/security/secrets), and deploys the commit that is live already.
 
 ```sh
-vp exec cf hyperdrive replace <hyperdrive-id> --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user lugsail_app --origin-password:file <file> --caching-disabled
-vp exec cf hyperdrive restart <hyperdrive-id>
+gh secret set <NAME> --env production
+gh run list --workflow ci.yml --branch main --event push --status success --limit 1
+gh run view <run-id> --json jobs --jq '.jobs[] | select(.name == "deploy") | .databaseId'
+gh run rerun --job <job-id>
 ```
 
-Keep `--caching-disabled`. Without it, the cache setting resets.
+<!-- end -->
+
+<!-- only: own-server -->
+
+**Put it in place.** Change the value in Infisical. Then run the last deploy again. It reads the secrets anew, and deploys the commit that is live already.
+
+```sh
+gh run list --workflow deploy.yml --status success --limit 1
+gh run rerun <run-id>
+```
+
+<!-- end -->
+
+GitHub runs a job again only [for 30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). After that, merge a small change to `main`.
+
+- **`STRIPE_SECRET_KEY`:** rotate it in Stripe and let the old one live for a few days, [7 at most](https://docs.stripe.com/keys#rotate-an-api-key). Test: start a purchase until the page of Stripe opens. Expire the old one when its request log is quiet.
+- **`STRIPE_WEBHOOK_SECRET`:** choose [**Roll secret**](https://docs.stripe.com/webhooks#roll-endpoint-secrets) on the endpoint, with a delay. Both work until it ends. Test: **Resend** a recent event. It must show 200.
+- **`RESEND_API_KEY`:** make a second key with **Sending access** only. [Both work](https://resend.com/docs/knowledge-base/how-to-handle-api-keys) until you delete the old one. Test: make the app send one mail.
+- **`AUTH_CLIENT_SECRET`:** make a second secret at the sign-in provider. If it allows only one, new sign-ins fail until the deploy ends, so pick a quiet hour. Who is signed in stays signed in. Test: sign in from a private window. The log has `auth_error` when it fails.
+- **`TURNSTILE_SECRET_KEY`:** only with `BOT_CHECK` on. After **Rotate Secret Key**, [both work for 2 hours](https://developers.cloudflare.com/turnstile/troubleshooting/rotate-secret-key/). Deploy in that time. Test: use the page with the check.
+
+<!-- only: cloudflare -->
+
+- **`CLOUDFLARE_API_TOKEN`:** make a second token with the rights in `docs/deploy.md`. Do not use **Roll**: it ends the old one at once. Test: the deploy passes. Then delete the old one.
+
+<!-- end -->
+
+<!-- only: cloudflare, postgres -->
+
+### Database passwords
+
+A new password ends the old one at once. Set it as the admin of the database, with `\password` in `psql`, so that it stays out of the shell history.
+
+**The owner role** runs the migrations. Run `\password lugsail_owner`, then store the whole new string. Until then, deploys fail, and the site keeps working.
+
+```sh
+gh secret set DATABASE_OWNER_URL --env production
+```
+
+Test: run the `deploy` job again, as above. Its step "Check the settings, secrets and database" connects with the new string. `vp run deploy:check` on your machine does not test it, because it reads your shell and not GitHub.
+
+**The app role** serves the site, through Hyperdrive. New connections fail between steps 2 and 3, so have the command ready.
+
+1. Read the host, the database and the user with `vp exec cf hyperdrive get <hyperdrive-id>`. Copy the user as it is. Some hosts add a dot and an ID to `lugsail_app`.
+2. Put the new password in a file with no line break at the end, outside the repo. Run `\password lugsail_app`, without a dot and an ID.
+3. Give it to Hyperdrive. Without `--caching-disabled`, old answers come back.
+
+```sh
+vp exec cf hyperdrive replace <hyperdrive-id> --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user <app-user> --origin-password:file <file> --caching-disabled
+vp exec cf hyperdrive restart <hyperdrive-id>
+```
 
 4. Test: `/api/health/ready` answers 200. Delete the file.
 
@@ -102,97 +95,96 @@ Keep `--caching-disabled`. Without it, the cache setting resets.
 
 ### Database passwords
 
-Slipway's [steps for a database password](https://github.com/serhii12/slipway/blob/main/docs/secret-rotation.md#a-database-password) cover this. Change `DATABASE_URL`, `MIGRATE_DATABASE_URL` and `BACKUP_DATABASE_URL` in Infisical. Run Slipway's database script, deploy, and reboot the backup accessory. Test: `/up` answers 200.
+Three roles have one: `DATABASE_URL`, `MIGRATE_DATABASE_URL` and `BACKUP_DATABASE_URL`. Follow [Slipway's steps](https://github.com/serhii12/slipway/blob/main/docs/secret-rotation.md#a-database-password): new value in Infisical, its database script, a deploy, and a reboot of the backup container. Do not stop after the script. It also gives the app role too many rights, so `/up` can answer 503 until the deploy ends. Test: `/up` and `/api/health/ready` answer 200.
 
-<!-- end -->
-
-<!-- only: cloudflare -->
-
-### Cloudflare deploy token
-
-`CLOUDFLARE_API_TOKEN`. Do not use **Roll**, because it ends the old token at once. Make a second token with the rights in `docs/deploy.md`, set it on GitHub, rerun the deploy, and let it pass. Then delete the old token.
+The same page has the steps for the backup token, the backup key and the certificate.
 
 <!-- end -->
 
 ## A secret leaked
 
-A pushed secret is public for good. Deleting the commit does not remove clones, forks or old pull requests. Revoke first. A short outage beats a leak that keeps going.
+A secret that was pushed is public for good. A new commit or a deleted branch does not take it back. So end it first. A short outage is better than a leak that goes on.
 
-1. **Stop deploys.**
+1. **Stop deploys**, so nothing else goes out meanwhile.
+   <!-- only: cloudflare -->
+   Run `gh variable set DEPLOY_ENABLED --body false`. With `true`, they are on again.
+   <!-- end -->
+   <!-- only: own-server -->
+   Run `gh workflow disable deploy.yml`. To turn them on again, run `gh workflow enable deploy.yml`.
+   <!-- end -->
+2. **End the secret at its provider.** This needs no deploy. Make the new one at the same time.
+   - `STRIPE_SECRET_KEY`: rotate it, with the expiration **Now**.
+   - `STRIPE_WEBHOOK_SECRET`: **Roll secret**, and expire the old one immediately. Until step 3, events get 400. Stripe sends them again for 3 days.
+   - `RESEND_API_KEY`: delete it. The app tries a mail again for 23 hours.
+   - `AUTH_CLIENT_SECRET`: delete it at the provider. Nobody can sign in until step 3.
+   - `TURNSTILE_SECRET_KEY`: the dashboard keeps the old one for 2 hours. The [API](https://developers.cloudflare.com/api/resources/turnstile/subresources/widgets/methods/rotate_secret/) can end it at once.
+   <!-- only: cloudflare -->
+   - `CLOUDFLARE_API_TOKEN`: delete it.
+   <!-- end -->
+   <!-- only: postgres -->
+   - A database password: set a new one, as above. Then end the connections that are open.
+   <!-- end -->
 
-<!-- only: cloudflare -->
+<!-- only: cloudflare, postgres -->
 
-```sh
-gh variable set DEPLOY_ENABLED --body false
+Run this as the admin of the database. The owner role has no right to:
+
+```sql
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename ~ '^lugsail_(owner|app)([.]|$)';
 ```
 
 <!-- end -->
 
 <!-- only: own-server -->
 
-```sh
-gh workflow disable deploy
-```
-
-<!-- end -->
-
-2. **Revoke.** At Stripe, rotate with the expiration **Now**. At Resend, delete the key. At the sign-in provider, revoke the client secret. At Cloudflare, delete the token.
-
-<!-- only: postgres -->
-
-For a database password, end open connections too:
+This ends the connections of all three roles:
 
 ```sql
-SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename IN ('lugsail_owner', 'lugsail_app');
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename IN ('lugsail_owner', 'lugsail_app', 'lugsail_backup');
 ```
 
 <!-- end -->
 
-3. **Rotate.** Use the steps above. Turn deploys back on only after you check `main`.
-4. **Look at what it could do.** Stripe: payments and new Checkout sessions, in the key's request logs. Resend: mail in your name, in **Logs** and **Emails**, which [keep 30 days](https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key). Sign-in secret: the provider's log. A login at GitHub or a host: treat everything else as leaked too.
+3. **Deploy once, with the new secrets.** Merge nothing until step 5. A ruleset on `main` with [**Restrict updates**](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) holds everyone to that. Turn deploys on, put the new secrets in place as in "Rotate a secret", and turn deploys off when it has passed. This deploys the commit that was live, so nothing new gets in, and CI does not have to pass.
+4. **Make CI pass again**, if the secret was in Git. `gitleaks` reads the whole history, so each run fails now, also after you take the secret out. When the secret is dead, find its fingerprint, and add it as a line to `.gitleaksignore` at the root. Make the file if there is none. With no deploy from the last 30 days, do this before step 3. The merge is then the deploy.
+
+```sh
+docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+```
+
+5. **Open `main` again.** Read each commit since the leak first. Then turn deploys on and lift the rule.
+6. **Look at what it could do**, in the logs since the leak.
+   - Stripe key: payments, names and addresses. See the request log of the key.
+   - Stripe webhook secret: fake events. They pay for nothing, because the app asks Stripe itself.
+   - Resend key: mail in your name. See **Logs** and **Emails**, which [go back 30 days](https://resend.com/docs/knowledge-base/how-to-handle-a-leaked-api-key).
+   - Sign-in secret: it can act as your app. See the log of the provider.
    <!-- only: postgres -->
-   A database password: all data and any session. Check the host's log and `audit_events`.
+   - Database password: all data, and the link of each order. See the log of the database and `audit_events`.
    <!-- end -->
    <!-- only: cloudflare -->
-   A Cloudflare token: it can replace the app, so it reads every secret. Check [Audit Logs](https://developers.cloudflare.com/fundamentals/account/account-security/audit-logs/).
+   - `CLOUDFLARE_API_TOKEN`: it can replace the app, so it reaches every secret and all data. See the [audit logs](https://developers.cloudflare.com/fundamentals/account/account-security/audit-logs/).
    <!-- end -->
-5. **Sign everyone out** if someone reached the database or the deploy. The app has no button for this. Access tokens stay valid until they expire, so end those at the provider.
-
-<!-- only: postgres -->
-
-```sql
-DELETE FROM sessions;
-```
-
-<!-- end -->
-
-<!-- only: d1 -->
-
-```sh
-vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
-```
-
-<!-- end -->
-
-6. **Tell people if the law asks.** In the EU, [the authority must hear within 72 hours](https://gdpr.eu/article-33-notification-of-a-personal-data-breach/). Call a lawyer on day one.
-7. **Write it down.** What leaked, when, who could see it, what you revoked and when, what the logs show, and what stops it next time. Never write the secret itself.
+   - A login at GitHub or at a host: all of these. Rotate them all.
+7. **Sign everyone out**, if someone could reach the database or the deploy. The app has no button for it. Run `DELETE FROM sessions` on the database, in the way that the next part runs its commands. Access tokens work until they expire, so end those at the provider.
+8. **Tell people, if the law asks.** In the EU, the authority must hear of it [within 72 hours](https://gdpr.eu/article-33-notification-of-a-personal-data-breach/). Call a lawyer on day one.
+9. **Write it down:** what leaked, when, who could see it, what you did and when, and what stops it next time. Never the secret itself.
 
 ## A person asks what you hold on them
 
-In the EU, you have [one month](https://www.edpb.europa.eu/sme-data-protection-guide/respect-individuals-rights_en) to answer. The app does not do this for you. `docs/launch.md` lists where data lives.
+In the EU, you have [one month](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en). Nothing does it for you yet. First make sure that it is them. `docs/launch.md` lists where data can be.
 
-The app keeps no mail address for a signed-in person, only the user ID. An order has no user ID, so search it by address. These commands only read.
+An order has the mail address and no user ID. The rest has the user ID and no address, so look that up at the sign-in provider. These commands only read.
 
 <!-- only: postgres -->
 
-By mail address, as the owner role:
+By address:
 
 ```sql
-SELECT id, action, status, email, input, created_at, paid_at FROM orders WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
-SELECT jobs.name, jobs.status, jobs.created_at, job_steps.name AS step, job_steps.output FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE strpos(lower(jobs.input), lower('"<address>"')) > 0 OR strpos(lower(job_steps.output), lower('"<address>"')) > 0;
+SELECT CASE WHEN lower(email) = lower('<address>') THEN 'paid by this address' ELSE 'only names it' END AS why, id, action, status, email, input, created_at, paid_at FROM orders WHERE lower(email) = lower('<address>') OR strpos(lower(input), lower('"<address>"')) > 0;
+SELECT CASE WHEN lower(orders.email) = lower('<address>') THEN 'paid by this address' ELSE 'look who it is for' END AS why, jobs.name, jobs.status, jobs.input, job_steps.name AS step, job_steps.output FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id LEFT JOIN orders ON orders.job_id = jobs.id WHERE strpos(lower(jobs.input), lower('"<address>"')) > 0 OR strpos(lower(job_steps.output), lower('"<address>"')) > 0;
 ```
 
-By user ID. Row-level security hides a person's rows from the owner role unless the first line sets the user. Without it you see nothing, and no error:
+By user ID. Run the whole block. It names the user first, because row-level security hides these rows, with no error:
 
 ```sql
 BEGIN;
@@ -204,7 +196,7 @@ SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>';
 COMMIT;
 ```
 
-What others did to this person needs the database admin:
+What others did to them, such as adding them to a team. Only the admin of the database sees these rows:
 
 ```sql
 SELECT name, details, created_at FROM audit_events WHERE details ->> 'userId' = '<user-id>' AND user_id <> '<user-id>' ORDER BY id;
@@ -214,44 +206,45 @@ SELECT name, details, created_at FROM audit_events WHERE details ->> 'userId' = 
 
 <!-- only: d1 -->
 
-By mail address:
+By address, and then by user ID. A time is in milliseconds since 1970.
 
 ```sh
-vp exec cf d1 query <database-id> --sql "SELECT id, action, status, email, input, created_at, paid_at FROM orders WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
-vp exec cf d1 query <database-id> --sql "SELECT jobs.name, jobs.status, jobs.created_at, job_steps.name AS step, job_steps.output FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE instr(lower(jobs.input), lower('\"<address>\"')) > 0 OR instr(lower(job_steps.output), lower('\"<address>\"')) > 0"
-```
-
-By user ID:
-
-```sh
+vp exec cf d1 query <database-id> --sql "SELECT CASE WHEN lower(email) = lower('<address>') THEN 'paid by this address' ELSE 'only names it' END AS why, id, action, status, email, input, created_at, paid_at FROM orders WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
+vp exec cf d1 query <database-id> --sql "SELECT CASE WHEN lower(orders.email) = lower('<address>') THEN 'paid by this address' ELSE 'look who it is for' END AS why, jobs.name, jobs.status, jobs.input, job_steps.name AS step, job_steps.output FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id LEFT JOIN orders ON orders.job_id = jobs.id WHERE instr(lower(jobs.input), lower('\"<address>\"')) > 0 OR instr(lower(job_steps.output), lower('\"<address>\"')) > 0"
 vp exec cf d1 query <database-id> --sql "SELECT tenants.name, members.role FROM members JOIN tenants ON tenants.id = members.tenant_id WHERE members.user_id = '<user-id>'"
-vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' OR details ->> 'userId' = '<user-id>' ORDER BY id"
+vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id"
 vp exec cf d1 query <database-id> --sql "SELECT created_at, last_seen_at FROM sessions WHERE user_id = '<user-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>'"
+vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE details ->> 'userId' = '<user-id>' AND user_id <> '<user-id>' ORDER BY id"
 ```
+
+The last one shows what others did to them, such as adding them to a team.
 
 <!-- end -->
 
-- **Your own tables** are not in these commands. Add one for each table you made.
-- **Logs and backups** keep the user ID, and backups keep old copies. Say how long you keep them.
-- **Ask each provider.** Stripe has the name, the address and payments. Resend has the mails, for 30 days.
+**Read `why` before you send a row:**
 
-**Do not send:** other people's data, secrets, hashes or idempotency keys. Leave out order IDs and links too. Whoever has an order ID can read that order.
+- `paid by this address`: it is theirs. Send it, but take out other people that `input` names.
+- `only names it`: the order belongs to another buyer, who typed this address, such as for a guest. **Never send the row.** Say only that another customer gave you their address, and for which product.
+- `look who it is for`: a mail is theirs when `to` or `email` is their address. If not, treat it like `only names it`.
+
+Also take out the user IDs of others in `details`, each order ID and each link. Whoever has an order ID can open the order. Never send secrets or hashes.
+
+Then add what these commands do not see: the tables that you made, the logs, the backups and how long you keep them, and your providers. Ask each one: Stripe, Resend and the sign-in provider.
 
 ## I paid and got nothing
 
-Go in order, and stop where it breaks. Do not refund first. A full refund closes the order.
+Go in order, and stop where it breaks. Do not refund first, because a full refund closes the order.
 
 <!-- only: postgres -->
-
-As the owner role:
 
 ```sql
 SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>';
 SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id;
-SELECT name, status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
+SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
 SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5;
 SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position;
+SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND strpos(lower(input), lower('"<address>"')) > 0 ORDER BY created_at;
 ```
 
 <!-- end -->
@@ -261,48 +254,38 @@ SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_step
 ```sh
 vp exec cf d1 query <database-id> --sql "SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id"
-vp exec cf d1 query <database-id> --sql "SELECT name, status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
+vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
 vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5"
 vp exec cf d1 query <database-id> --sql "SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position"
+vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND instr(lower(input), lower('\"<address>\"')) > 0 ORDER BY created_at"
 ```
 
 <!-- end -->
 
-1. **Find the order.** The buyer's link has the order ID. In Stripe, the Checkout session's `client_reference_id` is the order ID.
-2. **Read the status and events.**
-   - `open`: no payment yet. Go to step 3.
-   - `paid`: go to step 5.
-   - `expired`: the buyer never paid. Nothing was taken.
-   - `refunded` or `disputed`: the money went back, or the bank holds it. This is on purpose.
-   - Event `order.second_payment`: the buyer paid twice. Refund the second payment in Stripe.
-3. **Check the session in Stripe.** Is it complete and paid, with the same amount? Bank debits can take days.
-4. **Paid in Stripe, `open` here.** Check the webhook deliveries in Stripe. A 400 means the webhook secret is wrong. Fix it, then **Resend** the event. Check the `sync_stripe` and `repair_orders` rows too. The log's `error_name` helps: `StripeRefused/401/...` is a wrong key, `StripeRefused/403/...` is a missing right, and `PaymentMismatch` means Stripe's amount differs from the code's price, for example because of tax.
-5. **Paid here.** Read the job that makes the thing:
-   - `held`: a refund or dispute stops it. Wait.
-   - `waiting` or `running`: it still works, or it retries at `run_after`.
-   - `failed`: `failure` says why. **No tool starts a failed job again.** Fix the cause, tell the buyer, and refund. This is a gap in the app.
-   - `done`: the thing is there. No row: the job is old and was deleted.
-6. **The page says no.** `Orders.readPaid` answers `not-paid`, `order-closed` or `not-found`. `not-found` can also mean the buyer's data was erased.
-7. **The mail.** A failed mail shows a `mail-` code in `failure`. `done` means Resend took it, not that it arrived. Check **Emails** in Resend. The app does not hear about bounces.
-8. **Send the links again.** A buyer can ask on the page that calls `POST /api/public/orders/links`. It mails once a day. With sign-in on, a signed-in caller can run `resend_links`. With sign-in off, send the link yourself, only to the address on the order.
+1. **Find the order.** Its ID is in the buyer's link, and is the `client_reference_id` of the Checkout session in Stripe.
+2. **Read its status and its events**, with the first two commands.
+   - `open`: the app knows of no payment. Go to step 3.
+   - `paid`: go to step 4.
+   - `expired`: the time to pay ran out, or a slow payment failed. No money was taken.
+   - `refunded` or `disputed`: closed on purpose. Its job is `held` until that changes.
+   - The event `order.second_payment`: they paid twice. Refund the payment that it names, in Stripe.
+3. **Look at the session in Stripe.** A bank debit can take days. If Stripe says paid and the app says `open`, open the buyer's link, because the page asks Stripe again. Still `open`? Check:
+   - The deliveries of the webhook. A 400 means that `STRIPE_WEBHOOK_SECRET` is wrong. Fix it, then **Resend** the event.
+   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour.
+   - `error_name` in the log. `StripeRefused/401/...` is a wrong key, `StripeRefused/403/...` a missing right. `PaymentMismatch` means that Stripe took another amount than the price in the code, such as with tax on top.
+4. **Look at the job that makes the thing**, with command five. No row means that it ended more than 30 days ago.
+   - `waiting` or `running`: it still works, or tries again at `run_after`.
+   - `failed`: `failure` says why. **Nothing starts a failed job again.** Fix the cause, tell the buyer and refund.
+   - `done`: the thing is there. If the page still refuses, `Orders.readPaid` says why. `not-found` can mean that the data of the buyer was erased.
+5. **Look at the mail.** A `failure` that starts with `mail-` is explained in `docs/deploy.md`. `done` means that Resend took it. If it bounced, only **Emails** in Resend shows that.
+6. **Send the links again.** The buyer asks for them on your page that calls `POST /api/public/orders/links`, at most one mail a day. You can call `resend_links` with an access token, as `docs/cli.md` shows. With sign-in off, write to the buyer yourself, only at the address of the order. Command six shows the jobs that sent links.
 
-**Never:**
-
-- Set an order to `paid` by hand. Only Stripe's answer may do that.
-- Ask the buyer to pay again, or charge them again.
-- Accept a screenshot as proof. Check in Stripe.
+**Never** set an order to `paid` by hand, charge again, or take a screenshot as proof. Only Stripe knows who paid.
 
 ## Restore drill record
 
-`docs/database.md` has the restore steps under "Try a restore before you need it". Restore once before you go live, then once a year. Keep real records out of this repo. Copy the table to your own notes, one row for each drill.
+Restore once before you go live, and then once a year. The steps are in `docs/database.md`, under "Try a restore before you need it". Copy this table to your own notes, and keep real records out of this repo.
 
-| Question                          | Answer |
-| --------------------------------- | ------ |
-| Date                              |        |
-| Which backup, and from when       |        |
-| How long it took, start to end    |        |
-| How much data was lost, in time   |        |
-| What you checked after            |        |
-| What went wrong, and what you did |        |
-| Who did it                        |        |
-| When the next one is              |        |
+| Date | Which backup, and from when | How long it took | How much data was lost | What you checked | What went wrong | Who did it | Next one |
+| ---- | --------------------------- | ---------------- | ---------------------- | ---------------- | --------------- | ---------- | -------- |
+|      |                             |                  |                        |                  |                 |            |          |
