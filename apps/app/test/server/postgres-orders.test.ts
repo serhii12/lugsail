@@ -7,6 +7,7 @@ import { postgresJobStore } from "../../src/server/business/jobs/internal/stores
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { operationsContract } from "../contracts/operations-queries.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
 import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
@@ -48,6 +49,12 @@ paymentsContract(stores, keys, events);
 eraseContract({
   inGuide: /^```sql\n([^]*?);\n```$/gmu,
   open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
+  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+});
+
+operationsContract({
+  inGuide: /^```sql\n([^]*?);\n```$/gmu,
+  open: () => openPurchases({ stores: stores(), keys: keys(), events }),
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
 });
 

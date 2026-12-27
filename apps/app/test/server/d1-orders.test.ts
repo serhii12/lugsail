@@ -4,6 +4,7 @@ import { afterAll, beforeAll } from "vite-plus/test";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
+import { operationsContract } from "../contracts/operations-queries.ts";
 import type { RawOrders } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
 import { eraseContract } from "../contracts/payments-erase.ts";
@@ -69,5 +70,11 @@ eraseContract({
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
   open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
+  run: async (statement) => (await database.db.prepare(statement).all()).results,
+});
+
+operationsContract({
+  inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
+  open: () => openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events }),
   run: async (statement) => (await database.db.prepare(statement).all()).results,
 });
