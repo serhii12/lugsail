@@ -114,6 +114,9 @@ export type GateCode =
   // The key was used for another action, tenant or input.
   | "idempotency-key-reused";
 
+// The gate's own codes that this action can answer with, in the order above.
+export { gateCodesOf } from "./internal/gate.ts";
+
 // One bad field of an invalid input, with a code for what is wrong.
 export type { FieldIssue as Issue } from "../../foundation/field-issues.ts";
 

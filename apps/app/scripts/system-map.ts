@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
 
-import { declaredActions } from "../src/server/business/action/action.ts";
+import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
 
 const Listed = Schema.Struct({
   name: Schema.String,
@@ -45,7 +45,7 @@ const Interface = Schema.Struct({
 
 interface Feature {
   readonly title: string;
-  readonly actions: ReadonlyArray<Listed>;
+  readonly actions: ReadonlyArray<Action>;
   readonly jobs?: ReadonlyArray<ListedJob>;
   readonly emails?: ReadonlyArray<ListedEmail>;
 }
@@ -54,7 +54,7 @@ export const BUSINESS = join(import.meta.dirname, "../src/server/business");
 
 const code = (value: string): string => `\`${value}\``;
 
-const KEY_REFUSALS = [
+const KEY_REFUSALS: ReadonlyArray<string> = [
   "idempotency-key-required",
   "idempotency-key-in-use",
   "idempotency-key-reused",
@@ -79,7 +79,7 @@ Send it in the \`idempotency-key\` header of a write. A retry with the same key 
 - For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 `;
 
-const whoMay = ({ allowed }: Listed): string => {
+const whoMay = ({ allowed }: Action): string => {
   if (allowed === "anyone") {
     return "**anyone**";
   }
@@ -87,21 +87,24 @@ const whoMay = ({ allowed }: Listed): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-const refusalsOf = ({ allowed, refuses, once, costs, price }: Listed): ReadonlyArray<string> => [
-  ...new Set([
-    ...refuses,
-    ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
-    ...(price === undefined ? [] : ["payment-required"]),
-    ...(once === true ? KEY_REFUSALS : []),
-  ]),
-];
+// What the page says once for all actions, so that a row shows only what is special about it.
+const isSaidAbove = ({ allowed, once }: Action, refusal: string): boolean =>
+  refusal === "invalid-input" ||
+  refusal === "unauthenticated" ||
+  (allowed !== "anyone" && ["not-found", "forbidden"].includes(refusal)) ||
+  (once !== true && KEY_REFUSALS.includes(refusal));
+
+const refusalsOf = (action: Action): ReadonlyArray<string> =>
+  [...new Set([...action.refuses, ...gateCodesOf(action)])].filter(
+    (refusal) => !isSaidAbove(action, refusal),
+  );
 
 type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => string]>;
 
 const sentence = ({ does }: { readonly does: string }): string =>
   does.replaceAll("|", String.raw`\|`);
 
-const COLUMNS: Columns<Listed> = [
+const COLUMNS: Columns<Action> = [
   ["Action", ({ name }) => code(name)],
   ["What it does", sentence],
   ["Who may", whoMay],
@@ -193,7 +196,8 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
   const paths = globSync("**/*.ts", { cwd: business }).toSorted();
   const files = await Promise.all(paths.map(async (path) => readFile(business, path)));
 
-  const declared: ReadonlySet<Listed> = declaredActions();
+  const known = declaredActions();
+  const declared: ReadonlySet<Listed> = known;
   const listed = new Set(files.flatMap(({ actions }) => actions));
   const values = files.flatMap((file) => file.values);
   const held = values.filter(Predicate.isObject).flatMap((value) => Object.values<unknown>(value));
@@ -211,7 +215,12 @@ export const readFeatures = async (business: string): Promise<ReadonlyArray<Feat
     );
   }
 
-  return files;
+  return files.map(({ title, jobs, emails, actions }) => ({
+    title,
+    jobs,
+    emails,
+    actions: actions.flatMap((listing) => [...known].filter((action) => action === listing)),
+  }));
 };
 
 const main = async (): Promise<void> => {

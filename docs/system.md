@@ -30,14 +30,14 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 
 ## Members
 
-| Action          | What it does                                                                                | Who may              | Needs a person | Can refuse with                                                                                                            | Records          |
-| --------------- | ------------------------------------------------------------------------------------------- | -------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `list_members`  | List who belongs to the tenant, a page at a time.                                           | owner, admin, member | no             | nothing more                                                                                                               | nothing          |
-| `add_member`    | Add someone to the tenant as an admin or a member.                                          | owner, admin         | no             | `not-found`, `forbidden`, `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
-| `add_owner`     | Add someone to the tenant as an owner, which only an owner may do.                          | owner                | yes            | `not-found`, `forbidden`, `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
-| `remove_member` | Remove an admin or a member from the tenant, but never an owner.                            | owner, admin         | no             | `not-found`, `forbidden`, `is-owner`                                                                                       | `member.removed` |
-| `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.        | owner                | yes            | `not-found`, `forbidden`, `last-owner`, `personal-workspace`                                                               | `member.removed` |
-| `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | `not-found`, `forbidden`                                                                                                   | `member.left`    |
+| Action          | What it does                                                                                | Who may              | Needs a person | Can refuse with                                                                                                        | Records          |
+| --------------- | ------------------------------------------------------------------------------------------- | -------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `list_members`  | List who belongs to the tenant, a page at a time.                                           | owner, admin, member | no             | nothing more                                                                                                           | nothing          |
+| `add_member`    | Add someone to the tenant as an admin or a member.                                          | owner, admin         | no             | `already-member`, `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use`                       | `member.added`   |
+| `add_owner`     | Add someone to the tenant as an owner, which only an owner may do.                          | owner                | yes            | `already-member`, `idempotency-key-reused`, `needs-confirmation`, `idempotency-key-required`, `idempotency-key-in-use` | `member.added`   |
+| `remove_member` | Remove an admin or a member from the tenant, but never an owner.                            | owner, admin         | no             | `is-owner`                                                                                                             | `member.removed` |
+| `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.        | owner                | yes            | `last-owner`, `personal-workspace`, `needs-confirmation`                                                               | `member.removed` |
+| `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | nothing more                                                                                                           | `member.left`    |
 
 ## Orders
 
@@ -51,8 +51,8 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 | --------------- | --------------------------------------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------ | ---------------- |
 | `list_tenants`  | List the tenants that the caller belongs to, a page at a time.                    | anyone signed in     | no             | nothing more                                                                   | nothing          |
 | `create_tenant` | Make a tenant, with the caller as its owner.                                      | anyone signed in     | no             | `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `tenant.created` |
-| `read_tenant`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | `not-found`                                                                    | nothing          |
-| `rename_tenant` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `not-found`, `forbidden`, `version-conflict`                                   | `tenant.renamed` |
+| `read_tenant`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | nothing more                                                                   | nothing          |
+| `rename_tenant` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `version-conflict`                                                             | `tenant.renamed` |
 
 # What runs in the background
 
