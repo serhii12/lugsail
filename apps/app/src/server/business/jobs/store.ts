@@ -2,7 +2,7 @@
 import { Context, type Effect, type Option } from "effect";
 
 import type { PublicId } from "../../foundation/ids.ts";
-import type { JobView } from "./jobs.ts";
+import type { JobStatus, JobView } from "./jobs.ts";
 
 // A job to add. Times are Unix milliseconds, and `input` is JSON.
 export interface NewJob {
@@ -45,6 +45,28 @@ export type JobMove =
   | { readonly to: "back"; readonly at: number }
   | { readonly to: "failed"; readonly failure: string };
 
+// What a person must see of a job before they run it again. Never its input or an output.
+export interface Looked {
+  readonly id: PublicId;
+  readonly name: string;
+  readonly status: JobStatus;
+  readonly held: boolean;
+  // The one that it waits on, works on or failed at.
+  readonly step: string;
+  readonly failedAt: number | null;
+  // Null when the step starts new.
+  readonly firstTriedAt: number | null;
+}
+
+// "kept": the first try of the step stays, because the other service still knows its key. "new": it is
+// cleared, because the runner would refuse a step that old.
+export type AgainWindow = "kept" | "new";
+
+// A failed job as a person saw it, and the window that they said yes to.
+export interface Seen extends Pick<Looked, "id" | "step" | "firstTriedAt" | "failedAt"> {
+  readonly window: AgainWindow;
+}
+
 export interface Claim {
   // The jobs that this runner knows. An older release leaves a new job alone.
   readonly names: ReadonlyArray<string>;
@@ -68,6 +90,10 @@ export interface JobStoreContract {
   // False, and nothing changes, when another runner took the job over. A result that comes after the lease
   // still counts when nobody did.
   readonly record: (held: Held, move: JobMove, now: number) => Effect.Effect<boolean>;
+  readonly look: (id: PublicId) => Effect.Effect<Option.Option<Looked>>;
+  // Lets a failed job go on at the step where it failed, with all the tries of that step. False, and the job
+  // stays failed, when it is not as it was seen or is on hold.
+  readonly runAgain: (seen: Seen, now: number) => Effect.Effect<boolean>;
   // Removes the jobs that ended before this time.
   readonly purge: (endedBefore: number) => Effect.Effect<void>;
 }

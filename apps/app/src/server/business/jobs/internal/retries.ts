@@ -1,4 +1,4 @@
-import type { Held, JobMove } from "../store.ts";
+import type { AgainWindow, Held, JobMove } from "../store.ts";
 import { StepFailed } from "./step-failed.ts";
 
 const SECOND = 1_000;
@@ -13,6 +13,10 @@ const WAITS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR,
 // Another service, such as Resend, forgets an idempotency key after 24 hours. A try after that could do
 // the work twice. So no try starts later than an hour before that.
 export const LAST_TRY_MS = 23 * HOUR;
+
+// How a step that failed starts again. The key of a younger one still works, so it keeps its last try.
+export const windowOf = (firstTriedAt: number | null, now: number): AgainWindow =>
+  firstTriedAt !== null && now - firstTriedAt < LAST_TRY_MS ? "kept" : "new";
 
 const CODE = /^[a-z][a-z0-9-]{0,63}$/u;
 

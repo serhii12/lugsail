@@ -171,6 +171,51 @@ const recordMove =
       return true;
     });
 
+const operator = (rows: JobRows): Pick<JobStoreContract, "look" | "runAgain"> => ({
+  look: (id) =>
+    Effect.sync(() =>
+      Option.map(
+        Option.fromNullishOr(rows.get(id)),
+        ({ name, status, held, steps, step, finishedAt, firstTriedAt }) => ({
+          id,
+          name,
+          status,
+          held,
+          step: steps[step]?.name ?? "",
+          failedAt: status === "failed" ? finishedAt : null,
+          firstTriedAt,
+        }),
+      ),
+    ),
+
+  runAgain: ({ id, step, firstTriedAt, failedAt, window }, now) =>
+    Effect.sync(() => {
+      const row = rows.get(id);
+
+      if (
+        row === undefined ||
+        HOLD_MOVES[stateOf(row, now)]["run-again"] === undefined ||
+        row.steps[row.step]?.name !== step ||
+        row.firstTriedAt !== firstTriedAt ||
+        row.finishedAt !== failedAt
+      ) {
+        return false;
+      }
+
+      rows.set(id, {
+        ...row,
+        status: "waiting",
+        failure: null,
+        finishedAt: null,
+        runAfter: now,
+        tries: 0,
+        firstTriedAt: window === "kept" ? firstTriedAt : null,
+      });
+
+      return true;
+    }),
+});
+
 export const memoryJobStore = (rows: JobRows = new Map()): Layer.Layer<JobStore> =>
   Layer.succeed(JobStore)({
     add: (jobs) =>
@@ -193,6 +238,8 @@ export const memoryJobStore = (rows: JobRows = new Map()): Layer.Layer<JobStore>
     claim: claimJob(rows),
 
     record: recordMove(rows),
+
+    ...operator(rows),
 
     purge: (endedBefore) =>
       Effect.sync(() => {

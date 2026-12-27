@@ -73,12 +73,14 @@ export interface Product {
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
-  // `typed` is the answer to the question. With none, nobody is there.
+  // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
+  // there.
   readonly run: (
     script: "deploy-run" | "deploy-check" | "operator",
     options?: {
       readonly args?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;
+      readonly first?: string;
       readonly typed?: string;
       readonly atQuestion?: () => void;
       // Kills the command as soon as it prints this.
@@ -91,6 +93,13 @@ export interface Product {
 // A database of our own next to the real ones, picked in package.json as they are.
 const DATABASE = (folder: string) => `
 import { appendFileSync, existsSync } from "node:fs";
+
+const job = { id: "whole-id", ref: "shortref", name: "send_probe", step: "send_it", window: "new" };
+
+// What each program of a command gives, one after the other.
+const answers = process.argv.includes("run-job-again")
+  ? [{ ...job, outcome: "failed", failedAt: 0, firstTriedAt: 0 }, { ...job, outcome: "started" }]
+  : [{ sessions: 3, signIns: 1 }];
 
 export const deployOf = () => ({
   missing: existsSync("${folder}/no-database")
@@ -110,7 +119,7 @@ export const deployOf = () => ({
           run: async () => {
             appendFileSync("${folder}/calls", "operate\\n");
 
-            return { sessions: 3, signIns: 1 };
+            return answers.shift();
           },
         },
 });
@@ -237,7 +246,7 @@ export const createProduct = (
         ? readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n")
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
-    run: (script, { args = [], env = {}, typed, atQuestion, killAt } = {}) =>
+    run: (script, { args = [], env = {}, first = "", typed, atQuestion, killAt } = {}) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
@@ -269,6 +278,7 @@ export const createProduct = (
           }
         };
 
+        command.stdin.write(first);
         command.stdout.on("data", read("stdout"));
         command.stderr.on("data", read("stderr"));
 

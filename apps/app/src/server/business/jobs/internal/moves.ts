@@ -28,7 +28,9 @@ export type JobEvent =
   // The job goes on, with the same step or the next.
   | "step-ended"
   | "job-done"
-  | "job-failed";
+  | "job-failed"
+  // By a person, with the command of hosting/operator.ts.
+  | "run-again";
 
 const ENDS = { "step-ended": "waiting", "job-done": "done", "job-failed": "failed" } as const;
 
@@ -56,8 +58,8 @@ export const HOLD_MOVES: Readonly<Record<JobState, Readonly<Partial<Record<JobEv
     // A let-go takes the job from the silent runner, as another runner would. A late answer changes nothing.
     "lease-over-on-hold": { "let-go": "waiting", ...ENDS_ON_HOLD },
     done: {},
-    failed: { "put-on-hold": "failed-on-hold" },
-    // It stays failed. A let-go starts nothing.
+    failed: { "put-on-hold": "failed-on-hold", "run-again": "waiting" },
+    // It stays failed. A let-go starts nothing, and nobody runs it again before one.
     "failed-on-hold": { "let-go": "failed" },
   };
 

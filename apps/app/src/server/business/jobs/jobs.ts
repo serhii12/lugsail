@@ -13,12 +13,12 @@ export const JobStatus = Schema.Literals(["waiting", "running", "done", "failed"
 export type JobStatus = typeof JobStatus.Type;
 
 // Every move there is, and the database refuses any other. From running to running, another runner
-// takes over a silent one.
+// takes over a silent one. From failed to waiting, a person runs the job again, and never one on hold.
 export const JOB_MOVES: Readonly<Record<JobStatus, ReadonlyArray<JobStatus>>> = {
   waiting: ["running"],
   running: ["running", "waiting", "done", "failed"],
   done: [],
-  failed: [],
+  failed: ["waiting"],
 };
 
 export interface Step {

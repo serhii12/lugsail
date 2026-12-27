@@ -4,6 +4,13 @@ import type { Effect } from "effect";
 
 import type { SessionStore } from "../src/server/business/auth/auth.ts";
 import { endEverySession } from "../src/server/business/auth/operator.ts";
+import {
+  type FailedJob,
+  findFailedJob,
+  type NotAgain,
+  runJobAgain,
+} from "../src/server/business/jobs/operator.ts";
+import type { JobStore } from "../src/server/business/jobs/store.ts";
 
 export interface Io {
   // The command, and then its flags.
@@ -20,29 +27,13 @@ export interface Ended {
   readonly stderr: string;
 }
 
+// Runs a program on the stores of the production database.
+type Run = <A>(program: Effect.Effect<A, never, SessionStore | JobStore>) => Promise<A>;
+
 export type OnDatabase =
-  // Runs a program on the stores of the production database.
-  | {
-      readonly ok: true;
-      readonly run: <A>(program: Effect.Effect<A, never, SessionStore>) => Promise<A>;
-    }
+  | { readonly ok: true; readonly run: Run }
   // Why this command cannot reach it, in one plain sentence with no secret.
   | { readonly ok: false; readonly problem: string };
-
-const USAGE = "Use: sign-out-everyone [--yes]";
-
-const QUESTION = [
-  "This signs out everyone, in every browser. It also clears the sign-ins that wait.",
-  "A sign-in that is already on its way back from the provider can still finish.",
-  "Do it after the new secrets are live.",
-  "Shall it happen in production? Type yes: ",
-].join("\n");
-
-const TOKENS_STAY =
-  "Access tokens of agents still work until they expire. End those at the sign-in provider.";
-
-const FAILED =
-  "It did not finish. The database refused, or did not answer. Sign-ins or a part of the sessions can be gone already. Run it again. The error itself is not shown, because it can hold an address or a password.";
 
 const stopped = (exitCode: 1 | 2, why: string): Ended => ({
   exitCode,
@@ -50,40 +41,154 @@ const stopped = (exitCode: 1 | 2, why: string): Ended => ({
   stderr: `${why}\n`,
 });
 
+const done = (result: Readonly<Record<string, string | number>>, note: string): Ended => ({
+  exitCode: 0,
+  stdout: `${JSON.stringify(result)}\n`,
+  stderr: `${note}\n`,
+});
+
+interface Tools {
+  readonly run: Run;
+  readonly ask: Io["ask"];
+  // Gives how the command ends when the person does not say yes.
+  readonly refusal: (question: string) => Promise<Ended | undefined>;
+}
+
+interface Command {
+  readonly usage: string;
+  // What a person must know after a failure. The error itself is never shown.
+  readonly failed: string;
+  readonly act: (tools: Tools) => Promise<Ended>;
+}
+
+const NOT_SHOWN = "The error itself is not shown, because it can hold an address or a password.";
+
+const signOutEveryone: Command = {
+  usage: "sign-out-everyone [--yes]",
+
+  failed: `It did not finish. The database refused, or did not answer. Sign-ins or a part of the sessions can be gone already. Run it again. ${NOT_SHOWN}`,
+
+  act: async ({ run, refusal }) => {
+    const refused = await refusal(
+      [
+        "This signs out everyone, in every browser. It also clears the sign-ins that wait.",
+        "A sign-in that is already on its way back from the provider can still finish.",
+        "Do it after the new secrets are live.",
+        "Shall it happen in production?",
+      ].join("\n"),
+    );
+
+    return (
+      refused ??
+      done(
+        { ...(await run(endEverySession)), accessTokens: "valid-until-they-expire" },
+        "Access tokens of agents still work until they expire. End those at the sign-in provider.",
+      )
+    );
+  },
+};
+
+const WHY_NOT: Readonly<Record<NotAgain["outcome"], string>> = {
+  "not-found":
+    "No job has this ID, so nothing changed. Give the whole ID, and not only its start. A job is removed 30 days after it ended.",
+  "not-failed":
+    "Nothing changed. Only a failed job can run again, and this one waits, runs, is done, or changed while you looked at it.",
+  "on-hold":
+    "Nothing changed. This job is on hold, because its order is refunded or in dispute. Do not work around it.",
+};
+
+const timeOf = (milliseconds: number | null): string =>
+  milliseconds === null ? "not known" : new Date(milliseconds).toISOString();
+
+const aboutJob = ({ ref, name, step, failedAt, firstTriedAt, window }: FailedJob): string =>
+  [
+    `Job ${ref}, ${name}. It is not on hold.`,
+    `It failed at the step ${step}, at ${timeOf(failedAt)}.`,
+    `The first try of that step was at ${timeOf(firstTriedAt)}.`,
+    ...(window === "new"
+      ? [
+          "The step starts new. A mail of it can go out twice, because Resend forgets the key of a mail after a day.",
+          "Look in Resend first, by address, subject and time.",
+        ]
+      : []),
+    "Shall it run again in production, from that step on?",
+  ].join("\n");
+
+const runFailedJobAgain: Command = {
+  usage: "run-job-again [--yes], with the job ID on stdin and never in an argument",
+
+  failed: `It did not finish. The database refused, or did not answer. The job may run again already. Run the command again: it never starts a job that is not failed. ${NOT_SHOWN}`,
+
+  act: async ({ run, ask, refusal }) => {
+    const id = await ask("The whole ID of the failed job: ");
+
+    if (id === undefined) {
+      return stopped(2, "\nNo job ID came on stdin, so nothing changed.");
+    }
+
+    // Two short looks at the database, so no connection waits for the person.
+    const found = await run(findFailedJob(id.trim()));
+
+    if (found.outcome !== "failed") {
+      return stopped(1, WHY_NOT[found.outcome]);
+    }
+
+    const refused = await refusal(aboutJob(found));
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    const ended = await run(runJobAgain(found));
+
+    return ended.outcome === "started"
+      ? done(
+          { ref: ended.ref, window: ended.window },
+          "The job waits now, and the app takes it with its next run of jobs.",
+        )
+      : stopped(1, WHY_NOT[ended.outcome]);
+  },
+};
+
+const COMMANDS: ReadonlyMap<string, Command> = new Map([
+  ["sign-out-everyone", signOutEveryone],
+  ["run-job-again", runFailedJobAgain],
+]);
+
+const usageOf = (command: Command | undefined): string =>
+  `Use: ${(command === undefined ? [...COMMANDS.values()] : [command])
+    .map(({ usage }) => usage)
+    .join("\n or: ")}`;
+
 // Never shows the text of an error.
 export const operate = async ({ args, ask }: Io, onDatabase: OnDatabase): Promise<Ended> => {
-  const [command, ...flags] = args;
+  const [name = "", ...flags] = args;
+  const command = COMMANDS.get(name);
 
-  if (command !== "sign-out-everyone" || flags.some((flag) => flag !== "--yes")) {
-    return stopped(2, USAGE);
+  if (command === undefined || flags.some((flag) => flag !== "--yes")) {
+    return stopped(2, usageOf(command));
   }
 
   if (!onDatabase.ok) {
     return stopped(1, onDatabase.problem);
   }
 
-  const answer = flags.includes("--yes") ? "yes" : await ask(QUESTION);
+  const refusal: Tools["refusal"] = async (question) => {
+    const answer = flags.includes("--yes") ? "yes" : await ask(`${question} Type yes: `);
 
-  if (answer === undefined) {
-    return stopped(
-      2,
-      "\nNobody answered, so nothing changed. Add --yes to run without a question.",
-    );
-  }
+    if (answer === undefined) {
+      return stopped(
+        2,
+        "\nNobody answered, so nothing changed. Add --yes to run without a question.",
+      );
+    }
 
-  if (answer.trim() !== "yes") {
-    return stopped(1, "Nothing changed.");
-  }
+    return answer.trim() === "yes" ? undefined : stopped(1, "Nothing changed.");
+  };
 
   try {
-    const done = await onDatabase.run(endEverySession);
-
-    return {
-      exitCode: 0,
-      stdout: `${JSON.stringify({ ...done, accessTokens: "valid-until-they-expire" })}\n`,
-      stderr: `${TOKENS_STAY}\n`,
-    };
+    return await command.act({ run: onDatabase.run, ask, refusal });
   } catch {
-    return stopped(1, FAILED);
+    return stopped(1, command.failed);
   }
 };

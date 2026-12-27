@@ -1,13 +1,14 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import { PublicId } from "../../../../foundation/ids.ts";
-import { JobView } from "../../jobs.ts";
+import { JobStatus, JobView } from "../../jobs.ts";
 import {
   type Claim,
   type Held,
   JobStore,
   type JobStoreContract,
   type NewJob,
+  type Seen,
 } from "../../store.ts";
 import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 
@@ -26,6 +27,20 @@ const HeldRow = Schema.Struct({
 const decodeHeld = Schema.decodeUnknownEffect(Schema.Array(HeldRow));
 
 const decodeView = Schema.decodeUnknownEffect(JobView);
+
+const decodeLooked = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: PublicId,
+      name: Schema.String,
+      status: JobStatus,
+      held: Schema.BooleanFromBit,
+      step: Schema.String,
+      failedAt: Schema.NullOr(Schema.Number),
+      firstTriedAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
+);
 
 const decodeOutputs = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, output: Schema.String })),
@@ -168,6 +183,67 @@ const recordMove =
     );
   };
 
+// Two statements, and neither needs the other to be in one transaction, so any way to the database may send
+// them. After the first alone, the job is still failed and no runner takes it. The second moves only a job
+// whose step the first one reset, and a refund between the two stops it.
+export const againStatements = (
+  db: D1Database,
+  { id, step, firstTriedAt, failedAt, window }: Seen,
+  now: number,
+): readonly [reset: D1PreparedStatement, move: D1PreparedStatement] => {
+  const kept = window === "kept" ? firstTriedAt : null;
+
+  return [
+    db
+      .prepare(
+        `UPDATE job_steps SET tries = 0, first_tried_at = CAST(?4 AS INTEGER)
+         WHERE job_id = ?1 AND name = ?2 AND first_tried_at IS CAST(?3 AS INTEGER)
+           AND position = (
+             SELECT step FROM jobs WHERE id = ?1 AND status = 'failed' AND held = 0
+               AND finished_at IS CAST(?5 AS INTEGER))`,
+      )
+      .bind(id, step, firstTriedAt, kept, failedAt),
+    db
+      .prepare(
+        `UPDATE jobs SET status = 'waiting', run_after = CAST(?4 AS INTEGER), failure = NULL,
+           finished_at = NULL
+         WHERE id = ?1 AND status = 'failed' AND held = 0
+           AND finished_at IS CAST(?5 AS INTEGER) AND EXISTS (
+           SELECT 1 FROM job_steps
+           WHERE job_id = ?1 AND position = jobs.step AND name = ?2 AND tries = 0
+             AND first_tried_at IS CAST(?3 AS INTEGER))`,
+      )
+      .bind(id, step, kept, now, failedAt),
+  ];
+};
+
+const operator = (db: D1Database): Pick<JobStoreContract, "look" | "runAgain"> => ({
+  look: (id) =>
+    Effect.promise(() =>
+      db
+        .prepare(
+          `SELECT j.id, j.name, j.status, j.held, s.name AS step,
+                  CASE WHEN j.status = 'failed' THEN j.finished_at END AS failedAt,
+                  s.first_tried_at AS firstTriedAt
+           FROM jobs j JOIN job_steps s ON s.job_id = j.id AND s.position = j.step
+           WHERE j.id = ?1`,
+        )
+        .bind(id)
+        .all(),
+    ).pipe(
+      Effect.flatMap(({ results }) => decodeLooked(results)),
+      Effect.map(([looked]) => Option.fromNullishOr(looked)),
+      Effect.orDie,
+      Effect.withSpan("d1.jobs.look"),
+    ),
+
+  runAgain: (seen, now) =>
+    Effect.promise(() => db.batch([...againStatements(db, seen, now)])).pipe(
+      Effect.map((results) => (results[1]?.meta.changes ?? 0) > 0),
+      Effect.withSpan("d1.jobs.run_again"),
+    ),
+});
+
 export const d1JobStore = (db: D1Database): Layer.Layer<JobStore> =>
   Layer.succeed(JobStore)({
     add: (jobs) =>
@@ -198,6 +274,8 @@ export const d1JobStore = (db: D1Database): Layer.Layer<JobStore> =>
     claim: claimJob(db),
 
     record: recordMove(db),
+
+    ...operator(db),
 
     purge: (endedBefore) =>
       Effect.promise(() =>

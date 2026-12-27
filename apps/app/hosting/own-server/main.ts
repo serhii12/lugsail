@@ -1,5 +1,5 @@
 // The command line of the image: `serve` answers requests, `migrate` applies new migrations, and
-// `sign-out-everyone` is for a person.
+// `sign-out-everyone` and `run-job-again` are for a person.
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -132,10 +132,12 @@ export const main = async (program: Program, folder: string): Promise<void> => {
       await serve(program, folder);
     } else if (command === "migrate") {
       await applyMigrations(folder);
-    } else if (command === "sign-out-everyone") {
+    } else if (command === "sign-out-everyone" || command === "run-job-again") {
       await act(args);
     } else {
-      throw new Error(`Unknown command "${command}". Use serve, migrate or sign-out-everyone.`);
+      throw new Error(
+        `Unknown command "${command}". Use serve, migrate, sign-out-everyone or run-job-again.`,
+      );
     }
   } catch (error) {
     console.error(messageOf(error instanceof Error ? error : new Error("Unknown error")));

@@ -130,6 +130,6 @@ export const deployOf = (id: string): DatabaseDeploy => ({
   operator: () => ({
     ok: false,
     problem:
-      "This command cannot reach a D1 database from a terminal yet, so nothing changed: docs/operations.md says what to run instead.",
+      "This command cannot reach a D1 database from a terminal yet, so nothing changed: docs/operations.md says what to do instead.",
   }),
 });

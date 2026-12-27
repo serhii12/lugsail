@@ -47,6 +47,11 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     ),
     from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
     from("hosting/operator.ts", 'import { a } from "../src/server/business/auth/operator.ts";'),
+    from("hosting/operator.ts", 'import { a } from "../src/server/business/jobs/operator.ts";'),
+    from(
+      "hosting/operator.ts",
+      'import type { JobStore } from "../src/server/business/jobs/store.ts";',
+    ),
     from(
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/operator.ts";',
@@ -91,7 +96,24 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/server/app/routes/orders.ts",
       'import { JobStore } from "../../business/jobs/store.ts";',
     ),
+    refused(
+      "jobStore",
+      "hosting/host.ts",
+      'import type { JobStore } from "../src/server/business/jobs/store.ts";',
+    ),
+    refused(
+      "jobStore",
+      "hosting/cloudflare/operator.ts",
+      'import { JobStore } from "../../src/server/business/jobs/store.ts";',
+    ),
     ...[
+      ["src/server/app/jobs.ts", "../business/jobs/operator.ts"],
+      ["src/server/app/routes/jobs.ts", "../../business/jobs/operator.ts"],
+      ["src/server/business/jobs/internal/ready.ts", "../operator.ts"],
+      ["src/server/business/orders/internal/ready.ts", "../../jobs/operator.ts"],
+      ["src/server/e2e/x.ts", "../business/jobs/operator.ts"],
+      ["hosting/host.ts", "../src/server/business/jobs/operator.ts"],
+      ["hosting/cloudflare/entry.ts", "../../src/server/business/jobs/operator.ts"],
       ["src/server/app/routes/auth.ts", "../../business/auth/operator.ts"],
       ["src/server/business/auth/internal/ready.ts", "../operator.ts"],
       ["src/server/e2e/x.ts", "../business/auth/operator.ts"],

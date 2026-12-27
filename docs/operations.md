@@ -332,16 +332,72 @@ vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, fin
    - The event `order.second_payment`: they paid twice. Refund the payment that it names, in Stripe.
 3. **Look at the session in Stripe.** A bank debit can take days. If Stripe says paid and the app says `open`, open the buyer's link, because the page asks Stripe again. Still `open`? Check:
    - The deliveries of the webhook. A 400 means that `STRIPE_WEBHOOK_SECRET` is wrong. Fix it, then **Resend** the event.
-   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour. It starts at most three jobs for one status of a refund or a dispute, each with eight tries. When all three have failed, it stops, and command three with the ID of the refund or the dispute shows them.
+   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour. It starts at most three jobs for one status of a refund or a dispute, each with eight tries. When all three have failed, it stops, and command three with the ID of the refund or the dispute shows them. Fix the cause, and run one of them again, as the next part says.
    - `error_name` in the log. `StripeRefused/401/...` is a wrong key, `StripeRefused/403/...` a missing right. `PaymentMismatch` means that Stripe took another amount than the price in the code, such as with tax on top.
 4. **Look at the job that makes the thing**, with command five. No row means that it ended more than 30 days ago.
    - `waiting` or `running`: it still works, or tries again at `run_after`.
-   - `failed`: `failure` says why. **Nothing starts a failed job again.** Fix the cause, tell the buyer and refund.
+   - `failed`: `failure` says why. Nothing starts a failed job again by itself. Fix the cause, and then do "Run a failed job again" below. If you cannot fix it, tell the buyer and refund.
    - `done`: the thing is there. If the page still refuses, `Orders.readPaid` says why. `not-found` can mean that the data of the buyer was erased.
 5. **Look at the mail.** A `failure` that starts with `mail-` is explained in `docs/deploy.md`. `done` means that Resend took it. If it bounced, only **Emails** in Resend shows that.
 6. **Send the links again.** The buyer asks for them on your page that calls `POST /api/public/orders/links`, at most one mail a day. You can call `resend_links` with an access token, as `docs/cli.md` shows. With sign-in off, write to the buyer yourself, only at the address of the order. Command six shows the jobs that sent links.
 
 **Never** set an order to `paid` by hand, charge again, or take a screenshot as proof. Only Stripe knows who paid.
+
+## Run a failed job again
+
+When a job has failed for good and you fixed the cause, such as a wrong key. The job goes on at the step that failed. The earlier steps do not run again, and what they made is kept. When the job belongs to an order, run it again only if the order is `paid`.
+
+1. **Find the whole ID of the job.** For an order, it is `job_id` in the first command of the part above. In the log, `job_ref` has the first 8 characters: `SELECT id, name, failure FROM jobs WHERE id LIKE '<job_ref>%'`. For a job that asks Stripe: `SELECT id, cause, failure FROM jobs WHERE name = 'sync_stripe' AND status = 'failed'`. Keep the ID to yourself, because whoever has it can read the job. A job is removed 30 days after it ended.
+2. **Run the command.** It asks for the ID, shows the job, and asks for a typed `yes`. It never takes the ID as an argument, because other people on the machine can see those. An ID that you type shows on the screen, so when that is shared or recorded, send the ID from a file and add `--yes`. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
+
+<!-- only: cloudflare, postgres -->
+
+Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell:
+
+```sh
+vp run operator run-job-again
+```
+
+A script puts the ID on stdin and adds `--yes`. `vp run` prints a line of its own first, so a script runs the file: `node apps/app/hosting/cloudflare/operator.ts run-job-again --yes < <file-with-the-id>`.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On the server, find the container of the app with `docker ps`:
+
+```sh
+docker exec -it <container> node main.js run-job-again
+```
+
+A script puts the ID on stdin. It needs `-i`, but not `-t`, and adds `--yes`:
+
+```sh
+docker exec -i <container> node main.js run-job-again --yes < <file-with-the-id>
+```
+
+From your own machine, with the secrets of Kamal loaded, this asks you too: `kamal app exec -i --reuse 'node main.js run-job-again'`.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+`vp run operator run-job-again` cannot reach a D1 database from a terminal yet, and refuses. Until it can, tell the buyer and refund. Do not change the row by hand.
+
+<!-- end -->
+
+3. **See how it ends**, in the log or with command five of the part above. The command only starts the job. It prints the first 8 characters of the ID and the `window` of the step: `kept` or `new`. Nothing else keeps a record, so write it down.
+
+What it can say:
+
+- **A mail of it can go out twice.** The first try of the step was 23 hours ago or more, so the step starts new. Resend forgets the key of a mail after a day, and would send it again. Before you type `yes`, look for the mail under **Emails** in Resend, by address, subject and time. With `--yes`, nobody sees this warning. A step that calls another service has the same problem, so look there too.
+- **This job is on hold.** Its order is refunded or in dispute. Do not work around it, or you make what nobody pays for. When a dispute is won, the hold goes away by itself, and then you can run the command.
+- **Only a failed job can run again.** It waits, runs or is done already, or it changed while you read the question.
+- **It did not finish.** Run the command again. It never starts a job that is not failed. If it says this each time, look at the order: the database also refuses a job whose order is not paid.
+
+`sync_stripe` and `repair_orders` may run again too. They only ask Stripe and save what it says, so one more run does no harm, also next to a newer one. A job that runs again does not count as a new one, so the repair still starts at most three.
+
+Do not run the command while a deploy is going on. A release from before the hold was kept can still take it off a failed job.
 
 ## Restore drill record
 

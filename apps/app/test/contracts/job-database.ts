@@ -77,6 +77,40 @@ export const jobDatabaseContract = (services: () => Layer.Layer<JobStore>, plain
       expect(allowed).toEqual(["waiting"]);
     });
 
+    it.each([
+      ["takes the hold off in the same statement", "(1 = 0)"],
+      ["keeps the hold", "held"],
+    ])("has a database that starts no failed job on hold, when a change %s", async (_case, to) => {
+      const { id, ...added } = job(crypto.randomUUID());
+
+      const start = (heldAfter: string) =>
+        plain.run(`UPDATE jobs SET status = 'waiting', failure = NULL, finished_at = NULL,
+          held = ${heldAfter} WHERE id = '${id}'`);
+
+      await run((store) => store.add([{ id, ...added }]));
+
+      const end = (status: JobStatus) =>
+        plain.run(`UPDATE jobs SET status = '${status}',
+          (runner, lease_until, failure, finished_at) = (${valuesFor(status, plain)})
+          WHERE id = '${id}'`);
+
+      await end("running");
+      await end("failed");
+
+      await plain.run(`UPDATE jobs SET held = (1 = 1) WHERE id = '${id}'`);
+      await expect(start(to)).rejects.toThrow(/./u);
+      expect(await plain.run(`SELECT status FROM jobs WHERE id = '${id}' AND held`)).toEqual([
+        { status: "failed" },
+      ]);
+
+      await plain.run(`UPDATE jobs SET held = (1 = 0) WHERE id = '${id}'`);
+      await expect(start("(1 = 1)")).rejects.toThrow(/./u);
+      await start("held");
+      expect(await plain.run(`SELECT status FROM jobs WHERE id = '${id}'`)).toEqual([
+        { status: "waiting" },
+      ]);
+    });
+
     it("has a database that refuses every other move", async () => {
       const statuses = JobStatus.literals;
 

@@ -54,6 +54,7 @@ const EVENTS: ReadonlyArray<JobEvent> = [
   "step-ended",
   "job-done",
   "job-failed",
+  "run-again",
 ];
 
 // A way to each state. Each one spends a try, so that a let-go that gives it back shows.
@@ -82,8 +83,8 @@ const STATES: ReadonlyArray<JobState> = [
 ];
 
 const triesAfter = (state: JobState, event: JobEvent, tries: number): number => {
-  if (event === "let-go") {
-    return HOLD_MOVES[state]["let-go"] === "waiting" ? 0 : tries;
+  if (event === "let-go" || event === "run-again") {
+    return HOLD_MOVES[state][event] === "waiting" ? 0 : tries;
   }
 
   return event === "claim" && HOLD_MOVES[state].claim !== undefined ? tries + 1 : tries;
@@ -114,6 +115,10 @@ const newOne = (store: JobStoreContract, tools: HoldTools) => {
     "step-ended": () => Effect.asVoid(record({ to: "retry", at: now })),
     "job-done": () => Effect.asVoid(record({ to: "done" })),
     "job-failed": () => Effect.asVoid(record({ to: "failed", failure: "gone" })),
+    "run-again": () =>
+      Effect.flatMap(Effect.map(store.look(added.id), Option.getOrThrow), (seen) =>
+        Effect.asVoid(store.runAgain({ ...seen, window: "kept" }, now)),
+      ),
   };
 
   const look = Effect.map(

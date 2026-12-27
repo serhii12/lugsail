@@ -38,7 +38,7 @@ What holds for each step:
 - During a deploy, two releases take jobs. One that does not know a step, or has mail off, leaves the step to the other. If no release can run it, the job fails after 23 hours, with a code such as `unknown-step`, `unknown-job` or `mail-is-off`.
 - A job is found by its name. To change the steps of a job that is live, make a job with a new name, and keep the old one until its last row ended.
 
-A failed job has `job_failed: true` in its log line, with the code in `job_code` and the start of its ID in `job_ref`. To find the row, use `WHERE id LIKE '<job_ref>%'`. Nothing tries a failed job again by itself.
+A failed job has `job_failed: true` in its log line, with the code in `job_code` and the start of its ID in `job_ref`. To find the row, use `WHERE id LIKE '<job_ref>%'`. Nothing tries a failed job again by itself. A person can, with the command in `docs/operations.md`: the job goes on at the step that failed, with all of its tries. After 23 hours, the other service may have forgotten the `key`, as for a job that was on hold.
 
 `MAX_RUNNING_JOBS` in `settings.ts` holds how many run at once. There is no limit for each day yet, so a public action that starts a paid job needs `costs: true` and the check against bots, or a payment.
 
