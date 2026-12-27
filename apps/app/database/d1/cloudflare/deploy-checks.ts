@@ -10,6 +10,17 @@ const decodeBookmark = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ bookmark: Schema.String })),
 );
 
+const decodeApplied = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Tuple([
+      Schema.Struct({
+        success: Schema.Literal(true),
+        results: Schema.Struct({ rows: Schema.Array(Schema.Tuple([Schema.String])) }),
+      }),
+    ]),
+  ),
+);
+
 const ask = async (env: NodeJS.ProcessEnv, ...args: ReadonlyArray<string>): Promise<string> => {
   const { stdout } = await promisify(execFile)(CF, ["d1", ...args], {
     env: { ...process.env, ...env },
@@ -41,6 +52,25 @@ export const databaseProblems = async (
     return [
       `cf could not read the D1 database ${id}. Check the ID, and give the API token D1 Write.`,
     ];
+  }
+};
+
+// `cf d1 migrations apply` can exit with 0 after a file failed, so the database itself has to say what ran.
+// `where` holds the options of `cf` for a local database.
+export const missingMigrations = async (
+  id: string,
+  expected: ReadonlyArray<string>,
+  where: ReadonlyArray<string> = [],
+): Promise<ReadonlyArray<string>> => {
+  const query = "SELECT name FROM d1_migrations ORDER BY id";
+
+  try {
+    const [{ results }] = decodeApplied(await ask({}, "raw", id, "--sql", query, ...where));
+    const applied = new Set(results.rows.flat());
+
+    return expected.filter((name) => !applied.has(name));
+  } catch {
+    throw new Error("cf could not read the list of migrations that the database has.");
   }
 };
 

@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { missingMigrations } from "../../apps/app/database/d1/cloudflare/deploy-checks.ts";
+import { migrationFiles } from "../../apps/app/database/d1/migrations.ts";
+
 const TEMPLATE = join(import.meta.dirname, "../..");
 
 const { on, db, only, shard } = parseArgs({
@@ -95,6 +98,16 @@ try {
     run(
       `cd apps/app && pnpm exec vp exec cf d1 migrations apply ${LOCAL_D1} --local --persist-to ${join(outer, "d1")} --dir migrations/d1`,
     );
+
+    const missing = await missingMigrations(
+      LOCAL_D1,
+      migrationFiles().map(({ name: file }) => file),
+      ["--local", "--persist-to", join(outer, "d1")],
+    );
+
+    if (missing.length > 0) {
+      throw new Error(`cf did not apply these migrations: ${missing.join(", ")}.`);
+    }
   }
 
   if (only !== "e2e") {

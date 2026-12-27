@@ -5,7 +5,13 @@ import { join } from "node:path";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { migrationFiles, MIGRATIONS_DIR } from "../migrations.ts";
 import { databaseFor } from "./binding.ts";
-import { CF, databaseProblems, idProblems, restorePoint } from "./deploy-checks.ts";
+import {
+  CF,
+  databaseProblems,
+  idProblems,
+  missingMigrations,
+  restorePoint,
+} from "./deploy-checks.ts";
 
 export const deployOf = (id: string): DatabaseDeploy => ({
   deployProblems: async (env) => {
@@ -35,7 +41,7 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     }
 
     // Throws on a file that `cf` would leave out in silence.
-    migrationFiles();
+    const expected = migrationFiles().map(({ name }) => name);
 
     console.log(
       `To undo these migrations, and every write after them, run in apps/app: vp exec cf d1 time-travel restore ${id} ${await restorePoint(id, process.env)}`,
@@ -51,6 +57,12 @@ export const deployOf = (id: string): DatabaseDeploy => ({
 
     if (status !== 0) {
       throw new Error("cf could not apply the D1 migrations.");
+    }
+
+    const missing = await missingMigrations(id, expected);
+
+    if (missing.length > 0) {
+      throw new Error(`The database does not have these migrations: ${missing.join(", ")}.`);
     }
   },
 });

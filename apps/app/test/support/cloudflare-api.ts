@@ -1,4 +1,5 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { text } from "node:stream/consumers";
 
 import { Schema } from "effect";
 
@@ -17,7 +18,8 @@ type Json =
 export interface CloudflareApi {
   // What `cf` needs to talk to this server and not to Cloudflare.
   readonly env: Readonly<Record<string, string>>;
-  readonly answer: (path: string, result: Json) => void;
+  // With `holding`, only for a request with that text in its body.
+  readonly answer: (path: string, result: Json, holding?: string) => void;
   // The end of each path that was asked for, after the ID of the account.
   readonly asked: () => ReadonlyArray<string>;
   readonly stop: () => Promise<void>;
@@ -25,14 +27,20 @@ export interface CloudflareApi {
 
 // The real `cf` command calls this server, so its flags and output are part of the test.
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
-  const results = new Map<string, Json>();
+  const answers: { path: string; result: Json; holding: string }[] = [];
   const asked: string[] = [];
 
-  const server = createServer((request, response) => {
+  const reply = async (request: IncomingMessage, response: ServerResponse) => {
     asked.push(request.url?.split(`/accounts/${ACCOUNT}`)[1] ?? "");
 
-    const path = [...results.keys()].find((known) => request.url?.endsWith(known) === true);
-    const found = path !== undefined;
+    const body = await text(request);
+
+    // The newest answer wins.
+    const answer = answers.findLast(
+      ({ path, holding }) => request.url?.endsWith(path) === true && body.includes(holding),
+    );
+
+    const found = answer !== undefined;
 
     response.writeHead(found ? 200 : 404, { "content-type": "application/json" });
     response.end(
@@ -40,9 +48,13 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
         success: found,
         errors: found ? [] : [{ code: 10_000, message: "not found" }],
         messages: [],
-        result: found ? results.get(path) : null,
+        result: found ? answer.result : null,
       }),
     );
+  };
+
+  const server = createServer((request, response) => {
+    void reply(request, response);
   });
 
   await new Promise<void>((resolve) => {
@@ -57,8 +69,8 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       CLOUDFLARE_API_TOKEN: "test-token",
       CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
     },
-    answer: (path, result) => {
-      results.set(path, result);
+    answer: (path, result, holding = "") => {
+      answers.push({ path, result, holding });
     },
     asked: () => asked,
     stop: () =>

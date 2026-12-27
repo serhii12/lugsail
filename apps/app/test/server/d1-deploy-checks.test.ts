@@ -1,9 +1,14 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { databaseFor } from "../../database/d1/cloudflare/binding.ts";
-import { idProblems } from "../../database/d1/cloudflare/deploy-checks.ts";
+import { CF, idProblems, missingMigrations } from "../../database/d1/cloudflare/deploy-checks.ts";
 import { deploy, deployOf } from "../../database/d1/cloudflare/deploy.ts";
-import { migrationFiles } from "../../database/d1/migrations.ts";
+import { migrationFiles, MIGRATIONS_DIR } from "../../database/d1/migrations.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
@@ -34,6 +39,29 @@ it("lets Cloudflare run the Worker near the database", () => {
   expect(databaseFor("production").worker.placement).toEqual({ mode: "smart" });
 });
 
+it("names a file that never ran on a local database, as the check of a copy asks", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "d1-missing-"));
+  const files = join(folder, "files");
+  const local = ["--local", "--persist-to", join(folder, "state")];
+  const names = migrationFiles().map(({ name }) => name);
+
+  try {
+    mkdirSync(files);
+
+    for (const name of names.slice(0, -1)) {
+      copyFileSync(join(MIGRATIONS_DIR, name), join(files, name));
+    }
+
+    execFileSync(CF, ["d1", "migrations", "apply", ID, ...local, "--dir", files], {
+      stdio: "ignore",
+    });
+
+    expect(await missingMigrations(ID, names, local)).toEqual(names.slice(-1));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}, 30_000);
+
 // The real `cf` command, against a server here in place of Cloudflare.
 describe("a deploy to D1", () => {
   let api: CloudflareApi;
@@ -55,6 +83,18 @@ describe("a deploy to D1", () => {
     await api.stop();
   });
 
+  // What Cloudflare answers when each file runs, and what the database holds after that.
+  const answerMigrations = (applied: ReadonlyArray<{ readonly name: string }>) => {
+    api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
+    api.answer(`/d1/database/${ID}/raw`, [
+      {
+        results: { columns: ["name"], rows: applied.map(({ name }) => [name]) },
+        success: true,
+        meta: {},
+      },
+    ]);
+  };
+
   it("needs a database that exists", async () => {
     const { deployProblems } = deployOf(ID);
 
@@ -74,7 +114,7 @@ describe("a deploy to D1", () => {
 
   it("prints where the database was before the first migration", async () => {
     api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark: "00000085-marked" });
-    api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
+    answerMigrations(migrationFiles());
 
     await deployOf(ID).migrate();
 
@@ -86,11 +126,32 @@ describe("a deploy to D1", () => {
   });
 
   it("migrates without a bookmark too, and prints the time in its place", async () => {
-    api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
+    answerMigrations(migrationFiles());
 
     await deployOf(ID).migrate();
 
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
+  });
+
+  it("stops when one file fails and the next ones pass, though cf exits with 0", async () => {
+    const [failed, ...others] = migrationFiles();
+
+    answerMigrations(others);
+    api.answer(
+      `/d1/database/${ID}/query`,
+      [{ results: [], success: false, meta: {} }],
+      failed?.name,
+    );
+
+    await expect(deployOf(ID).migrate()).rejects.toThrow(
+      `The database does not have these migrations: ${failed?.name}.`,
+    );
+  });
+
+  it("stops when it cannot see which migrations the database has", async () => {
+    api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
+
+    await expect(deployOf(ID).migrate()).rejects.toThrow("cf could not read the list");
   });
 
   it("stops when a migration fails", async () => {
