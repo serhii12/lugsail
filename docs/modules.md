@@ -1,6 +1,6 @@
-# Jobs and mails
+# Jobs, mails, and parts to add
 
-How to run work after the answer and how to send a mail. What the app has today is listed in `docs/system.md`.
+How to run work after the answer and how to send a mail. Then what to do when you need more than that, and how to build the parts that are not here. What the app has today is listed in `docs/system.md`.
 
 ## Add a job
 
@@ -46,8 +46,28 @@ A failed job has `job_failed: true` in its log line, with the code in `job_code`
 Mails are in English. The text is in `messages/en.json`, and every other language needs the key too.
 
 1. Declare the mail in `emails` of the feature, with `email({ name, does, values, subject, paragraphs, link })`.
-2. In a job, spread `mailSteps` last. `write_mail` returns `email.write(kind, { to, values, path })`, and `send_mail` returns `email.send(made("write_mail"), key)`.
+2. In a job, spread `mailSteps` last. `write_mail` writes the text, and `send_mail` hands it to Resend. End `send_mail` with `Effect.as(null)`, because a step with nothing to hand on gives null. The sample below has both.
 3. For a mail with no other work, give `newMailJob(kind, mail, { cause, now })` to `startJob`.
+
+The steps of the job from the start of this page. `reportReady` is the mail of step 1, and `workOut`, `askAi` and `saveReport` are functions of your own:
+
+```ts
+export const makeReport = implementJob(jobs.makeReport, {
+  work_out: workOut,
+  ask_ai: ({ made, key, signal }) => askAi(made("work_out"), { key, signal }),
+  save: ({ input, made }) => saveReport(input.reportId, made("ask_ai")).pipe(Effect.as(null)),
+  write_mail: ({ input }) =>
+    Email.use((mails) =>
+      mails.write(reportReady, {
+        to: input.email,
+        values: {},
+        path: `/r?id=${input.reportId}`,
+      }),
+    ),
+  send_mail: ({ made, key }) =>
+    Email.use((mails) => mails.send(made("write_mail"), key)).pipe(Effect.as(null)),
+});
+```
 
 The sender is the name of the product, `app.name` in the messages, with the address in `EMAIL`. A text that needs the support address gets it as a value, from `SUPPORT_EMAIL` in `settings.ts`.
 
@@ -75,3 +95,82 @@ Not used, and why:
 On your own server, the runner is in the process of the server: `hosting/own-server/jobs.ts`. A timer starts it, and it needs no other container. During a deploy the old and the new container both take jobs. When a container is stopped, it takes no new step, and those that run have 18 seconds to end. A longer one is cut off and given back with the code `host-stopped`, which uses up one of its tries. So a step that costs money can be paid for twice when a deploy cuts it off.
 
 <!-- end -->
+
+## When you outgrow the job runner
+
+Our runner is one table and a few files in `business/jobs/`. Stay with it while it fits: it has no extra service and no second place to look.
+
+**What it does:**
+
+- It starts a job with your change to the database, so there is never one without the other.
+- It runs one step at a time for each job, in order. A step takes at most 10 minutes, and hands on at most 64 KB.
+- It tries a step up to 8 times, and starts no try later than 23 hours after the first.
+- It runs at most 20 jobs at once. `MAX_RUNNING_JOBS` changes that.
+- It looks for work every minute, and right after a change.
+
+<!-- only: cloudflare -->
+
+On Cloudflare, a cron trigger is what looks every minute.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, a timer in the server process is what looks every minute.
+
+<!-- end -->
+
+**Signs that you outgrew it:**
+
+- A step runs for hours.
+- A job waits days for an event or a person.
+- One job splits into thousands of small ones, and has to know when all are done.
+- You need a page where you see each run, and start one again.
+
+**The one rule for the move: start the other engine from a step of our job.** Add the job with `startJob`, as always. Its one step asks the engine to start, and gives it the `key` of the step, which is the same on every try. If the engine says that it knows the key, the step is done. So the work starts once, also after a crash. Check how long the engine remembers a key: it must be longer than our 23 hours. The job is then `done` when the work is handed over, not when it is finished.
+
+These are places to look, in no order. Each one keeps its own record of a run, so the input is then in one more place. Say so in your privacy page. Each line says only what its docs said on 26 December 2026.
+
+<!-- only: cloudflare -->
+
+### On Cloudflare: engines that keep their state outside our database
+
+- **[Cloudflare Workflows](https://developers.cloudflare.com/workflows/).** It [waits for an event](https://developers.cloudflare.com/workflows/build/events-and-parameters/), and [a step has no limit in time, a wait can last 5 years, and a run has up to 10,000 steps](https://developers.cloudflare.com/workflows/reference/limits/) on the paid plan. An [ID that is in use gives an error](https://developers.cloudflare.com/workflows/build/workers-api/). It takes no slash in an ID, so use `job_<id>` in place of `key`. It forgets a run 7 days after its end.
+- **[Inngest](https://www.inngest.com/docs/learn/how-functions-are-executed).** It calls your app for each step, and keeps the state itself. [A step runs up to 2 hours, a sleep up to a year, and a function has up to 1,000 steps](https://www.inngest.com/docs/usage-limits/inngest), less on some plans. It can [run many failed runs again](https://www.inngest.com/docs/platform/replay). It knows [the ID of an event](https://www.inngest.com/docs/guides/handling-idempotency) for 24 hours.
+- **[Restate](https://docs.restate.dev/foundations/key-concepts).** A server of its own, in their cloud or yours, keeps the state and calls your code, which [can be a Worker](https://docs.restate.dev/services/deploy/cloudflare-workers). It waits for events and has a page with all runs. It knows an [idempotency key](https://docs.restate.dev/services/invocation/http) for 24 hours after the end.
+- **[Trigger.dev](https://trigger.dev/docs/how-it-works).** Your task runs on its machines, not in your app. It [waits for a person](https://trigger.dev/docs/wait-for-token), and [starts up to 1,000 runs in one call](https://trigger.dev/docs/triggering). It knows an [idempotency key](https://trigger.dev/docs/idempotency) for 30 days. Not confirmed: how to start a task from a Worker with no package of theirs.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+### On your own server: engines that want a process that stays up
+
+- **[DBOS](https://docs.dbos.dev/architecture).** A library in your own process, with its state in Postgres. [One workflow ID runs once](https://docs.dbos.dev/typescript/tutorials/workflow-tutorial). It [cannot be bundled](https://docs.dbos.dev/typescript/integrating-dbos), and our image holds one bundled file, so the image has to change. Not confirmed: which page shows the runs.
+- **[Temporal](https://docs.temporal.io/workers).** A service of its own, [with a database such as Postgres](https://docs.temporal.io/self-hosted-guide/deployment), and a worker process of yours that asks it for tasks. It has a [page with all runs](https://docs.temporal.io/web-ui), where you can reset one. By default it [takes the same ID again](https://docs.temporal.io/workflow-execution/workflowid-runid) after a run ended, so set the policy to reject a duplicate. A worker that does not stay up [is in preview](https://docs.temporal.io/serverless-workers), for a few other clouds.
+- **Effect's own workflow modules**, `effect/workflow` and `effect/cluster`. In version 4.2.2, the one in our catalog, every part of the workflow module is marked `@stability unstable` in the installed package. A workflow has an idempotency key. The engine that comes with it keeps its state in memory. The one that lasts is in the cluster module. Nobody has tried it here.
+
+The engines that keep their state outside work here too: [Inngest](https://www.inngest.com/docs/self-hosting), [Restate](https://docs.restate.dev/foundations/key-concepts) and [Trigger.dev](https://trigger.dev/docs/how-it-works).
+
+<!-- end -->
+
+## What else Resend can do
+
+The app makes one call: send this mail now. Resend has more, for when you need it:
+
+- **Tell you what happened to a mail.** A [webhook](https://resend.com/docs/webhooks/event-types) says when a mail bounced or when someone marked it as spam. Add it when you send to many people, and stop writing to those addresses. [Check the signature](https://resend.com/docs/webhooks/verify-webhooks-requests) on the raw body first. Then add a job with the ID of the event as its cause, and answer.
+- **Send later.** Up to [30 days ahead](https://resend.com/docs/dashboard/emails/schedule-email), and you can cancel. Good for "your trial ends tomorrow". But the plan then lives at Resend and not in your database.
+- **[Templates](https://resend.com/docs/dashboard/templates/introduction)**, which a person edits in the dashboard. Here the texts are in `messages/en.json`, so a check and a review see each change. Use one or the other.
+- **An [MCP server](https://resend.com/docs/mcp-server)**, so your agent can read the log and the domains. Give it a key of its own, never the one of the app. An agent with a full key can write to all your customers.
+
+## Not built: how to do it well
+
+None of these is in the repo. Each one is a page of rules that people learned the hard way. Give the paragraph to your agent, with the page of the service.
+
+**Invite by email.** The owner types an address, and the app sends a link. The link holds a random token. Save only its hash, with the tenant, the role, the address and an end date, such as 7 days. It works once: use it and add the member in the same atomic step. The person signs in first. Then compare the address that the provider sends, and only when the provider says that it is verified. If it is another address, refuse. Do not put the address in the link, because links end up in logs and histories. Give the same answer whether or not the address has an account. If the app is for invited people only, check that on every way in, not only on the invite page.
+
+**Delete and export an account.** Make both a job. For a delete, stop the billing first. If you delete first and that step breaks, you charge a person that you no longer know. Then end the sessions, hand over or remove the workspaces where they are the only owner, and delete the rest. Ask for a fresh sign-in, use `confirm`, and wait some days before the real delete, because people change their mind and accounts get stolen. Keep what the law makes you keep, such as invoices, and say so. An export is a file that only its owner can open, with a link that ends after a day. `docs/launch.md` lists where data about a person is.
+
+**File uploads.** The server decides the size and the type, never the browser. Make the name of the file yourself, and keep the name that the user gave only as text. Keep files private: an R2 bucket [is private until you open it](https://developers.cloudflare.com/r2/buckets/public-buckets/). To let the browser send straight to R2, sign an [upload address](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) for one file and one type, that ends in minutes. Whoever has that address can use it, more than once. Cloudflare's page names no limit for the size there, so look at the size and the first bytes after the upload, and delete what is wrong before anyone can see it. Send a file back from another host name, or as a download, so that an HTML file cannot act as your app.
+
+**Subscriptions.** Let Stripe own the plan, the dates and the card. Keep in your database only the ID of the customer, the status and the end of the paid time. A webhook is a reason to ask Stripe what is true now, and never the truth itself, as for an order. Give access when an invoice [is paid and the subscription is active](https://docs.stripe.com/billing/subscriptions/webhooks). Take it away at `canceled` and `unpaid`, and warn at [`past_due`](https://docs.stripe.com/billing/subscriptions/webhooks). Do not build pages to change a card or to cancel: Stripe's [customer portal](https://docs.stripe.com/customer-management) has them. [Make the session for it](https://docs.stripe.com/customer-management/integrate-customer-portal) on the server, for the customer ID of the signed-in tenant. If the browser may send that ID, anyone can open the bills of anyone.

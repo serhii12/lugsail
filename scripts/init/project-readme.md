@@ -30,15 +30,27 @@ Then run `vp run dev` and open http://localhost:5173. Sign-in uses a fake identi
 
 The browser tests need Chromium once: in `apps/app`, run `vp exec playwright install chromium`.
 
+## Guides
+
+- `docs/build-an-app.md`: read this first. How to go from here to a product, with one example
+- `docs/system.md`: everything a caller can do, made from the code
+- `docs/database.md`: the database, its backups, and how to design a table
+- `docs/modules.md`: jobs, mails, and how to build what is not here
+- `docs/accounts.md`: when a person leaves, and how to change the sign-in provider
+- `docs/deploy.md`: the first deploy, and how to roll back
+- `docs/launch.md`: the list to go through before you go live
+- `docs/adr/`: why it is like this
+
 ## Commands
 
-| Command               | Does                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| `vp run dev`          | Local dev server                                               |
-| `vp run check`        | The full check: types, format, lint, tests, migrations, unused |
-| `vp check`            | Only format, lint and types                                    |
-| `vp run lint:fix`     | Apply safe format and lint fixes                               |
-| `vp run deploy:check` | Say what is missing for a production deploy                    |
+| Command               | Does                                                                 |
+| --------------------- | -------------------------------------------------------------------- |
+| `vp run dev`          | Local dev server                                                     |
+| `vp run check`        | The full check: types, format, lint, tests, migrations, docs, unused |
+| `vp run check:docs`   | Only that each link, path, command and name in the docs exists       |
+| `vp check`            | Only format, lint and types                                          |
+| `vp run lint:fix`     | Apply safe format and lint fixes                                     |
+| `vp run deploy:check` | Say what is missing for a production deploy                          |
 
 In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generates the route tree.
 
@@ -53,8 +65,6 @@ In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generate
 `node apps/app/hosting/own-server/check-image.ts` builds the image and starts it on an empty Postgres. It needs Docker.
 
 <!-- end -->
-
-For the first deploy and for a rollback, follow `docs/deploy.md`.
 
 ## Database
 

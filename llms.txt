@@ -1,0 +1,38 @@
+# Lugsail
+
+> A secure web app in TypeScript. One server gives the API and the pages, on one origin. Hono for HTTP, Effect on the server, React in the browser.
+
+It is a base to build a product on. It has sign-in, tenants and roles, background jobs, mail, public pages and five languages. Each feature has one interface file that says what it offers. Checks hold the rules.
+
+It is not finished. The code for one-time payments through Stripe Checkout is there, but you cannot turn payments on yet: their settings and the webhook are still missing.
+
+If you are an agent, start here, in this order:
+
+- [AGENTS.md](AGENTS.md): the rules for each change, and the checks to run
+- [docs/system.md](docs/system.md): everything a caller can do, made from the code
+- [docs/build-an-app.md](docs/build-an-app.md): how to go from this repo to a product, with one example
+
+## Guides
+
+- [docs/database.md](docs/database.md): set up the database, get data back, design a table
+- [docs/modules.md](docs/modules.md): jobs, mails, when you outgrow the job runner, and how to build what is not here
+- [docs/accounts.md](docs/accounts.md): when a person leaves, and how to change the sign-in provider
+- [docs/deploy.md](docs/deploy.md): the first deploy, and how to roll back
+
+<!-- only: template -->
+
+- [own-server/docs/deploy.md](own-server/docs/deploy.md): the same for your own server. The one above is for Cloudflare
+
+<!-- end -->
+
+- [docs/launch.md](docs/launch.md): the list to go through before going live
+
+## Rules by area
+
+- [docs/rules/public-pages.md](docs/rules/public-pages.md): landing pages, posts and pages made from data
+- [docs/rules/languages.md](docs/rules/languages.md): how to add a text or a language
+- [docs/rules/comments.md](docs/rules/comments.md): when to write a comment
+
+## Why it is like this
+
+- [docs/adr/](docs/adr/): one short page for each decision

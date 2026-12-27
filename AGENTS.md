@@ -2,6 +2,8 @@
 
 These rules apply to every change in this repository. Read them before you write code.
 
+To build a product, start with `docs/build-an-app.md`. For the database, read `docs/database.md`. For a part that is not here, read `docs/modules.md`. Before going live, go through `docs/launch.md`. `docs/adr/` says why things are as they are.
+
 ## Gate
 
 1. After each code change, run `vp run test --since-last-run`. This command runs only the tests that the change affects.
@@ -10,6 +12,7 @@ These rules apply to every change in this repository. Read them before you write
 4. Do not disable a lint rule to make the gate pass. Fix the code.
 5. Do not add `// oxlint-disable` comments. A `react-doctor-disable-next-line` comment needs a reason on the line above it.
 6. Import test APIs from `vite-plus/test`. Do not install or import `vitest` directly.
+7. In `docs/`, in the README and here, name only links, paths, commands and names in code that exist. `check:docs` holds this.
 
 ## Layers
 

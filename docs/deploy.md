@@ -2,6 +2,8 @@
 
 Do the steps in order. Nothing deploys until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
 
+`docs/database.md` helps you choose and set up the database. Before you tell people about the app, go through `docs/launch.md`.
+
 There is one environment, production. The local modes sign anyone in, so `cf deploy` refuses them.
 
 Run the `vp exec cf` commands in `apps/app`, after `vp exec cf auth login`. Values such as `<domain>` are yours to fill in.

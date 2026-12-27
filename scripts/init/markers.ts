@@ -2,7 +2,7 @@ import { Refusal } from "./answers.ts";
 
 // JSON has no comments, so it has no form here.
 const FORMS: ReadonlyArray<readonly [files: RegExp, start: string, end: string]> = [
-  [/\.(?:md|html)$/u, "<!-- ", " -->"],
+  [/\.(?:md|html|txt)$/u, "<!-- ", " -->"],
   [/\.(?:ya?ml|toml|gitignore)$/u, "# ", ""],
   [/\.tsx?$/u, "// ", ""],
   [/\.sql$/u, "-- ", ""],
