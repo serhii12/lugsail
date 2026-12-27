@@ -52,13 +52,14 @@ export const releaseJob = (
   change: Statement<object>,
   now: number,
 ): ReadonlyArray<Statement<object>> => [
-  sql`UPDATE job_steps SET tries = 0, first_tried_at = NULL
-      WHERE output IS NULL AND job_id IN (
-        SELECT id FROM jobs WHERE held AND (status = 'waiting' OR lease_until <= ${timestamp(now)})
-          AND id IN (${change}))`,
   sql`UPDATE jobs SET status = 'waiting', runner = NULL, lease_until = NULL
       WHERE held AND status = 'running' AND lease_until <= ${timestamp(now)} AND id IN (${change})`,
-  sql`UPDATE jobs SET held = false,
-        run_after = CASE WHEN status = 'waiting' THEN ${timestamp(now)}::timestamptz ELSE run_after END
-      WHERE held AND id IN (${change})`,
+  // The job before its steps, as every other statement does. Two that take them in another order would each
+  // wait for the other.
+  sql`WITH let_go AS (
+        UPDATE jobs SET held = false,
+          run_after = CASE WHEN status = 'waiting' THEN ${timestamp(now)}::timestamptz ELSE run_after END
+        WHERE held AND id IN (${change}) RETURNING id, status)
+      UPDATE job_steps SET tries = 0, first_tried_at = NULL
+      FROM let_go WHERE job_id = let_go.id AND let_go.status = 'waiting' AND output IS NULL`,
 ];

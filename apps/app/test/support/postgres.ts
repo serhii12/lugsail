@@ -58,8 +58,12 @@ export const duringTransaction = async <A>(
 
         let ended = 0;
 
-        const waiting = sql`SELECT 1 FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        // A transaction keeps the first look at pg_stat_activity until this clears it.
+        const waiting = Effect.andThen(
+          sql`SELECT pg_stat_clear_snapshot()`,
+          sql`SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
 
         const started = yield* Effect.forEach(calls, (call, index) =>
           Effect.gen(function* () {

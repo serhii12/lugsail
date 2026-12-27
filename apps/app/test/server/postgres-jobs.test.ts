@@ -10,10 +10,17 @@ import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { oneStep, postgresClient } from "../../src/server/foundation/postgres.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
 import { decodeHoldRow, jobHoldContract } from "../contracts/job-hold.ts";
-import { jobStoreContract } from "../contracts/job-store.ts";
+import {
+  claimOf,
+  held as taken,
+  job as newJob,
+  jobStoreContract,
+  NOW,
+  runWith,
+} from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
 import { postgresReportStore, REPORTS_TABLE } from "../support/postgres-reports.ts";
-import { asSuperuser, createPostgres } from "../support/postgres.ts";
+import { asSuperuser, createPostgres, duringTransaction } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -160,5 +167,52 @@ describe("two claims at once on Postgres", () => {
     );
 
     expect({ found, endedWhileHeld }).toEqual({ found: [second.id], endedWhileHeld: 1 });
+  });
+});
+
+describe("a let-go and a late answer at once on Postgres", () => {
+  const inStore = runWith(jobStore);
+
+  it.each(["the answer", "the let-go"])("both end when %s comes first", async (first) => {
+    const name = crypto.randomUUID();
+    const added = newJob(name);
+    const later = NOW + 90_000;
+
+    const silent = await inStore((store) =>
+      Effect.andThen(store.add([added]), taken(store.claim(claimOf(name)))),
+    );
+
+    await withConnection(database.app, (sql) =>
+      Effect.asVoid(oneStep(sql, holdJob(sql, sql`SELECT ${added.id}::text`))),
+    );
+
+    const answer = () =>
+      inStore((store) => store.record(silent, { to: "next", output: '"made"' }, later));
+
+    const letGo = () =>
+      withConnection(database.app, (sql) =>
+        Effect.as(oneStep(sql, releaseJob(sql, sql`SELECT ${added.id}::text`, later)), "let go"),
+      );
+
+    const isAnswerFirst = first === "the answer";
+
+    // Both wait for the job, in this order.
+    const ended = await duringTransaction<boolean | string>(
+      database.superuser,
+      (sql) => sql`SELECT 1 FROM jobs WHERE id = ${added.id} FOR UPDATE`,
+      isAnswerFirst ? [answer, letGo] : [letGo, answer],
+    );
+
+    expect(ended.map((each) => (each.status === "fulfilled" ? each.value : "broke"))).toEqual(
+      isAnswerFirst ? [true, "let go"] : ["let go", false],
+    );
+
+    const next = await inStore((store) => taken(store.claim(claimOf(name, { now: later }))));
+
+    expect(next).toMatchObject({
+      step: isAnswerFirst ? "save" : "ask",
+      tries: 1,
+      firstTriedAt: later,
+    });
   });
 });
