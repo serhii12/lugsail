@@ -6,6 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { Schema } from "hono/types";
 
 import type { HostEnv } from "../../../hosting/host.ts";
+import en from "../../../messages/en.json" with { type: "json" };
 import { summarizeFailure } from "../foundation/failure.ts";
 import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
@@ -17,6 +18,7 @@ import { requestServices } from "./middleware/request-services.ts";
 import { wideEvent } from "./middleware/wide-event.ts";
 import type { IdentityProvider } from "./oidc.ts";
 import { problem, problems } from "./problem.ts";
+import { publishActions } from "./publish.ts";
 import { authRoutes } from "./routes/auth.ts";
 import type { AppServices, EmailFactory } from "./services.ts";
 import { signInEnv, type SignInEnv } from "./sign-in-env.ts";
@@ -184,6 +186,8 @@ export const createShell = <
       authRoutes((env) => signIn.identityProvider(signInEnv(env))),
     );
   }
+
+  publishActions(app, { name: en.app.name, problems: en.problem, signedIn: signIn !== null });
 
   app.notFound((c) => problems.notFound(c));
   app.onError((error, c) => {

@@ -55,6 +55,9 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/events/named",
   // The client build. Public files only.
   "GET /assets/*",
+  // The documents of the actions. Public by design, and the same for every caller.
+  "GET /api/openapi.json",
+  "GET /api/actions.md",
   // Browser sign-in. These set or clear cookies. They never return user data.
   "GET /auth/login",
   "GET /auth/callback",

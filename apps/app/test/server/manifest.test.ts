@@ -49,7 +49,7 @@ describe("the join of the fixture", () => {
       "read_result",
       "rename_board",
     ]);
-    expect(plain).toEqual(["GET /api/v1/me"]);
+    expect(plain).toEqual(["GET /api/actions.md", "GET /api/openapi.json", "GET /api/v1/me"]);
 
     expect(Object.fromEntries(actions.map(({ name, route }) => [name, route]))).toEqual({
       delete_board: {
