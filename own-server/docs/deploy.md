@@ -96,7 +96,7 @@ Then sign in once in a browser, if the app has sign-in. No tool here checks the 
 # How it runs
 
 - **Limits on calls** are counted in the memory of the container. A deploy and a restart forget them. They stop bursts. They are not a cap on spending.
-- **The address of a visitor** comes from `X-Forwarded-For`, counted from its end: Cloudflare adds one, and kamal-proxy adds one. With no Cloudflare in front, change `PROXIES` in `hosting/own-server/caller-address.ts`, or a caller can choose its own address.
+- **The address of a visitor** comes from `X-Forwarded-For`, counted from its end: Cloudflare adds one, and kamal-proxy adds one. With no Cloudflare in front, change `PROXIES` in `hosting/own-server/caller-address.ts`, or a caller can choose its own address. A request that passed fewer proxies has no known address, and all of those share one limit.
 - **Traces** go to `OTEL_EXPORTER_OTLP_ENDPOINT` in `config/deploy.yml`. Take the line out to send none.
 - **A stop** gives the requests that still run 18 seconds to end.
 

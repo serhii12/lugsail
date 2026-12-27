@@ -3,13 +3,17 @@
 const PROXIES = 2;
 
 // Counts from the end, because a caller can write anything at the start. `peer` is the other end of
-// the connection.
+// the connection. With no peer, or fewer addresses than proxies, it is undefined and never a guess: all
+// such callers then share one limit.
 export const addressOf = (
   forwarded: string | undefined,
   peer: string | undefined,
 ): string | undefined => {
-  const added = (forwarded ?? "").split(",").flatMap((part) => part.trim() || []);
-  const chain = [...added, ...(peer === undefined ? [] : [peer])];
+  if (peer === undefined) {
+    return undefined;
+  }
 
-  return chain.at(-1 - PROXIES) ?? chain[0];
+  const added = (forwarded ?? "").split(",").flatMap((part) => part.trim() || []);
+
+  return [...added, peer].at(-1 - PROXIES);
 };

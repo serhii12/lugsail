@@ -176,6 +176,21 @@ describe("rate limits", () => {
     expect((await request("/auth/login", {}, { AUTH_LIMITER: deny })).status).toBe(429);
   });
 
+  it("counts all callers with no known address together, and does not let them through", async () => {
+    const seen = new Set<string>();
+
+    const oncePerKey: RateLimiter = {
+      limit: ({ key }) => Promise.resolve({ success: seen.size < seen.add(key).size }),
+    };
+
+    const answers = [
+      await request("/api/v1/me", {}, { IP_LIMITER: oncePerKey }),
+      await request("/api/v1/me", {}, { IP_LIMITER: oncePerKey }),
+    ];
+
+    expect(answers.map(({ status }) => status)).toEqual([401, 429]);
+  });
+
   it.each([
     ["one IPv6 network", "2001:db8:1:2::1", "2001:DB8:1:2:ffff::9", 429],
     ["one IPv6 network with zeros left out", "2001:db8::1", "2001:db8:0:0:5:6:7:8", 429],

@@ -9,8 +9,14 @@ const VISITOR = "203.0.113.7";
 it.each([
   ["the visitor, behind Cloudflare and kamal-proxy", `${VISITOR}, ${EDGE}`, VISITOR],
   ["the visitor, not what the visitor wrote", `1.1.1.1, 2.2.2.2, ${VISITOR}, ${EDGE}`, VISITOR],
-  ["the first one that is known, with fewer proxies", EDGE, EDGE],
-  ["the other end of the connection, with no proxy", undefined, PROXY],
 ])("counts calls by %s", (_case, forwarded, expected) => {
   expect(addressOf(forwarded, PROXY)).toBe(expected);
+});
+
+it.each([
+  ["only one proxy added an address", "1.1.1.1", PROXY],
+  ["no proxy added one", undefined, PROXY],
+  ["the other end of the connection is not known", `1.1.1.1, ${VISITOR}, ${EDGE}`, undefined],
+])("knows no address when %s, also with a forged one", (_case, forwarded, peer) => {
+  expect(addressOf(forwarded, peer)).toBeUndefined();
 });
