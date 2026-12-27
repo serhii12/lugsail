@@ -110,9 +110,8 @@ export const checkBots = (
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;
 
-// When the gate can answer with each code. The key codes come with every action, because any call may
-// bring a key.
-const COMES_WITH: Readonly<Record<GateCode, (action: Action) => boolean>> = {
+// When the gate can answer with each code. The key codes come with every action whose door takes a key.
+const COMES_WITH: Readonly<Record<GateCode, (action: Action, takesKey: boolean) => boolean>> = {
   unauthenticated: ({ allowed }) => allowed !== "anyone",
   "not-found": ({ allowed }) => !Predicate.isString(allowed),
   "invalid-input": () => true,
@@ -120,10 +119,10 @@ const COMES_WITH: Readonly<Record<GateCode, (action: Action) => boolean>> = {
   "needs-confirmation": ({ confirm }) => confirm === true,
   "bot-check-failed": ({ allowed, costs }) => allowed === "anyone" && costs === true,
   "payment-required": ({ price }) => price !== undefined,
-  "idempotency-key-required": () => true,
-  "idempotency-key-in-use": () => true,
-  "idempotency-key-reused": () => true,
+  "idempotency-key-required": (_action, takesKey) => takesKey,
+  "idempotency-key-in-use": (_action, takesKey) => takesKey,
+  "idempotency-key-reused": (_action, takesKey) => takesKey,
 };
 
-export const gateCodesOf = (action: Action): ReadonlyArray<GateCode> =>
-  Struct.keys(COMES_WITH).filter((code) => COMES_WITH[code](action));
+export const gateCodesOf = (action: Action, takesKey = true): ReadonlyArray<GateCode> =>
+  Struct.keys(COMES_WITH).filter((code) => COMES_WITH[code](action, takesKey));

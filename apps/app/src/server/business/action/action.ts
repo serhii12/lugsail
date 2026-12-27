@@ -114,10 +114,15 @@ export type GateCode =
   // The key was used for another action, tenant or input.
   | "idempotency-key-reused";
 
-// The gate's own codes that this action can answer with, in the order above.
+// The gate's own codes that this action can answer with, in the order above. A door that takes no
+// idempotency key, such as a GET, says so, and gets none of the codes about it.
 export { gateCodesOf } from "./internal/gate.ts";
 
-// The JSON Schema of an input or an output, as the published contract states it.
+// The form of an idempotency key: visible ASCII, or a random UUID for a public action.
+export { keyPatternOf } from "./internal/once.ts";
+
+// The JSON Schema of an input or an output, as the published contract states it. The fields are at its
+// root, also when the schema has a name.
 export { type WireSchema, wireSchemaOf } from "./internal/wire-schema.ts";
 
 // One bad field of an invalid input, with a code for what is wrong.

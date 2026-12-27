@@ -84,8 +84,27 @@ const documentOf = (schema: Schema.Constraint) => {
   return Object.keys(definitions).length === 0 ? root : { ...root, $defs: definitions };
 };
 
+const LOCAL = "#/$defs/";
+
+// A schema with a name, such as a Schema.Class, is only a $ref at its root. This puts what it names
+// there. The name stays when the schema uses it inside too.
+const unnamed = (schema: WireSchema): WireSchema => {
+  const { $ref = "", $defs = {}, ...rest } = schema;
+  const name = $ref.startsWith(LOCAL) ? $ref.slice(LOCAL.length) : "";
+  const { [name]: root, ...others } = $defs;
+
+  if (root === undefined || Object.keys(rest).length > 0) {
+    return schema;
+  }
+
+  const isUsed = JSON.stringify([root, others]).includes(JSON.stringify($ref));
+  const kept = isUsed ? $defs : others;
+
+  return Object.keys(kept).length === 0 ? root : { ...root, $defs: kept };
+};
+
 export const wireSchemaOf = (schema: Schema.Constraint): WireSchema =>
-  Schema.decodeUnknownSync(WireSchema, STRICT)(documentOf(schema));
+  unnamed(Schema.decodeUnknownSync(WireSchema, STRICT)(documentOf(schema)));
 
 const isUnbounded = (list: WireSchema): boolean =>
   list.type === "array" &&

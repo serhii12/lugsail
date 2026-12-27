@@ -2,7 +2,7 @@ import { Cause, Clock, Effect, Exit } from "effect";
 
 import { sha256Hex } from "../../../foundation/crypto.ts";
 import { IdempotencyStore, type KeyOwner, NO_OWNER } from "../../idempotency/idempotency.ts";
-import type { Action, Call, GateCode } from "../action.ts";
+import type { Action, Allowed, Call, GateCode } from "../action.ts";
 import type { Admitted } from "./gate.ts";
 import { inTime, waitUntil } from "./in-time.ts";
 import { Refused } from "./refused.ts";
@@ -12,6 +12,9 @@ const KEY = /^[!-~]{8,255}$/u;
 // What crypto.randomUUID() gives (version 4), or version 7, in lower case only: the store tells the
 // cases apart, so a second form of one key would run the action again.
 const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u;
+
+// The form of a key. Whoever has the key of a public action gets its answer, so nobody may guess it.
+export const keyPatternOf = (allowed: Allowed): RegExp => (allowed === "anyone" ? PUBLIC_KEY : KEY);
 
 // Saved when the action ran, but its answer is lost. No JSON is empty.
 const NO_ANSWER = "";
@@ -103,7 +106,7 @@ const withClaim = <E, R>(
 
 // Runs the work, or gives the answer of an earlier run with the same key.
 export const once = <E, R>(
-  { name, once: isRequired }: Action,
+  { name, allowed, once: isRequired }: Action,
   { idempotencyKey: key, deadline }: Call,
   { caller, input }: Admitted,
   answers: Answers<E, R>,
@@ -115,7 +118,7 @@ export const once = <E, R>(
   const owner = "user" in caller ? caller.user.userId : NO_OWNER;
   const tenant = "membership" in caller ? caller.membership.tenantId : null;
 
-  if (key === null || !(owner === NO_OWNER ? PUBLIC_KEY : KEY).test(key)) {
+  if (key === null || !keyPatternOf(allowed).test(key)) {
     return Effect.fail(new Refused("idempotency-key-required"));
   }
 
