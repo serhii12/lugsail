@@ -55,7 +55,7 @@ const sessions = (
   sql: SqlClient,
 ): Pick<
   SessionStoreContract,
-  "insert" | "find" | "touch" | "removeAll" | "removeUnused" | "purgeSessions"
+  "insert" | "find" | "touch" | "removeAll" | "removeAllOf" | "removeUnused" | "purgeSessions"
 > => ({
   insert: (session, browser) =>
     oneStep(sql, [
@@ -93,6 +93,13 @@ const sessions = (
       Effect.asVoid,
       Effect.orDie,
       Effect.withSpan("postgres.sessions.remove_all"),
+    ),
+
+  removeAllOf: (userId) =>
+    oneStep(sql, [sql`DELETE FROM sessions WHERE user_id = ${userId}`]).pipe(
+      Effect.asVoid,
+      Effect.orDie,
+      Effect.withSpan("postgres.sessions.remove_all_of"),
     ),
 
   removeUnused: (idHash, lastSeenAt) =>

@@ -7,7 +7,7 @@
 // /auth/logout    -> same-origin POST only, ends the session
 import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 
 import { Auth, type AuthContract, SESSION_POLICY } from "../../business/auth/auth.ts";
 import { TenantStore } from "../../business/tenants/tenants.ts";
@@ -15,6 +15,7 @@ import {
   bindLogin,
   browserOf,
   cookieOptions,
+  forgetSession,
   isPageOf,
   isSameOriginRequest,
   rememberBrowser,
@@ -23,6 +24,8 @@ import {
   takeLogin,
 } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
+import { middleware } from "../middleware/known.ts";
+import { rateLimit } from "../middleware/rate-limit.ts";
 import type { IdentityProvider } from "../oidc.ts";
 import { problems } from "../problem.ts";
 import { runEffect } from "../run-effect.ts";
@@ -41,13 +44,35 @@ const signInFailed = (c: Context<AppEnv>, reason: string) => {
 const withAuth = <A>(c: Context<AppEnv>, use: (auth: AuthContract) => Effect.Effect<A>) =>
   runEffect(c, Auth.use(use));
 
-const signOut = async (c: Context<AppEnv>) => {
+// Both checks run before the limit, so that another site cannot use up the limit of its visitors.
+// A picture or a frame there could also push out the sign-ins that are open here. Old browsers do not
+// send this header.
+const onlyAsPage = middleware(async (c, next) => {
+  if ((c.req.header("sec-fetch-dest") ?? "document") !== "document") {
+    c.var.event.set("auth_error", "not_a_page");
+
+    return problems.forbidden(c);
+  }
+
+  return next();
+});
+
+const onlyFromThisSite = middleware(async (c, next) => {
   if (!isSameOriginRequest(c)) {
     c.var.event.set("auth_error", "cross_site");
 
     return problems.forbidden(c);
   }
 
+  return next();
+});
+
+const limitSignIn = rateLimit("auth", (env) => env.AUTH_LIMITER);
+
+// Counted apart, so that sign-ins never stop a sign-out.
+const limitSignOut = rateLimit("sign-out", (env) => env.AUTH_LIMITER);
+
+const signOut = async (c: Context<AppEnv>) => {
   const browser = browserOf(c);
   const { sessionToken } = browser;
 
@@ -59,35 +84,28 @@ const signOut = async (c: Context<AppEnv>) => {
       Option.isSome(principal) &&
       !(Predicate.isString(pageUser) && isPageOf(principal.value.userId, pageUser))
     ) {
-      return c.redirect(SIGN_IN_PATH, 303);
+      c.var.event.set("auth_error", "session_changed");
+
+      // The other account stays signed in, so the page has to say it.
+      return c.redirect(`${SIGN_IN_PATH}?error=session-changed`, 303);
     }
   }
 
   await withAuth(c, (auth) => auth.endSessions(browser));
 
-  deleteCookie(c, SESSION_COOKIE, cookieOptions(0));
-  // Not "cookies": that would end a sign-in that is open in another tab.
-  c.header("Clear-Site-Data", '"storage"');
+  forgetSession(c);
 
   return c.redirect(SIGN_IN_PATH, 303);
 };
 
 export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
   new Hono<AppEnv>()
-    .get("/login", async (c) => {
-      // A picture or a frame on another site could push out the sign-ins that are open here. Old
-      // browsers do not send this header.
-      if ((c.req.header("sec-fetch-dest") ?? "document") !== "document") {
-        c.var.event.set("auth_error", "not_a_page");
-
-        return problems.forbidden(c);
-      }
-
+    .get("/login", onlyAsPage, limitSignIn, async (c) => {
       const attempt = await withAuth(c, (auth) =>
         auth.beginLogin(safeReturnTo(c.req.query("returnTo"))),
       );
 
-      const url = await identityProvider(c.env).authorizationUrl(attempt);
+      const url = await identityProvider(c.env).authorizationUrl(attempt, c.var.signal);
 
       rememberBrowser(c);
       bindLogin(c, attempt.state, Date.now(), seconds(SESSION_POLICY.attemptTtl));
@@ -96,7 +114,7 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
       return c.redirect(url.href, 302);
     })
 
-    .get("/callback", async (c) => {
+    .get("/callback", onlyAsPage, limitSignIn, async (c) => {
       const state = c.req.query("state");
       const browser = browserOf(c);
 
@@ -145,4 +163,4 @@ export const authRoutes = (identityProvider: (env: Env) => IdentityProvider) =>
       return c.redirect(safeReturnTo(attempt.value.returnTo), 303);
     })
 
-    .post("/logout", signOut);
+    .post("/logout", onlyFromThisSite, limitSignOut, signOut);

@@ -61,7 +61,7 @@ const logins = (
 
 const sessions = (
   store: SessionStoreContract,
-): Pick<AuthContract, "startSession" | "resolveSession" | "endSessions" | "purgeSessions"> => ({
+): Omit<AuthContract, "beginLogin" | "completeLogin" | "purgeAttempts"> => ({
   startSession: Effect.fn("auth.startSession")(function* (principal, browser) {
     const now = yield* Clock.currentTimeMillis;
     const token = randomToken();
@@ -103,6 +103,8 @@ const sessions = (
   endSessions: Effect.fn("auth.endSessions")(function* (browser) {
     yield* store.removeAll(yield* hashesOf(browser));
   }),
+
+  endAllSessionsOf: Effect.fn("auth.endAllSessionsOf")(store.removeAllOf),
 
   purgeSessions: Effect.flatMap(Clock.currentTimeMillis, (now) =>
     store.purgeSessions(now - SESSION_POLICY.idleTimeout, now - SESSION_POLICY.absoluteTimeout),

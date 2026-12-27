@@ -64,7 +64,7 @@ const start = (sessions = memorySessionStore()) => {
   const api = new Hono<AppEnv>()
     .route(
       "/public",
-      publicArea()
+      publicArea(null)
         .route("/jobs", jobRoutes)
         .post("/reports", serveJson(startReport, { respond: (c, made) => c.json(made, 201) })),
     )

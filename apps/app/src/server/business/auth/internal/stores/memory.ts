@@ -90,6 +90,15 @@ const browserSessions = (): Omit<
 
     removeAll: (browser) => Effect.sync(() => removeAll(browser)),
 
+    removeAllOf: (userId) =>
+      Effect.sync(() => {
+        for (const [idHash, session] of sessions) {
+          if (session.userId === userId) {
+            sessions.delete(idHash);
+          }
+        }
+      }),
+
     removeUnused: (idHash, lastSeenAt) =>
       Effect.sync(() => {
         const session = sessions.get(idHash);

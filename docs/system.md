@@ -16,6 +16,12 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 - After a 409 with `idempotency-key-in-use`, send the same call with the same key again after the number of seconds in `Retry-After`. The client in `src/client/api.ts` gives that number as `retryAfterSeconds`, and never retries a write on its own.
 - For 24 hours, a retry gets the first answer. After that, an action that needs a key still does not run twice, but the answer shows the thing as it is by then.
 
+## Auth
+
+| Action                | What it does                                                                                             | Who may          | Needs a person | Can refuse with | Records |
+| --------------------- | -------------------------------------------------------------------------------------------------------- | ---------------- | -------------- | --------------- | ------- |
+| `sign_out_everywhere` | End every browser session of the caller, this one too, while access tokens stay valid until they expire. | anyone signed in | no             | nothing more    | nothing |
+
 ## Jobs
 
 | Action     | What it does                                      | Who may    | Needs a person | Can refuse with | Records |
@@ -32,6 +38,12 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 | `remove_member` | Remove an admin or a member from the tenant, but never an owner.                            | owner, admin         | no             | `not-found`, `forbidden`, `is-owner`                                                                                       | `member.removed` |
 | `remove_owner`  | Remove an owner from the tenant, which only an owner may do, and never the last one.        | owner                | yes            | `not-found`, `forbidden`, `last-owner`, `personal-workspace`                                                               | `member.removed` |
 | `leave_tenant`  | Leave the tenant as an admin or a member, while an owner uses remove_owner on their own ID. | admin, member        | no             | `not-found`, `forbidden`                                                                                                   | `member.left`    |
+
+## Orders
+
+| Action       | What it does                   | Who may    | Needs a person | Can refuse with | Records |
+| ------------ | ------------------------------ | ---------- | -------------- | --------------- | ------- |
+| `read_order` | Show whether an order is paid. | **anyone** | no             | `not-found`     | nothing |
 
 ## Tenants
 

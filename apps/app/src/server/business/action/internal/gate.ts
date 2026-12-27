@@ -100,8 +100,8 @@ export const admit = (
 
 export const checkBots = (
   { allowed, costs }: Action,
-  { passesBotCheck }: Call,
+  { caller, passesBotCheck }: Call,
 ): Effect.Effect<void, Refused<GateCode>> =>
-  allowed === "anyone" && costs === true
+  allowed === "anyone" && costs === true && caller.user?.signedInWith !== "token"
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;

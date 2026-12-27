@@ -101,7 +101,7 @@ export const localReport = implementJob(makeReport, {
 
 export const reportApi = new Hono<AppEnv>().route(
   "/public",
-  publicArea().post(
+  publicArea(null).post(
     "/reports",
     serveJson(orderReport, { respond: (c, made) => c.json(made, 201) }),
   ),

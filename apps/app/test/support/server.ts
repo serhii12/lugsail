@@ -13,6 +13,8 @@ import type { IdempotencyStore } from "../../src/server/business/idempotency/ide
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
 import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
+import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
+import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import {
   memoryTenantStore,
   type Rows,
@@ -69,6 +71,7 @@ export const memoryServices = (
     memoryJobStore(),
     memoryMemberStore(rows),
     memoryTenantStore(rows),
+    ordersLayer(null).pipe(Layer.provide(memoryOrderStore())),
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 

@@ -127,6 +127,28 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
       });
     });
 
+    it("removes every session of one user, also one with no browser, and of nobody else", async () => {
+      const left = await withSessions(
+        Effect.gen(function* () {
+          const store = yield* SessionStore;
+          const times = { createdAt: 1, lastSeenAt: 1 };
+          const [ana, raj] = [UserId.make("ana-everywhere"), UserId.make("raj-everywhere")];
+
+          yield* store.insert(
+            { idHash: "ana-laptop", userId: ana, ...times },
+            { sessionHash: null, idHashes: ["ana-laptop-id"] },
+          );
+          yield* store.insert({ idHash: "ana-phone", userId: ana, ...times }, NEW_BROWSER);
+          yield* store.insert({ idHash: "raj-laptop", userId: raj, ...times }, NEW_BROWSER);
+          yield* store.removeAllOf(ana);
+
+          return yield* Effect.all(["ana-laptop", "ana-phone", "raj-laptop"].map(store.find));
+        }),
+      );
+
+      expect(left.map(Option.isSome)).toEqual([false, false, true]);
+    });
+
     it("stores, touches and removes a session", async () => {
       const states = await withSessions(
         Effect.gen(function* () {

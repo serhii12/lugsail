@@ -5,7 +5,7 @@
 // (see cloudflare.config.ts).
 //
 // /auth/* is browser sign-in (OIDC). /api/v1/* accepts a Bearer token or the session cookie.
-// /api/public/* needs no account and ignores both.
+// /api/public/* needs no account. It ignores the cookie and a bad token.
 //
 // Every request goes through shell.ts, outermost first: wide event (request ID + one log line),
 // security headers, no-store caching, services and the request deadline, body size cap. Unknown
@@ -15,28 +15,35 @@ import type { ApplyGlobalResponse } from "hono/client";
 
 import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
-import type { ProblemBody } from "./problem.ts";
+import type { PaymentProblem, ProblemBody } from "./problem.ts";
 import { eventRoutes } from "./routes/events.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { meRoutes } from "./routes/me.ts";
+import { orderRoutes } from "./routes/orders.ts";
+import { sessionRoutes } from "./routes/sessions.ts";
 import { tenantRoutes } from "./routes/tenants.ts";
 import { type AppDependencies, createShell } from "./shell.ts";
 
 export type { AppDependencies };
 
 const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
+const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
 const createApi = (dependencies: AppDependencies) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes(dependencies))
     .route("/events", eventRoutes)
-    .route("/public", publicArea().route("/jobs", jobRoutes))
+    .route(
+      "/public",
+      publicArea(dependencies.signIn).route("/jobs", jobRoutes).route("/orders", orderRoutes),
+    )
     .route(
       "/v1",
       signedInArea(dependencies.signIn)
         .route("/me", meRoutes)
+        .route("/sessions", dependencies.signIn === null ? noSessions : sessionRoutes)
         .route("/tenants", dependencies.signIn === null ? noTenants : tenantRoutes),
     );
 
@@ -45,6 +52,7 @@ const createApi = (dependencies: AppDependencies) =>
 type GlobalProblems = {
   400: { json: ProblemBody };
   401: { json: ProblemBody };
+  402: { json: PaymentProblem };
   403: { json: ProblemBody };
   404: { json: ProblemBody };
   409: { json: ProblemBody };

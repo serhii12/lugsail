@@ -17,6 +17,7 @@ const Listed = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Boolean),
   once: Schema.optionalKey(Schema.Boolean),
   costs: Schema.optionalKey(Schema.Boolean),
+  price: Schema.optionalKey(Schema.Struct({ amount: Schema.Int, currency: Schema.String })),
   refuses: Schema.Array(Schema.String),
   records: Schema.optionalKey(Schema.String),
 });
@@ -86,10 +87,11 @@ const whoMay = ({ allowed }: Listed): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-const refusalsOf = ({ allowed, refuses, once, costs }: Listed): ReadonlyArray<string> => [
+const refusalsOf = ({ allowed, refuses, once, costs, price }: Listed): ReadonlyArray<string> => [
   ...new Set([
     ...refuses,
     ...(allowed === "anyone" && costs === true ? ["bot-check-failed"] : []),
+    ...(price === undefined ? [] : ["payment-required"]),
     ...(once === true ? KEY_REFUSALS : []),
   ]),
 ];

@@ -151,7 +151,7 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
     new Hono<AppEnv>()
       .route(
         "/public",
-        publicArea()
+        publicArea(signIn)
           .post(
             "/results",
             serveJson(ready.makeResult, {

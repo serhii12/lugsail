@@ -3,7 +3,7 @@ import { hc, parseResponse, DetailedError, type ClientResponse } from "hono/clie
 import type { AppType } from "../server/app/app.ts";
 // client: the typed API. Every request and response type comes from the server's AppType.
 // The browser sends the session cookie (same origin). It never sees a token.
-import type { ProblemBody } from "../server/app/problem.ts";
+import type { PaymentProblem, ProblemBody } from "../server/app/problem.ts";
 import { readProblem } from "./problem.ts";
 import { traceHeaders } from "./telemetry.ts";
 
@@ -24,7 +24,7 @@ export class ApiError extends Error {
 
   constructor(
     readonly status: number,
-    readonly problem: ProblemBody | null,
+    readonly problem: ProblemBody | PaymentProblem | null,
     // When the server says that the same request may work. A write then needs the same idempotency key.
     readonly retryAfterSeconds: number | undefined,
   ) {

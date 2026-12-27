@@ -18,7 +18,9 @@
     "hint": "Utilisez votre compte professionnel pour continuer.",
     "continue": "Continuer vers la connexion",
     "expired": "La connexion a pris trop de temps. Veuillez réessayer.",
-    "failed": "Nous n’avons pas pu vous connecter. Veuillez réessayer."
+    "failed": "Nous n’avons pas pu vous connecter. Veuillez réessayer.",
+    "session-changed": "Une session est encore ouverte dans ce navigateur, car quelqu’un s’y est connecté avec un autre compte après l’ouverture de cette page. Ouvrez l’application et déconnectez-vous.",
+    "openApp": "Ouvrir l’application"
   },
   "home": {
     "title": "Accueil",
@@ -53,6 +55,8 @@
     "idempotency-key-reused": "Cela a déjà été envoyé avec d’autres informations. Rechargez la page et réessayez.",
     "needs-confirmation": "Une personne doit faire cela dans l’application.",
     "bot-check-failed": "Nous n’avons pas pu vérifier que vous êtes une personne. Rechargez la page et réessayez.",
+    "payment-required": "Il faut d’abord payer ceci.",
+    "not-paid": "Ce n’est pas encore payé.",
     "session-changed": "Une autre personne s’est connectée dans ce navigateur. Rechargez la page.",
     "version-conflict": "Quelqu’un a modifié ceci entre-temps. Rechargez la page et réessayez.",
     "already-member": "Cette personne est déjà ici.",

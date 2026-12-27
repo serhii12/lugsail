@@ -122,7 +122,12 @@ const sessions = (
 
 const endedSessions = (
   db: D1Database,
-): Pick<SessionStoreContract, "removeUnused" | "purgeSessions"> => ({
+): Pick<SessionStoreContract, "removeAllOf" | "removeUnused" | "purgeSessions"> => ({
+  removeAllOf: (userId) =>
+    Effect.promise(() =>
+      db.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(userId).run(),
+    ).pipe(Effect.asVoid, Effect.withSpan("d1.sessions.remove_all_of")),
+
   removeUnused: (idHash, lastSeenAt) =>
     Effect.promise(() =>
       db

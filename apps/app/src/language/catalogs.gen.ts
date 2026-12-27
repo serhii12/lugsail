@@ -30,7 +30,9 @@ export type Messages = {
     "hint": "Use your company account to continue.",
     "continue": "Continue to sign in",
     "expired": "Your sign-in took too long. Please try again.",
-    "failed": "We could not sign you in. Please try again."
+    "failed": "We could not sign you in. Please try again.",
+    "session-changed": "This browser is still signed in, because someone used another account here after you opened that page. Open the app and sign out there.",
+    "openApp": "Open the app"
   },
   "home": {
     "title": "Home",
@@ -65,6 +67,8 @@ export type Messages = {
     "idempotency-key-reused": "This was already sent with other details. Reload the page and try again.",
     "needs-confirmation": "A person has to do this in the app.",
     "bot-check-failed": "We could not check that you are a person. Reload the page and try again.",
+    "payment-required": "This has to be paid for first.",
+    "not-paid": "This is not paid yet.",
     "session-changed": "Someone else signed in with this browser. Reload the page.",
     "version-conflict": "Someone changed this in the meantime. Reload the page and try again.",
     "already-member": "This person is already in here.",

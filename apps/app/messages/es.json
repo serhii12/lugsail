@@ -18,7 +18,9 @@
     "hint": "Usa tu cuenta de empresa para continuar.",
     "continue": "Continuar para iniciar sesión",
     "expired": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
-    "failed": "No pudimos iniciar tu sesión. Inténtalo de nuevo."
+    "failed": "No pudimos iniciar tu sesión. Inténtalo de nuevo.",
+    "session-changed": "La sesión sigue abierta en este navegador, porque alguien entró aquí con otra cuenta después de que abrieras esa página. Abre la aplicación y cierra la sesión allí.",
+    "openApp": "Abrir la aplicación"
   },
   "home": {
     "title": "Inicio",
@@ -53,6 +55,8 @@
     "idempotency-key-reused": "Esto ya se envió con otros datos. Recarga la página e inténtalo de nuevo.",
     "needs-confirmation": "Una persona tiene que hacer esto en la aplicación.",
     "bot-check-failed": "No pudimos comprobar que eres una persona. Recarga la página e inténtalo de nuevo.",
+    "payment-required": "Primero hay que pagar esto.",
+    "not-paid": "Esto todavía no está pagado.",
     "session-changed": "Otra persona inició sesión en este navegador. Recarga la página.",
     "version-conflict": "Alguien cambió esto mientras tanto. Vuelve a cargar la página e inténtalo de nuevo.",
     "already-member": "Esta persona ya está aquí.",
