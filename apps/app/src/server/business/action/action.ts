@@ -20,8 +20,8 @@ export type Role = "owner" | "admin" | "member";
 // Who may run an action: anyone, with no account; anyone signed in; or these roles in a tenant.
 export type Allowed = "anyone" | "signed-in" | ReadonlyArray<Role>;
 
-// How a call came in: a person in the app, an agent, or a command line.
-export type Door = "http" | "mcp" | "cli";
+// How a call came in: a person in the app, or an agent. A command line is an HTTP client.
+export type Door = "http" | "mcp";
 
 // A session is a person in a browser. A token is software, whoever owns it.
 export type SignIn = "session" | "token";
