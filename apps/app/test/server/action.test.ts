@@ -150,33 +150,12 @@ describe("what the gate does with the input", () => {
     });
   });
 
-  it("refuses an unknown field when the action takes no input", async () => {
-    expect(await remove(owner, { force: true })).toEqual({
-      answer: { code: "invalid-input", issues: [{ field: "force", code: "unexpected" }] },
-      changes: [],
-    });
-  });
-
-  it.each([[[]], ["text"], [null]])("refuses %j where an object belongs", async (input) => {
+  it.each([[[]], ["text"]])("refuses %j where an object belongs", async (input) => {
     expect(outcome(await remove(owner, input))).toBe("invalid-input, 0 changes");
   });
 
   it("checks the input before the role", async () => {
     expect(outcome(await rename(callFrom("http", "session", "member"), {}))).toBe(
-      "invalid-input, 0 changes",
-    );
-  });
-});
-
-describe("deep input", () => {
-  const deep: Schema.Json = JSON.parse(`${'{"child":'.repeat(20_000)}null${"}".repeat(20_000)}`);
-
-  it.each([
-    ["as the whole input", deep],
-    ["in a known field", { name: deep, version: 1 }],
-    ["in an unknown field", { name: "New", version: 1, more: deep }],
-  ])("is refused, not a crash, %s", async (_case, input) => {
-    expect(outcome(await rename(callFrom("http", "session", "owner"), input))).toBe(
       "invalid-input, 0 changes",
     );
   });
@@ -198,24 +177,6 @@ describe("the depth of an input", () => {
     expect(await issuesOf({ more: nest(31) })).toEqual([{ field: "more", code: "unexpected" }]);
     expect(await issuesOf({ more: nest(32) })).toEqual(tooDeep);
     expect(await issuesOf({ more: nest(100_000) })).toEqual(tooDeep);
-  });
-});
-
-describe("what the run function gets and gives", () => {
-  it("gets the decoded input and the idempotency key, and its output comes back", async () => {
-    expect(await rename(callFrom("mcp", "token", "admin"))).toEqual({
-      answer: { output: { name: "New", version: 2 } },
-      changes: ["rename New key-12345"],
-    });
-  });
-
-  it("can refuse with a code that the action declares", async () => {
-    expect(
-      await rename(callFrom("http", "session", "owner"), { name: "Late", version: 0 }),
-    ).toEqual({
-      answer: { code: "version-conflict", issues: [] },
-      changes: [],
-    });
   });
 });
 

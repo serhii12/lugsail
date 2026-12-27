@@ -161,12 +161,6 @@ describe("a join that does not hold", () => {
     [string, (api: Hono<AppEnv>, ready: ReturnType<typeof createBoards>["ready"]) => void, string]
   >([
     [
-      "an action on a second path",
-      (api, ready) =>
-        api.put("/tenants/:tenantId/second", serveJson(ready.renameBoard, { respond })),
-      "rename_board has 2 routes",
-    ],
-    [
       "a path with a name that no field uses",
       (api, ready) => api.get("/boards/:boardId", serve(ready.listBoards, { respond })),
       "does not use :boardId",

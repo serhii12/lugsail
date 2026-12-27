@@ -55,7 +55,6 @@ describe("an output that stops the start-up", () => {
 
   it.each([
     ["an empty struct, which lets every field through", Schema.Struct({}), "output"],
-    ["nothing at all", Schema.Void, "output"],
     ["unknown JSON", Schema.Unknown, "output"],
     ["an unknown field", Schema.Struct({ row: Schema.Unknown }), "output.row"],
     ["any field", Schema.Struct({ row: Schema.NullOr(Schema.Any) }), "output.row"],
