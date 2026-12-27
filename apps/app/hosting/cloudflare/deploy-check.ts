@@ -7,7 +7,8 @@ import { isUsed, priceProblems } from "../../scripts/price-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
 import { BOT_CHECK, EMAIL, PAYMENTS, SUPPORT_EMAIL } from "../../settings.ts";
 import { declaredEmails } from "../../src/server/business/email/email.ts";
-import { checkHostname } from "./deploy-hostname.ts";
+import { checkAccount } from "./deploy-account.ts";
+import { PASS } from "./deploy-api.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
@@ -36,17 +37,12 @@ const problems = [
   ...(await deploy.deployProblems(process.env)),
 ];
 
-// Only for finished settings and a token: before that, there is no hostname to ask about.
-const hostnames =
-  problems.length === 0
-    ? await Promise.all(
-        worker.domains.map((domain) => checkHostname(domain, worker.name, process.env)),
-      )
-    : [];
+// Only for finished settings and a token: before that, there is no account and no hostname to ask about.
+const account = problems.length === 0 ? await checkAccount(worker, process.env) : PASS;
 
-const all = [...problems, ...hostnames.flatMap((hostname) => hostname.problems)];
+const all = [...problems, ...account.problems];
 
-for (const note of hostnames.flatMap((hostname) => hostname.notes)) {
+for (const note of account.notes) {
   console.log(note);
 }
 

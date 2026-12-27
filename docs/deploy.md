@@ -183,7 +183,9 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 ### Jobs
 
-Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls. `deploy:check` cannot see the plan.
+Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
+
+`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token of step 4 needs Billing Read. Without it, the check prints "Not checked", and a person has to look.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 
@@ -227,6 +229,8 @@ Create an account API token in the Cloudflare dashboard with only these rights:
 - D1 Write. Read is not enough, because the deploy applies the migrations. The Workers right does not cover D1.
 
 <!-- end -->
+
+One more right is optional: Billing Read, on the account. With it, `deploy:check` can see the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
 
 After the first deploy, you can lower the Workers right to `Editor`. **Keep it on all Workers.** A right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations), so the next deploy could fail.
 

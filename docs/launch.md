@@ -266,7 +266,7 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] On Cloudflare, a cron trigger starts the jobs, and they need the paid plan. `deploy:check` cannot see the plan. **You do this.**
+- [ ] On Cloudflare, the account has the Workers Paid plan. The app and its jobs need it. **Held by** `deploy:check` when the token has Billing Read. If it prints "Not checked", **you do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
 - [ ] **You set a spending limit for Workers**, or decided against one. It is in the Cloudflare dashboard, under Billing, [Spend Management](https://developers.cloudflare.com/billing/manage/spend-management/). It counts the requests and the CPU time of all Workers in the account, and nothing else, such as the database. At the limit, Cloudflare [stops every Worker in the account](https://developers.cloudflare.com/workers/platform/spend-management/), with its jobs, until the next billing period or until you raise it. It reacts late, so a bill can be a little higher. An email alert only tells you, and stops nothing. **You do this.**
 
