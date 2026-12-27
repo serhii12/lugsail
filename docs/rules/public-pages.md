@@ -46,7 +46,7 @@ With no `content/blog`, nothing about a blog is built.
 For a result that a person shares, such as `/r?id=<id>`:
 
 1. Declare a public action that takes a `PublicId`. Its `output` is all that the page can show.
-2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: String }, … }))` and answer with `showPage`, both from `app/pages.ts`. Pass them to `createShell` in `app/app.ts` as the third value.
+2. Make the pages with `pagesAt("/r").get("/", serve(action, { query: { id: String }, … }))` and answer with `showPage`, both from `app/pages.ts`. Add them to `pages` in `createApp`, in `app/app.ts`.
 3. Add `"/r"` to `SERVER_PATHS` in `hosting/host.ts`.
 
 Keep the ID in the query string, never in the path. Whoever has the ID can read the page, and traces and logs can keep the path of a request.

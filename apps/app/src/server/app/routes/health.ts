@@ -7,7 +7,7 @@ import { runEffect } from "../run-effect.ts";
 import { settingsProblems } from "../settings-rules.ts";
 import type { AppDependencies } from "../shell.ts";
 
-export type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email">;
+type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email">;
 
 // Well below the deadline of a request, so that a slow database is "not ready" and not a failed request.
 const PROBE_MS = 3_000;
@@ -64,7 +64,7 @@ const askSometimes = () => {
 };
 
 // Says what a release needs before it can serve. The answers are public, so they never say what is wrong.
-// The log and the trace do.
+// The log and the trace do. One for the whole app, because each keeps an answer of its own.
 export const readinessOf = ({ signIn, botCheck, email }: Needs) => {
   const databaseState = askSometimes();
 
@@ -92,10 +92,10 @@ export const readinessOf = ({ signIn, botCheck, email }: Needs) => {
   };
 };
 
-export const healthRoutes = (needs: Needs) => {
-  const readiness = readinessOf(needs);
+export type Readiness = ReturnType<typeof readinessOf>;
 
-  return new Hono<AppEnv>()
+export const healthRoutes = (readiness: Readiness) =>
+  new Hono<AppEnv>()
     .get("/live", (c) => c.json({ status: "up" }, 200))
     .get("/ready", async (c) => {
       const ready = await readiness(c);
@@ -104,4 +104,3 @@ export const healthRoutes = (needs: Needs) => {
         ? c.json({ status: "ready", version: c.env.VERSION.tag }, 200)
         : c.json({ status: "not ready" }, 503);
     });
-};

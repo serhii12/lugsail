@@ -16,8 +16,9 @@ import type { HostEnv } from "../../../hosting/host.ts";
 import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
 import type { PaymentProblem, ProblemBody } from "./problem.ts";
+import { deployStatusRoutes } from "./routes/deploy-status.ts";
 import { eventRoutes } from "./routes/events.ts";
-import { healthRoutes } from "./routes/health.ts";
+import { healthRoutes, type Readiness, readinessOf } from "./routes/health.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { meRoutes } from "./routes/me.ts";
 import { orderRoutes } from "./routes/orders.ts";
@@ -31,9 +32,9 @@ const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
 const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = (dependencies: AppDependencies) =>
+const createApi = (dependencies: Pick<AppDependencies, "signIn">, readiness: Readiness) =>
   new Hono<AppEnv>()
-    .route("/health", healthRoutes(dependencies))
+    .route("/health", healthRoutes(readiness))
     .route("/events", eventRoutes)
     .route(
       "/public",
@@ -66,4 +67,10 @@ export type AppType = ApplyGlobalResponse<ReturnType<typeof createApi>, GlobalPr
 
 export const createApp = <E extends HostEnv = HostEnv>(
   dependencies: AppDependencies<E>,
-): Hono<AppEnv> => createShell(dependencies, createApi(dependencies));
+): Hono<AppEnv> => {
+  const readiness = readinessOf(dependencies);
+  // What the server answers outside of /api. Add the pages made from data here.
+  const pages = new Hono<AppEnv>().route("/", deployStatusRoutes(readiness));
+
+  return createShell(dependencies, createApi(dependencies, readiness), pages);
+};
