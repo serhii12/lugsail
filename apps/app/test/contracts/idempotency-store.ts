@@ -1,7 +1,6 @@
 import { Effect, type Layer } from "effect";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { UserId } from "../../src/server/business/auth/auth.ts";
 import {
   type Claim,
   IDEMPOTENCY_TTL_MS,
@@ -9,6 +8,7 @@ import {
   IdempotencyStore,
   NO_OWNER,
 } from "../../src/server/business/idempotency/idempotency.ts";
+import { newUserId } from "../../src/server/foundation/ids.ts";
 
 const KEY = "key-00001";
 
@@ -31,11 +31,11 @@ const runWith =
 // opened in beforeAll.
 export const idempotencyStoreContract = (services: () => Layer.Layer<IdempotencyStore>) =>
   describe("idempotency store", () => {
-    let [ana, raj] = [UserId.make("ana"), UserId.make("raj")];
+    let [ana, raj] = [newUserId(), newUserId()];
 
     // New users for each test, so the tests share a database but no keys.
     beforeEach(() => {
-      [ana, raj] = [UserId.make(crypto.randomUUID()), UserId.make(crypto.randomUUID())];
+      [ana, raj] = [newUserId(), newUserId()];
     });
 
     const run = runWith(services);

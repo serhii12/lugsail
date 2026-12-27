@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
-import { TenantId, UserId } from "../../src/server/foundation/ids.ts";
+import { newUserId, TenantId, type UserId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
 import {
@@ -44,10 +44,10 @@ const run = <T>(program: Effect.Effect<T, SqlError, SqlClient>) =>
 const namesFrom = (exit: Exit.Exit<ReadonlyArray<object>, SqlError>) =>
   Exit.isSuccess(exit) ? decodeNames(exit.value).map(({ name }) => name) : exit;
 
-const sqlAs = (user: string, statement: string) =>
+const sqlAs = (userId: UserId, statement: string) =>
   run(
     withSettings(
-      { tenantId: "", userId: UserId.make(user) },
+      { tenantId: "", userId },
       SqlClient.use((sql) => sql.unsafe(statement)),
     ),
   );
@@ -57,7 +57,7 @@ describe("what the database itself refuses, as the app role", () => {
   const B = TenantId.make(crypto.randomUUID());
   const OWN = TenantId.make(crypto.randomUUID());
 
-  const ana = UserId.make(`ana-${A}`);
+  const [ana, bob, zoe] = [newUserId(), newUserId(), newUserId()];
 
   // Ana is in both tenants, so a policy that opens her own rows must not open B while she works in A.
   beforeAll(async () => {
@@ -67,7 +67,7 @@ describe("what the database itself refuses, as the app role", () => {
        INSERT INTO audit_events (tenant_id, user_id, name, details)
        SELECT id, '${ana}', 'tenant.created', '{}' FROM made`,
       `WITH made AS (INSERT INTO tenants (id, personal_of) VALUES ('${OWN}', '${ana}') RETURNING id)
-       INSERT INTO members SELECT id, unnest(ARRAY['${ana}', 'bob']), 'owner' FROM made`,
+       INSERT INTO members SELECT id, unnest(ARRAY['${ana}', '${bob}']), 'owner' FROM made`,
     ]);
   });
 
@@ -95,8 +95,8 @@ describe("what the database itself refuses, as the app role", () => {
   });
 
   it("shows a user with no tenant their own rows only, and lets them write none", async () => {
-    expect(namesFrom(await sqlAs("zoe", ALL))).toEqual([]);
-    expect(namesFrom(await sqlAs("bob", ALL))).toEqual([OWN, OWN]);
+    expect(namesFrom(await sqlAs(zoe, ALL))).toEqual([]);
+    expect(namesFrom(await sqlAs(bob, ALL))).toEqual([OWN, OWN]);
     expect(
       namesFrom(await sqlAs(ana, "UPDATE tenants SET name = 'y' RETURNING id AS name")),
     ).toEqual([]);
@@ -107,7 +107,7 @@ describe("what the database itself refuses, as the app role", () => {
     [
       "the user of a personal workspace to go",
       OWN,
-      `DELETE FROM members WHERE user_id <> 'bob'`,
+      `DELETE FROM members WHERE user_id <> '${bob}'`,
       "23503",
     ],
     ["a change of role", A, `UPDATE members SET role = 'member'`, "42501"],
@@ -131,12 +131,12 @@ describe("what the database itself refuses, as the app role", () => {
     await sqlIn(
       id,
       `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${id}', 'Two') RETURNING id)
-       INSERT INTO members SELECT id, unnest(ARRAY['ana', 'bob']), 'owner' FROM made`,
+       INSERT INTO members SELECT id, unnest(ARRAY['${ana}', '${bob}']), 'owner' FROM made`,
     );
 
     // Each stays open for a moment, so the other one starts before it commits.
     const removals = await Promise.all(
-      ["ana", "bob"].map((user) =>
+      [ana, bob].map((user) =>
         sqlIn(
           id,
           `WITH gone AS (DELETE FROM members WHERE user_id = '${user}' RETURNING user_id)

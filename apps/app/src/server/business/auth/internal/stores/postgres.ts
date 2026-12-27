@@ -4,14 +4,17 @@ import { SqlClient } from "effect/sql/SqlClient";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
 import {
   type BrowserHashes,
+  type Identity,
+  IdentityStore,
   LoginAttempt,
-  SessionRecord,
+  SavedSession,
   SessionStore,
   type SessionStoreContract,
+  UserId,
 } from "../../auth.ts";
 
-const firstSession = Schema.decodeUnknownEffect(Schema.Array(SessionRecord));
 const firstAttempt = Schema.decodeUnknownEffect(Schema.Array(LoginAttempt));
+const firstSession = Schema.decodeUnknownEffect(Schema.Array(SavedSession));
 
 const loginAttempts = (
   sql: SqlClient,
@@ -118,3 +121,38 @@ const sessions = (
 export const postgresSessionStore: Layer.Layer<SessionStore, never, SqlClient> = Layer.effect(
   SessionStore,
 )(Effect.map(SqlClient, (sql) => ({ ...loginAttempts(sql), ...sessions(sql) })));
+
+const IdentityRow = Schema.Struct({ userId: UserId });
+const decodeFound = Schema.decodeUnknownEffect(Schema.Array(IdentityRow));
+const decodeSaved = Schema.decodeUnknownEffect(Schema.Tuple([IdentityRow]));
+
+const userOf = (sql: SqlClient, { issuer, subject }: Identity) =>
+  sql`SELECT user_id AS "userId" FROM identities WHERE issuer = ${issuer} AND subject = ${subject}`;
+
+export const postgresIdentityStore: Layer.Layer<IdentityStore, never, SqlClient> = Layer.effect(
+  IdentityStore,
+)(
+  Effect.map(SqlClient, (sql) => ({
+    find: (identity) =>
+      oneStep(sql, [userOf(sql, identity)]).pipe(
+        Effect.flatMap(([rows]) => decodeFound(rows)),
+        Effect.map(([row]) => Option.map(Option.fromNullishOr(row), ({ userId }) => userId)),
+        Effect.orDie,
+        Effect.withSpan("postgres.identities.find"),
+      ),
+
+    make: (identity, candidate) =>
+      oneStep(sql, [
+        sql`INSERT INTO identities (issuer, subject, user_id)
+            VALUES (${identity.issuer}, ${identity.subject}, ${candidate})
+            ON CONFLICT (issuer, subject) DO NOTHING`,
+        // Apart, because one statement cannot see the row of a call that won while it ran.
+        userOf(sql, identity),
+      ]).pipe(
+        Effect.flatMap(([, rows]) => decodeSaved(rows)),
+        Effect.map(([{ userId }]) => userId),
+        Effect.orDie,
+        Effect.withSpan("postgres.identities.make"),
+      ),
+  })),
+);

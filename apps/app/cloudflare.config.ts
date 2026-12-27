@@ -7,16 +7,10 @@ import { databaseFor } from "#database/cloudflare/binding";
 
 import { SERVER_PATHS } from "./hosting/host.ts";
 import { limitsFor } from "./hosting/limits.ts";
+import { LOCAL_SIGN_IN } from "./hosting/local-sign-in.ts";
 import { localStripe } from "./hosting/local-stripe.ts";
 import { type Mode, modeOf, ORIGINS } from "./hosting/modes.ts";
-import {
-  BOT_CHECK,
-  EMAIL,
-  PAYMENTS,
-  SIGN_IN,
-  type SignInProvider,
-  TELEMETRY_EXPORT,
-} from "./settings.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN, TELEMETRY_EXPORT } from "./settings.ts";
 import { STRIPE_ADDRESS } from "./src/server/app/settings-rules.ts";
 
 // Modes: production, dev, and e2e, which is for browser tests. The two local modes use
@@ -40,18 +34,17 @@ const MODES = {
   },
 };
 
-// All of them or none. The local modes replace the provider with the fake one.
-const signInBindings = (provider: SignInProvider | null, local: boolean) =>
-  provider === null
+// Both or none. The local modes replace the providers with the fake one.
+const signInBindings = (providers: typeof SIGN_IN, local: boolean) =>
+  providers === null
     ? {}
     : {
-        AUTH_ISSUER: bindings.text(local ? "https://idp.e2e/" : provider.issuer),
-        AUTH_AUDIENCE: bindings.text(provider.audience),
-        AUTH_JWKS_URL: bindings.text(provider.jwksUrl),
-        // The Worker is a confidential client, with the code flow and PKCE.
-        AUTH_CLIENT_ID: bindings.text(provider.clientId),
-        AUTH_CLIENT_SECRET: local ? bindings.text("e2e-client-secret") : bindings.secret(),
-        AUTH_ID_TOKEN_ALG: bindings.text(local ? "ES256" : provider.idTokenAlgorithm),
+        AUTH_PROVIDERS: bindings.text(
+          local ? LOCAL_SIGN_IN.AUTH_PROVIDERS : JSON.stringify(providers),
+        ),
+        AUTH_CLIENT_SECRET: local
+          ? bindings.text(LOCAL_SIGN_IN.AUTH_CLIENT_SECRET)
+          : bindings.secret(),
       };
 
 // Off in the local modes: the test keys of Turnstile answer with another hostname and no action.

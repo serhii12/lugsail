@@ -1,10 +1,13 @@
+import { Schema } from "effect";
 import type { Hono } from "hono";
 
 import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import type { SignIn } from "../../src/server/business/action/action.ts";
+import { Principal } from "../../src/server/business/auth/auth.ts";
+import type { UserId } from "../../src/server/foundation/ids.ts";
 import { cookieJar } from "./cookies.ts";
-import { jsonOf } from "./http.ts";
+import { assertStatus, jsonOf, redirectOf } from "./http.ts";
 import { APP_ORIGIN, signToken, type testApp, testEnv } from "./server.ts";
 
 export interface Sent {
@@ -15,7 +18,14 @@ export interface Sent {
   readonly env?: Partial<HostEnv>;
 }
 
-export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["idp"]) => {
+const decodeMe = Schema.decodeUnknownSync(Principal);
+
+export const requestsTo = (
+  app: Hono<AppEnv>,
+  idp: ReturnType<typeof testApp>["idp"],
+  settings: Partial<HostEnv> = {},
+  sign: (user: string) => Promise<string> = signToken,
+) => {
   const send = async (
     path: string,
     { method = "GET", json, form, headers = {}, env = {} }: Sent = {},
@@ -27,15 +37,24 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
         headers: { ...(json && { "content-type": "application/json" }), ...headers },
         body: json === undefined ? (form ?? null) : JSON.stringify(json),
       },
-      { ...testEnv(), ...env },
+      { ...testEnv(), ...settings, ...env },
     );
 
-  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
-  const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
-    if (how === "token") {
-      return { authorization: `Bearer ${await signToken(user)}` };
-    }
+  // The ID that the app gave the caller of these headers. Fails the test when it lets nobody in.
+  const whoIs = async (headers: Readonly<Record<string, string>>): Promise<UserId> => {
+    const response = await send("/api/v1/me", { headers });
 
+    assertStatus(response, 200);
+
+    return decodeMe(await jsonOf(response)).userId;
+  };
+
+  // The same by the name that the provider has for them, with a token.
+  const idOf = async (user: string): Promise<UserId> =>
+    whoIs({ authorization: `Bearer ${await sign(user)}` });
+
+  // One new browser that goes through the whole sign-in. `answer` is where that ends.
+  const signIn = async (user: string) => {
     const jar = cookieJar();
 
     jar.store(await send("/auth/login"));
@@ -44,14 +63,33 @@ export const requestsTo = (app: Hono<AppEnv>, idp: ReturnType<typeof testApp>["i
 
     jar.store(login);
 
-    const back = idp.approve(new URL(login.headers.get("location") ?? ""), user);
+    const back = idp.approve(await redirectOf(login), user);
 
-    jar.store(await send(`${back.pathname}${back.search}`, { headers: { cookie: jar.header() } }));
+    const answer = await send(`${back.pathname}${back.search}`, {
+      headers: { cookie: jar.header() },
+    });
 
-    return { cookie: jar.header(), "sec-fetch-site": "same-origin", "x-page-user": user };
+    jar.store(answer);
+
+    return { answer, jar };
   };
 
-  return { send, signedIn };
+  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
+  const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
+    if (how === "token") {
+      return { authorization: `Bearer ${await sign(user)}` };
+    }
+
+    const { jar } = await signIn(user);
+
+    return {
+      cookie: jar.header(),
+      "sec-fetch-site": "same-origin",
+      "x-page-user": await idOf(user),
+    };
+  };
+
+  return { send, signIn, signedIn, whoIs, idOf };
 };
 
 export const codeOf = async (response: Response): Promise<string> => {

@@ -11,7 +11,14 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { deployProblems } from "../../hosting/own-server/deploy-rules.ts";
 import type { SECRETS } from "../../hosting/own-server/env.ts";
-import { BOT_CHECK, EMAIL, PAYMENTS, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
+import {
+  BOT_CHECK,
+  EMAIL,
+  PAYMENTS,
+  PRODUCTION_ORIGIN,
+  SIGN_IN,
+  type SignInProvider,
+} from "../../settings.ts";
 import { kitFile } from "../support/own-server-files.ts";
 import { createPostgres } from "../support/postgres.ts";
 
@@ -175,18 +182,27 @@ describe("the hook before a deploy", () => {
 });
 
 describe("the check before a deploy", () => {
+  const PROVIDER: SignInProvider = {
+    issuer: "https://login.harbor.test/",
+    jwksUrl: "https://login.harbor.test/keys",
+    audience: "harbor-api",
+    clientId: "harbor",
+    idTokenAlgorithm: "RS256",
+    registration: "open",
+  };
+
+  const SECOND: SignInProvider = {
+    ...PROVIDER,
+    issuer: "https://login.quay.test/",
+    registration: "linked",
+  };
+
   const FINISHED = {
-    origin: "https://harbor.dev",
-    signIn: {
-      issuer: "https://login.harbor.dev/",
-      jwksUrl: "https://login.harbor.dev/keys",
-      audience: "harbor-api",
-      clientId: "harbor",
-      idTokenAlgorithm: "RS256",
-    },
-    kamal: { image: "acme/harbor", proxy: { host: "harbor.dev" } },
+    origin: "https://harbor.test",
+    signIn: [PROVIDER, SECOND] as const,
+    kamal: { image: "acme/harbor", proxy: { host: "harbor.test" } },
     callers: {
-      "deploy.yml": { jobs: { deploy: { with: { app_url: "https://harbor.dev" } } } },
+      "deploy.yml": { jobs: { deploy: { with: { app_url: "https://harbor.test" } } } },
       "restore-drill.yml": { jobs: { drill: { with: { app: "harbor" } } } },
     },
   };
@@ -201,29 +217,86 @@ describe("the check before a deploy", () => {
       { kamal: { ...FINISHED.kamal, image: "<owner>/harbor" } },
       "<owner>",
     ],
-    ["another host", { kamal: { proxy: { host: "harbor.app" } } }, "proxy.host"],
+    ["another host", { kamal: { proxy: { host: "harbor.example" } } }, "proxy.host"],
     [
       "an address with a path",
-      { origin: "https://harbor.dev/" },
+      { origin: "https://harbor.test/" },
       "must be an https origin with no path",
     ],
     ["workflows that are off", { callers: { "deploy.yml": null } }, "deploy.yml does not exist"],
     [
       "another address in a workflow",
-      { callers: { "deploy.yml": { jobs: { a: { with: { app_url: "https://harbor.app" } } } } } },
+      {
+        callers: { "deploy.yml": { jobs: { a: { with: { app_url: "https://harbor.example" } } } } },
+      },
       "app_url",
-    ],
-    [
-      "the client ID as audience",
-      { signIn: { ...FINISHED.signIn, audience: "harbor" } },
-      "must differ",
-    ],
-    [
-      "a provider with no https",
-      { signIn: { ...FINISHED.signIn, issuer: "http://login.harbor.dev/" } },
-      "must be a real https address",
     ],
   ])("fails with %s", (_case, change, message) => {
     expect(deployProblems({ ...FINISHED, ...change }).join("\n")).toContain(message);
+  });
+
+  it("passes with only one provider", () => {
+    expect(deployProblems({ ...FINISHED, signIn: [PROVIDER] })).toEqual([]);
+  });
+
+  it.each<[string, Partial<SignInProvider>, string]>([
+    [
+      "the client ID as audience",
+      { audience: "harbor" },
+      "audience, from settings.ts, must differ",
+    ],
+    [
+      "no https",
+      { issuer: "http://login.harbor.test/" },
+      "issuer, from settings.ts, must be a real https address",
+    ],
+    [
+      "the fake issuer of the local modes",
+      { issuer: "https://idp.e2e/" },
+      "issuer, from settings.ts, must be a real https address",
+    ],
+    [
+      "fake keys",
+      { jwksUrl: "https://idp.e2e/jwks" },
+      "jwksUrl, from settings.ts, must be a real https address",
+    ],
+  ])("fails with %s, at any provider", (_case, change, message) => {
+    const first = { ...PROVIDER, ...change };
+
+    const wrong = ([[first], [first, SECOND], [PROVIDER, { ...SECOND, ...change }]] as const).map(
+      (signIn) => deployProblems({ ...FINISHED, signIn }),
+    );
+
+    expect(wrong).toEqual(
+      [0, 0, 1].map((index) => [expect.stringContaining(`AUTH_PROVIDERS[${index}].${message}`)]),
+    );
+  });
+
+  it("fails with an issuer that is there already, but for its last slash", () => {
+    const signIn = [PROVIDER, { ...SECOND, issuer: "https://login.harbor.test" }] as const;
+
+    expect(deployProblems({ ...FINISHED, signIn })).toEqual([
+      "AUTH_PROVIDERS[1].issuer, from settings.ts, is the issuer of another provider too.",
+    ]);
+  });
+
+  it("names a field that it does not know", () => {
+    const signIn = [PROVIDER, { ...SECOND, scopes: "all" }] as const;
+
+    expect(deployProblems({ ...FINISHED, signIn })).toEqual([
+      "AUTH_PROVIDERS[1].scopes, from settings.ts, is not a field.",
+    ]);
+  });
+
+  it("fails with a placeholder in any provider", () => {
+    const issuer = `https://login.${["example", "com"].join(".")}/`;
+
+    const wrong = ([[{ ...PROVIDER, issuer }], [PROVIDER, { ...SECOND, issuer }]] as const).map(
+      (signIn) => deployProblems({ ...FINISHED, signIn }).join("\n"),
+    );
+
+    expect(wrong).toEqual(
+      Array(2).fill(expect.stringContaining("SIGN_IN in settings.ts still has the placeholder")),
+    );
   });
 });

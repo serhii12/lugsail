@@ -9,8 +9,7 @@ export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 // A claim with no answer lapses after 30 seconds, and a retry may then run the request again.
 export const CLAIM_LAPSE_MS = 30 * 1_000;
 
-// A call with no account has no owner. The empty text can never be a user ID, which has at least one
-// character.
+// A call with no account has no owner. The empty text can never be a user ID.
 export const NO_OWNER = "";
 
 export type KeyOwner = UserId | typeof NO_OWNER;
