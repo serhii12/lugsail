@@ -3,12 +3,12 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 
+import { APP_DIR, CF, childEnv } from "./cf.ts";
 import { describeRelease, describeStep, refusalOf } from "./deploy-report.ts";
-import { target } from "./deploy-target.ts";
-import { CF } from "./deploy/live.ts";
+import { target, valuesOf } from "./deploy-target.ts";
 
 // `vp run deploy`: a person deploys the commit that is checked out.
-const APP_DIR = join(import.meta.dirname, "../..");
+const values = valuesOf(process.env);
 
 const { yes } = parseArgs({ options: { yes: { type: "boolean", default: false } } }).values;
 
@@ -16,7 +16,7 @@ const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8" }).trim();
 
 const run = (command: string, ...args: ReadonlyArray<string>): boolean =>
-  spawnSync(command, args, { cwd: APP_DIR, stdio: "inherit" }).status === 0;
+  spawnSync(command, args, { cwd: APP_DIR, env: childEnv({}), stdio: "inherit" }).status === 0;
 
 const isAgreed = async (): Promise<boolean> => {
   if (yes) {
@@ -39,7 +39,7 @@ const isAgreed = async (): Promise<boolean> => {
 
 // True when the new version answers.
 const deploy = async (): Promise<boolean> => {
-  const plan = await target.plan(process.env);
+  const plan = await target.plan(values);
 
   for (const note of plan.notes) {
     console.log(note);
@@ -74,7 +74,7 @@ const deploy = async (): Promise<boolean> => {
     return false;
   }
 
-  const released = await target.release(commit, process.env, "person");
+  const released = await target.release(commit, values, "person");
 
   console.log(describeRelease(released));
 

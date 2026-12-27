@@ -1,21 +1,16 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
 
+import { APP_DIR, canAsk, CF, childEnv } from "../../../hosting/cloudflare/cf.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { migrationFiles, MIGRATIONS_DIR, newestMigration } from "../migrations.ts";
 import {
-  CF,
   databaseProblems,
   idProblems,
   missingDatabase,
   missingMigrations,
   restorePoint,
 } from "./deploy-checks.ts";
-
-// Empty in GitHub for a secret that nobody set. `deploy:check` names the missing one.
-const canAsk = (env: NodeJS.ProcessEnv): boolean =>
-  Boolean(env["CLOUDFLARE_API_TOKEN"]) && Boolean(env["CLOUDFLARE_ACCOUNT_ID"]);
 
 export const deployOf = (id: string): DatabaseDeploy => ({
   missing: missingDatabase(id),
@@ -74,8 +69,8 @@ export const deployOf = (id: string): DatabaseDeploy => ({
       CF,
       ["d1", "migrations", "apply", id, "--mode", "production", "--dir", MIGRATIONS_DIR],
       {
-        cwd: join(import.meta.dirname, "../../.."),
-        env: { ...process.env, ...env },
+        cwd: APP_DIR,
+        env: childEnv(env),
         stdio: "inherit",
       },
     );

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createProduct, type Product } from "../support/cloudflare-product.ts";
+import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
 // Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000 });
@@ -72,5 +72,23 @@ describe("a deploy that does not end well", () => {
     expect(status).toBe(1);
     expect(output).toContain("Failed: Put the build in front of visitors.");
     expect(names()).toEqual(["build", "migrate", "deploy"]);
+  });
+});
+
+describe("what a deploy shows and hands on", () => {
+  it("gives cf nothing else of the shell", async () => {
+    const { status } = await product.run("deploy-run", {
+      args: ["--yes"],
+      env: { UNRELATED_SHELL_KEY: "marked" },
+    });
+
+    expect(status).toBe(0);
+    expect(product.envOf("deploy")).toContain(SECRETS.CLOUDFLARE_API_TOKEN);
+
+    for (const command of ["build", "deploy", "workers"]) {
+      expect(product.envOf(command)).not.toContain("marked");
+    }
+
+    expect(product.envOf("build")).not.toContain("planted");
   });
 });

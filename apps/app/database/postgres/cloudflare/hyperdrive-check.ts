@@ -1,13 +1,9 @@
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
 import { Schema } from "effect";
 
+import { askCf } from "../../../hosting/cloudflare/cf.ts";
+import type { Values } from "../../../hosting/deploy.ts";
 import type { Missing } from "../../cloudflare.ts";
 import type { OwnerTarget } from "./owner-url.ts";
-
-const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
 // These hosts serve many databases and find yours by a suffix on the user name:
 // https://planetscale.com/docs/postgres/connecting/roles and
@@ -111,17 +107,12 @@ export const missingHyperdrive = (id: string): Missing | undefined =>
 
 export const hyperdriveProblems = async (
   expected: Expected,
-  env: NodeJS.ProcessEnv,
+  env: Values,
 ): Promise<ReadonlyArray<string>> => {
   const { id, owner } = expected;
 
   try {
-    const { stdout } = await promisify(execFile)(CF, ["hyperdrive", "get", id], {
-      env: { ...process.env, ...env },
-      timeout: 30_000,
-    });
-
-    const { origin, caching } = decodeConfig(stdout);
+    const { origin, caching } = decodeConfig(await askCf(env, ["hyperdrive", "get", id]));
 
     return [
       ...(/^postgres(?:ql)?$/u.test(origin.scheme)

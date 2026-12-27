@@ -1,12 +1,8 @@
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
 import { Schema } from "effect";
 
+import { askCf } from "../../../hosting/cloudflare/cf.ts";
+import type { Values } from "../../../hosting/deploy.ts";
 import type { Missing } from "../../cloudflare.ts";
-
-export const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
 // A person pastes it into a shell. A new database can have an empty one.
 const Bookmark = Schema.String.check(Schema.isPattern(/^[0-9A-Za-z][\w-]*$/u));
@@ -30,14 +26,8 @@ const decodeApplied = Schema.decodeUnknownSync(
   ),
 );
 
-const ask = async (env: NodeJS.ProcessEnv, ...args: ReadonlyArray<string>): Promise<string> => {
-  const { stdout } = await promisify(execFile)(CF, ["d1", ...args], {
-    env: { ...process.env, ...env },
-    timeout: 30_000,
-  });
-
-  return stdout;
-};
+const ask = (values: Values, ...args: ReadonlyArray<string>): Promise<string> =>
+  askCf(values, ["d1", ...args]);
 
 // All zeros is the value before a database exists.
 export const missingDatabase = (id: string): Missing | undefined =>
@@ -55,10 +45,7 @@ export const idProblems = (id: string): ReadonlyArray<string> =>
         "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
       ];
 
-export const databaseProblems = async (
-  id: string,
-  env: NodeJS.ProcessEnv,
-): Promise<ReadonlyArray<string>> => {
+export const databaseProblems = async (id: string, env: Values): Promise<ReadonlyArray<string>> => {
   const found = await ask(env, "get", id)
     .then((answer) => decodeDatabase(answer).uuid === id)
     .catch(() => false);
@@ -74,7 +61,7 @@ export const missingMigrations = async (
   id: string,
   expected: ReadonlyArray<string>,
   where: ReadonlyArray<string> = [],
-  env: NodeJS.ProcessEnv = {},
+  env: Values = {},
 ): Promise<ReadonlyArray<string>> => {
   const query = "SELECT name FROM d1_migrations ORDER BY id";
 
@@ -89,7 +76,7 @@ export const missingMigrations = async (
 };
 
 // The options of `cf d1 time-travel restore` that bring back the database of this moment.
-export const restorePoint = async (id: string, env: NodeJS.ProcessEnv): Promise<string> => {
+export const restorePoint = async (id: string, env: Values): Promise<string> => {
   const now = new Date().toISOString();
 
   try {

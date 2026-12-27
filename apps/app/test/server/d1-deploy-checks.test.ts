@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { databaseFor } from "../../database/d1/cloudflare/binding.ts";
 import {
-  CF,
   idProblems,
   missingDatabase,
   missingMigrations,
@@ -15,6 +14,7 @@ import {
 import { deployOf } from "../../database/d1/cloudflare/deploy.ts";
 import made from "../../database/d1/cloudflare/made.json" with { type: "json" };
 import { migrationFiles, MIGRATIONS_DIR } from "../../database/d1/migrations.ts";
+import { CF } from "../../hosting/cloudflare/cf.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";

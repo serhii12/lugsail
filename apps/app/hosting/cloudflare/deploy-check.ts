@@ -1,7 +1,7 @@
 import { refusalOf } from "./deploy-report.ts";
-import { target } from "./deploy-target.ts";
+import { target, valuesOf } from "./deploy-target.ts";
 
-const plan = await target.plan(process.env);
+const plan = await target.plan(valuesOf(process.env));
 
 for (const note of plan.notes) {
   console.log(note);

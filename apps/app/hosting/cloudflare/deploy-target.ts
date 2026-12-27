@@ -8,9 +8,10 @@ import { isUsed, priceProblems } from "../../scripts/price-rules.ts";
 import { BUSINESS, readFeatures } from "../../scripts/system-map.ts";
 import { BOT_CHECK, EMAIL, PAYMENTS, SUPPORT_EMAIL } from "../../settings.ts";
 import { declaredEmails } from "../../src/server/business/email/email.ts";
-import type { DeployTarget } from "../deploy.ts";
+import type { DeployTarget, Values } from "../deploy.ts";
+import { CF, valuesFrom } from "./cf.ts";
 import { missingValues, secretNames, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
-import { CF, liveCloud } from "./deploy/live.ts";
+import { liveCloud } from "./deploy/live.ts";
 import { targetOn } from "./deploy/release.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
@@ -29,6 +30,9 @@ const used = features.map(({ actions }) => ({
 const mails = [...declaredEmails().keys()].filter((name) => isUsed(name, sells));
 
 const secrets = secretNames(worker.env);
+
+// What a command hands to the target, out of its whole environment.
+export const valuesOf = (env: Values): Values => valuesFrom(env, [...database.secrets, ...secrets]);
 
 export const target: DeployTarget = targetOn(liveCloud({ worker, database, cf: CF }), {
   name: worker.name,

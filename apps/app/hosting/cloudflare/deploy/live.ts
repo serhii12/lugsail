@@ -1,21 +1,17 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import { Option, Schema } from "effect";
 
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
+import { APP_DIR, askCf, childEnv } from "../cf.ts";
 import { checkHostname } from "../deploy-hostname.ts";
 import { secretValues } from "../deploy-rules.ts";
 import type { Cloud, Database, Version } from "./cloud.ts";
-
-const APP_DIR = join(import.meta.dirname, "../../..");
-
-export const CF = join(APP_DIR, "node_modules/.bin/cf");
 
 interface Parts {
   readonly worker: {
@@ -60,8 +56,6 @@ const decodeNotFound = Schema.decodeUnknownOption(
   }),
 );
 
-const envWith = (values: Values): NodeJS.ProcessEnv => ({ ...process.env, ...values });
-
 const findDatabase = async (database: DatabaseDeploy, values: Values): Promise<Database> => {
   const { missing } = database;
 
@@ -94,7 +88,7 @@ const ship = async ({ worker, cf }: Parts, commit: string, values: Values): Prom
 
     const deploying = spawn(cf, ["deploy", ...flags, ...names], {
       cwd: APP_DIR,
-      env: envWith(values),
+      env: childEnv(values),
       stdio: "inherit",
     });
 
@@ -115,13 +109,7 @@ const readVersions = async (
   // Undefined when Cloudflare says that there is no such Worker.
   const list = async (what: string, ...more: ReadonlyArray<string>) => {
     try {
-      const { stdout } = await promisify(execFile)(
-        cf,
-        ["workers", what, "list", "--worker", worker.name, ...more],
-        { env: envWith(values), timeout: 30_000, maxBuffer: 16 * 1_024 * 1_024 },
-      );
-
-      return stdout;
+      return await askCf(values, ["workers", what, "list", "--worker", worker.name, ...more], cf);
     } catch (error) {
       if (Option.isSome(decodeNotFound(error))) {
         return undefined;
