@@ -10,6 +10,10 @@ const decodeBookmark = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ bookmark: Schema.String })),
 );
 
+const decodeDatabase = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ uuid: Schema.String })),
+);
+
 const decodeApplied = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Tuple([
@@ -44,15 +48,13 @@ export const databaseProblems = async (
   id: string,
   env: NodeJS.ProcessEnv,
 ): Promise<ReadonlyArray<string>> => {
-  try {
-    await ask(env, "get", id);
+  const found = await ask(env, "get", id)
+    .then((answer) => decodeDatabase(answer).uuid === id)
+    .catch(() => false);
 
-    return [];
-  } catch {
-    return [
-      `cf could not read the D1 database ${id}. Check the ID, and give the API token D1 Write.`,
-    ];
-  }
+  return found
+    ? []
+    : [`cf could not read the D1 database ${id}. Check the ID, and give the API token D1 Write.`];
 };
 
 // `cf d1 migrations apply` can exit with 0 after a file failed, so the database itself has to say what ran.

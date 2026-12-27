@@ -106,6 +106,18 @@ describe("a deploy to D1", () => {
     expect(await deployProblems(api.env)).toEqual([]);
   });
 
+  it.each([
+    { message: "marked" },
+    { uuid: "0d9c1b2a-7d3f-4c52-9a86-0f1e2d3c4b5a", name: "marked" },
+  ])("refuses an answer about something else: %j", async (answer) => {
+    api.answer(`/d1/database/${ID}`, answer);
+
+    const problems = await deployOf(ID).deployProblems(api.env);
+
+    expect(problems).toHaveLength(1);
+    expect([...problems, ...printed].join("\n")).not.toContain("marked");
+  });
+
   it("says that it did not look when it has no token", async () => {
     expect(await deployOf(ID).deployProblems({})).toEqual([]);
     expect(printed).toEqual([expect.stringMatching(/^Not checked: /u)]);
