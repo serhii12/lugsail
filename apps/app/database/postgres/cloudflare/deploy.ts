@@ -1,31 +1,49 @@
+import { canAsk } from "../../../hosting/cloudflare/cf.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
-import { APP_ROLE, migrate, migrationFiles } from "../migrations.ts";
-import { databaseFor } from "./binding.ts";
+import { APP_ROLE, migrate, migrationFiles, newestMigration } from "../migrations.ts";
 import { roleProblems } from "./deploy-checks.ts";
-import { emptyIdProblems, hyperdriveProblems } from "./hyperdrive-check.ts";
+import { hyperdriveProblems, missingHyperdrive } from "./hyperdrive-check.ts";
 import { readOwnerUrl } from "./owner-url.ts";
 
-export const deploy: DatabaseDeploy = {
-  deployProblems: async (env) => {
-    const owner = readOwnerUrl(env["DATABASE_OWNER_URL"]);
+export const deployOf = (id: string): DatabaseDeploy => ({
+  missing: missingHyperdrive(id),
 
-    const id = databaseFor("production").binding.id ?? "";
-    const noId = emptyIdProblems(id);
+  secrets: ["DATABASE_OWNER_URL"],
+
+  check: async (values) => {
+    const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
+
+    // Always, because each run also checks the files that ran before, and takes back what the app role
+    // may do with their list. With nothing new, it applies nothing.
+    const migrateTo = newestMigration();
 
     if (!owner.ok) {
-      return [owner.problem, ...noId];
+      return { problems: [owner.problem], notes: [], migrateTo };
     }
+
+    const isMissing = missingHyperdrive(id) !== undefined;
 
     const problems = await Promise.all([
       roleProblems(owner.url, APP_ROLE),
-      noId.length > 0 ? noId : hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, env),
+      isMissing || !canAsk(values)
+        ? []
+        : hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, values),
     ]);
 
-    return problems.flat();
+    return {
+      problems: problems.flat(),
+      notes:
+        isMissing || canAsk(values)
+          ? []
+          : [
+              "Not checked: the Hyperdrive config. That needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.",
+            ],
+      migrateTo,
+    };
   },
 
-  migrate: async () => {
-    const owner = readOwnerUrl(process.env["DATABASE_OWNER_URL"]);
+  migrate: async (env, print) => {
+    const owner = readOwnerUrl(env["DATABASE_OWNER_URL"]);
 
     if (!owner.ok) {
       throw new Error(owner.problem);
@@ -35,6 +53,6 @@ export const deploy: DatabaseDeploy = {
       throw new Error(`With DATABASE_OWNER_URL: ${error.message}`);
     });
 
-    console.log(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
+    print(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
   },
-};
+});

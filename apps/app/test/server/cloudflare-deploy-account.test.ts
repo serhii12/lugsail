@@ -43,6 +43,15 @@ it("still refuses a hostname of another Worker", async () => {
 });
 
 describe("the plan of the account", () => {
+  it("is no topic for a Worker with no limits, which the Free plan takes", async () => {
+    api.answer(PLANS, []);
+
+    expect(await checkAccount({ ...WORKER, needsPaidPlan: false }, api.env)).toEqual({
+      problems: [],
+      notes: [],
+    });
+  });
+
   it("passes with Workers Paid, also next to a plan that nobody can read", async () => {
     api.answer(PLANS, [
       plan("Business Plan"),

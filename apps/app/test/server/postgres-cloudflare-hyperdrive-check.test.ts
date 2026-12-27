@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
-  emptyIdProblems,
   hyperdriveProblems,
+  missingHyperdrive,
 } from "../../database/postgres/cloudflare/hyperdrive-check.ts";
 import { readOwnerUrl } from "../../database/postgres/cloudflare/owner-url.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
@@ -186,15 +186,16 @@ describe("the Hyperdrive config", () => {
   });
 
   it.each(["00000000000000000000000000000000"])("has no ID with %j", (id) => {
-    expect(emptyIdProblems(id)).toEqual([
-      "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/binding.ts.",
-    ]);
+    expect(missingHyperdrive(id)).toEqual({
+      what: "Hyperdrive config",
+      fix: "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/made.json.",
+    });
   });
 
   it("has no placeholder in a finished binding", () => {
     const DB = { type: "hyperdrive", id: ID };
 
-    expect(emptyIdProblems(ID)).toEqual([]);
+    expect(missingHyperdrive(ID)).toBeUndefined();
     expect(placeholderProblems({ DB })).toEqual([]);
     expect(placeholderProblems({ DB: { ...DB, name: PLACEHOLDERS[1] ?? "" } })).toHaveLength(1);
   });

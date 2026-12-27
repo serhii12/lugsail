@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -45,8 +45,16 @@ beforeEach(async () => {
   // The database has checks and tests of its own.
   writeFileSync(
     join(app, `database/${activeDatabase}/cloudflare/deploy.ts`),
-    "export const deploy = { deployProblems: async () => [] };\n",
+    `export const deployOf = () => ({
+  missing: undefined,
+  secrets: [],
+  check: async () => ({ problems: [], notes: [], migrateTo: undefined }),
+  migrate: async () => {},
+});\n`,
   );
+
+  // The check of the migrations asks Git. A hook sets GIT_DIR, so none of its environment goes along.
+  execFileSync("git", ["init", "--quiet"], { cwd: app, env: { PATH: process.env["PATH"] } });
 
   api = await startCloudflareApi();
   api.answer(PLANS, [{ state: "Paid", rate_plan: { public_name: "Workers Paid" } }]);

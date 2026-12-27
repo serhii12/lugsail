@@ -1,6 +1,6 @@
 # First deploy
 
-Do the steps in order. Nothing deploys until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
+Do the steps in order. The pipeline deploys nothing until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
 
 `docs/database.md` helps you choose and set up the database. Before you tell people about the app, go through `docs/launch.md`.
 
@@ -73,7 +73,7 @@ The second command matters. Caching is on by default and serves reads up to a mi
 
 Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. If the host signs with its own authority, as Supabase does, upload that root certificate as the same page says, and add `--mtls-ca-certificate-id <id> --mtls-sslmode verify-full` to the first command.
 
-In `database/postgres/cloudflare/binding.ts`, set the ID, and set `placement` to the region of the database.
+Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to it, set `placement` to the region of the database.
 
 <!-- end -->
 
@@ -92,7 +92,7 @@ Choose where the data is before you run it. Without a flag, D1 picks a place clo
 
 Cloudflare's page has [both lists](https://developers.cloudflare.com/d1/configuration/data-location/).
 
-Put the ID that it prints in `database/d1/cloudflare/binding.ts`. The migrations and the Worker both use that ID.
+Put the ID that it prints in `database/d1/cloudflare/made.json`, and commit it. The migrations and the Worker both use that ID.
 
 <!-- end -->
 
@@ -209,7 +209,7 @@ Choose a hostname that nothing uses. **A deploy takes the hostname over without 
 
 In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `apps/app/settings.ts`, set `PRODUCTION_ORIGIN` to `https://` and the domain. The first deploy creates the DNS record and the certificate.
 
-`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
+`deploy:check` refuses a hostname that belongs to another Worker, or that already has a DNS record. When its token cannot tell, it prints "Not checked", and only this step protects you. `vp run deploy` then names the hostname in its question. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 ## 4. API token
 
@@ -294,6 +294,22 @@ gh variable set DEPLOY_ENABLED --body true
 ```
 
 The next push to `main` checks, migrates and deploys. To stop deploys, set it to `false`.
+
+### From your own machine
+
+While `DEPLOY_ENABLED` is not `true`, a person can deploy the commit that is checked out:
+
+```sh
+vp run deploy
+```
+
+It needs the values of step 5 as environment variables, and no uncommitted change. It checks, asks you, builds, migrates, deploys and waits for the new version. It stops when a file or the commit changes after it asked. `apps/app/hosting/deploy.ts` says what each answer means.
+
+When the deploy step fails, it still says which version answers. That version being ready does not mean that all is well: the cron or the domain can have failed after it went live. The last error of `cf` names the step. Repair it, then run the command again.
+
+It makes no database. With no ID in `made.json`, it stops and names step 1.
+
+Do not use it while the pipeline deploys. Nothing stops two deploys at once.
 
 ## 8. Watch the deploy
 
