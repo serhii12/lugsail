@@ -79,22 +79,31 @@ export const builtProgram = () => {
     await database.dispose();
   });
 
-  const start = (command: string, env: Readonly<Record<string, string>>) => {
-    const child = spawn(process.execPath, [program, command], {
+  const start = (
+    command: string,
+    env: Readonly<Record<string, string>>,
+    ...flags: ReadonlyArray<string>
+  ) => {
+    const child = spawn(process.execPath, [program, command, ...flags], {
       env: { PATH: process.env["PATH"], GIT_SHA: COMMIT, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
 
     let output = "";
+    let stdout = "";
 
     running = child;
-    child.stdout.on("data", (chunk) => (output += String(chunk)));
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+      stdout += String(chunk);
+    });
     child.stderr.on("data", (chunk) => (output += String(chunk)));
 
     return {
       child,
       output: () => output,
-      ended: new Promise<number | null>((resolve) => child.once("exit", resolve)),
+      stdout: () => stdout,
+      ended: new Promise<number | null>((resolve) => child.once("close", resolve)),
     };
   };
 

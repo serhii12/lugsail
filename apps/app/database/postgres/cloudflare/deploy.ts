@@ -1,6 +1,7 @@
 import { canAsk } from "../../../hosting/cloudflare/cf.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { APP_ROLE, migrate, migrationFiles, newestMigration } from "../migrations.ts";
+import { operatorOn } from "../operator.ts";
 import { roleProblems } from "./deploy-checks.ts";
 import { hyperdriveProblems, missingHyperdrive } from "./hyperdrive-check.ts";
 import { readOwnerUrl } from "./owner-url.ts";
@@ -54,5 +55,11 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     });
 
     print(applied.length === 0 ? "No new migrations." : `Applied ${applied.join(", ")}.`);
+  },
+
+  operator: (values) => {
+    const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
+
+    return owner.ok ? operatorOn(owner.url) : owner;
   },
 });

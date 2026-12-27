@@ -26,18 +26,22 @@ export const startJobAgain = (
   });
 
 // In the batch of a change, the job waits from now on: no runner takes it, and it uses up no try. A step that
-// runs already ends, and the next one waits. `change` finds the ID of the job. One that ended stays as it is.
+// runs already ends, and the next one waits. One that failed stays failed, and keeps the hold. One that is
+// done stays as it is. `change` finds the ID of the job.
 export const holdJob = (
   db: D1Database,
   { find, values }: Change,
 ): ReadonlyArray<D1PreparedStatement> => [
   db
-    .prepare(`UPDATE jobs SET held = 1 WHERE status IN ('waiting', 'running') AND id IN (${find})`)
+    .prepare(
+      `UPDATE jobs SET held = 1 WHERE status IN ('waiting', 'running', 'failed') AND id IN (${find})`,
+    )
     .bind(...values),
 ];
 
 // Lets a job that was on hold go on where it stopped, with all the tries of that step. When the lease of its
 // runner is over, the job is taken from that runner, and a late answer of it changes nothing.
+// One that failed only loses the hold.
 export const releaseJob = (
   db: D1Database,
   { find, values }: Change,

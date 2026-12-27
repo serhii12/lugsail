@@ -1,15 +1,18 @@
 import { Effect, Layer, Option, Schema } from "effect";
-import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
+import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
-import { startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
+import { releaseJob, startJobAgain } from "../../src/server/business/jobs/start/postgres.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { OrderStore } from "../../src/server/business/orders/store.ts";
-import { newPublicId } from "../../src/server/foundation/ids.ts";
+import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
+import { failedJobsHoldContract } from "../contracts/failed-jobs-hold.ts";
+import { claimOf, held as taken } from "../contracts/job-store.ts";
 import { operationsContract } from "../contracts/operations-queries.ts";
 import { moveTo, newJob, newOrder, NOW } from "../contracts/order-database.ts";
 import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
@@ -47,6 +50,13 @@ const events: OrderRows["events"] = (id) =>
   );
 
 const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.orDie);
+
+failedJobsHoldContract(stores, {
+  files: migrationFiles(),
+  // A migration runs as the owner of the tables.
+  run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
+  no: "false",
+});
 
 paymentsContract(stores, keys, events);
 
@@ -129,6 +139,124 @@ it("starts one job of a series when two repairs run at the same moment", async (
   );
 
   expect(found.map(Option.isSome)).toEqual([true, false]);
+});
+
+// From a version that was read before, as a late answer of Stripe does.
+const moveFrom = (id: PublicId, version: number, status: "paid" | "refunded" | "disputed") =>
+  OrderStore.use((store) => store.move({ id, version }, { ...moveTo(status), job: null }, NOW));
+
+// A paid order at version 2, with a job that failed.
+const failedJob = async () => {
+  const order = newOrder();
+  const job = { ...newJob(), name: crypto.randomUUID() };
+
+  await inStores(
+    Effect.gen(function* () {
+      const [orders, jobs] = [yield* OrderStore, yield* JobStore];
+
+      yield* orders.open(order, NOW);
+      yield* orders.attach(order.id, `cs_${order.id}`);
+      yield* orders.move({ id: order.id, version: 1 }, { ...moveTo("paid"), job }, NOW);
+      const runner = yield* taken(jobs.claim(claimOf(job.name, { now: NOW })));
+
+      yield* jobs.record(runner, { to: "failed", failure: "gone" }, NOW);
+    }),
+  );
+
+  return { orderId: order.id, jobId: job.id };
+};
+
+const setHeld = (id: PublicId, held: boolean) =>
+  withConnection(database.app, (sql) => sql`UPDATE jobs SET held = ${held} WHERE id = ${id}`);
+
+const lookAt = async (id: PublicId) => {
+  const [row] = await withConnection(
+    database.app,
+    (sql) => sql`SELECT orders.status, orders.version, jobs.status AS job, jobs.held
+                 FROM orders JOIN jobs ON jobs.id = job_id WHERE orders.id = ${id}`,
+  );
+
+  return row;
+};
+
+// Both moves wait, the one that wins first. The late one comes from the version before.
+const raceMoves = (
+  { orderId, jobId }: Awaited<ReturnType<typeof failedJob>>,
+  version: number,
+  [winner, late]: readonly ["paid" | "refunded", "paid" | "disputed"],
+) =>
+  duringTransaction(
+    database.superuser,
+    (sql) => sql`SELECT 1 FROM jobs WHERE id = ${jobId} FOR UPDATE`,
+    [
+      () => inStores(moveFrom(orderId, version, winner)),
+      () => inStores(moveFrom(orderId, version - 1, late)),
+    ],
+  );
+
+const WON = [
+  { status: "fulfilled", value: true },
+  { status: "fulfilled", value: false },
+];
+
+describe("a failed job while its order moves", () => {
+  it("is off hold after a won dispute, also when a late answer still says disputed", async () => {
+    const both = await failedJob();
+
+    await inStores(moveFrom(both.orderId, 2, "disputed"));
+
+    expect(await raceMoves(both, 3, ["paid", "disputed"])).toEqual(WON);
+    expect(await lookAt(both.orderId)).toEqual({
+      status: "paid",
+      version: 4,
+      job: "failed",
+      held: false,
+    });
+  });
+
+  it("is on hold after a refund, also when a late answer still says paid", async () => {
+    const both = await failedJob();
+
+    await inStores(moveFrom(both.orderId, 2, "disputed"));
+    await inStores(moveFrom(both.orderId, 3, "paid"));
+    // A late let-go does something only when it finds a hold.
+    await setHeld(both.jobId, true);
+
+    expect(await raceMoves(both, 4, ["refunded", "paid"])).toEqual(WON);
+    expect(await lookAt(both.orderId)).toEqual({
+      status: "refunded",
+      version: 5,
+      job: "failed",
+      held: true,
+    });
+  });
+
+  it("gets no hold from the migration when a dispute is won in the same moment", async () => {
+    const { orderId, jobId } = await failedJob();
+    const file = migrationFiles().find(({ name }) => name === "0009_failed_jobs_hold.sql");
+
+    await inStores(moveFrom(orderId, 2, "disputed"));
+    // As the release before left it.
+    await setHeld(jobId, false);
+
+    const ended = await duringTransaction(
+      database.superuser,
+      (sql) =>
+        Effect.andThen(
+          sql`UPDATE orders SET status = 'paid', version = version + 1 WHERE id = ${orderId}`,
+          Effect.forEach(releaseJob(sql, sql`SELECT ${jobId}::text`, NOW), (each) => each),
+        ),
+      [() => withConnection(database.owner, (sql) => sql.unsafe(file?.sql ?? ""))],
+    );
+
+    expect(ended.map(({ status }) => status)).toEqual(["fulfilled"]);
+    expect(await lookAt(orderId)).toEqual({
+      status: "paid",
+      version: 4,
+      job: "failed",
+      held: false,
+    });
+  });
 });
 
 it("gives the app no right to touch what a buyer typed", async () => {

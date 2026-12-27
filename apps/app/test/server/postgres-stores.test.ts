@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { servicesOn } from "../../database/postgres/composition.ts";
 import { withConnection } from "../../database/postgres/connect.ts";
 import { migrate, migrationFiles } from "../../database/postgres/migrations.ts";
+import { operatorOn } from "../../database/postgres/operator.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import {
   postgresIdentityStore,
   postgresSessionStore,
@@ -16,8 +18,9 @@ import { identityStoreContract } from "../contracts/identity-store.ts";
 import { providerSwitchContract } from "../contracts/provider-switch.ts";
 import { oldSessionContract, sessionStoreContract } from "../contracts/session-store.ts";
 import { signInRaceContract } from "../contracts/sign-in-races.ts";
+import { signOutEveryoneContract } from "../contracts/sign-out-everyone.ts";
 import { userIdConversionContract } from "../contracts/user-id-conversion.ts";
-import { asSuperuser, createPostgres } from "../support/postgres.ts";
+import { asSuperuser, createPostgres, duringTransaction } from "../support/postgres.ts";
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
@@ -59,6 +62,42 @@ signInRaceContract(() => ({
     Layer.provide(client()),
   ),
 }));
+
+// Each role that a host may give the command.
+describe.each(["app", "owner"] as const)("as the %s role", (role) => {
+  signOutEveryoneContract(() => ({
+    services,
+    run: (statement) => withConnection(database.app, (sql) => sql.unsafe<object>(statement)),
+    now: "now()",
+    onDatabase: operatorOn(database[role]),
+  }));
+});
+
+const removeSome = (atMost: number) =>
+  Effect.runPromise(
+    SessionStore.use((store) => store.removeSome(atMost)).pipe(
+      Effect.provide(postgresSessionStore.pipe(Layer.provide(client()))),
+    ),
+  );
+
+it("takes other sessions in place of those that a cleanup removes at the same moment", async () => {
+  await removeSome(1_000);
+  await withConnection(
+    database.app,
+    (sql) => sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+      SELECT 'raced-' || i, 'ana', now(), now() FROM generate_series(1, 6) i`,
+  );
+
+  // The two that a step of two would pick.
+  const ended = await duringTransaction(
+    database.app,
+    (sql) => sql`DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions LIMIT 2)`,
+    [() => removeSome(2)],
+  );
+
+  expect(ended).toEqual([{ status: "fulfilled", value: 2 }]);
+  expect(await removeSome(10)).toBe(2);
+});
 
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));
 

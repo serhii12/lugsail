@@ -22,9 +22,18 @@ const WITH_POSTGRES = `data:text/javascript,${encodeURIComponent(`
 
 const MIGRATE = ["--import", WITH_POSTGRES, "hosting/cloudflare/migrate.ts"];
 
+const OPERATOR = [
+  "--import",
+  WITH_POSTGRES,
+  "hosting/cloudflare/operator.ts",
+  "sign-out-everyone",
+  "--yes",
+];
+
 const COMMANDS = [
   ["migrate", MIGRATE],
   ["deploy:check", ["--import", WITH_POSTGRES, "hosting/cloudflare/deploy-check.ts"]],
+  ["operator", OPERATOR],
 ] as const;
 
 const runCommand = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
@@ -70,7 +79,7 @@ describe("a DATABASE_OWNER_URL that would not be safe", () => {
     ["encryption without a check", `${BASE}?sslmode=require`],
     ["a second sslmode that wins", `${BASE}?sslmode=verify-full&sslmode=disable`],
     ["a host that replaces the first", `${BASE}?sslmode=verify-full&host=Kite`],
-  ])("is refused by both commands with %s", async (_name, url) => {
+  ])("is refused by every command with %s", async (_name, url) => {
     const answers = await Promise.all(
       COMMANDS.map(([, args]) => runCommand(args, { DATABASE_OWNER_URL: url })),
     );
@@ -93,6 +102,16 @@ describe("a database that cannot be used", () => {
     expect(output).toContain("DATABASE_OWNER_URL");
     expect(output).toContain("Cannot connect to Postgres");
     expect(output).not.toMatch(/Sesame|kite|docker/iu);
+  });
+
+  it("is not named by the command of a person", async () => {
+    const { failed, output } = await runCommand(OPERATOR, {
+      DATABASE_OWNER_URL: "postgres://owner:Sesame@kite.invalid/app?sslmode=verify-full",
+    });
+
+    expect(failed).toBe(true);
+    expect(output).toMatch(/^It did not finish\./u);
+    expect(output).not.toMatch(/Sesame|kite/iu);
   });
 
   it("says how to start it when it is the local one", async () => {

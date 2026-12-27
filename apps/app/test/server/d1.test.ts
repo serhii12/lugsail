@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 
-import { Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/d1/cloudflare/composition.ts";
@@ -22,6 +22,7 @@ import { identityStoreContract } from "../contracts/identity-store.ts";
 import { providerSwitchContract } from "../contracts/provider-switch.ts";
 import { oldSessionContract, sessionStoreContract } from "../contracts/session-store.ts";
 import { signInRaceContract } from "../contracts/sign-in-races.ts";
+import { signOutEveryoneContract } from "../contracts/sign-out-everyone.ts";
 import { userIdConversionContract } from "../contracts/user-id-conversion.ts";
 import { createD1, tablesWithoutScope } from "../support/d1.ts";
 
@@ -55,6 +56,16 @@ identityDatabaseContract(() => ({
 signInRaceContract(() => ({
   services,
   authStores: Layer.merge(d1IdentityStore(database.db), d1SessionStore(database.db)),
+}));
+
+signOutEveryoneContract(() => ({
+  services,
+  run,
+  now: "unixepoch() * 1000",
+  onDatabase: {
+    ok: true,
+    run: (program) => Effect.runPromise(Effect.provide(program, d1SessionStore(database.db))),
+  },
 }));
 
 idempotencyStoreContract(() => d1IdempotencyStore(database.db));
@@ -128,6 +139,7 @@ describe("migrations", () => {
       "0006_jobs.sql",
       "0007_paid_jobs.sql",
       "0008_identities.sql",
+      "0009_failed_jobs_hold.sql",
       "9999_probe.sql",
     ]);
   });

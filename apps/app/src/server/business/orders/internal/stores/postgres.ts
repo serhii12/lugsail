@@ -70,9 +70,12 @@ const takeTurn =
           RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
-// Only when the order has this status now, so it is also right for a try that lost to another one.
+// Only when the order has this status now, so it is also right for a try that lost to another one. The lock
+// makes that try wait for the one that won, and read the order again. It takes the order before the job, as
+// the move itself does.
 const jobAfter = (sql: SqlClient, id: PublicId, status: Move["status"], now: number) => {
-  const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}`;
+  const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}
+    FOR NO KEY UPDATE`;
 
   return ORDER_RULES[status].job === "runs" ? releaseJob(sql, ofOrder, now) : holdJob(sql, ofOrder);
 };
