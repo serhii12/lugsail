@@ -26,6 +26,8 @@ type HostDependencies = Pick<
 // What differs between production and the local modes.
 export interface Program {
   readonly mode: Mode;
+  // What the local modes set in place of the environment, for requests and for jobs.
+  readonly env?: Partial<HostEnv>;
   // Null for an app that sends no mail.
   readonly email: EmailFactory | null;
   readonly jobs: ReadonlyArray<ReadyJob<Services>>;
@@ -53,7 +55,7 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
   const shared = Layer.effectContext(services.contextEffect);
 
   const host = { services: () => shared, email: program.email, tracing };
-  const env = envFor(settings, program.mode, files);
+  const env = { ...envFor(settings, program.mode, files), ...program.env };
 
   const jobs = serverJobs({
     run: createJobRunner(host, program.jobs),
