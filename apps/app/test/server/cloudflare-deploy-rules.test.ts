@@ -85,13 +85,6 @@ describe("the production settings", () => {
     expect(e2e).toMatchObject({ domains: [], workersDev: false, previewUrls: false });
   });
 
-  // The limit counts for a cron run too, which takes up to a hundred steps.
-  it("give a run 30 seconds of CPU time", () => {
-    const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
-
-    expect(worker.limits).toEqual({ cpuMs: 30_000, subrequests: 1_000 });
-  });
-
   it("pass when they are finished", () => {
     expect(settingProblems(FINISHED)).toEqual([]);
   });

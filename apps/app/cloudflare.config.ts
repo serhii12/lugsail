@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { bindings, defineConfig, triggers } from "cf/config";
 
 // Infrastructure as code for the app: one Worker serves the API and the client, one origin.
@@ -92,13 +94,37 @@ export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => 
   traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo(traces) },
 });
 
+type Limiter = keyof ReturnType<typeof limitsFor>;
+
+// Workers on one account that use the same namespace ID share its counters. So the ID comes from the
+// name of the app: a positive whole number as text, and above the small ones that people pick by hand.
+export const rateLimitNamespace = (app: string, limiter: Limiter): string => {
+  const hash = createHash("sha256").update(`${app}:${limiter}`).digest();
+
+  return String((hash.readUInt32BE(0) >>> 2) + 10_000);
+};
+
+const rateLimitBindings = (target: Mode) => {
+  const limits = limitsFor(target);
+
+  const limiter = (name: Limiter) =>
+    bindings.rateLimit({
+      namespace: rateLimitNamespace(MODES.production.name, name),
+      simple: limits[name],
+    });
+
+  return {
+    API_LIMITER: limiter("API_LIMITER"),
+    IP_LIMITER: limiter("IP_LIMITER"),
+    AUTH_LIMITER: limiter("AUTH_LIMITER"),
+  };
+};
+
 export default defineConfig(({ mode }) => {
   const target = modeOf(mode);
   const local = target !== "production";
   const settings = MODES[target];
   const database = databaseFor(target);
-
-  const limits = limitsFor(target);
 
   return {
     worker: {
@@ -142,9 +168,7 @@ export default defineConfig(({ mode }) => {
         // One database per mode. An e2e or dev Worker never shares sessions with production.
         DB: database.binding,
         // Edge rate limits, counted by Cloudflare across every instance.
-        API_LIMITER: bindings.rateLimit({ namespace: "1001", simple: limits.API_LIMITER }),
-        IP_LIMITER: bindings.rateLimit({ namespace: "1002", simple: limits.IP_LIMITER }),
-        AUTH_LIMITER: bindings.rateLimit({ namespace: "1003", simple: limits.AUTH_LIMITER }),
+        ...rateLimitBindings(target),
       },
     },
   };
