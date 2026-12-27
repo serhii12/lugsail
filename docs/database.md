@@ -150,7 +150,21 @@ vp exec cf d1 time-travel restore <database-id> --timestamp <time>
 
 The time looks like `2026-12-26T09:30:00Z`. To undo the restore, run the second command again with `--bookmark <bookmark>` in place of the time.
 
-For a copy that lives longer than 30 days, Cloudflare shows [how to export to R2](https://developers.cloudflare.com/workflows/examples/backup-d1/).
+Each deploy prints the restore command for the moment before its migrations. Look at the step "Apply migrations". A restore also undoes every write after that moment.
+
+### A copy somewhere else
+
+Time Travel goes back 30 days at most, and stays in the same Cloudflare account. For anything else, export a copy. `cf` has [no command for it yet](https://developers.cloudflare.com/d1/best-practices/import-export-data/), so use Wrangler:
+
+```sh
+npx wrangler d1 export <database-name> --remote --output=<file>.sql
+```
+
+- **An export blocks the database while it runs.** The app cannot use it in that time, so do it when few people are there.
+- **The file holds all your data**, readable by anyone who has it. Keep it encrypted, and never in the repo.
+- **Try it once.** Load it into a new, empty database, never into the one in use: `npx wrangler d1 execute <new-database-name> --remote --file=<file>.sql`.
+
+To do this on a schedule, Cloudflare shows [how to export to R2](https://developers.cloudflare.com/workflows/examples/backup-d1/). It blocks the database in the same way.
 
 <!-- end -->
 

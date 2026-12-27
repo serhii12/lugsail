@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 280" role="img" aria-labelledby="title">
+  <title id="title">lugsail: a small boat under one four cornered sail</title>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M210 62V212" fill="none" stroke="#e9eff5" stroke-width="7" />
+    <path d="M150 82L290 36L306 178L166 186Z" fill="#e2714b" />
+    <path d="M241 52L290 36L306 178L250 181Q262 112 241 52Z" fill="#c65a36" />
+    <path d="M138 86L302 32" fill="none" stroke="#e9eff5" stroke-width="8" />
+    <path d="M166 186L172 208M306 178L296 208" fill="none" stroke="#e9eff5" stroke-width="3" />
+    <path d="M118 206Q220 222 330 200Q318 236 282 240H164Q132 238 118 206Z" fill="#b9c7d4" />
+    <path d="M40 262 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0" fill="none" stroke="#2f5468" stroke-width="5" />
+    <path d="M84 244 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0 q20 -16 40 0 t40 0" fill="none" stroke="#5ba6cb" stroke-width="6" />
+  </g>
+  <g transform="translate(424 170)" fill="none" stroke="#e9eff5" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 -104V0" />
+    <path d="M36 -60V-30A30 30 0 0 0 96 -30V-60M96 -30V0" />
+    <circle cx="162" cy="-30" r="30" />
+    <path d="M192 -60V10A30 30 0 0 1 136 25" />
+    <path d="M270 -50C264 -58 256 -60 249 -60C236 -60 228 -54 228 -45C228 -36 236 -33 249 -30C263 -27 272 -24 272 -15C272 -5 262 0 250 0C240 0 231 -3 226 -11" />
+    <circle cx="336" cy="-30" r="30" />
+    <path d="M366 -60V0" />
+    <path d="M402 -60V0" />
+    <path d="M438 -104V0" />
+  </g>
+  <circle cx="826" cy="80" r="9" fill="#e2714b" />
+</svg>

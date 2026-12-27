@@ -1,0 +1,4 @@
+# Made by a tool, so GitHub folds them in a diff. docs/actions.json is not here: its diff is the
+# change of the contract, and someone has to read it.
+apps/app/src/client/routeTree.gen.ts linguist-generated
+apps/app/src/language/catalogs.gen.ts linguist-generated

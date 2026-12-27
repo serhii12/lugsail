@@ -2,10 +2,33 @@
 
 ## Report a problem
 
-Do not open a public issue for a security problem. Report it in private: open the **Security** tab of this repository on GitHub, then choose **Report a vulnerability**.
+Do not open a public issue for a security problem. Report it in private:
 
-Say what you found, how to make it happen, and what an attacker gains. Do not include real personal data or secrets in the report.
+1. Open the **Security and quality** tab of this repository on GitHub.
+2. Choose **Report a vulnerability**.
+
+<!-- only: template -->
+
+Or go [straight to the form](https://github.com/serhii12/lugsail/security/advisories/new). You need a GitHub account.
+
+<!-- end -->
+
+Please say:
+
+- what you found, and where
+- how to make it happen
+- what an attacker gains
+
+Do not include real personal data or secrets in the report.
+
+<!-- only: template -->
+
+## Which version
+
+There are no releases. A fix goes to `main`. A project that was made before does not get it by itself, so its owner has to copy the change.
+
+<!-- end -->
 
 ## What the checks hold
 
-`AGENTS.md` lists the security rules of this code and the check that holds each one. CI scans every change for secrets and for known problems in dependencies.
+`AGENTS.md` lists the security rules of this code. Most of them name the check that holds them. CI scans every change for secrets and for known problems in dependencies.

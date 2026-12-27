@@ -11,5 +11,7 @@ const localId = (mode: Mode) => `lugsail-${mode}-db`;
 // The migrations use this ID too.
 export const databaseFor = ((mode: Mode) => ({
   binding: bindings.d1({ id: mode === "production" ? PRODUCTION_ID : localId(mode) }),
-  worker: {},
+  // Runs near the database once there is steady traffic. The cost: /assets/* goes through the Worker,
+  // so the first load of a user far from the database pays one trip there.
+  worker: { placement: { mode: "smart" } },
 })) satisfies CloudflareDatabase<D1Database>["databaseFor"];

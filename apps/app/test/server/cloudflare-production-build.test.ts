@@ -175,7 +175,10 @@ describe("a production build", () => {
     expect(STRIPE.filter(ships)).toEqual(PAYMENTS === null ? [] : STRIPE);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
     expect(found(NEWEST ?? "no migration")).toBe(true);
-    expect(run("cf", "deploy", "--dry-run", "--prebuilt").status).toBe(0);
+
+    const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
+
+    expect(run("cf", "deploy", "--dry-run", ...flags).status).toBe(0);
   });
 });
 

@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,11 +28,21 @@ if (shard !== undefined && shard !== "" && !/^\d+\/\d+$/u.test(shard)) {
 const name = `copy-${randomBytes(8).toString("hex")}-with-a-long-name-x`;
 const outer = mkdtempSync(join(tmpdir(), "template-check-"));
 const project = join(outer, name);
+
+// Any real v4 UUID, because `cf` refuses other text. It names a local database only.
+const LOCAL_D1 = "11111111-1111-4111-8111-111111111111";
+
 const compose = `docker compose --project-name ${name}`;
 
 const run = (command: string, cwd = project): void => {
   console.log(`\n$ ${command}`);
   execSync(command, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+};
+
+// For a command with a path in it, which no shell may read.
+const runWith = (command: string, args: ReadonlyArray<string>, cwd: string): void => {
+  console.log(`\n$ ${[command, ...args].join(" ")}`);
+  execFileSync(command, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
 };
 
 const runChecks = (): void => {
@@ -64,7 +74,11 @@ const runChecks = (): void => {
 };
 
 try {
-  run(`node scripts/init.ts ${name} --on ${on} --db ${db} --to ${project} --yes`, TEMPLATE);
+  runWith(
+    "node",
+    ["scripts/init.ts", name, "--on", on, "--db", db, "--to", project, "--yes"],
+    TEMPLATE,
+  );
 
   // The template's own containers and servers can stay up.
   const port = randomInt(20_000, 30_000);
@@ -84,6 +98,30 @@ try {
 
   if (db === "postgres") {
     run(`${compose} up -d --wait`);
+  }
+
+  if (db === "d1" && only !== "e2e") {
+    const local = ["--local", "--persist-to", join(outer, "d1")];
+    const apply = ["d1", "migrations", "apply", LOCAL_D1, ...local, "--dir", "migrations/d1"];
+
+    // The tests apply the files with code of our own. A deploy uses this command.
+    runWith("pnpm", ["exec", "vp", "exec", "cf", ...apply], join(project, "apps/app"));
+
+    // Loaded here, because only a D1 run has the packages of these files.
+    const { missingMigrations } =
+      await import("../../apps/app/database/d1/cloudflare/deploy-checks.ts");
+
+    const { migrationFiles } = await import("../../apps/app/database/d1/migrations.ts");
+
+    const missing = await missingMigrations(
+      LOCAL_D1,
+      migrationFiles().map(({ name: file }) => file),
+      local,
+    );
+
+    if (missing.length > 0) {
+      throw new Error(`cf did not apply these migrations: ${missing.join(", ")}.`);
+    }
   }
 
   if (only !== "e2e") {
