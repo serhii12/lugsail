@@ -1,12 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { captureEvents } from "../support/logs.ts";
+import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
-
-const MINUTE = 60_000;
-
-// Only the clock stands still. The databases need their timers.
-const setClock = (now: number) => vi.useFakeTimers({ toFake: ["Date"], now });
 
 const address = () => `${crypto.randomUUID()}@reader.example`;
 
@@ -14,14 +10,9 @@ const address = () => `${crypto.randomUUID()}@reader.example`;
 export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
   // Apart, so that the clock of these tests is not the clock of the others in the file.
   describe("when Stripe or the buyer comes later", () => {
-    // Before the jobs and orders of every other test, which share the database. So a run here has only
-    // the work of its own test.
-    beforeEach(() => {
-      setClock(Date.UTC(2019, 0, 20, 10));
-    });
+    const { goTo } = ownTimes();
 
     afterEach(() => {
-      vi.useRealTimers();
       vi.restoreAllMocks();
     });
 
@@ -142,8 +133,6 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
 
     describe("asking for the links again", () => {
       it("mails the paid orders of that address only, once a day", async () => {
-        setClock(Date.UTC(2019, 1, 1, 10));
-
         const { ask, mailsTo, resendLinks, runJobs, stripe, sync } = open();
         const [mine, other] = [address(), address()];
         const links: string[] = [];
@@ -223,16 +212,11 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
 
     describe("the hourly repair", () => {
       it("finds the payment that no webhook told of, and makes and mails it once", async () => {
-        // Earlier than the other tests here, so that no open order of theirs is old enough.
-        const start = Date.UTC(2019, 0, 5, 10, 30);
-
-        setClock(start);
-
         const { ask, bought, mailsFor, runJobs, savedStatus, stripe } = open();
         const { id, payAt } = await ask();
 
         stripe.pay(payAt);
-        setClock(start + 5 * MINUTE);
+        goTo(5);
 
         const young = await ask();
 
@@ -243,7 +227,7 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
 
         stripe.refund(refunded.session, 1200);
         stripe.dispute(disputed.session, "lost");
-        setClock(start + 12 * MINUTE);
+        goTo(12);
         await runJobs();
         expect(await Promise.all([id, young.id].map(savedStatus))).toEqual(["paid", "open"]);
         expect(await Promise.all([refunded.id, disputed.id].map(savedStatus))).toEqual([
@@ -251,7 +235,7 @@ export const newsContract = (open: () => ReturnType<typeof openPurchases>) => {
           "disputed",
         ]);
 
-        setClock(start + 72 * MINUTE);
+        goTo(72);
         await runJobs();
         expect(await savedStatus(young.id)).toBe("paid");
         expect([id, young.id].map(mailsFor)).toEqual([1, 1]);

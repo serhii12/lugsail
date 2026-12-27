@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
 import type { ShopParts } from "../support/shop.ts";
 
@@ -30,6 +31,8 @@ export const eraseContract = (
   commands: EraseCommands,
 ) =>
   describe("a buyer who wants to be forgotten", () => {
+    ownTimes();
+
     it("has the two commands in the guide", () => {
       const guide = readFileSync(
         join(import.meta.dirname, "../../../../docs/launch.md"),
