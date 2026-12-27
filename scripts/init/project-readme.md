@@ -36,6 +36,7 @@ The browser tests need Chromium once: in `apps/app`, run `vp exec playwright ins
 - `docs/system.md`: everything a caller can do, made from the code
 - `docs/database.md`: the database, its backups, and how to design a table
 - `docs/modules.md`: jobs, mails, and how to build what is not here
+- `docs/cli.md`: how a script or an agent calls the app
 - `docs/accounts.md`: when a person leaves, and how to change the sign-in provider
 - `docs/deploy.md`: the first deploy, and how to roll back
 - `docs/launch.md`: the list to go through before you go live

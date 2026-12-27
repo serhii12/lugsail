@@ -43,7 +43,12 @@ export const readTemplate = (root: string): Files => {
   return new Map(files);
 };
 
+// The forms, the pictures and the code of conduct speak for the template and its maintainer.
+const COMMUNITY =
+  /^CODE_OF_CONDUCT\.md$|^\.github\/(?:assets\/|ISSUE_TEMPLATE\/|pull_request_template\.md$)/u;
+
 const isTemplateOnly = (path: string): boolean =>
+  COMMUNITY.test(path) ||
   /^\.gitleaksignore$|^init\.sh$|^scripts\/(?:init[./]|tsconfig\.json$)|\/test\/lint\/init[.-]/u.test(
     path,
   );
