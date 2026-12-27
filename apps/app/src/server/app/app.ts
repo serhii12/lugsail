@@ -1,8 +1,7 @@
 // app: the HTTP application.
 //
-// One Worker serves one origin. Static assets (the client build) are served by Cloudflare
-// before the Worker runs. The Worker only sees /api/*, /auth/* and /assets/*
-// (see cloudflare.config.ts).
+// One server serves one origin. The host serves the files of the build itself, so the app sees only
+// SERVER_PATHS of hosting/host.ts.
 //
 // /auth/* is browser sign-in (OIDC). /api/v1/* accepts a Bearer token or the session cookie.
 // /api/public/* needs no account. It ignores the cookie and a bad token.
@@ -13,11 +12,13 @@
 import { Hono } from "hono";
 import type { ApplyGlobalResponse } from "hono/client";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import { publicArea, signedInArea } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
 import type { PaymentProblem, ProblemBody } from "./problem.ts";
+import { deployStatusRoutes } from "./routes/deploy-status.ts";
 import { eventRoutes } from "./routes/events.ts";
-import { healthRoutes } from "./routes/health.ts";
+import { healthRoutes, type Readiness, readinessOf } from "./routes/health.ts";
 import { jobRoutes } from "./routes/jobs.ts";
 import { meRoutes } from "./routes/me.ts";
 import { orderRoutes } from "./routes/orders.ts";
@@ -31,9 +32,9 @@ const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
 const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = (dependencies: AppDependencies) =>
+const createApi = (dependencies: Pick<AppDependencies, "signIn">, readiness: Readiness) =>
   new Hono<AppEnv>()
-    .route("/health", healthRoutes(dependencies))
+    .route("/health", healthRoutes(readiness))
     .route("/events", eventRoutes)
     .route(
       "/public",
@@ -64,5 +65,12 @@ type GlobalProblems = {
 // The client imports this type only (`import type`). No server code reaches the browser.
 export type AppType = ApplyGlobalResponse<ReturnType<typeof createApi>, GlobalProblems>;
 
-export const createApp = (dependencies: AppDependencies): Hono<AppEnv> =>
-  createShell(dependencies, createApi(dependencies));
+export const createApp = <E extends HostEnv = HostEnv>(
+  dependencies: AppDependencies<E>,
+): Hono<AppEnv> => {
+  const readiness = readinessOf(dependencies);
+  // What the server answers outside of /api. Add the pages made from data here.
+  const pages = new Hono<AppEnv>().route("/", deployStatusRoutes(readiness));
+
+  return createShell(dependencies, createApi(dependencies, readiness), pages);
+};

@@ -1,5 +1,8 @@
 import { Layer } from "effect";
+import type { SqlClient } from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
+import type { AppServices } from "../../src/server/app/services.ts";
 import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { postgresSessionStore } from "../../src/server/business/auth/internal/stores/postgres.ts";
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
@@ -8,12 +11,10 @@ import { postgresMemberStore } from "../../src/server/business/members/internal/
 import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
-import { postgresClient, postgresProbe } from "../../src/server/foundation/postgres.ts";
-import type { DatabaseAdapter } from "../adapter.ts";
+import { postgresProbe } from "../../src/server/foundation/postgres-probe.ts";
 
-export const liveServices: DatabaseAdapter<Pick<Hyperdrive, "connectionString">>["liveServices"] = (
-  env,
-) =>
+// The stores and the readiness check, all on this client.
+export const servicesOn = (client: Layer.Layer<SqlClient, SqlError>): Layer.Layer<AppServices> =>
   Layer.mergeAll(
     authLayer.pipe(Layer.provide(postgresSessionStore)),
     postgresIdempotencyStore,
@@ -22,4 +23,4 @@ export const liveServices: DatabaseAdapter<Pick<Hyperdrive, "connectionString">>
     postgresTenantStore,
     ordersLayer(null).pipe(Layer.provide(postgresOrderStore)),
     postgresProbe(NEWEST_MIGRATION),
-  ).pipe(Layer.provide(postgresClient(env.DB.connectionString)), Layer.orDie);
+  ).pipe(Layer.provide(client), Layer.orDie);

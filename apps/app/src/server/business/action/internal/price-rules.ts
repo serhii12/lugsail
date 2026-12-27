@@ -6,7 +6,7 @@ const ORIGIN = "https://app.example.com";
 
 const CURRENCIES = new Set(Intl.supportedValuesOf("currency").map((code) => code.toLowerCase()));
 
-// Fixed, because this runs at start-up, where a Worker may not make random values.
+// Fixed, because this runs at start-up, where some hosts allow no random values.
 const ANY_ID = PublicId.make("x".repeat(43));
 
 const pageOfApp = (path: string): URL | null => {

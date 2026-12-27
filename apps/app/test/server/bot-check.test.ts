@@ -24,7 +24,7 @@ const setup = (answer: (init: FetchInit) => Promise<Response>) => {
     const headers = new Headers({
       "content-type": "application/json",
       "idempotency-key": KEY,
-      "cf-connecting-ip": "192.0.2.7",
+      "x-test-address": "192.0.2.7",
     });
 
     if (token !== null) {

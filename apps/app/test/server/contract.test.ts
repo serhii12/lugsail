@@ -1,8 +1,3 @@
-// Contract tests. Each test fails when its control is removed.
-//
-// - every route is public by choice, or refuses a caller with no credentials
-// - security headers on every Worker response, errors included
-// - no token, cookie or secret reaches the logs
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,10 +6,12 @@ import { inspect } from "node:util";
 import { Effect, Layer, Redacted } from "effect";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vite-plus/test";
 
+import { SERVER_PATHS } from "../../hosting/host.ts";
 import en from "../../messages/en.json" with { type: "json" };
 import { createApp } from "../../src/server/app/app.ts";
 import { servedBy } from "../../src/server/app/door.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
+import { isMiddleware } from "../../src/server/app/middleware/known.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import {
@@ -29,6 +26,12 @@ import type { TenantStoreContract } from "../../src/server/business/tenants/tena
 import { onceActions } from "../contracts/once-actions.ts";
 import { onceWithoutContract } from "../contracts/once.ts";
 import { SESSION } from "../support/cookies.ts";
+// Contract tests. Each test fails when its control is removed.
+//
+// - every route is public by choice, or refuses a caller with no credentials
+// - security headers on every response of the server, errors included
+// - no token, cookie or secret reaches the logs
+import { jsonOf } from "../support/http.ts";
 import { codesWithoutText, routeProblems } from "../support/route-inventory.ts";
 import {
   signToken as token,
@@ -42,6 +45,9 @@ import {
 const PUBLIC_ROUTES = new Set([
   "GET /api/health/live",
   "GET /api/health/ready",
+  // The same for a deploy kit, at the addresses that it asks. The commit is no secret.
+  "GET /up",
+  "GET /version.json",
   // Web Vitals. The sign-in page reports too. It returns nothing.
   "POST /api/events",
   // Page views and other named events. It returns nothing.
@@ -121,7 +127,7 @@ describe("route inventory", () => {
       );
 
     const made = await send("ana", "/api/v1/tenants", "POST", "Acme");
-    const { id } = await made.json<{ id: string }>();
+    const { id } = await jsonOf<{ id: string }>(made);
     const routes = privateRoutesOf(app).filter((route) => route.includes("/:tenantId"));
 
     const results = await Promise.all(
@@ -135,6 +141,14 @@ describe("route inventory", () => {
 
     expect(results.filter((line) => !line.endsWith("-> 404"))).toEqual([]);
     expect(results.length).toBeGreaterThan(0);
+  });
+
+  // On Cloudflare a route outside of the list would give a file instead.
+  it("has every route in the list that sends a request to the server", () => {
+    const starts = SERVER_PATHS.map((path) => path.replace(/\*$/u, ""));
+    const paths = app.routes.filter((route) => !isMiddleware(route)).map(({ path }) => path);
+
+    expect(paths.filter((path) => !starts.some((start) => path.startsWith(start)))).toEqual([]);
   });
 
   it("has a route for every action, and an action behind every other route", async () => {

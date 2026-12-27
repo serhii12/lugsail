@@ -57,14 +57,24 @@ Locally, no mail leaves the machine. See it at http://localhost:5173/__e2e/mail.
 
 ## How jobs start
 
-One runner takes the jobs that are due from the `jobs` table. A cron trigger starts it every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step.
+One runner takes the jobs that are due from the `jobs` table. A schedule starts it every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step. A step may take 10 minutes at most.
 
-On Cloudflare, work after a request ends after 30 seconds. So a step with a limit above 25 seconds waits for the next minute. A step may take 10 minutes at most. Local development does not fire cron triggers, so `vp run dev` calls the runner every 10 seconds.
+<!-- only: cloudflare -->
+
+On Cloudflare, the schedule is a cron trigger, and work after a request ends after 30 seconds. So a step with a limit above 25 seconds waits for the next minute. Local development does not fire cron triggers, so `vp run dev` calls the runner every 10 seconds.
 
 Not used, and why:
 
 - **Workflows** has retries and a state of its own beside our rows, so the two could disagree. It runs only on Cloudflare.
 - **Queues** may deliver twice, so the table would stay. A message can later be one more way to start the runner sooner.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On your own server, the runner is in the process of the server: `hosting/own-server/jobs.ts`. A timer starts it, and it needs no other container. During a deploy the old and the new container both take jobs. When a container is stopped, it takes no new step, and those that run have 18 seconds to end. A longer one is cut off and given back with the code `host-stopped`, which uses up one of its tries. So a step that costs money can be paid for twice when a deploy cuts it off.
+
+<!-- end -->
 
 ## When you outgrow the job runner
 
@@ -92,13 +102,17 @@ Moving a few kinds of work to another engine is enough. **Keep the jobs table as
 
 So a crash between your database and the engine loses nothing. A job that is `done` then means "handed over", not "finished".
 
+<!-- only: cloudflare -->
+
 **[Cloudflare Workflows](https://developers.cloudflare.com/workflows/).** For an app that stays on Workers. It [sleeps, and waits for an event](https://developers.cloudflare.com/workflows/build/events-and-parameters/), for [up to 5 years, and runs up to 10,000 steps](https://developers.cloudflare.com/workflows/reference/limits/) on the paid plan, or more if you set it. Give the job ID as the ID of the instance. A second start with the same ID [throws an error](https://developers.cloudflare.com/workflows/build/workers-api/) that you count as done. Write it as `job_<id>`, because an instance ID may not start with a dash and ours can. It keeps its own state, for 7 days after the end, and it runs only at Cloudflare.
+
+<!-- end -->
 
 **[Trigger.dev](https://trigger.dev/docs/how-it-works) or [Inngest](https://www.inngest.com/docs/learn/how-functions-are-executed).** For any host. Both keep the state on their side, have a dashboard, and can be hosted by yourself. Trigger.dev runs your code on its machines, can [wait for a person](https://trigger.dev/docs/wait-for-token), and [keeps a run on the version that it started with](https://trigger.dev/docs/versioning). It remembers an [idempotency key](https://trigger.dev/docs/idempotency) for 30 days. Inngest calls your app over HTTP for the steps, so your code stays where it is. Give it the job ID as the [ID of the event](https://www.inngest.com/docs/guides/handling-idempotency). It remembers that for 24 hours, and our runner stops trying after 23. With both, the input of the work leaves your database. Say so in your privacy page.
 
-<!-- only: postgres -->
+<!-- only: own-server -->
 
-**[DBOS](https://docs.dbos.dev/architecture) or [Absurd](https://earendil-works.github.io/absurd/).** Only for an app on your own server. Both keep their state in your Postgres, so there is no new service. DBOS is a library inside your app. It [works in the background of the process](https://docs.dbos.dev/production/hosting-with-kubernetes) and [cannot be bundled](https://docs.dbos.dev/typescript/integrating-dbos), so it does not fit a Worker. The [workflow ID](https://docs.dbos.dev/typescript/tutorials/workflow-tutorial) is the key. Absurd is one SQL file, and a worker that [asks the queue for tasks](https://earendil-works.github.io/absurd/concepts/) all the time, so it needs a process that stays up too. It takes an idempotency key when you add a task. In both, you have to plan what a deploy does to work that is under way.
+**[DBOS](https://docs.dbos.dev/architecture) or [Absurd](https://earendil-works.github.io/absurd/).** Both fit a server of your own, because it stays up. Both keep their state in your Postgres, so there is no new service. DBOS is a library inside your app. It [works in the background of the process](https://docs.dbos.dev/production/hosting-with-kubernetes) and [cannot be bundled](https://docs.dbos.dev/typescript/integrating-dbos), so the image needs its package next to the one file of code that it has today. The [workflow ID](https://docs.dbos.dev/typescript/tutorials/workflow-tutorial) is the key. Absurd is one SQL file, and a worker that [asks the queue for tasks](https://earendil-works.github.io/absurd/concepts/) all the time. It takes an idempotency key when you add a task. The app may not make tables in production, so a migration has to make theirs. In both, you have to plan what a deploy does to work that is under way.
 
 <!-- end -->
 

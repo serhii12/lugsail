@@ -107,7 +107,7 @@ describe("the addresses of a mail", () => {
       to: [ANA],
       ...expected,
     });
-    // Workers send no name of their own, and Resend refuses a request without one.
+    // Not every host sends a name of its own, and Resend refuses a request without one.
     expect(agents).toEqual([`${encodeURIComponent(en.app.name)}/1.0`]);
   });
 });

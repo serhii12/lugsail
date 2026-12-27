@@ -1,7 +1,8 @@
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Predicate, Redacted } from "effect";
+import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+
+import { postgresClient } from "../../src/server/foundation/postgres.ts";
 
 const NO_TLS = "The server does not support TLS";
 
@@ -40,14 +41,15 @@ const describe = (url: string, error: SqlError): string => {
     : `Postgres refused a statement: ${message}`;
 };
 
-// One direct connection, for scripts and tests. The Worker never uses this.
+// One direct connection, for scripts and tests. No request uses this.
 export const withConnection = <A>(
   url: string,
   program: (sql: SqlClient) => Effect.Effect<A, SqlError>,
+  ca?: string,
 ): Promise<A> =>
   Effect.runPromise(
     SqlClient.use(program).pipe(
-      Effect.provide(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })),
+      Effect.provide(postgresClient(url, { ca })),
       // Without the cause: Node prints it, and it holds the address.
       Effect.catchTag("SqlError", (error) => Effect.die(new Error(describe(url, error)))),
     ),

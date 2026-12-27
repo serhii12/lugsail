@@ -53,7 +53,7 @@ const jumpAt = (path: string) => (called: string) => {
   return Promise.resolve();
 };
 
-// Workers can drop the calls of a request whose caller went away. Its promises then never settle.
+// A host can drop the calls of a request whose caller went away. Its promises then never settle.
 it("starts a sign-in while an earlier one waits for the provider for ever, and asks once more", async () => {
   let asked = 0;
 

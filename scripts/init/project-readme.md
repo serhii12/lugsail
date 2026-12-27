@@ -1,6 +1,16 @@
 # Lugsail
 
+<!-- only: cloudflare -->
+
 A web app on Cloudflare. One Worker serves the API and the client on one origin.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+A web app on your own server. One container serves the API and the client on one origin.
+
+<!-- end -->
 
 ## Start
 
@@ -30,15 +40,33 @@ The browser tests need Chromium once: in `apps/app`, run `vp exec playwright ins
 | `vp run lint:fix`     | Apply safe format and lint fixes                               |
 | `vp run deploy:check` | Say what is missing for a production deploy                    |
 
-In `apps/app`, `vp run e2e` runs the browser tests, `vp run routes` generates the route tree, and `vp run migrate` applies new migrations to the production database.
+In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generates the route tree.
+
+<!-- only: cloudflare -->
+
+`vp run migrate`, also there, applies new migrations to the production database.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+`node apps/app/hosting/own-server/check-image.ts` builds the image and starts it on an empty Postgres. It needs Docker.
+
+<!-- end -->
 
 For the first deploy and for a rollback, follow `docs/deploy.md`.
 
 ## Database
 
-<!-- only: postgres -->
+<!-- only: cloudflare, postgres -->
 
 Postgres, through Hyperdrive. Production needs two roles. The owner role runs the migrations, with its direct connection string in `DATABASE_OWNER_URL`. The app role is `lugsail_app`, owns nothing and has `NOBYPASSRLS`.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+Postgres, on the same server. The deploy applies the migrations as the role `lugsail_owner`. The app connects as `lugsail_app`, which owns nothing and has `NOBYPASSRLS`, with one pool of 10 connections.
 
 <!-- end -->
 
@@ -50,10 +78,10 @@ D1. Only the `WHERE` filter of each query and the tests keep tenants apart, beca
 
 ## Layout
 
-- `apps/app/cloudflare.config.ts`: the Worker, its bindings and limits
+- `apps/app/settings.ts`: the address of the app, sign-in and the bot check
 - `apps/app/database/`: the database adapter and its local setup
 - `apps/app/migrations/`: SQL files. Later files only add
-- `apps/app/hosting/`: what a host has to do with the built files
+- `apps/app/hosting/`: `host.ts` says what a host gives the app, and the folder in it is the host
 - `apps/app/src/site/`: public pages, with their rules in `docs/rules/public-pages.md`
 - `apps/app/src/server/app/`: HTTP
 - `apps/app/src/server/business/`: one folder for each feature
@@ -61,8 +89,26 @@ D1. Only the `WHERE` filter of each query and the tests keep tenants apart, beca
 - `apps/app/src/client/`: routes, styles and UI
 - `apps/app/test/` and `apps/app/e2e/`: tests
 
+<!-- only: cloudflare -->
+
+The Worker, its bindings and its limits are in `apps/app/cloudflare.config.ts`.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+`Dockerfile`, `config/deploy.yml`, `.kamal/` and `deploy-workflows/` are for the deploy, which `docs/deploy.md` explains.
+
+<!-- end -->
+
 The rules for changes are in `AGENTS.md`.
 
 ## License
 
 `LICENSE` came with the template. It covers the code that came from it.
+
+<!-- only: own-server -->
+
+The deploy files come from Slipway, with its license in `LICENSE-slipway`.
+
+<!-- end -->

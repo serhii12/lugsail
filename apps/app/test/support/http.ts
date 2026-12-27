@@ -8,3 +8,7 @@ export function assertStatus<R extends { readonly status: number }, S extends R[
     throw new Error(`Expected HTTP ${status}, got ${response.status}`);
   }
 }
+
+// Response.json has another type on each host.
+export const jsonOf = async <T>(response: Response): Promise<T> =>
+  JSON.parse(await response.text());

@@ -1,6 +1,7 @@
 // app: the Hono environment shared by every route and middleware.
 import type { ManagedRuntime } from "effect";
 
+import type { HostEnv } from "../../../hosting/host.ts";
 import type { DataPage } from "../../site/site.ts";
 import type { Membership, User } from "../business/action/action.ts";
 import type { WideEvent } from "../foundation/telemetry.ts";
@@ -8,10 +9,12 @@ import type { BotCheck } from "./bot-check.ts";
 import type { Services } from "./services.ts";
 
 export interface AppEnv {
-  Bindings: Env;
+  Bindings: HostEnv;
   Variables: {
     requestId: string;
     event: WideEvent;
+    // Where the request came from, as the host saw it.
+    callerAddress: string | undefined;
     principal?: User;
     // The caller's place in the tenant of the URL. Unset when there is none.
     membership?: Membership;

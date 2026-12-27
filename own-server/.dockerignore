@@ -1,0 +1,20 @@
+.git
+.github
+**/node_modules
+**/.npmrc
+**/.env*
+**/*.pem
+**/*.key
+.kamal
+config
+deploy-workflows
+**/dist
+**/.vitest
+docs
+# Not in every folder: posts are Markdown.
+*.md
+apps/app/test
+apps/app/e2e
+Dockerfile
+.dockerignore
+compose.yaml

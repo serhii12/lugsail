@@ -7,7 +7,9 @@ import { defineConfig } from "vite-plus";
 const AGENT_DIRECTORIES = [".agent/**", ".agents/**", ".claude/**", ".codex/**", ".cursor/**"];
 
 const GENERATED = [
+  // only: cloudflare
   "**/.cloudflare/**",
+  // end
   "**/node_modules/**",
   "**/dist/**",
   "**/coverage/**",
@@ -34,12 +36,19 @@ const CLIENT_IMPORTS = {
     },
     {
       group: ["@cloudflare/*", "cloudflare:*"],
-      message: "Workers APIs do not run in the browser.",
+      message: "The APIs of a host do not run in the browser.",
     },
   ],
 };
 
-const BROWSER_GLOBAL = "Browser global. The server runs in a Worker.";
+const BROWSER_GLOBAL = "Browser global. The server has none.";
+
+// What must run before a check that reads types.
+const TYPES: string[] = [];
+
+// only: cloudflare
+TYPES.push("check:types");
+// end
 
 export default defineConfig({
   lint: {
@@ -109,7 +118,7 @@ export default defineConfig({
     },
     overrides: [
       {
-        // Workers Logs read console output. Only the wide-event writer may write it.
+        // The host keeps what the console gets. Only the wide-event writer may write it.
         files: ["**/foundation/telemetry.ts"],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },
@@ -158,7 +167,14 @@ export default defineConfig({
       // end
       {
         // Command-line scripts print their result. Playwright code logs inside the page.
-        files: ["**/scripts/**", "**/database/*/tooling.ts", "**/e2e/*.spec.ts"],
+        files: [
+          "**/scripts/**",
+          // only: cloudflare
+          "**/database/*/cloudflare/deploy.ts",
+          // end
+          "**/hosting/*/{check-image,deploy-*,main,migrate}.ts",
+          "**/e2e/*.spec.ts",
+        ],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },
     ],
@@ -179,18 +195,20 @@ export default defineConfig({
     // No cache: a check must never pass on a stale result.
     cache: false,
     tasks: {
+      // only: cloudflare
       // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
       "check:types": "vp run -r types",
+      // end
       "check:format": "vp fmt --check .",
-      "check:lint": { command: "vp lint", dependsOn: ["check:types"] },
-      "check:tsc": { command: "vp run -r typecheck", dependsOn: ["check:types"] },
-      "check:effect": { command: "vp run -r effect", dependsOn: ["check:types"] },
-      "check:react": { command: "vp run -r doctor", dependsOn: ["check:types"] },
-      "check:test": { command: "vp run -r test", dependsOn: ["check:types"] },
+      "check:lint": { command: "vp lint", dependsOn: TYPES },
+      "check:tsc": { command: "vp run -r typecheck", dependsOn: TYPES },
+      "check:effect": { command: "vp run -r effect", dependsOn: TYPES },
+      "check:react": { command: "vp run -r doctor", dependsOn: TYPES },
+      "check:test": { command: "vp run -r test", dependsOn: TYPES },
       "check:messages": "node apps/app/scripts/messages.ts --check",
       "check:migrations": "node apps/app/scripts/check-migrations.ts",
       "check:docs": "node apps/app/scripts/check-docs.ts",
-      "check:knip": { command: "knip", dependsOn: ["check:types"] },
+      "check:knip": { command: "knip", dependsOn: TYPES },
       "check:static-all": {
         command: [],
         dependsOn: [

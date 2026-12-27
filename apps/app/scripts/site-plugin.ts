@@ -4,25 +4,26 @@ import { pathToFileURL } from "node:url";
 import { createRunnableDevEnvironment, type ViteDevServer } from "vite";
 import type { Plugin, UserConfig } from "vite-plus";
 
-import { cloudflare } from "../hosting/cloudflare.ts";
-import { FILE_HEADERS } from "../hosting/headers.ts";
+import { host } from "#hosting/build";
+
+import { SERVING } from "../hosting/serving.ts";
 import type * as siteModule from "../src/site/site.ts";
-import { APP_PATTERNS } from "./app-addresses.ts";
 import { DEV_ASSETS, serveSiteInDev, siteInDev } from "./site-dev.ts";
 import { isPublicFile, siteInput } from "./site-input.ts";
 
-const OUT_DIR = ".cloudflare/site";
-const SHELL = "app-shell.html";
+const OUT_DIR = "dist/site";
 const MODULE = "virtual:site";
 const RESOLVED = `\0${MODULE}`;
 
 type Files = ReadonlyMap<string, string | Uint8Array>;
 
+const hostFiles = () => host.filesFor(SERVING);
+
 const CONFIG: UserConfig = {
-  // One instance of this plugin for all environments, or the Worker would not see the pages.
+  // One instance of this plugin for all environments, or the server would not see the pages.
   builder: { sharedConfigBuild: true },
   environments: {
-    client: { build: { rollupOptions: { input: SHELL } } },
+    client: { build: { rollupOptions: { input: SERVING.shell } } },
     site: {
       consumer: "server",
       dev: { createEnvironment: (name, config) => createRunnableDevEnvironment(name, config) },
@@ -48,9 +49,6 @@ const CONFIG: UserConfig = {
 const addressesOf = (files: Files, ending: string): ReadonlyArray<string> =>
   [...files.keys()].flatMap((name) => (name.endsWith(ending) ? [`/${name}`] : []));
 
-const hostFiles = () =>
-  cloudflare.filesFor({ shell: SHELL, appAddresses: APP_PATTERNS, headers: FILE_HEADERS });
-
 const moduleFor = (assets: siteModule.SiteAssets, addresses: ReadonlyArray<string>): string =>
   `export const assets = ${JSON.stringify(assets)};\nexport const addresses = ${JSON.stringify(addresses)};`;
 
@@ -70,7 +68,7 @@ export const sitePlugin = (mode: string): Plugin => {
     }
 
     if (built === undefined) {
-      throw new Error("The public pages are built before the Worker, but they are not there.");
+      throw new Error("The public pages are built before the server, but they are not there.");
     }
 
     return moduleFor(built.assets, built.site.addresses);
@@ -121,7 +119,7 @@ export const sitePlugin = (mode: string): Plugin => {
     configureServer(server) {
       if (mode !== "test") {
         dev = server;
-        serveSiteInDev(server, SHELL);
+        serveSiteInDev(server, SERVING.shell);
       }
     },
   };

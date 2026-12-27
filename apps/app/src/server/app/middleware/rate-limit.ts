@@ -1,9 +1,9 @@
-// app: per-caller limits on Cloudflare's rate limiting binding.
-// Keyed by user, or by the network of the caller when anonymous. Counters are per Cloudflare
-// location, not global: a caller who reaches many locations gets the limit in each. This stops
-// bursts. A hard cap per account needs a global count, for example in the database.
+// app: per-caller limits, keyed by user, or by the network of the caller when anonymous. A host counts
+// in each of its places apart, so this stops bursts. A hard cap per account needs one count, for
+// example in the database.
 import type { MiddlewareHandler } from "hono";
 
+import type { HostEnv, RateLimiter } from "../../../../hosting/host.ts";
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
 import { middleware } from "./known.ts";
@@ -43,11 +43,10 @@ const networkOf = (address: string): string => {
 
 export const rateLimit = (
   scope: string,
-  limiter: (env: Env) => RateLimit,
+  limiter: (env: HostEnv) => RateLimiter,
 ): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const caller =
-      c.var.principal?.userId ?? networkOf(c.req.header("cf-connecting-ip") ?? "anonymous");
+    const caller = c.var.principal?.userId ?? networkOf(c.var.callerAddress ?? "anonymous");
 
     const outcome = await limiter(c.env).limit({ key: `${scope}:${caller}` });
 
