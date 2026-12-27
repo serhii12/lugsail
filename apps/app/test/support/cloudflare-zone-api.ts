@@ -1,8 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 
+import type { EdgeRule } from "../../hosting/cloudflare/edge.ts";
 import type { Bench, Fault, Start } from "../../hosting/cloudflare/edge/internal/memory.ts";
 
 const ZONE_ID = "0123456789abcdef0123456789abcdef";
@@ -64,6 +65,18 @@ const statusFor = (fault: Fault | undefined, authorization = ""): number | undef
   return fault === "outage" ? 503 : undefined;
 };
 
+const ofPerson = (made: string | EdgeRule): Raw =>
+  Predicate.isString(made)
+    ? { id: made, ref: made, description: made, action: "log", expression: "ssl", enabled: true }
+    : {
+        id: `id-${made.ref}`,
+        ref: made.ref,
+        description: made.does,
+        action: made.kind,
+        expression: made.when,
+        enabled: true,
+      };
+
 // The part of the Rulesets API that the edge uses, for one Free zone that keeps its rules.
 export const startZoneApi = async ({
   name = "example.com",
@@ -73,14 +86,7 @@ export const startZoneApi = async ({
   theirs = [],
 }: Start): Promise<ZoneApi> => {
   // Cloudflare gives each rule a ref of its own when nobody did.
-  let rules: ReadonlyArray<Raw> = theirs.map((each) => ({
-    id: each,
-    ref: each,
-    description: each,
-    action: "log",
-    expression: "ssl",
-    enabled: true,
-  }));
+  let rules: ReadonlyArray<Raw> = theirs.map(ofPerson);
 
   let isMade = theirs.length > 0;
   let fault: Fault | undefined;
@@ -223,6 +229,9 @@ export const startZoneApi = async ({
     asked: () => asked,
     sent: () => sent,
     names: () => rules.map((rule) => refOf(rule)),
+    // A write moves these two on every rule.
+    texts: () =>
+      rules.map((rule) => JSON.stringify({ ...rule, version: undefined, last_updated: undefined })),
     writes: () => writes,
     breakAt: (next) => {
       fault = next;

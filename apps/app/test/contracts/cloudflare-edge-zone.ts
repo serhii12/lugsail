@@ -37,6 +37,14 @@ const NOTHING = { added: [], changed: [], removed: [] };
 const whyOf = (put: Put): Stop["kind"] | undefined =>
   put.kind === "stopped" ? put.why.kind : undefined;
 
+const like = (ref: string, change: Partial<EdgeRule>): EdgeRule => ({
+  kind: "block",
+  ref,
+  does: "Mine.",
+  when: "ssl",
+  ...change,
+});
+
 export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
   const rigFor = async (start: Start, app = APP) => {
     const { zoneOf, ...bench } = await rigWith(start);
@@ -107,6 +115,33 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
         done: { ...NOTHING, added: [SCANNERS, EMPTY_USER_AGENT] },
       });
       expect(names()).toEqual([...theirs, SCANNERS, EMPTY_USER_AGENT]);
+    });
+  });
+
+  // A rule is ours by its whole ref, and by nothing else.
+  describe(`the rules of a person that look like ours, on ${kind}`, () => {
+    const { does = "", when = "" } = RULES[0] ?? {};
+
+    const theirs = [
+      like("same-description", { does }),
+      like("same-rule", { when }),
+      like(`${SCANNERS}_copy`, {}),
+      like("edge_custom", {}),
+      like("edge_scanners", { does, when }),
+      like(SCANNERS.replace("harbor", "harbors"), { does, when }),
+      like(SCANNERS.toUpperCase(), { does, when }),
+    ];
+
+    it("are counted, and stay as they are and where they are", async () => {
+      const { zone, names, texts } = await rigFor({ paid: true, theirs });
+      const before = texts();
+
+      expect(await zone.read()).toEqual({ kind: "read", ours: [], edited: [], others: 7 });
+      expect(await zone.put(RULES)).toEqual({ kind: "put", done: { ...NOTHING, added: REFS } });
+      expect(names()).toEqual([...refsIn(theirs), ...REFS]);
+      expect(texts().slice(0, 7)).toEqual(before);
+      expect(await zone.put([])).toEqual({ kind: "put", done: { ...NOTHING, removed: REFS } });
+      expect(texts()).toEqual(before);
     });
   });
 

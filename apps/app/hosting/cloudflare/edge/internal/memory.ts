@@ -1,3 +1,5 @@
+import { Predicate } from "effect";
+
 import { CloudflareFailure } from "../../deploy-api.ts";
 import type { EdgeRule } from "../../edge.ts";
 import type { HeldRule, Phase } from "./phase.ts";
@@ -26,14 +28,16 @@ export interface Start {
   readonly exists?: boolean;
   // A paid plan has room for more than one app.
   readonly paid?: boolean;
-  // The names of the rules that a person made, in their order.
-  readonly theirs?: ReadonlyArray<string>;
+  // The rules that a person made, in their order. A name alone is a rule like none of ours.
+  readonly theirs?: ReadonlyArray<string | EdgeRule>;
 }
 
 // What a test sees of a zone, and does to it.
 export interface Bench {
   // Every rule in its order, by its ref, or by its name for one of a person.
   readonly names: () => ReadonlyArray<string>;
+  // The same rules, with all that they hold.
+  readonly texts: () => ReadonlyArray<string>;
   readonly writes: () => number;
   // Undefined repairs it.
   readonly breakAt: (fault: Fault | undefined) => void;
@@ -80,12 +84,10 @@ const accept = (fault: Fault | undefined, room: number, wanted: ReadonlyArray<He
   }
 };
 
-const ofPerson = (name: string): HeldRule => ({
-  id: name,
-  ref: undefined,
-  rule: undefined,
-  whole: { description: name },
-});
+const ofPerson = (made: string | EdgeRule): HeldRule =>
+  Predicate.isString(made)
+    ? { id: made, ref: undefined, rule: undefined, whole: { description: made } }
+    : { id: `id-${made.ref}`, ref: made.ref, rule: made, whole: { ...made } };
 
 // A Free zone in memory, for tests.
 export const memoryPhase = ({
@@ -127,6 +129,7 @@ export const memoryPhase = ({
 
   return {
     names: () => rules.map(({ id, ref }) => ref ?? id),
+    texts: () => rules.map(({ ref, whole }) => JSON.stringify([ref, whole])),
     writes: () => writes,
     breakAt: (next) => {
       fault = next;
