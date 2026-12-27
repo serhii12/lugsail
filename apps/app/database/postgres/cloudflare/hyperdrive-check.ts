@@ -1,12 +1,9 @@
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
-
 import { Schema } from "effect";
 
+import { askCf } from "../../../hosting/cloudflare/cf.ts";
+import type { Values } from "../../../hosting/deploy.ts";
+import type { Missing } from "../../cloudflare.ts";
 import type { OwnerTarget } from "./owner-url.ts";
-
-const CF = join(import.meta.dirname, "../../../node_modules/.bin/cf");
 
 // These hosts serve many databases and find yours by a suffix on the user name:
 // https://planetscale.com/docs/postgres/connecting/roles and
@@ -99,26 +96,23 @@ const userProblems = (
     : [`Hyperdrive ${id} connects as ${user}. It must connect as ${expected}.`];
 };
 
-export const emptyIdProblems = (id: string): ReadonlyArray<string> =>
+// All zeros is the value before a config exists.
+export const missingHyperdrive = (id: string): Missing | undefined =>
   /^[0\s]*$/u.test(id)
-    ? [
-        "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/binding.ts.",
-      ]
-    : [];
+    ? {
+        what: "Hyperdrive config",
+        fix: "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/made.json.",
+      }
+    : undefined;
 
 export const hyperdriveProblems = async (
   expected: Expected,
-  env: NodeJS.ProcessEnv,
+  env: Values,
 ): Promise<ReadonlyArray<string>> => {
   const { id, owner } = expected;
 
   try {
-    const { stdout } = await promisify(execFile)(CF, ["hyperdrive", "get", id], {
-      env: { ...process.env, ...env },
-      timeout: 30_000,
-    });
-
-    const { origin, caching } = decodeConfig(stdout);
+    const { origin, caching } = decodeConfig(await askCf(env, ["hyperdrive", "get", id]));
 
     return [
       ...(/^postgres(?:ql)?$/u.test(origin.scheme)
