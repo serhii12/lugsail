@@ -66,11 +66,17 @@ it("names a file that never ran on a local database, as the check of a copy asks
 describe("a deploy to D1", () => {
   let api: CloudflareApi;
   let printed: string[];
+  // How many requests Cloudflare had when each line was printed.
+  let askedBefore: number[];
 
   beforeEach(async () => {
     api = await startCloudflareApi();
     printed = [];
-    vi.spyOn(console, "log").mockImplementation((line: string) => void printed.push(line));
+    askedBefore = [];
+    vi.spyOn(console, "log").mockImplementation((line: string) => {
+      printed.push(line);
+      askedBefore.push(api.asked().length);
+    });
 
     for (const [name, value] of Object.entries(api.env)) {
       vi.stubEnv(name, value);
@@ -94,6 +100,8 @@ describe("a deploy to D1", () => {
       },
     ]);
   };
+
+  const queries = () => api.asked().filter((path) => path.endsWith("/query"));
 
   it("needs a database that exists", async () => {
     const { deployProblems } = deployOf(ID);
@@ -130,10 +138,10 @@ describe("a deploy to D1", () => {
 
     await deployOf(ID).migrate();
 
-    const [first, ...others] = api.asked();
-
-    expect(first).toBe(`/d1/database/${ID}/time_travel/bookmark`);
-    expect(others.length).toBeGreaterThanOrEqual(migrationFiles().length);
+    expect(api.asked()[0]).toBe(`/d1/database/${ID}/time_travel/bookmark`);
+    // Printed after that one request, so it is in the log also when a migration breaks.
+    expect(askedBefore).toEqual([1]);
+    expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
     expect(printed.join("\n")).toContain(`restore ${ID} --bookmark 00000085-marked`);
   });
 
@@ -143,6 +151,7 @@ describe("a deploy to D1", () => {
     await deployOf(ID).migrate();
 
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
+    expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
   });
 
   it.each(["", " ", "0000 0085", "00000085;id", "$(id)", "--help"])(
