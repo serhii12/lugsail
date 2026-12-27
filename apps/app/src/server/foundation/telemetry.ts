@@ -26,3 +26,8 @@ export const createWideEvent = (initial: Readonly<Record<string, FieldValue>>): 
 export const emit = (event: WideEvent): void => {
   console.log(JSON.stringify(event.snapshot()));
 };
+
+// The same line, for a failure that no request shows. Hosts tell errors from the rest by it.
+export const emitError = (event: WideEvent): void => {
+  console.error(JSON.stringify(event.snapshot()));
+};
