@@ -182,6 +182,18 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     ).toEqual([]);
   });
 
+  it("has no page, form, picture or badge that speaks for the template", () => {
+    const community =
+      /^(?:CODE_OF_CONDUCT|CONTRIBUTING)|^\.github\/(?!workflows\/|rulesets\/|dependabot)/u;
+
+    expect(templateFiles().filter((path) => community.test(path))).not.toEqual([]);
+    expect([...files.keys()].filter((path) => community.test(path))).toEqual([]);
+    expect(linesWith(files, /banner-(?:light|dark)|badge\.svg|scorecard|img\.shields/iu)).toEqual(
+      [],
+    );
+    expect(files.get("SECURITY.md")).toContain("Report a vulnerability");
+  });
+
   it("names nothing in its docs that does not exist", () => {
     expect(docProblems(files, PROGRAMS)).toEqual([]);
   });

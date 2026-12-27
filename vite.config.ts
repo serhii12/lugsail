@@ -30,6 +30,14 @@ const GENERATED = [
   "tools/oxlint/anti-slop/**",
 ];
 
+// What the formatter leaves alone.
+const UNFORMATTED = ["pnpm-lock.yaml"];
+
+// only: template
+// The official text, as it was published.
+UNFORMATTED.push("CODE_OF_CONDUCT.md");
+// end
+
 const BASE_UI_IMPORT = {
   group: ["@base-ui/*", "@base-ui/*/**"],
   message: "Only client/ui/ wraps Base UI. Fix: import the part from client/ui/.",
@@ -215,7 +223,7 @@ export default defineConfig({
     printWidth: 100,
     sortImports: {},
     sortPackageJson: true,
-    ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED, "pnpm-lock.yaml"],
+    ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED, ...UNFORMATTED],
   },
 
   // `vp run check` starts `check:all`, which runs every task below at once. The script goes
