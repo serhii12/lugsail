@@ -14,7 +14,7 @@ import { misfits, operationOf, readPublished } from "../support/published.ts";
 import { askIn } from "../support/purchases.ts";
 import { requestsTo } from "../support/requests.ts";
 import { deny, testApp } from "../support/server.ts";
-import { memoryShop } from "../support/shop.ts";
+import { newShop } from "../support/shop.ts";
 
 type Case = readonly [name: string, status: number, response: Response];
 
@@ -38,7 +38,7 @@ const JSON_BODY = { "content-type": "application/json" };
 
 describe("a real answer fits the document", () => {
   it("of a thing that is sold", async () => {
-    const shop = memoryShop({ botCheck: async (c) => c.req.header("x-test-bot") === undefined });
+    const shop = newShop({ botCheck: async (c) => c.req.header("x-test-bot") === undefined });
     const { app: sold, buy, send, stripe, readOrder, readResult } = shop;
     const key = crypto.randomUUID();
     const unpaid = await buy(key);
@@ -63,6 +63,8 @@ describe("a real answer fits the document", () => {
       ["read_full_result", 200, await readResult(ask.id)],
       ["read_order", 200, await readOrder(ask.id)],
       ["read_order", 404, await readOrder("short")],
+      ["resend_links", 200, await shop.resendLinks("ana@example.com")],
+      ["resend_links", 422, await shop.resendLinks("nobody")],
       ["read_order", 429, await send("/api/public/orders", { env: { API_LIMITER: deny } })],
     ];
 
@@ -70,7 +72,7 @@ describe("a real answer fits the document", () => {
   });
 
   it("only with the place to pay in a 402", async () => {
-    const { app, buy } = memoryShop();
+    const { app, buy } = newShop();
     const unpaid = await buy();
     const { payment: _payment, ...rest } = await jsonOf<PaymentProblem>(unpaid.clone());
     const headers = { "content-type": "application/problem+json" };
@@ -241,7 +243,9 @@ describe("an input or an output with a name", () => {
       type: "string",
       maxLength: 9,
     });
-    expect(operationOf(document, "clear_items").responses["2XX"]).not.toHaveProperty("content");
+    expect(operationOf(document, "clear_items").responses["2XX"]).toMatchObject({
+      content: { "application/json": { schema: { type: "null" } } },
+    });
   });
 
   it("fits the real answers, also with two schemas of the same name", async () => {

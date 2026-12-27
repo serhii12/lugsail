@@ -2,28 +2,31 @@ import { Layer } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
-import type { OrderStore } from "../../src/server/business/orders/orders.ts";
+import type { JobStore } from "../../src/server/business/jobs/store.ts";
+import type { OrderStore } from "../../src/server/business/orders/store.ts";
 import { askIn, openPurchases } from "../support/purchases.ts";
 import { codeOf } from "../support/requests.ts";
 import type { ShopParts } from "../support/shop.ts";
 import { forgetsKeys } from "./once.ts";
 import { afterwardsContract } from "./payments-afterwards.ts";
+import { newsContract } from "./payments-news.ts";
 
 // From the click to the paid result, against a fake Stripe. The stores are read late, because a real
 // database is opened in beforeAll.
 export const paymentsContract = (
-  orders: () => Layer.Layer<OrderStore>,
+  stores: () => Layer.Layer<OrderStore | JobStore>,
   keys: () => Layer.Layer<IdempotencyStore>,
+  events: NonNullable<ShopParts["events"]>,
 ) => {
-  const open = (parts: Partial<Omit<ShopParts, "orders">> = {}) =>
-    openPurchases({ keys: keys(), ...parts, orders: orders() });
+  const open = (parts: Partial<Omit<ShopParts, "stores">> = {}) =>
+    openPurchases({ keys: keys(), events, ...parts, stores: stores() });
 
   // Each call runs, as if the claim of the one before had lapsed.
   const lapsed = () => Layer.provide(forgetsKeys, keys());
 
   describe("a purchase", () => {
     it.each([
-      ["results", { amount: 1200, currency: "usd" }, "Full result", "/"],
+      ["results", { amount: 1200, currency: "usd" }, "Ticket", "/"],
       ["posters", { amount: 100, currency: "eur" }, "Poster", "/posters?all=1"],
     ] as const)(
       "asks Stripe for the price of %s in the code, and says where the buyer goes after",
@@ -46,6 +49,7 @@ export const paymentsContract = (
           id,
           status: "paid",
           ...price,
+          job: expect.stringMatching(/^[\w-]{43}$/u),
         });
       },
     );
@@ -67,6 +71,7 @@ export const paymentsContract = (
         status: "paid",
         amount: 1200,
         currency: "usd",
+        job: expect.stringMatching(/^[\w-]{43}$/u),
       });
       expect(await (await readResult(id)).json()).toEqual({
         text: "hello",
@@ -254,7 +259,7 @@ export const paymentsContract = (
     it("ignores a session that is not ours, and hides the order of another product", async () => {
       const { buy, readOrder, readResult, stripe, sync } = open();
 
-      await expect(sync("cs_of_someone_else")).resolves.toBeUndefined();
+      await expect(sync("cs_of_someone_else")).resolves.toBe("synced");
 
       const poster = await askIn(await buy(undefined, undefined, { thing: "posters" }));
       const { id } = stripe.pay(poster.payAt);
@@ -266,4 +271,5 @@ export const paymentsContract = (
   });
 
   afterwardsContract(open);
+  newsContract(open);
 };

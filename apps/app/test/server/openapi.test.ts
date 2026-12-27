@@ -7,7 +7,7 @@ import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { operationOf, operationsOf, readPublished } from "../support/published.ts";
 import { signToken, testDependencies, testEnv } from "../support/server.ts";
-import { memoryShop } from "../support/shop.ts";
+import { newShop } from "../support/shop.ts";
 
 const app = createApp(testDependencies());
 
@@ -35,7 +35,7 @@ describe("the OpenAPI document", () => {
   });
 
   it("asks for a token exactly where one is needed, and offers it where it helps", async () => {
-    const off = memoryShop({ hasSignIn: false }).app;
+    const off = newShop({ hasSignIn: false }).app;
 
     const { read_job: job, read_order: order, ...others } = await securityIn(app);
 
@@ -44,7 +44,7 @@ describe("the OpenAPI document", () => {
     expect(
       Object.values(others).filter((rules) => !isDeepStrictEqual(rules, [{ bearer: [] }])),
     ).toEqual([]);
-    expect(await securityIn(memoryShop().app)).toMatchObject({
+    expect(await securityIn(newShop().app)).toMatchObject({
       buy_result: [{}, { bearer: [] }],
       read_order: [{}],
     });
@@ -94,7 +94,7 @@ describe("the headers in the document", () => {
     ["for anyone, that others can guess", "a-key-of-mine", false, false],
     ["for anyone, in upper case", "0190A5D6-3A4F-7C11-8B22-1F2E3D4C5B6A", false, false],
   ])("give the form of a key %s: %s", async (_case, key, hasAccount, isGood) => {
-    const shop = memoryShop();
+    const shop = newShop();
 
     const shown = hasAccount
       ? await keyOf(app, "sign_out_everywhere")
@@ -116,7 +116,7 @@ describe("the headers in the document", () => {
   });
 
   it("do not ask for the check against bots from a caller that it is not for", async () => {
-    const withCheck = memoryShop({ botCheck: () => Promise.resolve(false) });
+    const withCheck = newShop({ botCheck: () => Promise.resolve(false) });
     const { parameters } = operationOf(await readPublished(withCheck.app), "buy_result");
     const headers = await withCheck.signedIn("ana", "token");
 
@@ -124,6 +124,6 @@ describe("the headers in the document", () => {
       required: false,
     });
     expect((await withCheck.buy(undefined, undefined, { headers })).status).toBe(402);
-    expect((await memoryShop().buy()).status).toBe(402);
+    expect((await newShop().buy()).status).toBe(402);
   });
 });

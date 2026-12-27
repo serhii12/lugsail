@@ -24,11 +24,14 @@ import { type AppDependencies, createShell } from "./shell.ts";
 export type { AppDependencies };
 
 // The typed API. Every handler is chained, so the route tree is one type: AppType.
-const createApi = (dependencies: Pick<AppDependencies, "signIn">, readiness: Readiness) =>
+const createApi = (
+  dependencies: Pick<AppDependencies, "signIn" | "payments">,
+  readiness: Readiness,
+) =>
   new Hono<AppEnv>()
     .route("/health", healthRoutes(readiness))
     .route("/events", eventRoutes)
-    .route("/", actionApi(dependencies.signIn));
+    .route("/", actionApi(dependencies));
 
 // Responses that come from middleware, notFound and onError. Hono cannot infer these
 // per route, so they are declared once for every route.

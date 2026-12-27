@@ -22,7 +22,7 @@ It is in TypeScript, and runs on Cloudflare Workers or on your own server. One s
 - `GET /api/openapi.json` and `GET /api/actions.md`, the same actions for people and agents, and a command line in `apps/app/scripts/cli.ts` that calls them.
 - A CI workflow with one required check, and a guide for the first deploy.
 
-**It is not finished.** You cannot turn payments on yet: their settings and the webhook are still missing. There is no MCP door for agents. Nobody has run it yet with a real Stripe, Resend or Cloudflare account, or deployed it to a real server. `docs/launch.md` says what to try first.
+**It is not finished.** There is no MCP door for agents. Nobody has run it yet with a real Stripe, Resend or Cloudflare account, or deployed it to a real server. `docs/launch.md` says what to try first.
 
 ## Guides
 

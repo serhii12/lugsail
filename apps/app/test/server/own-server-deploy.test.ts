@@ -11,7 +11,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import { migrationFiles } from "../../database/postgres/migrations.ts";
 import { deployProblems } from "../../hosting/own-server/deploy-rules.ts";
 import type { SECRETS } from "../../hosting/own-server/env.ts";
-import { BOT_CHECK, EMAIL, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, PRODUCTION_ORIGIN, SIGN_IN } from "../../settings.ts";
 import { kitFile } from "../support/own-server-files.ts";
 import { createPostgres } from "../support/postgres.ts";
 
@@ -35,6 +35,8 @@ describe("the files of the deploy kit", () => {
       AUTH_CLIENT_SECRET: SIGN_IN !== null,
       TURNSTILE_SECRET_KEY: BOT_CHECK,
       RESEND_API_KEY: EMAIL !== null,
+      STRIPE_SECRET_KEY: PAYMENTS !== null,
+      STRIPE_WEBHOOK_SECRET: PAYMENTS !== null,
     };
 
     const needed = Object.entries(isOn).flatMap(([name, on]) => (on ? [name] : []));

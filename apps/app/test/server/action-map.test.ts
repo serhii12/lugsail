@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { systemMap } from "../../scripts/system-map.ts";
 import { type Action, gateCodesOf, noInput } from "../../src/server/business/action/action.ts";
 import { Sold } from "../../src/server/business/payments/payments.ts";
+import { buyResult } from "../support/shop-products.ts";
 
 const APP = join(import.meta.dirname, "../..");
 const ACTION = pathToFileURL(join(APP, "src/server/business/action/action.ts")).href;
@@ -84,6 +85,12 @@ const SHOW = {
 
 const rowFor = (allowed: "anyone" | "signed-in") =>
   systemMap([{ title: "Boards", actions: [{ ...SHOW, allowed, once: true, costs: true }] }]);
+
+const forSale = (name: string, amount: number, currency: string) => ({
+  ...buyResult.action,
+  name,
+  price: { ...buyResult.action.price, amount, currency, title: "It" },
+});
 
 describe("the system map", () => {
   let folder = "";
@@ -246,6 +253,31 @@ describe("the system map", () => {
     );
   });
 
+  it("lists what is for sale, with its price as a person writes it", () => {
+    const map = systemMap([
+      {
+        title: "Shop",
+        actions: [forSale("buy_one", 1250, "usd"), forSale("buy_two", 1200, "jpy")],
+      },
+    ]);
+
+    expect(map).toContain(
+      "| `buy_one` | It                      | USD 12.50 | `make_result`     |",
+    );
+    expect(map).toContain(
+      "| `buy_two` | It                      | JPY 1,200 | `make_result`     |",
+    );
+    expect(systemMap([])).toContain("No action has a price.");
+  });
+
+  it("names what an app that sells nothing does not have, and nothing else", () => {
+    const map = readFileSync(join(APP, "../../docs/system.md"), "utf8");
+    const [, names = ""] = /does not have these: (.+)\.\n/u.exec(map) ?? [];
+
+    expect(names.split(", ")).toEqual(["`resend_links`", "`send_order_links`", "`repair_orders`"]);
+    expect(systemMap([])).not.toContain("does not have these");
+  });
+
   it("says that any action refuses a malformed idempotency key", () => {
     expect(systemMap([])).toContain("`idempotency-key-required`");
   });
@@ -269,7 +301,7 @@ describe("the system map", () => {
 
 const KEYS = ["idempotency-key-required", "idempotency-key-in-use", "idempotency-key-reused"];
 
-const PRICE = { amount: 1, currency: "usd", title: "It", page: () => "/", backTo: "/" };
+const { price: PRICE } = forSale("buy_it", 1, "usd");
 
 describe("the codes that the gate can answer with", () => {
   it.each<[string, Partial<Action>, ReadonlyArray<string>]>([

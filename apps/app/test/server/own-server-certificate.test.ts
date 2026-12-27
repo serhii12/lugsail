@@ -46,6 +46,7 @@ const serveOn = async (ca: string) => {
     program: {
       mode: "production",
       email: null,
+      payments: null,
       jobs: readyJobs,
       appOn: (host) =>
         createApp<OwnServerEnv>({

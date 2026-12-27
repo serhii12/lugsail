@@ -75,6 +75,9 @@ export const operationOf = (document: Published, name: string): Operation => {
 const answerFor = ({ responses }: Operation, status: number): Answer | undefined =>
   responses[String(status)] ?? responses[`${String(status).charAt(0)}XX`] ?? responses["default"];
 
+const typeOf = ({ headers }: Response): string =>
+  (headers.get("content-type") ?? "").replace(/;.*$/u, "");
+
 // What does not fit between an answer and the document. Empty when all of it does.
 export const misfits = async (
   document: Published,
@@ -83,9 +86,10 @@ export const misfits = async (
 ): Promise<ReadonlyArray<string>> => {
   const { content } = answerFor(operationOf(document, name), response.status) ?? {};
   const text = await response.text();
-  const type = response.headers.get("content-type")?.split(";")[0] ?? "";
+  const type = typeOf(response);
 
-  if (content === undefined) {
+  // A 204 never has a body, whatever the document says about its range.
+  if (content === undefined || response.status === 204) {
     return text === "" ? [] : [`${response.status} has a body that is not documented`];
   }
 
@@ -101,6 +105,6 @@ export const misfits = async (
   return isValid(JSON.parse(text))
     ? []
     : (isValid.errors ?? []).map(
-        ({ instancePath, message }) => `${response.status} ${instancePath} ${message ?? ""}`,
+        ({ instancePath, message }) => `${response.status} ${instancePath} ${String(message)}`,
       );
 };

@@ -41,9 +41,10 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 
 ## Orders
 
-| Action       | Route                    | What it does                   | Who may    | Needs a person | Can refuse with | Records |
-| ------------ | ------------------------ | ------------------------------ | ---------- | -------------- | --------------- | ------- |
-| `read_order` | `GET /api/public/orders` | Show whether an order is paid. | **anyone** | no             | `not-found`     | nothing |
+| Action         | Route                           | What it does                                                   | Who may    | Needs a person | Can refuse with                                                                                    | Records |
+| -------------- | ------------------------------- | -------------------------------------------------------------- | ---------- | -------------- | -------------------------------------------------------------------------------------------------- | ------- |
+| `read_order`   | `GET /api/public/orders`        | Show whether an order is paid.                                 | **anyone** | no             | `not-found`                                                                                        | nothing |
+| `resend_links` | `POST /api/public/orders/links` | Mail the links of paid orders to the address used at Checkout. | **anyone** | no             | `bot-check-failed`, `idempotency-key-required`, `idempotency-key-in-use`, `idempotency-key-reused` | nothing |
 
 ## Tenants
 
@@ -54,14 +55,30 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 | `read_tenant`   | `GET /api/v1/tenants/{tenantId}`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | nothing more                                                                   | nothing          |
 | `rename_tenant` | `PATCH /api/v1/tenants/{tenantId}` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `version-conflict`                                                             | `tenant.renamed` |
 
+# What it sells
+
+Nothing. No action has a price.
+
+With `PAYMENTS` set to null in `settings.ts`, the app does not have these: `resend_links`, `send_order_links`, `repair_orders`.
+
 # What runs in the background
 
 Work that runs after the answer, one step at a time. A step that fails runs again alone, at most 8 times in a day.
 
-| Job                      | What it does                                                               | Steps, and the limit of each try   | Starts                        |
-| ------------------------ | -------------------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
-| `purge_sessions`         | Delete the sessions that ended by themselves.                              | `purge` 10 s                       | by itself, every 1440 minutes |
-| `purge_sign_ins`         | Delete the sign-ins that nobody finished.                                  | `purge` 10 s                       | by itself, every 60 minutes   |
-| `purge_idempotency_keys` | Delete the idempotency keys that are older than a day, with their answers. | `purge` 10 s                       | by itself, every 60 minutes   |
-| `purge_jobs`             | Delete the jobs that ended more than 30 days ago.                          | `purge` 10 s                       | by itself, every 1440 minutes |
-| `send_email`             | Write one mail and send it.                                                | `write_mail` 5 s, `send_mail` 15 s | with a change                 |
+| Job                      | What it does                                                                   | Steps, and the limit of each try                    | Starts                        |
+| ------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------- | ----------------------------- |
+| `purge_sessions`         | Delete the sessions that ended by themselves.                                  | `purge` 10 s                                        | by itself, every 1440 minutes |
+| `purge_sign_ins`         | Delete the sign-ins that nobody finished.                                      | `purge` 10 s                                        | by itself, every 60 minutes   |
+| `purge_idempotency_keys` | Delete the idempotency keys that are older than a day, with their answers.     | `purge` 10 s                                        | by itself, every 60 minutes   |
+| `purge_orders`           | Delete the orders that never got a place to pay, after 25 hours.               | `purge` 10 s                                        | by itself, every 60 minutes   |
+| `purge_jobs`             | Delete the jobs that ended more than 30 days ago.                              | `purge` 10 s                                        | by itself, every 1440 minutes |
+| `send_email`             | Write one mail and send it.                                                    | `write_mail` 5 s, `send_mail` 15 s                  | with a change                 |
+| `sync_stripe`            | Ask Stripe about one order and save what it says.                              | `ask_stripe` 15 s                                   | with a change                 |
+| `send_order_links`       | Mail an address the links of what it paid for, when there is something.        | `write_mail` 5 s, `send_mail` 15 s                  | with a change                 |
+| `repair_orders`          | Look again at open orders, refunds and disputes, in case a webhook never came. | `open_orders` 10 s, `refunds` 20 s, `disputes` 20 s | by itself, every 60 minutes   |
+
+# The mails that it sends
+
+| Mail          | What it is for                              |
+| ------------- | ------------------------------------------- |
+| `order_links` | Give a buyer the links to what they bought. |

@@ -4,19 +4,29 @@ import { Hono } from "hono";
 
 import { publicArea, signedInArea } from "../areas.ts";
 import type { AppEnv } from "../env.ts";
-import type { SignInMethods } from "../shell.ts";
+import type { AppDependencies } from "../shell.ts";
 import { jobRoutes } from "./jobs.ts";
 import { meRoutes } from "./me.ts";
+import { orderLinkRoutes } from "./order-links.ts";
 import { orderRoutes } from "./orders.ts";
 import { sessionRoutes } from "./sessions.ts";
 import { tenantRoutes } from "./tenants.ts";
 
 const noTenants: typeof tenantRoutes = new Hono<AppEnv>();
+
+// With payments off, a release leaves this to one that has them on.
+const noOrderLinks: typeof orderLinkRoutes = new Hono<AppEnv>();
 const noSessions: typeof sessionRoutes = new Hono<AppEnv>();
 
-export const actionApi = (signIn: SignInMethods | null) =>
+export const actionApi = ({ signIn, payments }: Pick<AppDependencies, "signIn" | "payments">) =>
   new Hono<AppEnv>()
-    .route("/public", publicArea(signIn).route("/jobs", jobRoutes).route("/orders", orderRoutes))
+    .route(
+      "/public",
+      publicArea(signIn)
+        .route("/jobs", jobRoutes)
+        .route("/orders", orderRoutes)
+        .route("/orders/links", payments === null ? noOrderLinks : orderLinkRoutes),
+    )
     .route(
       "/v1",
       signedInArea(signIn)

@@ -3,15 +3,31 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
+import type { PaymentProblem } from "../../src/server/app/problem.ts";
 import { STATUS } from "../../src/server/app/refusals.ts";
+import { stripePayments } from "../../src/server/app/stripe.ts";
 import { jsonOf } from "../support/http.ts";
 import { CLIENT_ID } from "../support/idp.ts";
 import { deny, signToken, testDependencies, testEnv } from "../support/server.ts";
-import { memoryShop } from "../support/shop.ts";
+import { newShop } from "../support/shop.ts";
 
 const app = createApp(testDependencies());
 
 const DOCUMENTS = ["/api/openapi.json", "/api/actions.md"] as const;
+
+// Whether each document names the action, for an app with this way to take payments.
+const showLinks = async (payments: ReturnType<typeof stripePayments> | null) => {
+  const own = createApp({ ...testDependencies(), payments });
+
+  const texts = await Promise.all(
+    DOCUMENTS.map(async (path) => (await own.request(path, {}, testEnv())).text()),
+  );
+
+  return texts.map((text) => ({
+    links: text.includes("resend_links") && text.includes("/api/public/orders/links"),
+    internals: /stripe|repair_orders/u.test(text),
+  }));
+};
 
 describe("both public documents", () => {
   // Each app is new, because the first request makes the documents that all the others get.
@@ -23,7 +39,7 @@ describe("both public documents", () => {
   ])(
     "are the same for all and hold nothing private: sign-in $hasSignIn, first $first",
     async ({ hasSignIn, first }) => {
-      const { send } = memoryShop({ hasSignIn });
+      const { send } = newShop({ hasSignIn });
       const token = { headers: { authorization: `Bearer ${await signToken("ana")}` } };
       const callers = first === "a caller with a token" ? [token, {}] : [{}, token];
 
@@ -37,17 +53,32 @@ describe("both public documents", () => {
       for (const one of texts) {
         expect(one).toContain("buy_result");
 
-        // The title, the page and the way back of the prices in the shop, and who asked.
-        for (const secret of ["Full result", "Poster", "/r?id=", "/posters?all=1", "backTo"]) {
+        // The title, the page, the way back and the job of the prices in the shop, and who asked.
+        for (const secret of ["Ticket", "Poster", "/r?id=", "/posters?all=1", "backTo", "makes"]) {
           expect(one).not.toContain(secret);
         }
 
-        for (const secret of ['"title": "P', '"page"', '"records"', "/auth/", CLIENT_ID, "ana"]) {
+        for (const secret of [
+          '"page"',
+          '"records"',
+          "make_result",
+          "send_poster",
+          "/auth/",
+          CLIENT_ID,
+          "ana",
+        ]) {
           expect(one).not.toContain(secret);
         }
       }
     },
   );
+
+  it("list the links of a buyer only with payments on, and never the webhook", async () => {
+    const [ON, OFF] = [true, false].map((links) => ({ links, internals: false }));
+
+    expect(await showLinks(stripePayments())).toEqual([ON, ON]);
+    expect(await showLinks(null)).toEqual([OFF, OFF]);
+  });
 
   it("name no audit event of a real action", async () => {
     const texts = await Promise.all(
@@ -104,10 +135,25 @@ describe("the Markdown list of the actions", () => {
       ...[...own, "version-conflict"].map((code) => [code, 409]),
     ]);
     // Nothing here runs the actions of tenants, so their codes are not here.
-    expect(await headingsOf(memoryShop().app)).toEqual([
+    expect(await headingsOf(newShop().app)).toEqual([
       ...Object.entries(STATUS),
       ["not-paid", 409],
+      ["order-closed", 409],
     ]);
+  });
+
+  it("says what a priced action costs, and names each field of the way to pay", async () => {
+    const { app: shop, buy } = newShop();
+    const text = await (await shop.request("/api/actions.md", {}, testEnv())).text();
+    const line = text.split("\n").find((one) => one.startsWith("- `buy_result`"));
+    const [, section = ""] = text.split("\n## payment-required\n");
+    const [explained = ""] = section.split("\n## ");
+    const { payment } = await jsonOf<PaymentProblem>(await buy());
+
+    expect(line).toContain("Costs 1200 usd");
+    expect(line).toContain("402");
+    expect(Object.keys(payment).filter((name) => !explained.includes(`\`${name}\``))).toEqual([]);
+    expect(text.split("\n").find((one) => one.startsWith("- `read_order`"))).not.toContain("Costs");
   });
 
   it("is where the type of a refusal leads, for a code of the API and one of an action", async () => {

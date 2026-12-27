@@ -12,6 +12,7 @@ import { createApp } from "../../src/server/app/app.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { manifestOf } from "../../src/server/app/manifest.ts";
 import { isMiddleware } from "../../src/server/app/middleware/known.ts";
+import { stripePayments } from "../../src/server/app/stripe.ts";
 import { declaredActions } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import {
@@ -22,6 +23,7 @@ import {
 } from "../../src/server/business/email/email.ts";
 import { declaredJobs } from "../../src/server/business/jobs/jobs.ts";
 import type { MemberStoreContract } from "../../src/server/business/members/members.ts";
+import { orders } from "../../src/server/business/orders/ready.ts";
 import type { TenantStoreContract } from "../../src/server/business/tenants/tenants.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { onceActions } from "../contracts/once-actions.ts";
@@ -60,6 +62,8 @@ const PUBLIC_ROUTES = new Set([
   // The documents of the actions. Public by design, and the same for every caller.
   "GET /api/openapi.json",
   "GET /api/actions.md",
+  // The news of Stripe. Only a body that Stripe signed counts, and the answer has no body.
+  "POST /api/stripe/webhook",
   // Browser sign-in. These set or clear cookies. They never return user data.
   "GET /auth/login",
   "GET /auth/callback",
@@ -97,7 +101,7 @@ const loadFeatures = () =>
   );
 
 describe("route inventory", () => {
-  const app = createApp(testDependencies());
+  const app = createApp({ ...testDependencies(), payments: stripePayments() });
 
   it("refuses every non-public route without credentials", async () => {
     const results = await Promise.all(
@@ -201,7 +205,11 @@ describe("route inventory", () => {
   it("proves for every `once` action that its stores keep the key", async () => {
     await loadFeatures();
 
-    expect(onceWithoutContract(declaredActions(), onceActions)).toEqual([]);
+    // Any key gives at most one mail a day for an address, which test/contracts/payments-news.ts holds. So
+    // its store has no key to keep.
+    const byDay = { ready: orders.resendLinks };
+
+    expect(onceWithoutContract(declaredActions(), [...onceActions, byDay])).toEqual([]);
     expectTypeOf<Parameters<TenantStoreContract["create"]>[2]>().toEqualTypeOf<string>();
     expectTypeOf<Parameters<MemberStoreContract["add"]>[2]>().toEqualTypeOf<string>();
   });
@@ -226,7 +234,10 @@ describe("route inventory", () => {
     });
 
     expect(() =>
-      createJobRunner({ services: memoryServices(), email: null, tracing: null }, readyJobs),
+      createJobRunner(
+        { services: memoryServices(), email: null, payments: null, tracing: null },
+        readyJobs,
+      ),
     ).not.toThrow();
     expect(names.filter((name) => !map.includes(`\`${name}\``))).toEqual([]);
 

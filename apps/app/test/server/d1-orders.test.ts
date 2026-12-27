@@ -1,11 +1,15 @@
-import { Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { afterAll, beforeAll } from "vite-plus/test";
 
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
+import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
-import { orderStoreContract } from "../contracts/order-store.ts";
+import type { RawOrders } from "../contracts/order-database.ts";
+import { type OrderRows, orderStoreContract } from "../contracts/order-store.ts";
+import { eraseContract } from "../contracts/payments-erase.ts";
 import { paymentsContract } from "../contracts/payments.ts";
 import { createD1 } from "../support/d1.ts";
+import { openPurchases } from "../support/purchases.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 
@@ -19,17 +23,30 @@ afterAll(async () => {
 
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
-orderStoreContract(
-  () => d1OrderStore(database.db),
-  {
-    events: async (id) => {
-      const { results } = await database.db
-        .prepare("SELECT name FROM order_events WHERE order_id = ?1 ORDER BY id")
-        .bind(id)
-        .all();
+const stores = () => Layer.merge(d1OrderStore(database.db), d1JobStore(database.db));
 
-      return decodeNames(results).map(({ name }) => name);
-    },
+const events: OrderRows["events"] = async (id) => {
+  const { results } = await database.db
+    .prepare("SELECT name FROM order_events WHERE order_id = ?1 ORDER BY id")
+    .bind(id)
+    .all();
+
+  return decodeNames(results).map(({ name }) => name);
+};
+
+const set: RawOrders["set"] = async (id, columns) => {
+  const names = Object.keys(columns).map((name, index) => `${name} = ?${index + 2}`);
+
+  await database.db
+    .prepare(`UPDATE orders SET ${names.join(", ")} WHERE id = ?1`)
+    .bind(id, ...Object.values(columns))
+    .run();
+};
+
+orderStoreContract(
+  stores,
+  {
+    events,
     paymentId: (id) =>
       database.db
         .prepare("SELECT payment_id FROM orders WHERE id = ?1")
@@ -37,21 +54,20 @@ orderStoreContract(
         .first<string>("payment_id"),
   },
   {
-    set: async (id, columns) => {
-      const names = Object.keys(columns).map((name, index) => `${name} = ?${index + 2}`);
-
-      await database.db
-        .prepare(`UPDATE orders SET ${names.join(", ")} WHERE id = ?1`)
-        .bind(id, ...Object.values(columns))
-        .run();
-    },
+    set,
+    // D1 has one role for everything.
+    setAsOwner: set,
     remove: async (id) => {
       await database.db.prepare("DELETE FROM orders WHERE id = ?1").bind(id).run();
     },
   },
 );
 
-paymentsContract(
-  () => d1OrderStore(database.db),
-  () => d1IdempotencyStore(database.db),
-);
+paymentsContract(stores, () => d1IdempotencyStore(database.db), events);
+
+eraseContract({
+  inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
+  open: (parts) =>
+    openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
+  run: async (statement) => (await database.db.prepare(statement).all()).results,
+});

@@ -73,6 +73,7 @@ const claimJob =
               JOIN job_steps s ON s.job_id = due.id AND s.position = due.step
               WHERE ((due.status = 'waiting' AND due.run_after <= ${at})
                   OR (due.status = 'running' AND due.lease_until <= ${at}))
+                AND NOT due.held
                 AND (due.name = ANY (string_to_array(${names.join(" ")}, ' '))
                   OR due.run_after < ${timestamp(anyDueBefore)})
                 AND s.timeout_ms <= ${fitsMs}

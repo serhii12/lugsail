@@ -4,12 +4,9 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { Predicate, Schema } from "effect";
-import { Hono } from "hono";
 
-import type { AppEnv } from "../src/server/app/env.ts";
-import type { Manifest } from "../src/server/app/manifest.ts";
-import type { SignInMethods } from "../src/server/app/shell.ts";
 import { type Action, declaredActions, gateCodesOf } from "../src/server/business/action/action.ts";
+import { loadServed } from "./served-actions.ts";
 
 const Listed = Schema.Struct({
   name: Schema.String,
@@ -21,7 +18,14 @@ const Listed = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Boolean),
   once: Schema.optionalKey(Schema.Boolean),
   costs: Schema.optionalKey(Schema.Boolean),
-  price: Schema.optionalKey(Schema.Struct({ amount: Schema.Int, currency: Schema.String })),
+  price: Schema.optionalKey(
+    Schema.Struct({
+      amount: Schema.Int,
+      currency: Schema.String,
+      title: Schema.String,
+      makes: Schema.Struct({ name: Schema.String }),
+    }),
+  ),
   refuses: Schema.Array(Schema.String),
   records: Schema.optionalKey(Schema.String),
 });
@@ -55,45 +59,6 @@ interface Feature {
 }
 
 export const BUSINESS = join(import.meta.dirname, "../src/server/business");
-
-// Only the routes are read here: no token is checked and no provider is called.
-const NO_SIGN_IN: SignInMethods = {
-  resolveKey: () => {
-    throw new Error("The map script checks no token.");
-  },
-  identityProvider: () => {
-    throw new Error("The map script calls no provider.");
-  },
-};
-
-// Keys in order, so that a change of order is not a change of the contract.
-type Json =
-  | boolean
-  | number
-  | string
-  | null
-  | ReadonlyArray<Json>
-  | { readonly [key: string]: Json };
-
-const sortKeys = (_key: string, held: Json) =>
-  Predicate.isObject(held) && !Array.isArray(held)
-    ? Object.fromEntries(Object.entries(held).toSorted(([a], [b]) => (a < b ? -1 : 1)))
-    : held;
-
-// The actions as the API serves them, with sign-in on, so the file never depends on a setting.
-// The routes load the whole business. Only the app's own folder loads them, so that a test folder
-// keeps a registry of its own actions.
-const loadManifest = async (): Promise<Manifest> => {
-  const [{ manifestOf }, { actionApi }] = await Promise.all([
-    import("../src/server/app/manifest.ts"),
-    import("../src/server/app/routes/actions.ts"),
-  ]);
-
-  return manifestOf(new Hono<AppEnv>().route("/api", actionApi(NO_SIGN_IN)));
-};
-
-export const actionsJson = (manifest: Manifest): string =>
-  `${JSON.stringify({ actions: manifest.actions }, sortKeys, 2)}\n`;
 
 const code = (value: string): string => `\`${value}\``;
 
@@ -158,6 +123,34 @@ const actionColumns = (routes: ReadonlyMap<string, string>): Columns<Action> => 
   ["Records", ({ records }) => (records === undefined ? "nothing" : code(records))],
 ];
 
+interface Sale {
+  readonly name: string;
+  readonly price: NonNullable<Listed["price"]>;
+}
+
+// The smallest unit is not always a hundredth: 1200 JPY is 1,200 yen.
+const money = ({ amount, currency }: Sale["price"]): string => {
+  const format = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency,
+    currencyDisplay: "code",
+  });
+
+  const { maximumFractionDigits: digits = 2 } = format.resolvedOptions();
+
+  return format.format(amount / 10 ** digits).replaceAll("\u{A0}", " ");
+};
+
+const SALE_COLUMNS: Columns<Sale> = [
+  ["Action", ({ name }) => code(name)],
+  ["What the buyer pays for", ({ price }) => price.title.replaceAll("|", String.raw`\|`)],
+  ["Price", ({ price }) => money(price)],
+  ["Job that makes it", ({ price }) => code(price.makes.name)],
+];
+
+const SALES_INTRO =
+  "One-time payments through Stripe Checkout. The price is in the code. The job starts once, when Stripe says that the order is paid.";
+
 const startOf = ({ everyMinutes }: ListedJob): string =>
   everyMinutes === undefined ? "with a change" : `by itself, every ${everyMinutes} minutes`;
 
@@ -199,9 +192,14 @@ const table = <T>(shown: Columns<T>, rows: ReadonlyArray<T>): string => {
 export const systemMap = (
   features: ReadonlyArray<Feature>,
   routes: ReadonlyMap<string, string> = new Map(),
+  onlyForSales: ReadonlyArray<string> = [],
 ): string => {
   const jobs = features.flatMap((feature) => feature.jobs ?? []);
   const emails = features.flatMap((feature) => feature.emails ?? []);
+
+  const sales = features.flatMap(({ actions }) =>
+    actions.flatMap(({ name, price }) => (price === undefined ? [] : [{ name, price }])),
+  );
 
   const sections = features.flatMap(({ title, actions }) =>
     actions.length === 0 ? [] : [`## ${title}\n\n${table(actionColumns(routes), actions)}\n`],
@@ -210,6 +208,12 @@ export const systemMap = (
   return [
     INTRO,
     ...(sections.length === 0 ? ["There are no features yet.\n"] : sections),
+    `# What it sells\n\n${sales.length === 0 ? "Nothing. No action has a price." : `${SALES_INTRO}\n\n${table(SALE_COLUMNS, sales)}`}\n`,
+    ...(onlyForSales.length === 0
+      ? []
+      : [
+          `With \`PAYMENTS\` set to null in \`settings.ts\`, the app does not have these: ${onlyForSales.map(code).join(", ")}.\n`,
+        ]),
     ...(jobs.length === 0
       ? []
       : [`# What runs in the background\n\n${JOBS_INTRO}\n\n${table(JOB_COLUMNS, jobs)}\n`]),
@@ -284,21 +288,17 @@ const main = async (): Promise<void> => {
     },
   });
 
-  const [features, manifest] = await Promise.all([
+  const [features, served] = await Promise.all([
     readFeatures(values.business),
-    values.business === BUSINESS ? loadManifest() : null,
+    values.business === BUSINESS ? loadServed() : null,
   ]);
 
-  const routes = new Map(
-    (manifest?.actions ?? []).map(
-      ({ name, route }) => [name, `${route.method} ${route.path}`] as const,
-    ),
-  );
+  const outputs = new Map([
+    [values.page, systemMap(features, served?.routes, served?.onlyForSales)],
+  ]);
 
-  const outputs = new Map([[values.page, systemMap(features, routes)]]);
-
-  if (manifest !== null) {
-    outputs.set(values.actions, actionsJson(manifest));
+  if (served !== null) {
+    outputs.set(values.actions, served.json);
   }
 
   if (!values.check) {

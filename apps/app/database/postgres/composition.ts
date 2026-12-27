@@ -8,7 +8,6 @@ import { postgresSessionStore } from "../../src/server/business/auth/internal/st
 import { postgresIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/postgres.ts";
 import { postgresJobStore } from "../../src/server/business/jobs/internal/stores/postgres.ts";
 import { postgresMemberStore } from "../../src/server/business/members/internal/stores/postgres.ts";
-import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
 import { postgresOrderStore } from "../../src/server/business/orders/internal/stores/postgres.ts";
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
 import { postgresProbe } from "../../src/server/foundation/postgres-probe.ts";
@@ -21,6 +20,6 @@ export const servicesOn = (client: Layer.Layer<SqlClient, SqlError>): Layer.Laye
     postgresJobStore,
     postgresMemberStore,
     postgresTenantStore,
-    ordersLayer(null).pipe(Layer.provide(postgresOrderStore)),
+    postgresOrderStore,
     postgresProbe(NEWEST_MIGRATION),
   ).pipe(Layer.provide(client), Layer.orDie);

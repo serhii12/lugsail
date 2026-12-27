@@ -70,6 +70,9 @@ env:
     # - TURNSTILE_SECRET_KEY
     # With EMAIL there:
     # - RESEND_API_KEY
+    # With PAYMENTS there:
+    # - STRIPE_SECRET_KEY
+    # - STRIPE_WEBHOOK_SECRET
 
 # The database itself is in the server's platform service. scripts/app-database.sh
 # makes it. kamal deploy does not boot or update accessories. README, "Adopt

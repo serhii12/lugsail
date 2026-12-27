@@ -12,10 +12,15 @@ const whoMayOf = (allowed: ListedAction["allowed"]): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-const lineOf = ({ name, does, route, allowed, confirm }: ListedAction): string => {
+const lineOf = ({ name, does, route, allowed, confirm, price }: ListedAction): string => {
   const needs = confirm ? " Needs a person in the app." : "";
 
-  return `- \`${name}\`: ${does} \`${route.method} ${route.path}\`. Who may: ${whoMayOf(allowed)}.${needs}`;
+  const costs =
+    price === null
+      ? ""
+      : ` Costs ${price.amount} ${price.currency}, in the smallest unit. Answers 402 until it is paid.`;
+
+  return `- \`${name}\`: ${does} \`${route.method} ${route.path}\`. Who may: ${whoMayOf(allowed)}.${needs}${costs}`;
 };
 
 const HOW_TO = `## How to call
@@ -26,6 +31,11 @@ const HOW_TO = `## How to call
 - A \`once\` action needs an \`idempotency-key\` header. Use the same key only to retry the same call.
 `;
 
+// What paymentProblem in problem.ts adds to the answer.
+const HOW_TO_PAY = `
+The answer has \`payment\`: \`pay\` is \`checkout\`, \`payAt\` is the page where a person pays, and \`id\` names the order. After that, the same call with the same \`idempotency-key\` gives the answer.
+`;
+
 const codeSection = (code: string, status: number, texts: Texts): string => {
   const text = texts.problems[code];
 
@@ -33,7 +43,7 @@ const codeSection = (code: string, status: number, texts: Texts): string => {
     throw new Error(`${code} has no text in messages/en.json.`);
   }
 
-  return `## ${code}\n\nStatus ${status}. ${text}\n`;
+  return `## ${code}\n\nStatus ${status}. ${text}\n${code === "payment-required" ? HOW_TO_PAY : ""}`;
 };
 
 export const actionListOf = (actions: ReadonlyArray<ListedAction>, texts: Texts): string => {

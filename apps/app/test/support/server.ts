@@ -12,16 +12,14 @@ import { authLayer } from "../../src/server/business/auth/internal/service.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import { memoryMemberStore } from "../../src/server/business/members/internal/stores/memory.ts";
-import { ordersLayer } from "../../src/server/business/orders/internal/service.ts";
-import { memoryOrderStore } from "../../src/server/business/orders/internal/stores/memory.ts";
 import {
   memoryTenantStore,
   type Rows,
 } from "../../src/server/business/tenants/internal/stores/memory.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { CLIENT_ID, CLIENT_SECRET, createFakeIdp, IDP_ISSUER } from "./idp.ts";
+import { memoryShop } from "./memory-shop.ts";
 
 const ISSUER = "https://auth.test/";
 export const AUDIENCE = "lugsail-api";
@@ -69,10 +67,9 @@ export const memoryServices = (
   const services = Layer.mergeAll(
     authLayer.pipe(Layer.provide(sessions)),
     idempotency,
-    memoryJobStore(),
+    memoryShop(),
     memoryMemberStore(rows),
     memoryTenantStore(rows),
-    ordersLayer(null).pipe(Layer.provide(memoryOrderStore())),
     Layer.succeed(DatabaseProbe)({ check: Effect.succeed("ready") }),
   );
 
@@ -105,6 +102,7 @@ export const testApp = (
     },
     botCheck: null,
     email: null,
+    payments: null,
     wakeJobs: null,
     tracing: null,
     callerAddress: (request) => request.headers.get("x-test-address") ?? undefined,

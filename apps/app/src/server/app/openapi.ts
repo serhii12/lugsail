@@ -279,12 +279,11 @@ const errorsOf = (action: ListedAction, texts: Texts): JsonObject => {
 };
 
 const successOf = (action: ListedAction, components: Components): JsonObject => {
-  if (action.output.type === "null") {
-    return { description: "Done. No body comes back." };
-  }
+  // A route picks its status: a 204 has no body, and any other one has this null.
+  const isNothing = action.output.type === "null";
 
   return {
-    description: "The answer of the action.",
+    description: isNothing ? "Done. Null, or a 204 with no body." : "The answer of the action.",
     content: {
       "application/json": { schema: sideOf(components, action.name, "output", action.output) },
     },

@@ -11,3 +11,5 @@
 860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:104
 860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:105
 860e2df029554267cd202e98f95ab71acee37cdc:apps/app/test/server/action-once.test.ts:generic-api-key:166
+# A made-up Stripe key of a test, not a secret. The test now joins it at run time.
+3483531d1d8dc1a5707fafc6ad0676c2c0e1f915:apps/app/test/server/payment-rules.test.ts:generic-api-key:39

@@ -743,6 +743,18 @@
             "pattern": "^[\\w-]{43}$",
             "type": "string"
           },
+          "job": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "pattern": "^[\\w-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "open",
@@ -758,7 +770,8 @@
           "id",
           "status",
           "amount",
-          "currency"
+          "currency",
+          "job"
         ],
         "type": "object"
       },
@@ -1174,6 +1187,65 @@
         },
         "method": "PATCH",
         "path": "/api/v1/tenants/{tenantId}"
+      }
+    },
+    {
+      "allowed": "anyone",
+      "confirm": false,
+      "costs": true,
+      "does": "Mail the links of paid orders to the address used at Checkout.",
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[^\\s@,;:<>\"()[\\]\\\\]+@[^\\s@,;:<>\"()[\\]\\\\]+\\.[^\\s@,;:<>\"()[\\]\\\\]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "name": "resend_links",
+      "once": true,
+      "output": {
+        "type": "null"
+      },
+      "price": null,
+      "records": null,
+      "refuses": [
+        {
+          "code": "invalid-input",
+          "status": 422
+        },
+        {
+          "code": "bot-check-failed",
+          "status": 403
+        },
+        {
+          "code": "idempotency-key-required",
+          "status": 400
+        },
+        {
+          "code": "idempotency-key-in-use",
+          "status": 409
+        },
+        {
+          "code": "idempotency-key-reused",
+          "status": 422
+        }
+      ],
+      "route": {
+        "body": true,
+        "fields": {
+          "email": {
+            "in": "body"
+          }
+        },
+        "method": "POST",
+        "path": "/api/public/orders/links"
       }
     },
     {

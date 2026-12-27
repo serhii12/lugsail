@@ -53,6 +53,7 @@ export const tracedApp = ({ callOut, ...wiring }: Wiring) => {
       signIn: null,
       botCheck: null,
       email: null,
+      payments: null,
       wakeJobs: null,
       callerAddress: () => undefined,
     },
