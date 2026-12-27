@@ -30,6 +30,10 @@ describe("the production D1 ID", () => {
   });
 });
 
+it("lets Cloudflare run the Worker near the database", () => {
+  expect(databaseFor("production").worker.placement).toEqual({ mode: "smart" });
+});
+
 // The real `cf` command, against a server here in place of Cloudflare.
 describe("a deploy to D1", () => {
   let api: CloudflareApi;
