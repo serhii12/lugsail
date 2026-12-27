@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { expect, it, vi } from "vite-plus/test";
 
 import { type Io, type OnDatabase, operate } from "../../hosting/operator.ts";
@@ -41,6 +41,45 @@ it("says what it will do, and does it after a typed yes", async () => {
   });
   expect(ask.mock.calls).toEqual([[expect.stringMatching(/signs out everyone.*Type yes: $/su)]]);
   expect(await isSignedIn()).toBe(false);
+});
+
+it("lets no waiting sign-in end in a session behind the last step", async () => {
+  const store = memorySessionStore();
+  const session = { idHash: "late", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
+  const waiting = { state: "s", nonce: "n", codeVerifier: "v", returnTo: "/", expiresAt: 1 };
+
+  // The person comes back from the provider right after each step.
+  const racing = Layer.effect(SessionStore)(
+    SessionStore.use((real) =>
+      Effect.succeed({
+        ...real,
+        removeSome: (atMost: number) =>
+          Effect.tap(real.removeSome(atMost), () =>
+            Effect.flatMap(real.takeAttempt(waiting.state), (attempt) =>
+              Option.isSome(attempt)
+                ? real.insert(session, { sessionHash: null, idHashes: [] })
+                : Effect.void,
+            ),
+          ),
+      }),
+    ),
+  ).pipe(Layer.provide(store));
+
+  await Effect.runPromise(
+    SessionStore.use(({ saveAttempt }) => saveAttempt(waiting, 0)).pipe(Effect.provide(store)),
+  );
+
+  const { stdout } = await operate(
+    { args: [COMMAND, "--yes"], ask: async () => undefined },
+    { ok: true, run: (program) => Effect.runPromise(Effect.provide(program, racing)) },
+  );
+
+  const late = await Effect.runPromise(
+    SessionStore.use(({ find }) => find(session.idHash)).pipe(Effect.provide(store)),
+  );
+
+  expect(JSON.parse(stdout)).toMatchObject({ sessions: 0, signIns: 1 });
+  expect(Option.isNone(late)).toBe(true);
 });
 
 it("asks nobody with --yes", async () => {

@@ -8,16 +8,17 @@ const IN_ONE_STEP = 10_000;
 
 export interface SignedOut {
   readonly sessions: number;
-  // The sign-ins that were under way.
+  // The ones that waited for the person to come back from the provider.
   readonly signIns: number;
 }
 
-// Ends every session that exists when it starts, and then every sign-in that is under way. Each step is
-// safe alone, so after a failure it can run again. A person who signs in while it runs may stay signed in.
-// Access tokens of the provider stay valid until they expire.
+// Clears every sign-in that waits, and then ends every session. In this order, no waiting sign-in can end
+// in a session behind the last step. Each step is safe alone, so after a failure it can run again. A
+// callback that already runs can still finish, and access tokens stay valid until they expire.
 export const endEverySession: Effect.Effect<SignedOut, never, SessionStore> = Effect.gen(
   function* () {
     const store = yield* SessionStore;
+    const signIns = yield* store.removeAttempts;
     let sessions = 0;
     let last = IN_ONE_STEP;
 
@@ -26,6 +27,6 @@ export const endEverySession: Effect.Effect<SignedOut, never, SessionStore> = Ef
       sessions += last;
     }
 
-    return { sessions, signIns: yield* store.removeAttempts };
+    return { sessions, signIns };
   },
 ).pipe(Effect.withSpan("auth.endEverySession"));

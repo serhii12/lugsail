@@ -173,7 +173,7 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 ## Sign out everyone
 
-After a leak, when someone could have a session that is not theirs. **Run it after the new secrets are live.** Before that, whoever has the old ones can come back in. Each person has to sign in again, also one who is in the middle of it.
+After a leak, when someone could have a session that is not theirs. **Run it after the new secrets are live.** Before that, whoever has the old ones can come back in. Each person has to sign in again. It also clears the sign-ins that wait for the person to come back from the provider, so those start again too.
 
 <!-- only: cloudflare, postgres -->
 
@@ -195,23 +195,29 @@ On the server, find the container of the app with `docker ps`. The command asks 
 docker exec -it <container> node main.js sign-out-everyone
 ```
 
-A script has nobody to ask, so it adds `--yes`. From your own machine, with the secrets of Kamal loaded, this does the same: `kamal app exec -i --reuse 'node main.js sign-out-everyone'`.
+A script has no terminal and nobody to ask, so it leaves out `-it` and adds `--yes`:
+
+```sh
+docker exec <container> node main.js sign-out-everyone --yes
+```
+
+From your own machine, with the secrets of Kamal loaded, this asks you too: `kamal app exec -i --reuse 'node main.js sign-out-everyone'`.
 
 <!-- end -->
 
 <!-- only: postgres -->
 
-It prints how many sessions and how many sign-ins under way it ended. Nothing else keeps a record, so write it down. After `It did not finish`, run it again: it goes on with what is left.
+It prints how many sessions and how many waiting sign-ins it cleared. Nothing else keeps a record, so write it down. After `It did not finish`, run it again: it goes on with what is left.
 
 <!-- end -->
 
 <!-- only: d1 -->
 
-`vp run operator sign-out-everyone` cannot reach a D1 database from a terminal yet, and refuses. Until it can, run these two. They ask nothing:
+`vp run operator sign-out-everyone` cannot reach a D1 database from a terminal yet, and refuses. Until it can, run these two, in this order. They ask nothing:
 
 ```sh
-vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
 vp exec cf d1 query <database-id> --sql "DELETE FROM login_attempts"
+vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
 ```
 
 <!-- end -->
@@ -219,7 +225,7 @@ vp exec cf d1 query <database-id> --sql "DELETE FROM login_attempts"
 What it does not end:
 
 - **Access tokens of agents.** They work until they expire. End them at the sign-in provider.
-- **A sign-in that comes back from the provider at that moment.** It takes less than two seconds. While an attack is going on, run the command once more after 15 seconds.
+- **A sign-in that is already on its way back from the provider.** It can still finish. While an attack is going on, run the command once more after 15 seconds.
 - **What a backup holds.** A restore to a time before the command brings the old sessions back. Run it again after each restore.
 
 ## A person asks what you hold on them

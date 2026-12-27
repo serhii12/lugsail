@@ -32,7 +32,8 @@ export type OnDatabase =
 const USAGE = "Use: sign-out-everyone [--yes]";
 
 const QUESTION = [
-  "This signs out everyone, in every browser. It also ends each sign-in that is under way.",
+  "This signs out everyone, in every browser. It also clears the sign-ins that wait.",
+  "A sign-in that is already on its way back from the provider can still finish.",
   "Do it after the new secrets are live.",
   "Shall it happen in production? Type yes: ",
 ].join("\n");
@@ -41,7 +42,7 @@ const TOKENS_STAY =
   "Access tokens of agents still work until they expire. End those at the sign-in provider.";
 
 const FAILED =
-  "It did not finish. The database refused, or did not answer. A part of the sessions can be gone already. Run it again. The error itself is not shown, because it can hold an address or a password.";
+  "It did not finish. The database refused, or did not answer. Sign-ins or a part of the sessions can be gone already. Run it again. The error itself is not shown, because it can hold an address or a password.";
 
 const stopped = (exitCode: 1 | 2, why: string): Ended => ({
   exitCode,
