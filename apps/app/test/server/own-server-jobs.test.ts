@@ -18,6 +18,9 @@ import { captureEvents } from "../support/logs.ts";
 import { mailTo, reportReady, type Send } from "../support/mails.ts";
 import { createPostgres } from "../support/postgres.ts";
 
+// Longer than `until` waits: real servers on a real database are slow on a machine with two cores.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 let database: Awaited<ReturnType<typeof createPostgres>>;
 let opened: Array<ReturnType<typeof openServer>>;
 let events: ReturnType<typeof captureEvents>;
