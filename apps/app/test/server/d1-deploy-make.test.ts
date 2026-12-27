@@ -91,13 +91,6 @@ describe("the first deploy to D1", () => {
   it("goes out in the second run, once the ID is committed", async () => {
     await deploy();
 
-    // The person has not committed yet.
-    const early = await deploy();
-
-    expect(early.status).toBe(1);
-    expect(names()).toEqual(["d1 create"]);
-
-    product.git("commit", "--quiet", "--all", "--message", "id");
     api.answer(`/d1/database/${ID}`, { uuid: ID, name: product.worker });
 
     const answerRows = (query: string, rows: ReadonlyArray<string>) => {
@@ -124,6 +117,15 @@ describe("the first deploy to D1", () => {
         migrationFiles().map(({ name }) => name),
       );
     });
+
+    // The person has not committed yet.
+    const early = await deploy();
+
+    expect(early.status).toBe(1);
+    expect(early.output).toContain("Commit or undo your changes first. A release is one commit.");
+    expect(names()).toEqual(["d1 create"]);
+
+    product.git("commit", "--quiet", "--all", "--message", "id");
 
     const { status, output } = await deploy();
 
