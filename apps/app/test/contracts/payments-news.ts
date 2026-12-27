@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { newPublicId } from "../../src/server/foundation/ids.ts";
@@ -11,7 +10,7 @@ const address = () => `${crypto.randomUUID()}@reader.example`;
 
 // How the app hears of a payment when nobody looks at the page.
 export const newsContract = (
-  open: (parts?: Pick<ShopParts, "between" | "sendMail">) => ReturnType<typeof openPurchases>,
+  open: (parts?: Pick<ShopParts, "sendMail">) => ReturnType<typeof openPurchases>,
 ) => {
   // Apart, so that the clock of these tests is not the clock of the others in the file.
   describe("when Stripe or the buyer comes later", () => {
@@ -359,48 +358,6 @@ export const newsContract = (
         expect(await savedStatus(young.id)).toBe("paid");
         expect([id, young.id].map(mailsFor)).toEqual([1, 1]);
       });
-
-      it.each(["refund", "dispute"] as const)(
-        "asks about a %s again after the job that asked first has failed for good",
-        async (kind) => {
-          let isDown = false;
-
-          const { bought, runJobs, savedStatus, stripe } = open({
-            between: (fetcher) => async (url, init) =>
-              isDown && url.includes("/v1/checkout/sessions/")
-                ? Response.json({ error: { type: "api_error" } }, { status: 500 })
-                : fetcher(url, init),
-          });
-
-          const { id, session } = await bought();
-
-          await runJobs();
-          isDown = true;
-
-          if (kind === "refund") {
-            stripe.refund(session, 1200);
-          } else {
-            stripe.dispute(session, "lost");
-          }
-
-          // All eight tries of the first job. Each time is after the longest wait before it.
-          await Effect.runPromise(
-            Effect.forEach([31, 32, 34, 40, 74, 210, 610, 1405], (minutes) =>
-              Effect.promise(() => {
-                goTo(minutes);
-
-                return runJobs();
-              }),
-            ),
-          );
-
-          expect(await savedStatus(id)).toBe("paid");
-          isDown = false;
-          goTo(25 * 60);
-          await runJobs();
-          expect(await savedStatus(id)).toBe(kind === "refund" ? "refunded" : "disputed");
-        },
-      );
     });
   });
 };

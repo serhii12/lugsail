@@ -1,7 +1,13 @@
 import { Effect, Layer, Option } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { holdJob, type JobRows, releaseJob, startJob } from "../../../jobs/start/memory.ts";
+import {
+  holdJob,
+  type JobRows,
+  releaseJob,
+  startJob,
+  startJobAgain,
+} from "../../../jobs/start/memory.ts";
 import { ORDER_MOVES, ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, type SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
@@ -301,8 +307,12 @@ export const memoryOrderStore = (
       }),
     startJobs: (added) =>
       Effect.sync(() => {
-        for (const job of added) {
-          startJob(jobs, job);
+        for (const { again, ...job } of added) {
+          if (again === undefined) {
+            startJob(jobs, job);
+          } else {
+            startJobAgain(jobs, job, again);
+          }
         }
       }),
     takeUnsettled: takeUnsettled(rows),

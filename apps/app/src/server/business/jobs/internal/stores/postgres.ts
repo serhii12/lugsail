@@ -11,6 +11,9 @@ import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 // Any number that no other lock of the app uses.
 const CLAIM_LOCK = 7_301_608;
 
+// The same for the next job of a series.
+export const SERIES_LOCK = 7301609;
+
 const HeldRow = Schema.Struct({
   id: PublicId,
   name: Schema.String,

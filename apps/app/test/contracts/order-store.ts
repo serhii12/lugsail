@@ -17,6 +17,7 @@ import {
   type RawOrders,
 } from "./order-database.ts";
 import { orderRulesContract } from "./order-rules.ts";
+import { orderSeriesContract } from "./order-series.ts";
 
 const openedAt = (at: number) => {
   const order = newOrder();
@@ -381,6 +382,8 @@ export const orderStoreContract = (
 
       expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
+
+    orderSeriesContract(run, started);
 
     orderRulesContract(
       services,

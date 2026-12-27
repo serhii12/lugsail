@@ -126,6 +126,9 @@ export const changeFor = (move: JobMove, now: number): Change => {
     : { ...NOTHING, status: "failed", failure: move.failure, finishedAt: now };
 };
 
+// The causes of a series, from the first text to just before the second. "0" comes right after "/".
+export const causesOf = (series: string) => [`${series}/`, `${series}0`] as const;
+
 export const madeFrom = (
   outputs: ReadonlyArray<{ readonly name: string; readonly output: string }>,
 ): Held["made"] => new Map(outputs.map(({ name, output }) => [name, output]));

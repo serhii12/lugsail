@@ -1,7 +1,7 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { holdJob, releaseJob, startJob } from "../../../jobs/start/d1.ts";
+import { holdJob, releaseJob, startJob, startJobAgain } from "../../../jobs/start/d1.ts";
 import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
@@ -191,7 +191,13 @@ const startJobs =
     jobs.length === 0
       ? Effect.void
       : Effect.promise(() =>
-          db.batch(jobs.flatMap((job) => startJob(db, job, { find: "SELECT 1", values: [] }))),
+          db.batch(
+            jobs.flatMap(({ again, ...job }) =>
+              again === undefined
+                ? startJob(db, job, { find: "SELECT 1", values: [] })
+                : startJobAgain(db, job, again),
+            ),
+          ),
         ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startJobs"));
 
 const startMail =

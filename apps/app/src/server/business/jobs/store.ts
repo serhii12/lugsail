@@ -14,6 +14,13 @@ export interface NewJob {
   readonly now: number;
 }
 
+// Jobs that ask the same thing again. The cause of each is `<series>/<its own part>`.
+export interface Series {
+  readonly series: string;
+  // How many there may ever be, for as long as the jobs that ended are kept.
+  readonly atMost: number;
+}
+
 // The current step of a job, held by one runner until its lease ends.
 export interface Held {
   readonly id: PublicId;
