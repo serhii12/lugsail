@@ -64,7 +64,7 @@ const inOneSession = (url: string, statements: ReadonlyArray<string>) =>
 
 operationsContract({
   inGuide: /^```sql\n([^]*?);\n```$/gmu,
-  commands: 16,
+  commands: 17,
   open: (parts) => openPurchases({ stores: stores(), keys: keys(), events, ...parts }),
   roles: {
     "the app role": (statements) => inOneSession(database.app, statements),

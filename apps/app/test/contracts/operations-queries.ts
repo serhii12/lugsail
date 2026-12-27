@@ -39,12 +39,13 @@ const refusing = {
   sendMail: async () => Response.json({ name: "validation_error" }, { status: 422 }),
 };
 
+const ISSUER = "https://idp.example/";
+
 const quote = (values: ReadonlyArray<string>) => values.map((value) => `'${value}'`).join(", ");
 
 // Ana owns a team and added Bob to it. Bob has a team of his own.
 const openTwoPeople = async ({ seed, now }: Tools) => {
-  const mark = crypto.randomUUID().slice(0, 8);
-  const [ana, bob] = [`ana-${mark}`, `bob-${mark}`];
+  const [ana, bob] = [crypto.randomUUID(), crypto.randomUUID()];
   const [ofAna, ofBob] = [crypto.randomUUID(), crypto.randomUUID()];
   const added = JSON.stringify({ userId: bob, role: "member" });
 
@@ -60,6 +61,7 @@ const openTwoPeople = async ({ seed, now }: Tools) => {
     ...[ana, bob].flatMap((user) => [
       `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at) VALUES ('hash-${user}', '${user}', ${now}, ${now})`,
       `INSERT INTO idempotency_keys (user_id, request_key, fingerprint, claim_id, claimed_at, body) VALUES (${quote([user, "key", "print", crypto.randomUUID()])}, ${now}, 'answer for ${user}')`,
+      `INSERT INTO identities (issuer, subject, user_id) VALUES (${quote([ISSUER, `at-idp-${user}`, user])})`,
     ]),
   ]);
 
@@ -136,12 +138,16 @@ export const operationsContract = (tools: Tools) =>
           expect.objectContaining({ name: "member.added" }),
           expect.objectContaining({ last_seen_at: expect.anything() }),
           expect.objectContaining({ body: `answer for ${ana}` }),
+          { issuer: ISSUER, subject: `at-idp-${ana}` },
         ]);
-        expect(JSON.stringify(mine)).not.toMatch(new RegExp(`(?:Team of|answer for) ${bob}`, "u"));
+        expect(JSON.stringify(mine)).not.toMatch(
+          new RegExp(`(?:Team of|answer for|at-idp-) ?${bob}`, "u"),
+        );
 
         const theirs = await shown(bob);
 
-        expect(theirs).toHaveLength(5);
+        expect(theirs).toHaveLength(6);
+        expect(JSON.stringify(theirs)).not.toContain(`at-idp-${ana}`);
         expect(JSON.stringify(theirs)).not.toContain(`answer for ${ana}`);
         expect(JSON.stringify(theirs)).not.toContain("tenant.created");
       },

@@ -80,7 +80,7 @@ const inBatch = async (statements: ReadonlyArray<string>) =>
 
 operationsContract({
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
-  commands: 13,
+  commands: 14,
   open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
   roles: { "the one role": inBatch },

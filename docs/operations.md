@@ -175,7 +175,7 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 In the EU, you have [one month](https://www.edpb.europa.eu/sme/be-compliant/respect-individuals-rights_en). Nothing does it for you yet. First make sure that it is them. `docs/launch.md` lists where data can be.
 
-An order has the mail address and no user ID. The rest has the user ID and no address, so look that up at the sign-in provider. These commands only read.
+An order has the mail address and no user ID. The rest has our user ID and no address. So look up the ID that the person has at the sign-in provider, and find our user ID with the command in `docs/accounts.md`. These commands only read.
 
 <!-- only: postgres -->
 
@@ -195,6 +195,7 @@ SELECT tenants.name, members.role FROM members JOIN tenants ON tenants.id = memb
 SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id;
 SELECT created_at, last_seen_at FROM sessions WHERE user_id = '<user-id>';
 SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>';
+SELECT issuer, subject FROM identities WHERE user_id = '<user-id>';
 COMMIT;
 ```
 
@@ -217,6 +218,7 @@ vp exec cf d1 query <database-id> --sql "SELECT tenants.name, members.role FROM 
 vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id"
 vp exec cf d1 query <database-id> --sql "SELECT created_at, last_seen_at FROM sessions WHERE user_id = '<user-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>'"
+vp exec cf d1 query <database-id> --sql "SELECT issuer, subject FROM identities WHERE user_id = '<user-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE details ->> 'userId' = '<user-id>' AND user_id <> '<user-id>' ORDER BY id"
 ```
 
