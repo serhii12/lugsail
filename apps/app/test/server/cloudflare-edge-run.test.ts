@@ -21,9 +21,13 @@ beforeEach(async () => {
 
   const config = join(app, "cloudflare.config.ts");
 
-  const text = readFileSync(config, "utf8");
+  // A project has a name of its own already, so this replaces whatever is there.
+  const text = readFileSync(config, "utf8").replace(
+    /(?<=production: \{\s+name: )"[^"]*"/u,
+    '"harbor"',
+  );
 
-  writeFileSync(config, text.replaceAll(DOMAIN, "harbor.example").replaceAll(PROJECT, "harbor"));
+  writeFileSync(config, text.replaceAll(DOMAIN, "harbor.example"));
 });
 
 afterEach(async () => {
