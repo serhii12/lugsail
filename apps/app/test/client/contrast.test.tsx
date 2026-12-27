@@ -8,9 +8,9 @@ const source = readFileSync(
   "utf8",
 );
 
-const TEXT = ["ink", "ink2", "ink3", "accent"];
-const SURFACES = ["bg", "surface", "sunken"];
-const FILLS_UNDER_ON_ACCENT = ["accent"];
+const TEXT = ["ink", "ink2", "ink3", "accent", "accentInk", "good", "bad"];
+const SURFACES = ["bg", "surface", "sunken", "accentSoft"];
+const FILLS_UNDER_ON_ACCENT = ["accent", "bad"];
 const DECORATION = ["line", "shadowTint"];
 
 const TOKEN = /^ {2}(\w+): \{ default: "([^"]+)", \[DARK\]: "([^"]+)" \},$/gmu;
