@@ -22,7 +22,7 @@ let product: Product;
 beforeAll(async () => {
   database = await createD1();
   api = await startCloudflareApi();
-  rest = serveD1(api, ID, () => database.db);
+  rest = serveD1(api, ID, () => database.db, SECRETS.CLOUDFLARE_API_TOKEN);
   product = createProduct(api.env, "d1");
 }, 30_000);
 

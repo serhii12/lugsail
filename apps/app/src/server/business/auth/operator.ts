@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { SessionStore } from "./auth.ts";
 
 // Few enough that one step stays far below the time limit of a statement.
-const IN_ONE_STEP = 10_000;
+const IN_ONE_STEP = 1_000;
 
 export interface SignedOut {
   readonly sessions: number;

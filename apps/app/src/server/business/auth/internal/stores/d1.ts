@@ -155,17 +155,20 @@ const operator = (db: D1OneByOne): Pick<SessionStoreContract, "removeSome" | "re
       db
         .prepare(
           `DELETE FROM sessions WHERE id_hash IN (
-             SELECT id_hash FROM sessions LIMIT CAST(?1 AS INTEGER))`,
+             SELECT id_hash FROM sessions LIMIT CAST(?1 AS INTEGER))
+           RETURNING 1`,
         )
         .bind(atMost)
         .all(),
     ).pipe(
-      Effect.map(({ meta }) => meta.changes),
+      Effect.map(({ results }) => results.length),
       Effect.withSpan("d1.sessions.remove_some"),
     ),
 
-  removeAttempts: Effect.promise(() => db.prepare("DELETE FROM login_attempts").all()).pipe(
-    Effect.map(({ meta }) => meta.changes),
+  removeAttempts: Effect.promise(() =>
+    db.prepare("DELETE FROM login_attempts RETURNING 1").all(),
+  ).pipe(
+    Effect.map(({ results }) => results.length),
     Effect.withSpan("d1.login_attempts.remove_all"),
   ),
 });

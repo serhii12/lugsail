@@ -96,11 +96,11 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
     });
 
     it("ends more sessions than one step takes", async () => {
-      await addSessions(10_003);
+      await addSessions(1_003);
 
       expect(await signOut()).toMatchObject({
         exitCode: 0,
-        stdout: expect.stringContaining('"sessions":10003'),
+        stdout: expect.stringContaining('"sessions":1003'),
       });
       expect(await left()).toEqual({ sessions: 0, attempts: 0 });
     }, 30_000);

@@ -7,9 +7,10 @@ import type { AgainWindow } from "../../src/server/business/jobs/store.ts";
 import { jobDatabaseContract } from "../contracts/job-database.ts";
 import { jobHoldContract } from "../contracts/job-hold.ts";
 import { jobRunAgainContract } from "../contracts/job-run-again.ts";
+import { jobRunHalfwayContract } from "../contracts/job-run-halfway.ts";
 import { claimOf, held, job, jobStoreContract, NOW, runWith } from "../contracts/job-store.ts";
 import { reportsContract } from "../contracts/reports.ts";
-import { holdToolsOn } from "../support/d1-failed-jobs.ts";
+import { holdToolsOn, resetStepOn } from "../support/d1-failed-jobs.ts";
 import { d1ReportStore, REPORTS_TABLES } from "../support/d1-reports.ts";
 import { createD1 } from "../support/d1.ts";
 
@@ -42,6 +43,12 @@ const holdTools = holdToolsOn(() => database.db);
 jobHoldContract(() => d1JobStore(database.db), holdTools);
 
 jobRunAgainContract(() => d1JobStore(database.db), holdTools);
+
+jobRunHalfwayContract(
+  () => d1JobStore(database.db),
+  holdTools,
+  resetStepOn(() => database.db),
+);
 
 describe("the two statements that run a job again, sent one by one", () => {
   const inStore = runWith(() => d1JobStore(database.db));
@@ -76,7 +83,7 @@ describe("the two statements that run a job again, sent one by one", () => {
     async (window) => {
       const { id, seen, statements, read, claimed } = await setup(window);
 
-      await statements()[0].run();
+      await statements()[0].all();
       expect(await read()).toMatchObject({ status: "failed", tries: 0 });
       expect(await claimed()).toBe(false);
 
@@ -99,7 +106,7 @@ describe("the two statements that run a job again, sent one by one", () => {
       const { statements, read } = await setup(window);
       const before = await read();
 
-      await statements()[1].run();
+      await statements()[1].all();
       expect(await read()).toEqual(before);
     },
   );
@@ -108,12 +115,12 @@ describe("the two statements that run a job again, sent one by one", () => {
     const { statements, read, claimed } = await setup("kept");
     const [kept, fresh] = [statements("kept"), statements("new")];
 
-    await kept[0].run();
-    await fresh[0].run();
-    await kept[1].run();
+    await kept[0].all();
+    await fresh[0].all();
+    await kept[1].all();
     expect(await read()).toMatchObject({ status: "failed", firstTriedAt: null });
 
-    await fresh[1].run();
+    await fresh[1].all();
     expect(await read()).toMatchObject({ status: "waiting", firstTriedAt: null });
     expect(await claimed()).toBe(true);
   });
@@ -122,8 +129,8 @@ describe("the two statements that run a job again, sent one by one", () => {
     const { seen, statements, read } = await setup("kept");
     const earlier = againStatements(database.db, { ...seen, failedAt: NOW - 1 }, NOW);
 
-    await statements()[0].run();
-    await earlier[1].run();
+    await statements()[0].all();
+    await earlier[1].all();
     expect(await read()).toMatchObject({ status: "failed" });
   });
 
@@ -131,9 +138,9 @@ describe("the two statements that run a job again, sent one by one", () => {
     const { id, statements, read, claimed } = await setup("new");
     const [reset, move] = statements();
 
-    await reset.run();
+    await reset.all();
     await holdTools.hold(id, NOW);
-    await move.run();
+    await move.all();
     expect(await read()).toMatchObject({ status: "failed", held: true });
     expect(await claimed()).toBe(false);
   });

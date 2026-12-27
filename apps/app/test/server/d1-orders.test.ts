@@ -71,6 +71,8 @@ failedJobsHoldContract(stores, {
   files: migrationFiles(),
   run: async (statement) => (await database.db.prepare(statement).all()).results,
   no: "0",
+  // Two steps, and the first one is done.
+  refused: { says: "its order is not paid", step: { tries: 0, first_tried_at: null } },
   roles: {
     "the one role": () => ({
       ok: true,

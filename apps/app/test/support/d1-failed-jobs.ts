@@ -1,6 +1,7 @@
 import { Effect, Option } from "effect";
 
-import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
+import { againStatements, d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
+import type { FailedJob } from "../../src/server/business/jobs/operator.ts";
 import { holdJob, releaseJob } from "../../src/server/business/jobs/start/d1.ts";
 import { decodeHoldRow, type HoldTools } from "../contracts/job-hold.ts";
 import { claimOf, held, job, runWith } from "../contracts/job-store.ts";
@@ -29,6 +30,13 @@ export const holdToolsOn = (db: Db): HoldTools => ({
         .first(),
     ),
 });
+
+// The first statement of a rerun, when the second one never came.
+export const resetStepOn =
+  (db: Db) =>
+  async (seen: FailedJob): Promise<void> => {
+    await againStatements(db(), seen, Date.now())[0].all();
+  };
 
 export const failedJobsOn = (db: Db) => {
   const inStore = runWith(() => d1JobStore(db()));

@@ -96,11 +96,11 @@ const signOutEveryone: Command = {
 
 const WHY_NOT: Readonly<Record<NotAgain["outcome"], string>> = {
   "not-found":
-    "No job has this ID, so nothing changed. Give the whole ID, and not only its start. A job is removed 30 days after it ended.",
+    "No job has this ID. Give the whole ID, and not only its start. A job is removed 30 days after it ended.",
   "not-failed":
-    "Nothing changed. Only a failed job can run again, and this one waits, runs, is done, or changed while you looked at it.",
+    "Only a failed job can run again. This one waits, runs or is done, it changed while you looked at it, or its order is not paid.",
   "on-hold":
-    "Nothing changed. This job is on hold, because its order is refunded or in dispute. Do not work around it.",
+    "This job is on hold, because its order is refunded or in dispute. Do not work around it.",
 };
 
 const timeOf = (milliseconds: number | null): string =>
@@ -136,7 +136,7 @@ const runFailedJobAgain: Command = {
     const found = await run(findFailedJob(id.trim()));
 
     if (found.outcome !== "failed") {
-      return stopped(1, WHY_NOT[found.outcome]);
+      return stopped(1, `Nothing changed. ${WHY_NOT[found.outcome]}`);
     }
 
     const refused = await refusal(aboutJob(found));
@@ -152,7 +152,8 @@ const runFailedJobAgain: Command = {
           { ref: ended.ref, window: ended.window },
           "The job waits now, and the app takes it with its next run of jobs.",
         )
-      : stopped(1, WHY_NOT[ended.outcome]);
+      : // Not every database does it in one step, so its failed step can be reset already.
+        stopped(1, `This command did not queue the job. ${WHY_NOT[ended.outcome]}`);
   },
 };
 

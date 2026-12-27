@@ -22,6 +22,13 @@ export interface Served {
   readonly message?: string;
 }
 
+export interface Asked {
+  readonly method: string | undefined;
+  readonly authorization: string | undefined;
+  readonly contentType: string | undefined;
+  readonly body: string;
+}
+
 export interface CloudflareApi {
   // What `cf` needs to talk to this server and not to Cloudflare.
   readonly env: Readonly<Record<string, string>>;
@@ -29,8 +36,8 @@ export interface CloudflareApi {
   readonly answer: (path: string, result: Json, holding?: string) => void;
   // Refuses each request for this path with an HTTP status, until a newer answer.
   readonly fail: (path: string, status: number) => void;
-  // Answers each request for this path from its body, over any other answer.
-  readonly serve: (path: string, run: (body: string) => Promise<Served>) => void;
+  // Answers each request for this path, over any other answer.
+  readonly serve: (path: string, run: (asked: Asked) => Promise<Served>) => void;
   // Runs this before each answer to a request for this path, so that one request can change the others.
   readonly when: (path: string, run: () => void) => void;
   // The end of each path that was asked for, after the ID of the account.
@@ -42,18 +49,20 @@ export interface CloudflareApi {
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
   const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
-  const servers = new Map<string, (body: string) => Promise<Served>>();
+  const servers = new Map<string, (asked: Asked) => Promise<Served>>();
   const hooks: { path: string; run: () => void }[] = [];
 
-  const answerTo = async (url: string, body: string): Promise<Served> => {
+  const answerTo = async (url: string, request: Asked): Promise<Served> => {
     const serve = servers.get(url.split(`/accounts/${ACCOUNT}`)[1] ?? "");
 
     // The newest answer wins.
     return serve === undefined
-      ? (answers.findLast(({ path, holding }) => url.endsWith(path) && body.includes(holding)) ?? {
+      ? (answers.findLast(
+          ({ path, holding }) => url.endsWith(path) && request.body.includes(holding),
+        ) ?? {
           status: 404,
         })
-      : serve(body);
+      : serve(request);
   };
 
   const reply = async (request: IncomingMessage, response: ServerResponse) => {
@@ -69,7 +78,12 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       status,
       result = null,
       message = "not found",
-    } = await answerTo(request.url ?? "", body);
+    } = await answerTo(request.url ?? "", {
+      method: request.method,
+      authorization: request.headers.authorization,
+      contentType: request.headers["content-type"],
+      body,
+    });
 
     const found = status === 200;
 

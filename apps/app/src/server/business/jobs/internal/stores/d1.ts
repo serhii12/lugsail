@@ -190,11 +190,11 @@ const orNone = (time: number | null): number | "" => time ?? "";
 // Two statements, and neither needs the other to be in one transaction, so any way to the database may send
 // them. After the first alone, the job is still failed and no runner takes it. The second moves only a job
 // whose step the first one reset, and a refund between the two stops it.
-export const againStatements = <Statement extends D1Sent>(
-  db: D1OneByOne<Statement>,
+export const againStatements = (
+  db: D1OneByOne,
   { id, step, firstTriedAt, failedAt, window }: Seen,
   now: number,
-): readonly [reset: Statement, move: Statement] => {
+): readonly [reset: D1Sent, move: D1Sent] => {
   const kept = orNone(window === "kept" ? firstTriedAt : null);
 
   return [
@@ -204,7 +204,8 @@ export const againStatements = <Statement extends D1Sent>(
          WHERE job_id = ?1 AND name = ?2 AND first_tried_at IS CAST(nullif(?3, '') AS INTEGER)
            AND position = (
              SELECT step FROM jobs WHERE id = ?1 AND status = 'failed' AND held = 0
-               AND finished_at IS CAST(nullif(?5, '') AS INTEGER))`,
+               AND finished_at IS CAST(nullif(?5, '') AS INTEGER))
+         RETURNING 1`,
       )
       .bind(id, step, orNone(firstTriedAt), kept, orNone(failedAt)),
     db
@@ -215,15 +216,22 @@ export const againStatements = <Statement extends D1Sent>(
            AND finished_at IS CAST(nullif(?5, '') AS INTEGER) AND EXISTS (
            SELECT 1 FROM job_steps
            WHERE job_id = ?1 AND position = jobs.step AND name = ?2 AND tries = 0
-             AND first_tried_at IS CAST(nullif(?3, '') AS INTEGER))`,
+             AND first_tried_at IS CAST(nullif(?3, '') AS INTEGER))
+           AND NOT EXISTS (SELECT 1 FROM orders WHERE job_id = ?1 AND status <> 'paid')
+         RETURNING 1`,
       )
       .bind(id, step, kept, now, orNone(failedAt)),
   ];
 };
 
-const look =
-  (db: D1OneByOne): JobStoreContract["look"] =>
-  (id) =>
+const isChanged = (statement: D1Sent): Effect.Effect<boolean> =>
+  Effect.map(
+    Effect.promise(() => statement.all()),
+    ({ results }) => results.length > 0,
+  );
+
+const operator = (db: D1OneByOne): Pick<JobStoreContract, "look" | "runAgain"> => ({
+  look: (id) =>
     Effect.promise(() =>
       db
         .prepare(
@@ -240,29 +248,22 @@ const look =
       Effect.map(([looked]) => Option.fromNullishOr(looked)),
       Effect.orDie,
       Effect.withSpan("d1.jobs.look"),
-    );
+    ),
 
-const isChanged = (statement: D1Sent): Effect.Effect<boolean> =>
-  Effect.map(
-    Effect.promise(() => statement.all()),
-    ({ meta }) => meta.changes > 0,
-  );
+  // The second one goes out only after the first one changed the step.
+  runAgain: (seen, now) => {
+    const [reset, move] = againStatements(db, seen, now);
+
+    return isChanged(reset).pipe(
+      Effect.flatMap((isReset) => (isReset ? isChanged(move) : Effect.succeed(false))),
+      Effect.withSpan("d1.jobs.run_again"),
+    );
+  },
+});
 
 // For a person in a terminal. Every other method of the store dies, and sends nothing.
 export const d1JobOperator = (db: D1OneByOne): Layer.Layer<JobStore> =>
-  Layer.mock(JobStore)({
-    look: look(db),
-
-    // The second one goes out only after the first one changed the step.
-    runAgain: (seen, now) => {
-      const [reset, move] = againStatements(db, seen, now);
-
-      return isChanged(reset).pipe(
-        Effect.flatMap((isReset) => (isReset ? isChanged(move) : Effect.succeed(false))),
-        Effect.withSpan("d1.jobs.run_again"),
-      );
-    },
-  });
+  Layer.mock(JobStore)(operator(db));
 
 export const d1JobStore = (db: D1Database): Layer.Layer<JobStore> =>
   Layer.succeed(JobStore)({
@@ -295,13 +296,7 @@ export const d1JobStore = (db: D1Database): Layer.Layer<JobStore> =>
 
     record: recordMove(db),
 
-    look: look(db),
-
-    runAgain: (seen, now) =>
-      Effect.promise(() => db.batch([...againStatements(db, seen, now)])).pipe(
-        Effect.map((results) => (results[1]?.meta.changes ?? 0) > 0),
-        Effect.withSpan("d1.jobs.run_again"),
-      ),
+    ...operator(db),
 
     purge: (endedBefore) =>
       Effect.promise(() =>

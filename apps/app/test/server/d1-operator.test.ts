@@ -1,30 +1,30 @@
-import { Effect, Exit, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { liveServices, operatorStores } from "../../database/d1/cloudflare/composition.ts";
+import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { operatorOn, overRest } from "../../database/d1/cloudflare/operator.ts";
 import { operate } from "../../hosting/operator.ts";
-import { SessionStore, type SessionStoreContract } from "../../src/server/business/auth/auth.ts";
+import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import {
   d1SessionOperator,
   d1SessionStore,
 } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1JobOperator, d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
-import { JobStore, type JobStoreContract } from "../../src/server/business/jobs/store.ts";
+import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
 import { OrderStore } from "../../src/server/business/orders/store.ts";
-import { newPublicId, type PublicId } from "../../src/server/foundation/ids.ts";
+import type { PublicId } from "../../src/server/foundation/ids.ts";
 import { jobRunAgainContract } from "../contracts/job-run-again.ts";
-import { claimOf, job } from "../contracts/job-store.ts";
+import { jobRunHalfwayContract } from "../contracts/job-run-halfway.ts";
+import { job } from "../contracts/job-store.ts";
 import { moveTo, newOrder } from "../contracts/order-database.ts";
 import { sessionStoreContract } from "../contracts/session-store.ts";
 import { signOutEveryoneContract } from "../contracts/sign-out-everyone.ts";
 import { type CloudflareApi, type Served, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { ID } from "../support/d1-deploy.ts";
-import { failedJobsOn, holdToolsOn } from "../support/d1-failed-jobs.ts";
+import { failedJobsOn, holdToolsOn, resetStepOn } from "../support/d1-failed-jobs.ts";
 import { type D1Rest, serveD1 } from "../support/d1-rest.ts";
 import { createD1 } from "../support/d1.ts";
-import { userNamed } from "../support/people.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 let api: CloudflareApi;
@@ -78,6 +78,12 @@ describe("over REST", () => {
 
   jobRunAgainContract(jobs, holdTools);
 
+  jobRunHalfwayContract(
+    jobs,
+    holdTools,
+    resetStepOn(() => database.db),
+  );
+
   signOutEveryoneContract(() => ({
     services: () => liveServices({ DB: database.db }),
     run: async (statement) => (await database.db.prepare(statement).all()).results,
@@ -123,6 +129,7 @@ describe("the two requests that run a job again", () => {
 
   it("start nothing when a refund comes between them", async () => {
     const { id, isTaken } = await failedJob();
+    const { firstTriedAt } = await holdTools.read(id);
 
     rest.before(MOVE, async () => {
       await holdTools.hold(id, Date.now());
@@ -132,10 +139,18 @@ describe("the two requests that run a job again", () => {
     expect(await runAgain(id)).toEqual({
       exitCode: 1,
       stdout: "",
-      stderr: expect.stringContaining("This job is on hold"),
+      stderr:
+        "This command did not queue the job. This job is on hold, because its order is refunded or in dispute. Do not work around it.\n",
     });
     expect(writes()).toEqual([RESET, MOVE]);
-    expect(await holdTools.read(id)).toMatchObject({ status: "failed", held: true });
+    // Only the tries of the step are gone.
+    expect(await holdTools.read(id)).toEqual({
+      status: "failed",
+      held: true,
+      leaseUntil: null,
+      tries: 0,
+      firstTriedAt,
+    });
     expect(await isTaken()).toBe(false);
   });
 
@@ -153,7 +168,7 @@ describe("the two requests that run a job again", () => {
     expect(await isTaken()).toBe(false);
   });
 
-  // As a release from before 0009 leaves it. The trigger refuses the second statement.
+  // As a release from before 0009 leaves it.
   it("start nothing when the order is refunded and the job lost its hold", async () => {
     const order = newOrder();
     const added = job(crypto.randomUUID(), { now: Date.now() });
@@ -179,24 +194,61 @@ describe("the two requests that run a job again", () => {
     expect(await runAgain(added.id)).toEqual({
       exitCode: 1,
       stdout: "",
-      stderr: expect.stringContaining("It did not finish."),
+      stderr: expect.stringMatching(
+        /^This command did not queue the job\..*its order is not paid/u,
+      ),
     });
     expect(writes()).toEqual([RESET, MOVE]);
-    expect(await holdTools.read(added.id)).toMatchObject({ status: "failed" });
+    expect(await holdTools.read(added.id)).toMatchObject({ status: "failed", tries: 0 });
     expect(await canBeTaken(added)).toBe(false);
   });
 });
 
-const rows = async (sql: string, ...values: ReadonlyArray<string | number>) =>
-  (
-    await db()
-      .prepare(sql)
-      .bind(...values)
-      .all()
-  ).results;
-
 const signOut = (env = api.env) =>
   operate({ args: ["sign-out-everyone", "--yes"], ask: async () => "yes" }, operatorOn(ID, env));
+
+// The docs of Cloudflare call this number optional and rough.
+it.each([{ changes: 0 }, { changes: 999 }, { changes: 9_999 }, {}])(
+  "ends every session when Cloudflare says %j about the rows that changed",
+  async (meta) => {
+    await database.db.batch([
+      database.db.prepare("DELETE FROM sessions"),
+      database.db.prepare(
+        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1003)
+         INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+         SELECT 'rough-' || i, 'user-' || i, 1, 1 FROM n`,
+      ),
+      database.db.prepare(
+        `INSERT INTO login_attempts (state, nonce, code_verifier, return_to, expires_at)
+         VALUES ('rough', 'x', 'x', '/', 1)`,
+      ),
+    ]);
+    rest.claim(meta);
+
+    expect(await signOut()).toMatchObject({
+      exitCode: 0,
+      stdout: expect.stringContaining('"sessions":1003,"signIns":1'),
+    });
+    expect(await database.db.prepare("SELECT count(*) AS n FROM sessions").first("n")).toBe(0);
+  },
+);
+
+it("starts a job again when Cloudflare says that nothing changed", async () => {
+  const { id, isTaken } = await failedJob();
+
+  rest.claim({ changes: 0 });
+  expect(await runAgain(id)).toMatchObject({ exitCode: 0 });
+  expect(await isTaken()).toBe(true);
+});
+
+it("keeps the account ID in its own part of the address", async () => {
+  const account = `${api.env["CLOUDFLARE_ACCOUNT_ID"]}/x`;
+
+  expect(await signOut({ ...api.env, CLOUDFLARE_ACCOUNT_ID: account })).toMatchObject({
+    exitCode: 1,
+  });
+  expect(api.asked().at(-1)).toBe(`%2Fx/d1/database/${ID}/query`);
+});
 
 describe("a sign-out that does not finish", () => {
   const failed = {
@@ -207,7 +259,7 @@ describe("a sign-out that does not finish", () => {
 
   it.each<[string, Served]>([
     ["an outage", { status: 503 }],
-    ["no count of the rows", { status: 200, result: [{ success: true, results: [], meta: {} }] }],
+    ["no list of rows", { status: 200, result: [{ success: true, meta: { changes: 0 } }] }],
     [
       "a statement that failed",
       { status: 200, result: [{ success: false, results: [], meta: { changes: 1 } }] },
@@ -224,98 +276,5 @@ describe("a sign-out that does not finish", () => {
 
     expect(await signOut({ ...api.env, CLOUDFLARE_API_BASE_URL: nobody })).toEqual(failed);
     expect(rest.sent()).toEqual([]);
-  });
-});
-
-// What D1 does with the text that REST sends for a number.
-describe("a number over REST", () => {
-  it("is text until SQL casts it", async () => {
-    expect(
-      await rows("SELECT typeof(?1) AS plain, typeof(CAST(?1 AS INTEGER)) AS cast_", 5),
-    ).toEqual([{ plain: "text", cast_: "integer" }]);
-  });
-
-  it("is refused by a STRICT table when it is no time and not cast", async () => {
-    const { id } = await failedJob();
-
-    const write = (value: string) =>
-      rows(`UPDATE job_steps SET tries = 0, first_tried_at = ${value} WHERE job_id = ?2`, "", id);
-
-    await expect(write("?1")).rejects.toThrow("Cloudflare answered HTTP 400.");
-    expect(await write("CAST(nullif(?1, '') AS INTEGER)")).toEqual([]);
-  });
-});
-
-describe("every other method of a store", () => {
-  type Others<Store, Mine extends keyof Store> = Readonly<
-    Record<Exclude<keyof Store, Mine>, (store: Store) => Effect.Effect<unknown>>
-  >;
-
-  const session = { idHash: "x", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
-  const browser = { sessionHash: null, idHashes: [] };
-
-  // A new method does not compile until it is here.
-  const ofSessions: Others<SessionStoreContract, "removeSome" | "removeAttempts"> = {
-    saveAttempt: (store) =>
-      store.saveAttempt(
-        { state: "x", nonce: "x", codeVerifier: "x", returnTo: "/", expiresAt: 1 },
-        1,
-      ),
-    takeAttempt: (store) => store.takeAttempt("x"),
-    purgeAttempts: (store) => store.purgeAttempts(1),
-    insert: (store) => store.insert(session, browser),
-    find: (store) => store.find("x"),
-    touch: (store) => store.touch("x", 1),
-    removeAll: (store) => store.removeAll(browser),
-    removeAllOf: (store) => store.removeAllOf(userNamed("ana")),
-    removeUnused: (store) => store.removeUnused("x", 1),
-    purgeSessions: (store) => store.purgeSessions(1, 1),
-  };
-
-  const id = newPublicId();
-
-  const ofJobs: Others<JobStoreContract, "look" | "runAgain"> = {
-    add: (store) => store.add([job("x")]),
-    find: (store) => store.find(id),
-    claim: (store) => store.claim(claimOf("x")),
-    record: (store) =>
-      store.record(
-        {
-          id,
-          runner: "x",
-          step: "x",
-          name: "x",
-          input: "{}",
-          timeoutMs: 1,
-          isLast: true,
-          tries: 1,
-          firstTriedAt: 1,
-          made: new Map(),
-        },
-        { to: "done" },
-        1,
-      ),
-    purge: (store) => store.purge(1),
-  };
-
-  type Use = Effect.Effect<unknown, never, SessionStore | JobStore>;
-
-  const methods: ReadonlyArray<readonly [string, Use]> = [
-    ...Object.entries(ofSessions).map(([name, use]) => [name, SessionStore.use(use)] as const),
-    ...Object.entries(ofJobs).map(([name, use]) => [name, JobStore.use(use)] as const),
-  ];
-
-  it.each(methods)("sends nothing over REST: %s", async (_name, use) => {
-    const ended = await Effect.runPromiseExit(Effect.provide(use, operatorStores(db())));
-
-    expect(Exit.isFailure(ended)).toBe(true);
-    expect(rest.sent()).toEqual([]);
-  });
-
-  it("asks for a real binding, so that its batch is one transaction", () => {
-    // @ts-expect-error REST has no batch.
-    expect(d1JobStore(db())).toBeDefined();
-    // @ts-expect-error REST has no batch.
-    expect(d1SessionStore(db())).toBeDefined();
   });
 });

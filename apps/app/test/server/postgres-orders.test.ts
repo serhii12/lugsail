@@ -57,6 +57,7 @@ failedJobsHoldContract(stores, {
   // A migration runs as the owner of the tables.
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
   no: "false",
+  refused: { says: "It did not finish.", step: {} },
   roles: {
     "the app role": () => operatorOn(database.app),
     "the owner role": () => operatorOn(database.owner),

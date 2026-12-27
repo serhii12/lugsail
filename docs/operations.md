@@ -388,7 +388,8 @@ What it can say:
 
 - **A mail of it can go out twice.** The first try of the step was 23 hours ago or more, so the step starts new. Resend forgets the key of a mail after a day, and would send it again. Before you type `yes`, look for the mail under **Emails** in Resend, by address, subject and time. With `--yes`, nobody sees this warning. A step that calls another service has the same problem, so look there too.
 - **This job is on hold.** Its order is refunded or in dispute. Do not work around it, or you make what nobody pays for. When a dispute is won, the hold goes away by itself, and then you can run the command.
-- **Only a failed job can run again.** It waits, runs or is done already, or it changed while you read the question.
+- **Only a failed job can run again.** It waits, runs or is done already, it changed while you read the question, or its order is not paid.
+- **This command did not queue the job.** The sentence after it says why. The step may count its tries from zero now, and nothing runs until you run the command again.
 - **It did not finish.** Run the command again. It never starts a job that is not failed. If it says this each time, look at the order: the database also refuses a job whose order is not paid.
 
 `sync_stripe` and `repair_orders` may run again too. They only ask Stripe and save what it says, so one more run does no harm, also next to a newer one. A job that runs again does not count as a new one, so the repair still starts at most three.

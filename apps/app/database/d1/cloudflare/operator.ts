@@ -7,7 +7,7 @@ import type { D1OneByOne } from "../../../src/server/foundation/d1.ts";
 import { operatorStores } from "./composition.ts";
 import { idProblems, missingDatabase } from "./deploy-checks.ts";
 
-// An answer without the count of changed rows is a failure, and never a zero.
+// An answer without a list of rows is a failure, and never a zero.
 const decodeAnswer = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -16,7 +16,6 @@ const decodeAnswer = Schema.decodeUnknownSync(
         Schema.Struct({
           success: Schema.Literal(true),
           results: Schema.Array(Schema.Unknown),
-          meta: Schema.Struct({ changes: Schema.Number }),
         }),
       ]),
     }),
@@ -29,8 +28,8 @@ export const overRest = (id: string, values: Values): D1OneByOne => ({
   prepare: (sql) => {
     const withParams = (params: ReadonlyArray<string>) => ({
       all: async () => {
-        const path = `/accounts/${values["CLOUDFLARE_ACCOUNT_ID"] ?? ""}/d1/database/${id}/query`;
-        const body = { sql, params };
+        const path = `/accounts/${encodeURIComponent(values["CLOUDFLARE_ACCOUNT_ID"] ?? "")}/d1/database/${id}/query`;
+        const body = params.length === 0 ? { sql } : { sql, params };
 
         const answer = await askCloudflare(path, values, { method: "POST", body }).catch(
           (error: CloudflareFailure) => {
