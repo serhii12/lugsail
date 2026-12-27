@@ -1,23 +1,42 @@
 # lugsail
 
-A template for a secure web app on Cloudflare Workers, in TypeScript. One Worker serves the API and the client on one origin.
+A template for a web app that you can sell. Copy it, then build your product on top.
 
-It is for people who build apps with coding agents. Each feature has one interface file that a person reads. Lint and checks hold the rules, so an agent cannot skip them.
+- **Who it is for:** people who build with coding agents. You read one short file for each feature. Checks hold the rules, so an agent cannot skip them.
+- **What it is not:** a finished product, a library, or a set of pretty screens. It has one plain landing page and no sample feature.
+- **How to start:** make a project with the two commands under "Make a project". Then give `docs/build-an-app.md` and your idea to your agent.
 
-It is a foundation, not a product. It has no sample feature, no component set and no product screens.
+It runs on Cloudflare Workers, in TypeScript. One Worker serves the API and the pages on one origin.
 
 ## What is in it
 
-- Sign-in with OpenID Connect, and sessions.
-- Actions: one gate decides who is allowed, asks a person to confirm, stops a second run with an idempotency key, and runs a bot check on public actions that cost money.
+- Sign-in with OpenID Connect, and sessions. An app with no accounts turns it off with one setting.
+- Actions: one gate decides who is allowed, asks a person to confirm, stops a second run with an idempotency key, runs a bot check on public actions that cost money, and asks for the payment.
+- Tenants, members and roles, as an API. There are no screens for them.
 - Postgres with row-level security, or D1.
+- Background jobs in steps, with retries, and mail through Resend.
+- One-time payments through Stripe Checkout, for a buyer with no account.
+- Public pages: a landing page, a blog and pages made from data.
 - Five languages.
-- Background jobs in steps, with retries, and mail through Resend. See `docs/modules.md`.
-- Health checks, and one log line for each request.
-- `docs/system.md`, a page made from the code that lists everything a caller can do.
+- Health checks, traces, and one log line for each request.
 - A CI workflow with one required check, and a guide for the first deploy.
 
-It is not finished. Tenants and roles, payments, public pages and an MCP door are not in it yet.
+**It is not finished.** You cannot turn payments on yet: their settings and the webhook are still missing. There is no MCP door for agents, and no way to run it on your own server. No real Stripe, Resend or Cloudflare account has run it yet. `docs/launch.md` says what to try first.
+
+## Guides
+
+| Read                                             | When                                                                  |
+| ------------------------------------------------ | --------------------------------------------------------------------- |
+| [Build an app](docs/build-an-app.md)             | First. What to use, what to ignore, and one example from start to end |
+| [What the system can do](docs/system.md)         | You want to see every action. Made from the code                      |
+| [Database](docs/database.md)                     | You choose a database or a host, or you need data back                |
+| [Jobs, mails, and parts to add](docs/modules.md) | Work is slow, you send mail, or you need a part that is not here      |
+| [Accounts](docs/accounts.md)                     | A person leaves, or you change the sign-in provider                   |
+| [First deploy](docs/deploy.md)                   | You are ready to put it online, or to roll back                       |
+| [Before you go live](docs/launch.md)             | Before you tell people about it                                       |
+| [Decisions](docs/adr/)                           | You ask "why is it like this?"                                        |
+
+The rules for changes are in [AGENTS.md](AGENTS.md).
 
 ## Stack
 
@@ -58,70 +77,48 @@ You need Node.js 26.15.1 or newer, pnpm, and Docker for the local Postgres. `mis
 
 The fake provider is in the dev and e2e modes only. A test holds it out of production builds.
 
-For the first deploy and for a rollback, follow `docs/deploy.md`.
-
 ## Database
 
-Postgres is the default. D1 fits small, internal or single-tenant apps. It has no row-level security, runs one query at a time, and holds 10 GB at most.
+Postgres is the default. D1 fits a small app or an internal tool. `docs/database.md` helps you choose. The setup script removes the one that you do not keep.
 
-To switch, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
-
-The setup script removes the database that you do not keep.
-
-In production, Postgres needs two roles. The owner role runs `vp run @lugsail/app#migrate` with its direct connection string in `DATABASE_OWNER_URL`, which must have `sslmode=verify-full`. The app role is named `lugsail_app`, owns nothing and has `NOBYPASSRLS`. Hyperdrive connects as the app role, with query caching off. `/api/health/ready` answers 503 when the database does not have the newest migration, when a setting is empty, or when the Worker connects as a role that can do more than read and write rows, or that signed in as another role.
-
-## Languages
-
-The app speaks English, Spanish, German, French and Japanese. No native speaker has read the last four yet. One more language is one more file in `apps/app/messages`, and the check says what is missing. See `docs/rules/languages.md`.
-
-## Public pages
-
-The landing page, a blog from Markdown files and pages made from data are finished HTML, in every language, with a sitemap, link previews and Markdown for agents. See `docs/rules/public-pages.md`.
+To try the other one in the template, change `postgres` to `d1` in the `#database/*` line in `apps/app/package.json`. The config, the Worker, the scripts and the browser tests all follow that line. The tests always cover every adapter that is present.
 
 ## Commands
 
-| Command                        | Does                                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `vp run test --since-last-run` | Only the tests that your change affects                                                                  |
-| `vp run check`                 | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, messages, migrations, unused code |
-| `vp check`                     | Only format, lint and types                                                                              |
-| `vp run lint:fix`              | Apply safe format and lint fixes                                                                         |
-| `vp run @lugsail/app#migrate`  | Apply new migrations to the production database                                                          |
-| `vp run dev`                   | Local dev server, with a fake identity provider                                                          |
-| `vp run deploy:check`          | Say what is missing for a production deploy                                                              |
-| `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                                                                     |
-| `vp run @lugsail/app#routes`   | Generate the route tree                                                                                  |
-| `vp run @lugsail/app#messages` | Check the message files and list the languages                                                           |
-| `vp run template:check`        | Make a project with each database and run its checks                                                     |
+| Command                        | Does                                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `vp run test --since-last-run` | Only the tests that your change affects                                                                        |
+| `vp run check`                 | The full check: types, format, lint, `tsc`, Effect diagnostics, tests, messages, migrations, docs, unused code |
+| `vp check`                     | Only format, lint and types                                                                                    |
+| `vp run lint:fix`              | Apply safe format and lint fixes                                                                               |
+| `vp run @lugsail/app#migrate`  | Apply new migrations to the production database                                                                |
+| `vp run dev`                   | Local dev server, with a fake identity provider                                                                |
+| `vp run deploy:check`          | Say what is missing for a production deploy                                                                    |
+| `vp run @lugsail/app#e2e`      | Build in e2e mode and run Playwright                                                                           |
+| `vp run @lugsail/app#routes`   | Generate the route tree                                                                                        |
+| `vp run @lugsail/app#messages` | Check the message files and list the languages                                                                 |
+| `vp run template:check`        | Make a project with each database and run its checks                                                           |
 
 ## Layout
 
-```
-compose.yaml              Local Postgres and pooler.
-scripts/init.ts           Makes a project from the template.
-docs/                     The first deploy, the rules by area, and the generated system page.
-.github/                  The CI workflow, and the rules for the main branch.
-vite.config.ts            Lint, format and pre-commit rules for the whole repo.
-apps/app/
-  cloudflare.config.ts    Worker, bindings, assets and limits. Modes: production, dev, e2e.
-  database/               One folder for each database adapter. package.json picks one.
-  migrations/             SQL for each database. Later files only add.
-  messages/               The text of the app, one file for each language.
-  hosting/                What a host has to do with the built files, and how Cloudflare is told.
-  src/site/               Public pages. site.ts says how to declare one.
-  src/language/           Picks the language, loads its text, writes numbers and dates.
-  src/server/app/         HTTP: middleware, routes, error bodies, sign-in, cookies.
-  src/server/business/    One folder for each feature. <feature>.ts says what it offers.
-                          internal/ has the logic and the stores. No HTTP.
-  src/server/foundation/  Plumbing that imports nothing from the project.
-  src/server/e2e/         dev and e2e modes only: entry and fake identity provider.
-  src/client/             Typed client, routes, styles and UI primitives.
-  test/                   Server, store and UI tests.
-  e2e/                    Playwright tests against the built Worker.
-tools/oxlint/anti-slop/   Vendored lint plugin (MIT).
-```
-
-The rules for changes are in `AGENTS.md`.
+- `scripts/init.ts`: makes a project from the template
+- `docs/`: the guides, the rules by area, the decisions, and the generated system page
+- `.github/`: the CI workflow, and the rules for the main branch
+- `vite.config.ts`: lint, format and pre-commit rules for the whole repo
+- `tools/oxlint/`: our lint rules, and some from other projects
+- `apps/app/cloudflare.config.ts`: the Worker, its bindings and limits, in three modes: production, dev and e2e
+- `apps/app/settings.ts`: what the app turns on
+- `apps/app/database/`: one folder for each database. `package.json` picks one
+- `apps/app/migrations/`: SQL for each database. Later files only add
+- `apps/app/messages/`: the text of the app, one file for each language
+- `apps/app/hosting/`: what a host has to do with the built files
+- `apps/app/src/site/`: public pages. `site.ts` says how to declare one
+- `apps/app/src/server/app/`: HTTP: routes, middleware, error bodies, sign-in
+- `apps/app/src/server/business/`: one folder for each feature. `internal/` has the logic and the stores
+- `apps/app/src/server/foundation/`: plumbing that imports nothing from the project
+- `apps/app/src/server/e2e/`: for the dev and e2e modes only, with the fake services
+- `apps/app/src/client/`: the typed client, routes, styles and UI parts
+- `apps/app/test/` and `apps/app/e2e/`: tests
 
 ## License
 
