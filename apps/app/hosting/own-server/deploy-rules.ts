@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import type { SIGN_IN } from "../../settings.ts";
-import { fakeProviderProblems, settingsProblems } from "../../src/server/app/settings-rules.ts";
+import { settingsProblems } from "../../src/server/app/settings-rules.ts";
 
 const Kamal = Schema.Struct({ proxy: Schema.Struct({ host: Schema.String }) });
 
@@ -46,15 +46,11 @@ const settingProblems = (origin: string, providers: typeof SIGN_IN): ReadonlyArr
     AUTH_CLIENT_SECRET: "set later",
   };
 
-  const wrong = new Map([
-    ...settingsProblems(values, {
-      signIn: providers !== null,
-      botCheck: false,
-      email: false,
-      payments: false,
-    }),
-    ...fakeProviderProblems(values.AUTH_PROVIDERS),
-  ]);
+  const wrong = settingsProblems(
+    values,
+    { signIn: providers !== null, botCheck: false, email: false, payments: false },
+    "deploy",
+  );
 
   return [
     ...unfinished("PRODUCTION_ORIGIN in settings.ts", origin),

@@ -149,7 +149,7 @@ export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider)
         return signInFailed(c, outcome.reason);
       }
 
-      const user = await userOf(c, signInEnv(c.env).providers[0], outcome.identity);
+      const user = await userOf(c, signInEnv(c.env), outcome.identity);
 
       if (Option.isNone(user)) {
         return signInFailed(c, "not-linked");

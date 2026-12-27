@@ -17,17 +17,20 @@ const quay = await fakeIssuer({
   registration: "open",
 });
 
+// Has a good key at the address of quay, for another algorithm than the settings say.
+const quayWithOtherKey = await fakeIssuer({ ...quay.provider, idTokenAlgorithm: "ES256" });
+
 const stranger = await fakeIssuer({ ...PROVIDER, issuer: "https://stranger.test/" });
 
 const { dependencies } = testApp(undefined, undefined, [harbor, quay]);
 
-const callWith = async (token: string) => {
+const callWith = async (token: string, signers = [harbor, quay]) => {
   const askedFor: string[] = [];
 
   const resolveKey: KeyResolver = (provider) => {
     askedFor.push(provider.issuer);
 
-    return keysOf([harbor, quay])(provider);
+    return keysOf(signers)(provider);
   };
 
   const signIn = { identityProvider: () => expect.unreachable(), resolveKey };
@@ -72,8 +75,20 @@ it.each([
     () => quay.signToken("ana", { audience: ["quay-api", "quay-web"] }),
   ],
   ["that is too old", () => quay.signToken("ana", { expiresIn: "-5m" })],
+  ["that never ends, of the first", () => harbor.signToken("ana", { expiresIn: null })],
+  ["that never ends, of the second", () => quay.signToken("ana", { expiresIn: null })],
 ])("refuses a token %s", async (_name, sign) => {
   expect((await callWith(await sign())).status).toBe(401);
+});
+
+it("refuses a token with another algorithm than its provider has, also with a good key", async () => {
+  expect(
+    await callWith(await quayWithOtherKey.signToken("ana"), [harbor, quayWithOtherKey]),
+  ).toEqual({
+    status: 401,
+    askedFor: [quay.provider.issuer],
+    reason: "ERR_JOSE_ALG_NOT_ALLOWED",
+  });
 });
 
 it.each([

@@ -15,6 +15,7 @@ export const UserId = Schema.String.check(
 
 export type UserId = typeof UserId.Type;
 
+// The ID of a new user: 122 random bits, so it tells nothing about the person or the time.
 export const newUserId = (): UserId => UserId.make(crypto.randomUUID());
 
 // Who acts, and in which tenant.

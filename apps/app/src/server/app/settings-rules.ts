@@ -20,6 +20,11 @@ type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefi
 // A setting, and what is wrong with it. Never its value.
 type Problems = ReadonlyMap<string, string>;
 
+// Who reads the problems. The log and the trace never get the name of an unknown field: a mistake in the
+// list can put anything there. A deploy check names it, and also refuses the fake provider, which the
+// local modes need.
+type Reader = "log" | "deploy";
+
 export const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
 
 const isHttps = (value = ""): boolean =>
@@ -97,21 +102,33 @@ const FIELD_RULES: Readonly<Record<keyof SignInProvider, FieldRule>> = {
   registration: (value) => oneOf(["open", "linked"], value),
 };
 
+const unknownFields = (record: ProviderRecord): ReadonlyArray<string> =>
+  Object.keys(record).filter((field) => !Object.hasOwn(FIELD_RULES, field));
+
 // Two issuers that differ only here would be two users for one person.
 const sameIssuer = (issuer = ""): string =>
   (URL.canParse(issuer) ? new URL(issuer).href : issuer).replace(/\/+$/u, "");
 
-const recordProblems = (record: ProviderRecord, index: number) => [
+// The fake provider of the local modes lives on a .e2e host.
+const isFake = (address = ""): boolean =>
+  URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
+
+const recordProblems = (record: ProviderRecord, index: number, reader: Reader) => [
   ...Object.entries(FIELD_RULES).flatMap(([field, rule]) => {
     const value = record[field];
     const wrong = value === undefined || isBlank(value) ? "is empty" : rule(value, record);
 
     return wrong === undefined ? [] : [[providerField(index, field), wrong] as const];
   }),
-  ...Object.keys(record).flatMap((field) =>
-    Object.hasOwn(FIELD_RULES, field)
-      ? []
-      : [[providerField(index, field), "is not a field"] as const],
+  ...unknownFields(record).map((field) =>
+    reader === "deploy"
+      ? ([providerField(index, field), "is not a field"] as const)
+      : ([`AUTH_PROVIDERS[${index}]`, "has an unknown field"] as const),
+  ),
+  ...(["issuer", "jwksUrl"] as const).flatMap((field) =>
+    reader === "deploy" && isFake(record[field])
+      ? [[providerField(index, field), "must be a real https address"] as const]
+      : [],
   ),
 ];
 
@@ -135,33 +152,23 @@ const listProblems = (records: ReadonlyArray<ProviderRecord>) => {
   ];
 };
 
-const providersProblems = (text: string | undefined) => {
+const providersProblems = (text: string | undefined, reader: Reader) => {
   const records = readRecords(text);
 
   if (records.length === 0) {
     return [["AUTH_PROVIDERS", "must be a list of providers, with texts as values"] as const];
   }
 
-  return [...records.flatMap(recordProblems), ...listProblems(records)];
+  return [
+    ...records.flatMap((record, index) => recordProblems(record, index, reader)),
+    ...listProblems(records),
+  ];
 };
 
-const isFake = (address = ""): boolean =>
-  URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
-
-// The fake provider of the local modes lives on a .e2e host. Only a deploy check may refuse it.
-export const fakeProviderProblems = (providers: string | undefined) =>
-  readRecords(providers).flatMap((record, index) =>
-    (["issuer", "jwksUrl"] as const).flatMap((field) =>
-      isFake(record[field])
-        ? [[providerField(index, field), "must be a real https address"] as const]
-        : [],
-    ),
-  );
-
 // Sign-in sends people back to the app, so it needs the origin too.
-export const signInProblems = (values: Values<SettingName>): Problems =>
+export const signInProblems = (values: Values<SettingName>, reader: Reader = "log"): Problems =>
   new Map([
-    ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values.AUTH_PROVIDERS)),
+    ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values.AUTH_PROVIDERS, reader)),
     ...problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values),
   ]);
 
@@ -242,6 +249,7 @@ interface On {
 export const settingsProblems = (
   env: Values<SettingName | StripeName | "TURNSTILE_SECRET_KEY" | "RESEND_API_KEY">,
   on: On,
+  reader: Reader = "log",
 ): Problems =>
   new Map([
     ...problemsOf(["APP_ORIGIN"], env),
@@ -250,5 +258,5 @@ export const settingsProblems = (
       : []),
     ...(on.email && isBlank(env.RESEND_API_KEY) ? [["RESEND_API_KEY", "is empty"] as const] : []),
     ...(on.payments ? stripeProblems(env) : []),
-    ...(on.signIn ? signInProblems(env) : []),
+    ...(on.signIn ? signInProblems(env, reader) : []),
   ]);

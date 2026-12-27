@@ -47,6 +47,11 @@ export const SessionRecord = Schema.Struct({
 
 export type SessionRecord = typeof SessionRecord.Type;
 
+// A session as the database has it. A release before our own user IDs saved the ID of a provider.
+export const SavedSession = Schema.Struct({ ...SessionRecord.fields, userId: Schema.String });
+
+export type SavedSession = typeof SavedSession.Type;
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -90,7 +95,8 @@ export interface AuthContract {
   // Returns the token for the cookie. Ends every other session of this browser, also one that starts
   // at the same moment.
   readonly startSession: (principal: Principal, browser: Browser) => Effect.Effect<string>;
-  // Finds who a token belongs to, and keeps that session alive.
+  // Finds who a token belongs to, and keeps that session alive. Ends a session whose user ID is not one
+  // of ours.
   readonly resolveSession: (token: string) => Effect.Effect<Option.Option<Principal>>;
   // Ends every session that this browser ever got, also one whose cookie it lost.
   readonly endSessions: (browser: Browser) => Effect.Effect<void>;
@@ -106,6 +112,7 @@ export class Auth extends Context.Service<Auth, AuthContract>()("Auth") {}
 
 // Where identities are kept. Each method is one atomic step. No method changes or removes a row.
 export interface IdentityStoreContract {
+  // One read by the primary key.
   readonly find: (identity: Identity) => Effect.Effect<Option.Option<UserId>>;
   // Saves the identity with `candidate` unless it is there. Returns the user that it has now.
   readonly make: (identity: Identity, candidate: UserId) => Effect.Effect<UserId>;
@@ -130,8 +137,8 @@ export interface SessionStoreContract {
   // Also removes the other sessions of this browser. Keeps the new one under the first ID, and one ID
   // never has two sessions.
   readonly insert: (session: SessionRecord, browser: BrowserHashes) => Effect.Effect<void>;
-  // Also removes a session whose user ID is not one of ours, as a release before this one could save.
-  readonly find: (idHash: string) => Effect.Effect<Option.Option<SessionRecord>>;
+  // As it was saved, so its user ID may be one of a provider.
+  readonly find: (idHash: string) => Effect.Effect<Option.Option<SavedSession>>;
   // Records a use. An earlier time than the saved one changes nothing.
   readonly touch: (idHash: string, lastSeenAt: number) => Effect.Effect<void>;
   readonly removeAll: (browser: BrowserHashes) => Effect.Effect<void>;

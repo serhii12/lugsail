@@ -25,7 +25,6 @@ import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
 import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
-import { ALGORITHMS } from "../settings-rules.ts";
 import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
 import { userOf } from "../user-of.ts";
 import { middleware } from "./known.ts";
@@ -78,7 +77,7 @@ const verify = (
   resolveKey: KeyResolver,
 ): Promise<Verification> =>
   jwtVerify(token, resolveKey(provider), {
-    algorithms: [...ALGORITHMS],
+    algorithms: [provider.idTokenAlgorithm],
     issuer: provider.issuer,
     audience: provider.audience,
     requiredClaims: ["sub", "exp"],
@@ -126,7 +125,7 @@ const fromBearer = async (
     return { ok: false, reason: "claims" } as const;
   }
 
-  const user = await userOf(c, provider, identity.value);
+  const user = await userOf(c, env, identity.value);
 
   return Option.isSome(user)
     ? ({ ok: true, principal: { userId: user.value } } as const)

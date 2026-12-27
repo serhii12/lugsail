@@ -7,13 +7,14 @@ import {
   type Identity,
   IdentityStore,
   LoginAttempt,
+  SavedSession,
   SessionStore,
   type SessionStoreContract,
   UserId,
 } from "../../auth.ts";
-import { readSession } from "../session-row.ts";
 
 const firstAttempt = Schema.decodeUnknownEffect(Schema.Array(LoginAttempt));
+const firstSession = Schema.decodeUnknownEffect(Schema.Array(SavedSession));
 
 const loginAttempts = (
   sql: SqlClient,
@@ -78,9 +79,8 @@ const sessions = (
                  (extract(epoch FROM last_seen_at) * 1000)::float8 AS "lastSeenAt"
           FROM sessions WHERE id_hash = ${idHash}`,
     ]).pipe(
-      Effect.flatMap(([rows]) =>
-        readSession(rows, oneStep(sql, [removeAll(sql, { sessionHash: idHash, idHashes: [] })])),
-      ),
+      Effect.flatMap(([rows]) => firstSession(rows)),
+      Effect.map(([session]) => Option.fromNullishOr(session)),
       Effect.orDie,
       Effect.withSpan("postgres.sessions.find"),
     ),

@@ -1,10 +1,5 @@
 import { placeholderProblems } from "../../scripts/placeholders.ts";
-import {
-  fakeProviderProblems,
-  isBlank,
-  settingsProblems,
-  signInProblems,
-} from "../../src/server/app/settings-rules.ts";
+import { isBlank, settingsProblems, signInProblems } from "../../src/server/app/settings-rules.ts";
 import { isHostname } from "../addresses.ts";
 
 interface Binding {
@@ -49,8 +44,7 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
   );
 
   return [
-    ...signInProblems(values),
-    ...fakeProviderProblems(values["AUTH_PROVIDERS"]),
+    ...signInProblems(values, "deploy"),
     ...(secret === undefined || secret.type === "secret"
       ? []
       : [["AUTH_CLIENT_SECRET", "must be a secret, with no value in Git"] as const]),

@@ -11,7 +11,7 @@ import type { SignInProvider } from "../../../settings.ts";
 import type { FetchInit } from "../app/oidc.ts";
 import { sha256Base64Url } from "../foundation/crypto.ts";
 
-export interface FakeIdpOptions {
+interface FakeIdpOptions {
   readonly provider: Pick<SignInProvider, "issuer" | "clientId" | "idTokenAlgorithm">;
   // Where the browser goes to sign in. The other endpoints are reached only by the server.
   readonly authorizationEndpoint: string;

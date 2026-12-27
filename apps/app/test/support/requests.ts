@@ -1,10 +1,13 @@
+import { Schema } from "effect";
 import type { Hono } from "hono";
 
 import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import type { SignIn } from "../../src/server/business/action/action.ts";
+import { Principal } from "../../src/server/business/auth/auth.ts";
+import type { UserId } from "../../src/server/foundation/ids.ts";
 import { cookieJar } from "./cookies.ts";
-import { jsonOf } from "./http.ts";
+import { assertStatus, jsonOf, redirectOf } from "./http.ts";
 import { APP_ORIGIN, signToken, type testApp, testEnv } from "./server.ts";
 
 export interface Sent {
@@ -14,6 +17,8 @@ export interface Sent {
   readonly headers?: Readonly<Record<string, string>>;
   readonly env?: Partial<HostEnv>;
 }
+
+const decodeMe = Schema.decodeUnknownSync(Principal);
 
 export const requestsTo = (
   app: Hono<AppEnv>,
@@ -35,12 +40,18 @@ export const requestsTo = (
       { ...testEnv(), ...settings, ...env },
     );
 
-  // The ID that the app gave this user, by the name that the provider has for them.
-  const idOf = async (user: string): Promise<string> => {
-    const headers = { authorization: `Bearer ${await sign(user)}` };
+  // The ID that the app gave the caller of these headers. Fails the test when it lets nobody in.
+  const whoIs = async (headers: Readonly<Record<string, string>>): Promise<UserId> => {
+    const response = await send("/api/v1/me", { headers });
 
-    return (await jsonOf<{ userId: string }>(await send("/api/v1/me", { headers }))).userId;
+    assertStatus(response, 200);
+
+    return decodeMe(await jsonOf(response)).userId;
   };
+
+  // The same by the name that the provider has for them, with a token.
+  const idOf = async (user: string): Promise<UserId> =>
+    whoIs({ authorization: `Bearer ${await sign(user)}` });
 
   // One new browser that goes through the whole sign-in. `answer` is where that ends.
   const signIn = async (user: string) => {
@@ -52,7 +63,7 @@ export const requestsTo = (
 
     jar.store(login);
 
-    const back = idp.approve(new URL(login.headers.get("location") ?? ""), user);
+    const back = idp.approve(await redirectOf(login), user);
 
     const answer = await send(`${back.pathname}${back.search}`, {
       headers: { cookie: jar.header() },
@@ -78,7 +89,7 @@ export const requestsTo = (
     };
   };
 
-  return { send, signIn, signedIn, idOf };
+  return { send, signIn, signedIn, whoIs, idOf };
 };
 
 export const codeOf = async (response: Response): Promise<string> => {

@@ -148,21 +148,57 @@ describe("an app where sign-in is on but half set", () => {
     expect(await answersWith({ [name]: value })).toEqual(refusalFor(name));
   });
 
-  it.each([
-    ["issuer", { issuer: "http://quay.test/" }],
-    ["issuer", { issuer: "https://idp.test" }],
-    ["issuer", { issuer: "" }],
-    ["jwksUrl", { jwksUrl: "http://quay.test/jwks" }],
-    ["audience", { audience: PROVIDER.clientId }],
-    ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
-    ["registration", { registration: "closed" }],
-    ["scopes", { scopes: "all" }],
-  ])("is not ready when the %s of the second provider is wrong: %j", async (field, change) => {
-    const second = { ...PROVIDER, issuer: "https://quay.test/", ...change };
+  const SECOND = { ...PROVIDER, issuer: "https://quay.test/" };
 
-    expect(await answersWith({ AUTH_PROVIDERS: JSON.stringify([PROVIDER, second]) })).toEqual(
-      refusalFor(`AUTH_PROVIDERS[1].${field}`),
+  it.each([
+    ["issuer", { issuer: "http://harbor.test/" }],
+    ["issuer", { issuer: "" }],
+    ["issuer", { issuer: undefined }],
+    ["jwksUrl", { jwksUrl: "http://harbor.test/jwks" }],
+    ["jwksUrl", { jwksUrl: undefined }],
+    ["audience", { audience: PROVIDER.clientId }],
+    ["audience", { audience: undefined }],
+    ["clientId", { clientId: undefined }],
+    ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
+    ["idTokenAlgorithm", { idTokenAlgorithm: undefined }],
+    ["registration", { registration: "closed" }],
+    ["registration", { registration: undefined }],
+  ])("is not ready when the %s of any provider is wrong: %o", async (field, change) => {
+    const lists = [
+      [[{ ...PROVIDER, ...change }], 0],
+      [[{ ...PROVIDER, ...change }, SECOND], 0],
+      [[PROVIDER, { ...SECOND, ...change }], 1],
+    ] as const;
+
+    const answers = await Promise.all(
+      lists.map(([list]) => answersWith({ AUTH_PROVIDERS: JSON.stringify(list) })),
     );
+
+    expect(answers).toEqual(lists.map(([, at]) => refusalFor(`AUTH_PROVIDERS[${at}].${field}`)));
+  });
+
+  it("is not ready with one issuer two times, also with no last slash", async () => {
+    const list = JSON.stringify([PROVIDER, { ...PROVIDER, issuer: "https://idp.test" }]);
+
+    expect(await answersWith({ AUTH_PROVIDERS: list })).toEqual(
+      refusalFor("AUTH_PROVIDERS[1].issuer"),
+    );
+  });
+
+  it("never says the name of an unknown field in the log or the trace", async () => {
+    const { spans, tracing } = recordSpans();
+    const events = captureEvents();
+    const app = createApp({ ...testDependencies(), tracing });
+    const second = { ...SECOND, "https://login.quay.example/?key=private": "x", scopes: "all" };
+    const env = { ...testEnv(), AUTH_PROVIDERS: JSON.stringify([PROVIDER, second]) };
+    const settings = "AUTH_PROVIDERS[1] has an unknown field";
+
+    expect((await app.request("/api/health/ready", {}, env)).status).toBe(503);
+    expect(events.last()).toMatchObject({ settings });
+    expect(spans.map(({ name, attributes }) => [name, attributes.get("settings")])).toEqual([
+      ["readiness", settings],
+    ]);
+    expect(events.text()).not.toMatch(/quay|private|scopes/u);
   });
 });
 

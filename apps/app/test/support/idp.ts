@@ -21,7 +21,8 @@ export const PROVIDER: SignInProvider = {
 interface TokenChanges {
   readonly issuer?: string;
   readonly audience?: string | string[];
-  readonly expiresIn?: string;
+  // Null for a token that never ends.
+  readonly expiresIn?: string | null;
   readonly claims?: Readonly<Record<string, string>>;
 }
 
@@ -38,15 +39,18 @@ export const fakeIssuer = async (provider: SignInProvider) => {
     signToken: (
       subject: string,
       { issuer, audience, expiresIn = "5m", claims = {} }: TokenChanges = {},
-    ) =>
-      new SignJWT(claims)
+    ) => {
+      const token = new SignJWT(claims)
         .setProtectedHeader({ alg })
         .setSubject(subject)
         .setIssuer(issuer ?? provider.issuer)
         .setAudience(audience ?? provider.audience)
-        .setIssuedAt()
-        .setExpirationTime(expiresIn)
-        .sign(keys.privateKey),
+        .setIssuedAt();
+
+      return (expiresIn === null ? token : token.setExpirationTime(expiresIn)).sign(
+        keys.privateKey,
+      );
+    },
     // The sign-in pages, with no sign-in under way.
     open: () =>
       createFakeIdp({

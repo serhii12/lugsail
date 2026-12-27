@@ -14,6 +14,8 @@ export interface SignInProvider {
   readonly audience: string;
   // The client that signs people in. Its secret is AUTH_CLIENT_SECRET.
   readonly clientId: string;
+  // The one algorithm that this provider signs with. It holds for ID tokens and for access tokens: a
+  // token with another one is refused, also when the key is right.
   readonly idTokenAlgorithm: "RS256" | "ES256" | "EdDSA";
   // Who may come in: "open" makes a user for each new person. "linked" lets in only people whose
   // identity there is tied to a user already.

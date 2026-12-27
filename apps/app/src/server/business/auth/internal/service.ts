@@ -1,7 +1,7 @@
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option, Schema } from "effect";
 
 import { randomToken, sha256Hex } from "../../../foundation/crypto.ts";
-import { newUserId } from "../../../foundation/ids.ts";
+import { newUserId, UserId } from "../../../foundation/ids.ts";
 import {
   Auth,
   type AuthContract,
@@ -10,8 +10,8 @@ import {
   type IdentityStoreContract,
   LoginExpired,
   type Principal,
+  type SavedSession,
   SESSION_POLICY,
-  type SessionRecord,
   SessionStore,
   type SessionStoreContract,
 } from "../auth.ts";
@@ -25,7 +25,9 @@ const hashesOf = Effect.fnUntraced(function* ({ sessionToken, ids }: Browser) {
   };
 });
 
-const isExpired = (session: SessionRecord, now: number): boolean =>
+const isUserId = Schema.is(UserId);
+
+const isExpired = (session: SavedSession, now: number): boolean =>
   now - session.lastSeenAt >= SESSION_POLICY.idleTimeout ||
   now - session.createdAt >= SESSION_POLICY.absoluteTimeout;
 
@@ -100,6 +102,15 @@ const sessions = (
       return Option.none<Principal>();
     }
 
+    const { userId } = found.value;
+
+    // From before our own user IDs, so it belongs to none of our users.
+    if (!isUserId(userId)) {
+      yield* store.removeAll({ sessionHash: idHash, idHashes: [] });
+
+      return Option.none<Principal>();
+    }
+
     if (isExpired(found.value, now)) {
       yield* store.removeUnused(idHash, found.value.lastSeenAt);
 
@@ -110,7 +121,7 @@ const sessions = (
       yield* store.touch(idHash, now);
     }
 
-    return Option.some<Principal>({ userId: found.value.userId });
+    return Option.some<Principal>({ userId });
   }),
 
   endSessions: Effect.fn("auth.endSessions")(function* (browser) {
