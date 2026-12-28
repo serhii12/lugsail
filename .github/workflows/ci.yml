@@ -537,10 +537,11 @@ jobs:
         run: docker compose up -d --wait
       # end
 
+      # Without --with-deps: the runner has the libraries, and the font packages came from a slow mirror.
       - name: Install Chromium
         timeout-minutes: 2
         working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
+        run: pnpm exec vp exec playwright install --only-shell chromium
 
       - name: Check setup time
         timeout-minutes: 1
@@ -642,11 +643,12 @@ jobs:
       - name: Install
         timeout-minutes: 2
         run: pnpm install --frozen-lockfile
+      # Without --with-deps: the runner has the libraries, and the font packages came from a slow mirror.
       - name: Install Chromium
         if: matrix.part == 'e2e'
         timeout-minutes: 2
         working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
+        run: pnpm exec vp exec playwright install --only-shell chromium
       - name: Check setup time
         timeout-minutes: 1
         env:
@@ -781,10 +783,11 @@ jobs:
       - name: Install
         timeout-minutes: 2
         run: pnpm install --frozen-lockfile
+      # Without --with-deps: the runner has the libraries, and the font packages came from a slow mirror.
       - name: Install Chromium
         timeout-minutes: 2
         working-directory: apps/app
-        run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
+        run: pnpm exec vp exec playwright install --only-shell chromium
       - name: Check setup time
         timeout-minutes: 1
         env:
