@@ -40,6 +40,7 @@ describe("the area of an action", () => {
   const { signIn } = testDependencies();
   const { ready } = createBoards();
   const noRole = membership(() => Effect.succeed(null));
+  const otherRole = membership(() => Effect.succeed("owner"));
   const listBoards = serve(ready.listBoards, { respond });
   const readResult = serve(ready.readResult, { query: { id: String }, respond });
   const renameBoard = serveJson(ready.renameBoard, { respond });
@@ -87,6 +88,18 @@ describe("the area of an action", () => {
           .route("/", signedInArea(signIn).put("/:tenantId", renameBoard)),
       "rename_board asks for a role",
     ],
+    [
+      "for a role that two different functions look up",
+      (api) =>
+        api.route(
+          "/",
+          signedInArea(signIn)
+            .use("/:tenantId/*", noRole)
+            .use("/:tenantId", otherRole)
+            .put("/:tenantId", renameBoard),
+        ),
+      "PUT /api/some/:tenantId has 2 role finders before it",
+    ],
   ])("stops the start-up when it is wrong: %s", (_case, mount, message) => {
     expect(joinOf(mount)).toThrow(message);
   });
@@ -101,6 +114,15 @@ describe("the area of an action", () => {
     const joined = areas.map((area) => joinOf((api) => api.route("/", area))().actions.length);
 
     expect(joined).toEqual([1, 1, 1]);
+  });
+
+  it("may look up the role two times with one function", () => {
+    const twice = signedInArea(signIn)
+      .use("/:tenantId/*", noRole)
+      .use("/:tenantId", noRole)
+      .put("/:tenantId", renameBoard);
+
+    expect(joinOf((api) => api.route("/", twice))().actions).toHaveLength(1);
   });
 
   it("counts for a page too, which is not in the contract", () => {

@@ -1,7 +1,6 @@
 // The contract of the actions: each one joined to the one route that serves it. Start-up runs this,
 // so a broken join fails there. The map script and the public documents read the same result.
 import type { Hono } from "hono";
-import { TrieRouter } from "hono/router/trie-router";
 import type { RouterRoute } from "hono/types";
 
 import {
@@ -14,7 +13,8 @@ import {
 } from "../business/action/action.ts";
 import { type Served, servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
-import { type Area, areaOf, isMiddleware } from "./middleware/known.ts";
+import { type Guard, guardsOf, isRole } from "./guards.ts";
+import { isMiddleware } from "./middleware/known.ts";
 import { statusOf } from "./refusals.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -72,8 +72,7 @@ interface Found {
   readonly route: RouterRoute;
   readonly action: Action;
   readonly served: Served;
-  // What the middleware in front of it finds out about the caller, in order.
-  readonly areas: ReadonlyArray<Area>;
+  readonly guard: Guard;
 }
 
 type Readers = Served["query"];
@@ -89,8 +88,6 @@ const readsAs = (
 
   return reader === Number ? type === "number" || type === "integer" : type === "string";
 };
-
-const isRole = (action: Action): boolean => Array.isArray(action.allowed);
 
 // A query field is read as its type says, and each one is named once.
 const queryProblems = (
@@ -205,26 +202,6 @@ const readProblems = ({ label, route, action }: Found): ReadonlyArray<string> =>
       ]
     : [];
 
-// An action works only behind the middleware that finds out what `allowed` asks for.
-const areaProblems = ({ label, action, areas }: Found): ReadonlyArray<string> => {
-  const isPublic = areas.includes("public");
-  const signedIn = areas.indexOf("signed-in");
-
-  if (action.allowed === "anyone") {
-    return isPublic && signedIn === -1
-      ? []
-      : [`${label}: anyone may call ${action.name}, so mount it in publicArea or pagesAt.`];
-  }
-
-  if (isPublic || signedIn === -1) {
-    return [`${label}: ${action.name} needs someone signed in, so mount it in signedInArea.`];
-  }
-
-  return isRole(action) && areas.lastIndexOf("tenant") < signedIn
-    ? [`${label}: ${action.name} asks for a role, so put membership() before it in signedInArea.`]
-    : [];
-};
-
 const methodOf = (method: string): Method | null =>
   METHODS.find((known) => known === method) ?? null;
 
@@ -303,26 +280,8 @@ const unansweredOf = (routes: ReadonlyArray<RouterRoute>): ReadonlyArray<string>
   );
 };
 
-// Asks the router of Hono which middleware a request passes on the way to a route.
-const areasBefore = (routes: ReadonlyArray<RouterRoute>) => {
-  const router = new TrieRouter<{ readonly index: number; readonly area: Area }>();
-
-  for (const [index, route] of routes.entries()) {
-    const area = areaOf(route);
-
-    if (area !== null) {
-      router.add(route.method, route.path, { index, area });
-    }
-  }
-
-  return (route: RouterRoute): ReadonlyArray<Area> =>
-    router
-      .match(route.method, route.path)[0]
-      .flatMap(([{ index, area }]) => (index < routes.indexOf(route) ? [area] : []));
-};
-
 const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
-  const areasOf = areasBefore(routes);
+  const guardOf = guardsOf(routes);
   const plain: Array<string> = [];
   const found: Array<Found> = [];
 
@@ -333,7 +292,9 @@ const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
     if (served === undefined) {
       plain.push(label);
     } else {
-      found.push({ label, route, action: served.action, served, areas: areasOf(route) });
+      const { action } = served;
+
+      found.push({ label, route, action, served, guard: guardOf(label, route, action) });
     }
   }
 
@@ -372,7 +333,7 @@ export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
       .map((route) => `${labelOf(route)} answers every method. Give it one method.`),
     ...unansweredOf(app.routes),
     ...duplicatesOf(api, contract),
-    ...found.flatMap(areaProblems),
+    ...found.flatMap(({ guard }) => guard.problems),
     ...found.flatMap(readProblems),
     ...joined.flatMap((one) => one.problems),
   ];
