@@ -238,6 +238,8 @@ export default defineConfig({
       // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
       "check:types": "vp run -r types",
       // end
+      // What the hook runs first, or the first commit of a new project fails on types that nobody made yet.
+      "staged:types": { command: [], dependsOn: TYPES },
       "check:format": "vp fmt --check .",
       "check:lint": { command: "vp lint", dependsOn: TYPES },
       "check:tsc": { command: "vp run -r typecheck", dependsOn: TYPES },
