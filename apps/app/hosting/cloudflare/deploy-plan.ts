@@ -7,6 +7,7 @@ const Subscription = Schema.Struct({
   rate_plan: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
+        id: Schema.optional(Schema.NullOr(Schema.String)),
         public_name: Schema.optional(Schema.NullOr(Schema.String)),
         is_contract: Schema.optional(Schema.NullOr(Schema.Boolean)),
       }),
@@ -40,6 +41,24 @@ type Plan = (typeof Subscription.Type)["rate_plan"];
 const isUnclear = (plan: Plan): boolean =>
   (plan?.public_name ?? "").trim() === "" || plan?.is_contract === true;
 
+// One spelling for WORKERS_PAID, "Workers Paid" and "Cloudflare Workers Paid".
+const namesOf = (plan: Plan): ReadonlyArray<string> =>
+  [plan?.id, plan?.public_name].map((name) =>
+    (name ?? "")
+      .toLowerCase()
+      .replaceAll(/[\s_-]+/gu, " ")
+      .trim()
+      .replace(/^cloudflare /u, ""),
+  );
+
+const isPaid = (plan: Plan): boolean => namesOf(plan).includes("workers paid");
+
+const isUnknownWorkers = (plan: Plan): boolean => {
+  const names = namesOf(plan);
+
+  return names.some((name) => /\bworkers\b/u.test(name)) && !names.includes("workers free");
+};
+
 const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
   plan: "not-checked",
   reason,
@@ -55,8 +74,12 @@ export const readPlan = async (env: NodeJS.ProcessEnv): Promise<PlanAnswer> => {
     const { result } = decodePlans(answer);
     const plans = result.filter(({ state }) => !OVER.has(state)).map((plan) => plan.rate_plan);
 
-    if (plans.some((plan) => plan?.public_name === "Workers Paid")) {
+    if (plans.some(isPaid)) {
       return { plan: "paid" };
+    }
+
+    if (plans.some(isUnknownWorkers)) {
+      return notChecked("It has a Workers plan with a name that this check does not know.");
     }
 
     return result.length >= MOST || plans.some(isUnclear)

@@ -62,8 +62,33 @@ describe("the plan of the account", () => {
     expect([await problems(), await notes("Workers Paid")]).toEqual([[], []]);
   });
 
+  // Cloudflare lists the ID WORKERS_PAID for it.
+  it.each([
+    ["its ID", { id: "WORKERS_PAID", public_name: "Developer Platform" }],
+    ["its ID in small letters", { id: "workers_paid" }],
+    ["a longer name", { public_name: "Cloudflare Workers Paid" }],
+  ])("passes with Workers Paid under %s", async (_name, ratePlan) => {
+    api.answer(PLANS, [{ state: "Paid", rate_plan: ratePlan }]);
+
+    expect([await problems(), await notes("Workers Paid")]).toEqual([[], []]);
+  });
+
+  it.each([
+    ["ID", { id: "PARTNERS_WORKERS_ENT", public_name: "Enterprise" }],
+    ["name", { public_name: "Workers Unlimited" }],
+  ])("is left to a person with a Workers plan of an unknown %s", async (_name, ratePlan) => {
+    api.answer(PLANS, [{ state: "Paid", rate_plan: ratePlan }]);
+
+    expect([await problems(), await notes("Workers Paid")]).toEqual([
+      [],
+      [expect.stringMatching(/^Not checked: .*a name that this check does not know/u)],
+    ]);
+  });
+
   it.each([
     ["nothing", []],
+    ["the Free plan of Workers", [plan("Workers Free")]],
+    ["an unknown Workers plan that ran out", [plan("Workers Unlimited", "Expired")]],
     ["only another plan", [plan("Business Plan")]],
     ["one that was cancelled", [plan("Workers Paid", "Cancelled")]],
     ["one that ran out", [plan("Workers Paid", "Expired")]],
