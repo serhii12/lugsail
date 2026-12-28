@@ -20,6 +20,8 @@ interface Served {
   readonly status: number;
   readonly result?: Json;
   readonly message?: string;
+  // The whole body, in place of the usual one.
+  readonly raw?: string;
 }
 
 interface Asked {
@@ -79,6 +81,7 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       status,
       result = null,
       message = "not found",
+      raw,
     } = await answerTo(request.url ?? "", {
       method: request.method,
       authorization: request.headers.authorization,
@@ -90,12 +93,13 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
 
     response.writeHead(status, { "content-type": "application/json" });
     response.end(
-      JSON.stringify({
-        success: found,
-        errors: found ? [] : [{ code: 10_000, message }],
-        messages: [],
-        result,
-      }),
+      raw ??
+        JSON.stringify({
+          success: found,
+          errors: found ? [] : [{ code: 10_000, message }],
+          messages: [],
+          result,
+        }),
     );
   };
 

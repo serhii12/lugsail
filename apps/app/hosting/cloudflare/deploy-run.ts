@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 
 import { askPerson } from "../ask.ts";
 import type { Released, Runner, Step } from "../deploy.ts";
-import { APP_DIR, childEnv, runCf } from "./cf.ts";
+import { APP_DIR, childEnv, isPipeline, runCf } from "./cf.ts";
 import { questionAfter, questionToMake } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
 import { hasSavedId, hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
@@ -13,7 +13,7 @@ import { hasSavedId, hostnames, printWith, target, valuesOf } from "./deploy-tar
 // that it means.
 const values = valuesOf(process.env);
 
-const runner: Runner = ["", "0", "false"].includes(process.env["CI"] ?? "") ? "person" : "pipeline";
+const runner: Runner = isPipeline(process.env) ? "pipeline" : "person";
 
 type Provision = Extract<Step, { kind: "provision" }>;
 

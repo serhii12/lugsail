@@ -60,7 +60,7 @@ GitHub runs a job again only [for 30 days](https://docs.github.com/en/actions/ho
 
 <!-- only: cloudflare -->
 
-- **`CLOUDFLARE_API_TOKEN`:** make a second token with the rights in `docs/deploy.md`. Do not use **Roll**: it ends the old one at once. Test: the deploy passes. Then delete the old one.
+- **`CLOUDFLARE_API_TOKEN`:** run `vp run deploy:token` again, as steps 4 and 5 of `docs/deploy.md` say. It makes a new one, sets it on GitHub, and then deletes the old one. A deploy that runs at that moment can fail, so run that one again. Only one person does this at a time, because two runs at once can delete the token of each other. A member who is not Super Administrator sees only the tokens they made, so an old deploy token of someone else stays: delete it in the dashboard. A token that you made by hand has another name, so delete that one yourself. Test: the deploy passes.
 
 <!-- end -->
 

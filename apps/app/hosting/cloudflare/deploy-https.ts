@@ -21,7 +21,7 @@ const decodeSetting = Schema.decodeUnknownSync(
 );
 
 // Every name that the zone can have: `app.harbor.example`, then `harbor.example`.
-const zoneNames = (hostname: string): ReadonlyArray<string> => {
+export const zoneNames = (hostname: string): ReadonlyArray<string> => {
   const labels = hostname.split(".");
 
   return labels.slice(0, -1).map((_label, index) => labels.slice(index).join("."));

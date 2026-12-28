@@ -21,7 +21,7 @@ const APP = join(import.meta.dirname, "../..");
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
-const finished = (text: string): string =>
+export const finished = (text: string): string =>
   text.replaceAll("example.com", "harbor.invalid").replaceAll(["lug", "sail"].join(""), "harbor");
 
 const PARTS = [
@@ -78,7 +78,7 @@ export interface Product {
   // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
   // there.
   readonly run: (
-    script: "deploy-run" | "deploy-check" | "operator",
+    script: "deploy-run" | "deploy-check" | "deploy-token" | "operator",
     options?: {
       readonly args?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;

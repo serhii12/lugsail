@@ -185,7 +185,7 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
 
-`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token of step 4 needs Billing Read. Without it, the check prints "Not checked", and a person has to look. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
+`deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token needs Billing Read, which the one of step 4 does not have at the start. Without it, the check prints "Not checked", and a person has to look. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
 Cloudflare can take 15 minutes to start a new cron trigger after the first deploy.
 
@@ -213,29 +213,36 @@ In `cloudflare.config.ts`, under `production`, set `name` and `domains`. In `app
 
 ## 4. API token
 
-Create an account API token in the Cloudflare dashboard with only these rights:
+The deploy job needs a token for your Cloudflare account. `vp run deploy:token` makes it, puts it in the environment on GitHub and never shows it. The token has no end date, and only these rights:
 
-- Workers, `Admin`, all Workers. Only `Admin` can create a Worker and upload its files.
-- Zone, Workers Routes Write, on the one zone. It attaches the domain.
+- `Workers Scripts Write`, on the account. It uploads the Worker and its files.
+- `Workers Routes Write`, on the one zone. It attaches the domain.
 
 <!-- only: postgres -->
 
-- Hyperdrive Read. `deploy:check` reads the address, the role and the caching.
+- `Hyperdrive Read`, on the account. `deploy:check` reads the address, the role and the caching.
 
 <!-- end -->
 
 <!-- only: d1 -->
 
-- D1 Write. Read is not enough, because the deploy applies the migrations. The Workers right does not cover D1.
+- `D1 Write`, on the account. Read is not enough, because the deploy applies the migrations.
 
 <!-- end -->
 
-Two more rights are optional. Without them, `deploy:check` prints "Not checked", and a person has to look:
+The command runs in step 5, because the environment has to be there first. It asks Cloudflare with a second token, which only you hold. Make that one now:
 
-- Billing Read, on the account. It shows the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
-- Zone Read, on the one zone. Before the first deploy, it shows whether plain `http://` goes to `https://`. After that, the Workers right is enough.
+1. In the Cloudflare dashboard, under [**Manage account > Settings > Access management > Account API tokens**](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/), create a token with `Account API Tokens Write` on the account and `Zone Read` on the one zone. The dashboard writes `Edit` in place of `Write`. Let it end after a day or a few.
+2. **Never give it to the pipeline.** It can make a token with any right. Delete it when the command is done.
 
-**Keep the Workers right as it is after the first deploy.** Do not lower it to `Editor`, and do not narrow it to one Worker. The next deploy would break: only `Admin` on all Workers [may upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and a right on one Worker [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations).
+**By hand,** if the command does not work, or for a command on your own machine, such as `vp run deploy:check`: create an account API token in the same place, with the rights of the first list. For your own machine, make one of its own and delete it after.
+
+Two more rights are optional. The command leaves them out. Without them, `deploy:check` prints "Not checked", and a person has to look:
+
+- `Billing Read`, on the account. It shows the plan. It also lets the token read [the billing profile and the invoices](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), so leave it out if you do not want that in the pipeline.
+- `Zone Read`, on the one zone. Before the first deploy, it shows whether plain `http://` goes to `https://`. After that, the Workers right is enough.
+
+**Keep the Workers right as it is after the first deploy.** Do not narrow it to one Worker. The next deploy would break: a right on one Worker cannot [upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations). Cloudflare has newer roles for Workers too. Of those, the deploy needs `Admin` on all Workers.
 
 <!-- only: d1 -->
 
@@ -244,7 +251,7 @@ Two more rights are optional. Without them, `deploy:check` prints "Not checked",
 Skip this if you made it by hand. Do it before step 5, because after that only a pull request can change `main`.
 
 1. Commit the settings of steps 2 and 3. The command wants no uncommitted change.
-2. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the secrets of your settings, such as `AUTH_CLIENT_SECRET`, as environment variables.
+2. Set `CLOUDFLARE_API_TOKEN` to a token that you made by hand, as above. Set `CLOUDFLARE_ACCOUNT_ID` and the secrets of your settings, such as `AUTH_CLIENT_SECRET`, as environment variables.
 3. Run `vp run deploy` and type `yes`. It makes the database with the name of the Worker, writes the ID to `database/d1/cloudflare/made.json` and ends with exit code 1. It deploys nothing.
 4. Commit `made.json` and push. The migrations and the Worker both use that ID.
 
@@ -270,11 +277,24 @@ gh api repos/{owner}/{repo}/environments/production/deployment-branch-policies
 
 The last command must list `main` and nothing else. If GitHub refuses, stop here: without this rule, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy.
 
-Then add the values. Each `gh secret set` asks for the value, so it stays out of the shell history:
+Then make the token of the deploy job. In your shell, set `CLOUDFLARE_API_TOKEN` to the token that you made for this in step 4, and `CLOUDFLARE_ACCOUNT_ID` to [the ID of the account](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). You need `gh` 2.25.0 or later, logged in, or with its token in `GH_TOKEN`. The command uses the GitHub repo of the Git remote `origin`:
+
+```sh
+vp run deploy:token
+```
+
+It shows what it will make and asks for a typed `yes`. Then it sets `CLOUDFLARE_ACCOUNT_ID` in the environment on GitHub, makes the token, and sets `CLOUDFLARE_API_TOKEN` there. When it cannot set the token, it deletes the new one again. When a run broke off, run it again: it also deletes the tokens that earlier runs left.
+
+With a token made by hand, set the two yourself:
 
 ```sh
 gh variable set CLOUDFLARE_ACCOUNT_ID --env production --body <account-id>
 gh secret set CLOUDFLARE_API_TOKEN --env production
+```
+
+Then add the other values. Each `gh secret set` asks for the value, so it stays out of the shell history:
+
+```sh
 gh secret set AUTH_CLIENT_SECRET --env production
 ```
 
