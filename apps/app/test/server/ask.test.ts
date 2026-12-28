@@ -95,18 +95,19 @@ it("takes Ctrl-C for no answer, shows nothing and gives the terminal back", () =
   });
 });
 
-// If not, the shell would show nothing of what the person types next.
+// If not, the shell would show nothing of what the person types next. The input breaks in the next tick,
+// which is before Node can see that it is at its end.
 it.each([
   ["askSecret", "the output breaks", `output.write = () => { throw new Error("broken"); };`],
   [
     "askSecret",
     "the input breaks",
-    `setTimeout(() => process.stdin.destroy(new Error("broken")));`,
+    `process.nextTick(() => process.stdin.destroy(new Error("broken")));`,
   ],
   [
     "askPerson",
     "the input breaks",
-    `setTimeout(() => process.stdin.destroy(new Error("broken")));`,
+    `process.nextTick(() => process.stdin.destroy(new Error("broken")));`,
   ],
 ])("%s gives the terminal back when %s", (ask, _name, fault) => {
   const { stdout } = spawnSync(
