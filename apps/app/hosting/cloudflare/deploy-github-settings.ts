@@ -33,7 +33,9 @@ const decodeRepo = Schema.decodeUnknownOption(
   ),
 );
 
-const readRepo = async (path: string) => {
+// The repo, once the login is an admin of it. The other reads take their path from here, so that none comes first.
+const readRepo = async (name: string) => {
+  const path = `repos/${name}`;
   const repo = readReply(await askGitHub("GET", path), decodeRepo, "the repo");
 
   if (repo.permissions?.admin !== true) {
@@ -48,8 +50,10 @@ const readRepo = async (path: string) => {
     );
   }
 
-  return repo;
+  return { ...repo, path };
 };
+
+type Repo = Awaited<ReturnType<typeof readRepo>>;
 
 const decodeRulesets = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -64,8 +68,7 @@ const decodeRulesets = Schema.decodeUnknownOption(
 );
 
 const rulesetSetting = async (
-  path: string,
-  isPrivate: boolean,
+  { path, private: isPrivate }: Repo,
   { ruleset, body }: Wanted,
 ): Promise<Setting> => {
   const name = `the ruleset ${ruleset.name}`;
@@ -113,7 +116,7 @@ const rulesetSetting = async (
 
 const ON = { status: "enabled" };
 
-const scanningSetting = (path: string, repo: Awaited<ReturnType<typeof readRepo>>): Setting => {
+const scanningSetting = (repo: Repo): Setting => {
   const name = "secret scanning and push protection";
   const live = repo.security_and_analysis;
 
@@ -129,7 +132,7 @@ const scanningSetting = (path: string, repo: Awaited<ReturnType<typeof readRepo>
           `both will be on${repo.private ? ", if the repo has GitHub Secret Protection, which is a paid product on a private repo" : ""}`,
         ],
     write: async () => {
-      const reply = await askGitHub("PATCH", path, {
+      const reply = await askGitHub("PATCH", repo.path, {
         security_and_analysis: { secret_scanning: ON, secret_scanning_push_protection: ON },
       });
 
@@ -253,16 +256,15 @@ export const lookAtSettings = async (
   repo: string,
   wanted: Wanted,
 ): Promise<ReadonlyArray<Setting>> => {
-  const path = `repos/${repo}`;
-  const found = await readRepo(path);
-  // First, because only a login with the right sees it.
-  const tokenRights = await tokenRightsSetting(path);
+  const found = await readRepo(repo);
+  // Before the rest, because only a login with the right sees it.
+  const tokenRights = await tokenRightsSetting(found.path);
 
   return [
-    await rulesetSetting(path, found.private, wanted),
-    await environmentSetting(path),
-    scanningSetting(path, found),
+    await rulesetSetting(found, wanted),
+    await environmentSetting(found.path),
+    scanningSetting(found),
     tokenRights,
-    await pinningSetting(path),
+    await pinningSetting(found.path),
   ];
 };

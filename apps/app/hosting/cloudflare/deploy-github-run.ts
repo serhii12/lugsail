@@ -66,8 +66,7 @@ const readBack = (repo: string, wanted: Wanted): Promise<ReadonlyArray<Setting>>
   });
 
 const act = async (io: Io): Promise<Ended> => {
-  const wanted = await readWanted();
-  const { name: repo } = await findRepo();
+  const [wanted, { name: repo }] = await Promise.all([readWanted(), findRepo()]);
   const settings = await lookAtSettings(repo, wanted);
 
   io.tell(describePlan(repo, settings));

@@ -52,7 +52,7 @@ if (!response.ok) {
 }
 `;
 
-export interface Asked {
+interface Asked {
   // Such as `PUT /environments/production`, after the path of the repo.
   readonly request: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
