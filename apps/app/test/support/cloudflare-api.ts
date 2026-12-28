@@ -49,20 +49,21 @@ export interface CloudflareApi {
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
   const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
-  const servers = new Map<string, (asked: Asked) => Promise<Served>>();
+  const servers: { path: string; run: (asked: Asked) => Promise<Served> }[] = [];
   const hooks: { path: string; run: () => void }[] = [];
 
   const answerTo = async (url: string, request: Asked): Promise<Served> => {
-    const serve = servers.get(url.split(`/accounts/${ACCOUNT}`)[1] ?? "");
+    const end = url.split(`/accounts/${ACCOUNT}`)[1] ?? "";
+    const own = servers.findLast(({ path }) => path === end);
 
     // The newest answer wins.
-    return serve === undefined
+    return own === undefined
       ? (answers.findLast(
           ({ path, holding }) => url.endsWith(path) && request.body.includes(holding),
         ) ?? {
           status: 404,
         })
-      : serve(request);
+      : own.run(request);
   };
 
   const reply = async (request: IncomingMessage, response: ServerResponse) => {
@@ -121,7 +122,7 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       answers.push({ path, result: null, holding: "", status });
     },
     serve: (path, run) => {
-      servers.set(path, run);
+      servers.push({ path, run });
     },
     when: (path, run) => {
       hooks.push({ path, run });
