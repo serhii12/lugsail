@@ -11,6 +11,7 @@ import { ownerUrl } from "../../database/postgres/local.ts";
 import { limitsFor } from "../../hosting/limits.ts";
 import { PAYMENTS } from "../../settings.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
+import { MCP_CLIENT_MARKS } from "../support/mcp-client-marks.ts";
 import { startCollector } from "../support/own-server-collector.ts";
 import { APP_DIR, builtProgram, COMMIT } from "../support/own-server-program.ts";
 
@@ -315,6 +316,7 @@ describe("the program of the own server", () => {
       "make_local_report",
       "invalid_idempotent_request",
       "Checkout with play money",
+      ...MCP_CLIENT_MARKS,
       ...(PAYMENTS === null ? ["stripe-signature", "checkout/sessions", "amount_total"] : []),
     ];
 
