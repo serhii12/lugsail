@@ -190,3 +190,19 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     ),
   ],
 });
+
+const TEXT = "src/server/business/x/x.ts";
+
+new RuleTester().run("layers/text-length", plugin.rules["text-length"]!, {
+  valid: [
+    from(TEXT, "Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(80));"),
+    from(TEXT, "Schema.Array(Schema.String).check(Schema.isMaxLength(50));"),
+    from(TEXT, "Schema.NonEmptyArray(Name).check(Schema.isBetweenLength(2, 5));"),
+  ],
+  invalid: [
+    refused("units", TEXT, "Schema.String.check(Schema.isMaxLength(80));"),
+    refused("units", TEXT, "Schema.String.check(Schema.isMinLength(2));"),
+    refused("units", TEXT, "Name.check(Schema.isPattern(/a/u), Schema.isBetweenLength(1, 9));"),
+    refused("units", TEXT, "Schema.Array(Schema.String.check(Schema.isMaxLength(9)));"),
+  ],
+});

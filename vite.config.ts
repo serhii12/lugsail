@@ -162,6 +162,7 @@ export default defineConfig({
             { name: "localStorage", message: BROWSER_GLOBAL },
             { name: "sessionStorage", message: BROWSER_GLOBAL },
           ],
+          "layers/text-length": "error",
         },
       },
       {

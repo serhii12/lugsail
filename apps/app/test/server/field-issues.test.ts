@@ -2,6 +2,7 @@ import { Result, Schema } from "effect";
 import { expect, it } from "vite-plus/test";
 
 import { fieldIssues } from "../../src/server/foundation/field-issues.ts";
+import { ClientId, PublicId, UserId } from "../../src/server/foundation/ids.ts";
 
 const Text = Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(3));
 const List = Schema.Array(Text).check(Schema.isMinLength(1), Schema.isMaxLength(2));
@@ -55,4 +56,16 @@ it("names every bad field, with the limit that a person can use", () => {
     { field: "small", code: "too-small", params: { min: 1 } },
     { field: "wide", code: "too-long", params: { max: 2 } },
   ]);
+});
+
+it.each([
+  ["user", UserId, 36],
+  ["client", ClientId, 512],
+  ["public", PublicId, 43],
+])("calls a %s ID of as many emoji as it has characters wrong, and not too long", (_, id, most) => {
+  const { issue } = Result.getOrThrow(
+    Result.flip(Schema.decodeUnknownResult(id, { errors: "all" })("🦊".repeat(most))),
+  );
+
+  expect(fieldIssues(issue)).toEqual([{ field: "", code: "invalid" }]);
 });

@@ -197,4 +197,40 @@ const imports = defineRule({
   },
 });
 
-export default eslintCompatPlugin({ meta: { name: "layers" }, rules: { imports } });
+// These count an emoji as two. At least one is the same in both counts.
+const COUNTS_UNITS = /\bis(?:MaxLength|BetweenLength|MinLength(?!\(1\)))\b/u;
+
+const LIST = /^Schema\.(?:NonEmpty)?Array\(/u;
+
+const textLength = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Count the characters of a text as the published schema does." },
+    messages: {
+      units:
+        "This counts an emoji as two characters, and the published schema as one. Fix: use Schema.isMaxCodePoints, isMinCodePoints or isBetweenCodePoints. For a list, call .check on Schema.Array(...) itself.",
+    },
+  },
+  createOnce(context) {
+    const textOf = (node: ESTree.Node) => context.sourceCode.getText(node);
+
+    return {
+      CallExpression: ({ callee, arguments: checks }) => {
+        if (
+          callee.type === "MemberExpression" &&
+          textOf(callee.property) === "check" &&
+          !LIST.test(textOf(callee.object))
+        ) {
+          for (const node of checks.filter((each) => COUNTS_UNITS.test(textOf(each)))) {
+            context.report({ node, messageId: "units" });
+          }
+        }
+      },
+    };
+  },
+});
+
+export default eslintCompatPlugin({
+  meta: { name: "layers" },
+  rules: { imports, "text-length": textLength },
+});
