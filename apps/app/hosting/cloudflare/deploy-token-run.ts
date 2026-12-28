@@ -16,6 +16,7 @@ import {
   checkEnvironment,
   ENVIRONMENT,
   findRepo,
+  GH_SECRETS,
   putInGitHub,
   type Repo,
 } from "./deploy-token-github.ts";
@@ -156,9 +157,7 @@ const handOver = async (made: Made, repo: Repo, values: Values): Promise<string 
       return "Cloudflare does not say that the new token works.";
     }
 
-    const problem =
-      (await putInGitHub("secret", TOKEN, made.value, repo)) ??
-      (await putInGitHub("variable", ACCOUNT, values[ACCOUNT] ?? "", repo));
+    const problem = await putInGitHub("secret", TOKEN, made.value, repo);
 
     return problem === undefined ? undefined : hide(`${problem}\n${HALF_DONE}`);
   } catch (error) {
@@ -166,6 +165,25 @@ const handOver = async (made: Made, repo: Repo, values: Values): Promise<string 
       ? hide(`The new token could not be verified. ${error.message} ${error.says}`)
       : "The new token could not be handed over.";
   }
+};
+
+// Looks once more, because another run can have deleted the new token as an old one. Gives what is wrong.
+const checkAgain = async (made: Made, values: Values): Promise<string | undefined> => {
+  const isThere = await isActive(made, values).catch((error: Error) => {
+    if (!(error instanceof CloudflareFailure)) {
+      throw error;
+    }
+
+    return error.kind === "outage" ? undefined : false;
+  });
+
+  if (isThere === undefined) {
+    return "GitHub has the new token, but Cloudflare did not say whether it still works. No old token was deleted. Run this again.";
+  }
+
+  return isThere
+    ? undefined
+    : "Another run of this command deleted the new token. GitHub now holds a dead one, so deploys fail. This run deleted nothing. Run it again, one person at a time.";
 };
 
 const removeOld = async (old: ReadonlyArray<string>, values: Values) => {
@@ -176,7 +194,7 @@ const removeOld = async (old: ReadonlyArray<string>, values: Values) => {
   return results.flatMap(({ id, isGone }) => (isGone ? [] : [id]));
 };
 
-const BY_HAND = "Delete it in the Cloudflare dashboard, under Account API Tokens.";
+const BY_HAND = "Delete it in the Cloudflare dashboard, under Account API tokens.";
 
 const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
   const plan = await look(app, values);
@@ -190,6 +208,14 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
   }
 
   const { name, repo, grants, old } = plan;
+
+  // Before the token, so that a failure here leaves the old one at work.
+  const unset = await putInGitHub("variable", ACCOUNT, values[ACCOUNT] ?? "", repo);
+
+  if (unset !== undefined) {
+    throw new Stop(`${unset}\nNo token was made.`);
+  }
+
   const made = await make(plan, values);
   const problem = await handOver(made, repo, values);
 
@@ -203,6 +229,14 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
         ? "The new token is deleted again."
         : `The new token could not be deleted. Its ID is ${made.id}, and its name is "${name}". ${BY_HAND}`,
     );
+
+    return ended(1);
+  }
+
+  const lost = await checkAgain(made, values);
+
+  if (lost !== undefined) {
+    io.tell(lost);
 
     return ended(1);
   }
@@ -239,7 +273,7 @@ export const runDeployToken = async (io: Io, app: App): Promise<Ended> => {
   const values = valuesFrom(io.env, []);
 
   const tell = (line: string): void => {
-    io.tell(hidden(line, [TOKEN], values));
+    io.tell(hidden(line, [TOKEN, ...GH_SECRETS], { ...io.env, ...values }));
   };
 
   if (io.args.some((arg) => arg !== "--yes")) {

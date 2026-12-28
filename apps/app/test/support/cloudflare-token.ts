@@ -26,14 +26,20 @@ export const MADE = { id: "new-id", value: 'marker"of/the+new token' };
 const FORMS = [MADE.value, encodeURIComponent(MADE.value), JSON.stringify(MADE.value).slice(1, -1)];
 
 // The checks of `gh`, in order.
-export const CHECKED = [
-  "gh --version",
-  "gh auth status",
-  "gh repo view",
-  `gh api repos/${REPO}/environments/production`,
-];
+export const CHECKED = ["gh --version", "gh auth status", "gh repo view", "gh api --hostname"];
 
-export const DONE = [...CHECKED, "create", "verify", "gh secret set", "gh variable set"];
+export const DONE = [...CHECKED, "gh variable set", "create", "verify", "gh secret set", "verify"];
+
+// The login that the shell holds for `gh`.
+export const GH_LOGIN = { GH_TOKEN: "planted-gh-token", GITHUB_TOKEN: "planted-github-token" };
+
+// What `gh` must not get.
+export const NOT_FOR_GH = {
+  GH_DEBUG: "api",
+  DEBUG: "1",
+  GH_HOST: "git.example",
+  GH_REPO: "other-owner/other-app",
+};
 
 export const DATABASES = [
   // The folder of the database, its right, and the ID of that right.
@@ -98,10 +104,19 @@ env > "$CALL-env"
 cat > "$CALL-stdin"
 echo gh $1 $2 >> "${log}"
 if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
+# With no repo named, the real one takes upstream before origin.
+if [ "$3" = "--json" ]; then REPO="upstream-owner/harbor-app"; else REPO="\${3#*github.com?}"; fi
+REPO="\${REPO%.git}"
 case "$1 $2" in
   "--version ") echo "gh version 2.25.0 (2023-03-21)";;
-  "repo view") echo '{"nameWithOwner":"${REPO}","isPrivate":true,"url":"https://github.com/${REPO}"}';;
+  "repo view") echo "{\\"nameWithOwner\\":\\"$REPO\\",\\"isPrivate\\":true,\\"url\\":\\"https://github.com/$REPO\\"}";;
 esac
+`;
+
+// Keeps its environment. The real one is behind it on the path.
+const GIT = (folder: string) => `#!/bin/bash
+env > "${folder}/git-env"
+PATH="\${PATH#*:}" exec git "$@"
 `;
 
 interface GhCall {
@@ -110,13 +125,13 @@ interface GhCall {
   readonly stdin: string;
 }
 
-type Step = "create" | "verify" | "delete" | "groups" | "list" | "zones";
+type Step = "create" | "verify" | "verify again" | "delete" | "groups" | "list" | "zones";
 
 type Options = NonNullable<Parameters<Product["run"]>[1]>;
 
 export interface TokenRun {
   readonly product: Product;
-  // Runs the command. Throws when a secret is in what it shows, or in an argument or the environment of `gh`.
+  // Runs the command. Throws when a secret is in what it shows, or goes to a program or a call that it is not for.
   readonly start: (options?: Options) => ReturnType<Product["run"]>;
   readonly account: string;
   // What the stand-in does for this command, in Bash, before its own answer.
@@ -132,7 +147,15 @@ export interface TokenRun {
   // From now on this step gets that HTTP status.
   readonly fail: (step: Step, status: number) => void;
   // What Cloudflare gives for a new token, and for the question whether it works.
-  readonly answers: { made: Schema.Json; verified: Schema.Json };
+  // `verifiedAgain` is for the look after GitHub has it. `deleted` is the whole body, with HTTP 200.
+  readonly answers: {
+    made: Schema.Json;
+    verified: Schema.Json;
+    verifiedAgain: Schema.Json;
+    deleted: string | undefined;
+  };
+  // Another zone of the account.
+  readonly addZone: (name: string) => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -155,12 +178,30 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
   const tokens: Token[] = [];
   const created: Schema.Json[] = [];
 
-  const answers = {
+  const heard: string[] = [];
+
+  const answers: TokenRun["answers"] = {
     made: { ...MADE, status: "active" },
     verified: { id: MADE.id, status: "active" },
+    verifiedAgain: { id: MADE.id, status: "active" },
+    deleted: undefined,
   };
 
+  product.git("remote", "add", "origin", `https://github.com/${REPO}.git`);
+
   writeFileSync(join(folder, "gh"), GH(folder, log), { mode: 0o755 });
+
+  writeFileSync(join(folder, "git"), GIT(folder), { mode: 0o755 });
+
+  const readLog = () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []);
+
+  const serve: typeof api.serve = (path, answer) => {
+    api.serve(path, (asked) => {
+      heard.push(JSON.stringify(asked));
+
+      return answer(asked);
+    });
+  };
 
   const note = (line: string) => {
     appendFileSync(log, `${line}\n`);
@@ -174,50 +215,63 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
       ? { status: 200, result: result() }
       : {
           status,
-          message: `refused ${step === "verify" ? MADE.value : SECRETS.CLOUDFLARE_API_TOKEN}`,
+          message: `refused ${step.startsWith("verify") ? MADE.value : SECRETS.CLOUDFLARE_API_TOKEN}`,
         };
   };
 
   const serveDelete = (id: string) => {
-    api.serve(`/tokens/${id}`, async ({ method }) => {
+    serve(`/tokens/${id}`, async ({ method }) => {
       note(`${method === "DELETE" ? "delete" : method} ${id}`);
 
-      return orFailure("delete", () => ({ id }));
+      return answers.deleted === undefined
+        ? orFailure("delete", () => ({ id }))
+        : { status: 200, raw: answers.deleted };
     });
   };
 
-  api.serve("/tokens/permission_groups", async () => orFailure("groups", () => [...groups]));
+  serve("/tokens/permission_groups", async () => orFailure("groups", () => [...groups]));
 
   for (let page = 1; page <= PAGES; page += 1) {
-    api.serve(`/tokens?page=${page}&per_page=${PAGE}`, async () => {
+    serve(`/tokens?page=${page}&per_page=${PAGE}`, async () => {
       tokens.forEach(({ id }) => serveDelete(id));
 
       return orFailure("list", () => tokens.slice((page - 1) * PAGE, page * PAGE));
     });
   }
 
-  api.serve("/tokens", async ({ body }) => {
+  serve("/tokens", async ({ body }) => {
     note("create");
     created.push(decodeBody(body));
 
     return orFailure("create", () => answers.made);
   });
 
-  api.serve("/tokens/verify", async ({ authorization }) => {
+  serve("/tokens/verify", async ({ authorization }) => {
+    const isAgain = readLog().includes("gh secret set");
+
     note("verify");
 
-    return authorization === `Bearer ${MADE.value}`
-      ? orFailure("verify", () => answers.verified)
-      : { status: 401 };
+    if (authorization !== `Bearer ${MADE.value}`) {
+      return { status: 401 };
+    }
+
+    return isAgain
+      ? orFailure("verify again", () => answers.verifiedAgain)
+      : orFailure("verify", () => answers.verified);
   });
 
   serveDelete(MADE.id);
 
   // An account answers with an empty list for a zone that it does not have.
   api.answer(`&account.id=${account}`, []);
-  api.answer(`/zones?name=${ZONE.name}&account.id=${account}`, [
-    { ...ZONE, account: { id: account, name: "Harbor" } },
-  ]);
+
+  const addZone = (name: string, id = `id-${name}`) => {
+    api.answer(`/zones?name=${name}&account.id=${account}`, [
+      { id, name, account: { id: account, name: "Harbor" } },
+    ]);
+  };
+
+  addZone(ZONE.name, ZONE.id);
 
   const ghCalls = () =>
     readdirSync(folder)
@@ -240,16 +294,33 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
       env: {
         // The stand-in for `gh` first.
         PATH: `${folder}${delimiter}${process.env["PATH"] ?? ""}`,
-        GH_DEBUG: "api",
-        GH_TOKEN: "planted-gh-token",
+        ...NOT_FOR_GH,
+        ...GH_LOGIN,
         ...options.env,
       },
     });
 
     const calls = ghCalls();
-    const shown = [answer.output, ...calls.flatMap(({ args, env }) => [...args, env])].join("\n");
-    const leaked = [...FORMS, ...Object.values(SECRETS)].filter((secret) => shown.includes(secret));
-    const wrong = calls.filter(({ env }) => /^(?:GH_DEBUG|GH_TOKEN|CLOUDFLARE_\w+)=/mu.test(env));
+    const gitEnv = join(folder, "git-env");
+    const git = existsSync(gitEnv) ? readFileSync(gitEnv, "utf8") : "";
+
+    const shown = [answer.output, git, ...calls.flatMap(({ args }) => args)].join("\n");
+    const toGh = calls.map(({ env }) => env).join("\n");
+    const toCloudflare = [...heard, ...api.asked()].join("\n");
+    const login = Object.values(GH_LOGIN);
+
+    const leaked = [
+      ...[...FORMS, ...Object.values(SECRETS)].filter((secret) =>
+        `${shown}\n${toGh}`.includes(secret),
+      ),
+      ...login.filter((secret) => `${shown}\n${toCloudflare}`.includes(secret)),
+    ];
+
+    const wrong = calls.filter(
+      ({ env }) =>
+        /^(?:GH_DEBUG|DEBUG|GH_HOST|GH_REPO|CLOUDFLARE_\w+)=/mu.test(env) ||
+        !login.every((secret) => env.includes(secret)),
+    );
 
     if (leaked.length > 0 || wrong.length > 0) {
       throw new Error(
@@ -269,7 +340,7 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
     groups,
     tokens,
     created,
-    log: () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []),
+    log: readLog,
     fail: (step, status) => {
       if (step === "zones") {
         api.fail(`&account.id=${account}`, status);
@@ -278,6 +349,7 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
       failures.set(step, status);
     },
     answers,
+    addZone,
     stop: async () => {
       await api.stop();
       product.remove();

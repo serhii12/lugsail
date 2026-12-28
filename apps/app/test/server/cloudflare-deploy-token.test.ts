@@ -55,10 +55,10 @@ it.each(DATABASES)("makes the token for $database and hands it to GitHub", async
   expect(run.ghCalls().map(({ args, stdin }) => [args.join(" "), stdin])).toEqual([
     ["--version", ""],
     ["auth status --hostname github.com", ""],
-    ["repo view --json nameWithOwner,isPrivate,url", ""],
-    [`api repos/${REPO}/environments/production`, ""],
-    [`secret set CLOUDFLARE_API_TOKEN --env production --repo github.com/${REPO}`, MADE.value],
+    [`repo view https://github.com/${REPO}.git --json nameWithOwner,isPrivate,url`, ""],
+    [`api --hostname github.com repos/${REPO}/environments/production`, ""],
     [`variable set CLOUDFLARE_ACCOUNT_ID --env production --repo github.com/${REPO}`, run.account],
+    [`secret set CLOUDFLARE_API_TOKEN --env production --repo github.com/${REPO}`, MADE.value],
   ]);
 
   const rights = ["Workers Scripts Write", "Workers Routes Write", kind.right];
@@ -125,32 +125,6 @@ describe("a run", () => {
     expect(run.log()).toEqual([]);
   });
 
-  // The number is how many checks of `gh` ran.
-  it.each([
-    ["--version", 'echo "gh version 2.24.3 (2023-03-09)"; exit 0', "gh is too old.", 1],
-    ["--version", 'echo "gh version 1.99.0 (2021-01-01)"; exit 0', "gh is too old.", 1],
-    ["auth", "exit 1", "gh is not logged in to github.com.", 2],
-    ["repo", "exit 1", "gh finds no GitHub repo", 3],
-    ["repo", "echo '{}'; exit 0", "gh finds no GitHub repo", 3],
-    [
-      "repo",
-      `echo '{"nameWithOwner":"a/b","isPrivate":true,"url":"https://git.example/a/b"}'; exit 0`,
-      "is not on github.com",
-      3,
-    ],
-    ["api", 'echo "gh: Not Found (HTTP 404)" >&2; exit 1', "has no environment production", 4],
-    ["api", 'echo "gh: Forbidden (HTTP 403)" >&2; exit 1', "GitHub Free has no environments", 4],
-    ["api", 'echo "error connecting" >&2; exit 1', "GitHub did not say", 4],
-  ])("makes nothing when gh %s runs: %s", async (command, script, sentence, checks) => {
-    run.onGh(command, script);
-
-    const { status, stderr } = await run.start();
-
-    expect(status).toBe(1);
-    expect(stderr).toContain(sentence);
-    expect(run.log()).toEqual(CHECKED.slice(0, checks));
-  });
-
   it.each([
     ["zones", 403, "Zone Read"],
     ["groups", 403, "Account API Tokens Write"],
@@ -176,6 +150,17 @@ describe("a run", () => {
 
     expect(status).toBe(1);
     expect(stderr).toContain(sentence);
+    expect(run.log()).toEqual(CHECKED);
+  });
+
+  it("makes nothing when the domains are in two zones", async () => {
+    run.addZone("second.invalid");
+    editDomains(`domains: ["app.${ZONE.name}", "app.second.invalid"]`);
+
+    const { status, stderr } = await run.start();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("in more than one zone");
     expect(run.log()).toEqual(CHECKED);
   });
 

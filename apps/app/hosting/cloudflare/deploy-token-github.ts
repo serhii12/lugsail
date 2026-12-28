@@ -23,8 +23,11 @@ interface Answer {
   readonly stderr: string;
 }
 
-// Where `gh` finds the login of the person. Never a token of the shell, and no GH_DEBUG.
-const LOGIN = ["GH_CONFIG_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
+// A login that the shell holds, as on a machine with no keyring. Only `gh` gets it, and no text may show it.
+export const GH_SECRETS = ["GH_TOKEN", "GITHUB_TOKEN"];
+
+// Where `gh` finds the login of the person. No GH_DEBUG, and nothing that points it at another repo or host.
+const LOGIN = [...GH_SECRETS, "GH_CONFIG_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
 
 // Starts `gh` itself, with no shell. What goes in on stdin is in no argument and in no environment.
 const runGh = (args: ReadonlyArray<string>, input = ""): Promise<Answer> =>
@@ -66,7 +69,26 @@ const decodeRepo = Schema.decodeUnknownOption(
   ),
 );
 
-// The repo of this folder, once `gh` can write to it.
+// By itself, `gh` takes the remote `upstream` before `origin`. In a fork, that is the repo of somebody else.
+const originUrl = (): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile(
+      "git",
+      ["remote", "get-url", "origin"],
+      { cwd: APP_DIR, env: childEnv({}) },
+      (error, stdout) => {
+        if (error === null) {
+          resolve(stdout.trim());
+        } else {
+          reject(
+            new Stop("This folder has no Git remote origin. Push the project to GitHub first."),
+          );
+        }
+      },
+    );
+  });
+
+// The repo that `origin` points at, once `gh` can write to it.
 export const findRepo = async (): Promise<Repo> => {
   const version = await runGh(["--version"]);
 
@@ -79,16 +101,23 @@ export const findRepo = async (): Promise<Repo> => {
   }
 
   if (!(await runGh(["auth", "status", "--hostname", "github.com"])).ok) {
-    throw new Stop(
-      "gh is not logged in to github.com. Run: gh auth login. A token in GH_TOKEN does not count here.",
-    );
+    throw new Stop("gh is not logged in to github.com. Run: gh auth login.");
   }
 
-  const found = await runGh(["repo", "view", "--json", "nameWithOwner,isPrivate,url"]);
+  const found = await runGh([
+    "repo",
+    "view",
+    await originUrl(),
+    "--json",
+    "nameWithOwner,isPrivate,url",
+  ]);
+
   const repo = Option.getOrUndefined(decodeRepo(found.stdout));
 
   if (!found.ok || repo === undefined) {
-    throw new Stop("gh finds no GitHub repo for this folder. Push the project to GitHub first.");
+    throw new Stop(
+      "gh finds no GitHub repo at the Git remote origin. Push the project to GitHub first.",
+    );
   }
 
   if (repo.url !== `https://github.com/${repo.nameWithOwner}`) {
@@ -100,7 +129,12 @@ export const findRepo = async (): Promise<Repo> => {
 
 // A secret of the whole repo would be open to a workflow on any branch, so nothing here falls back to one.
 export const checkEnvironment = async ({ name, isPrivate }: Repo): Promise<void> => {
-  const answer = await runGh(["api", `repos/${name}/environments/${ENVIRONMENT}`]);
+  const answer = await runGh([
+    "api",
+    "--hostname",
+    "github.com",
+    `repos/${name}/environments/${ENVIRONMENT}`,
+  ]);
 
   if (answer.ok) {
     return;

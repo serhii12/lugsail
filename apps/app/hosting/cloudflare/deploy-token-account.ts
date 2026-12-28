@@ -176,7 +176,10 @@ export interface Made {
 const decodeMade = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
-      result: Schema.Struct({ id: Schema.String, value: Schema.optionalKey(Schema.String) }),
+      result: Schema.Struct({
+        id: Schema.String,
+        value: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
     }),
   ),
 );
@@ -198,7 +201,7 @@ export const createToken = async (
 
   return Option.match(decodeMade(answer), {
     onNone: () => undefined,
-    onSome: ({ result: { id, value = "" } }) => ({ id, value }),
+    onSome: ({ result: { id, value } }) => ({ id, value: value ?? "" }),
   });
 };
 
@@ -221,14 +224,20 @@ export const isActive = async ({ id, value }: Made, values: Values): Promise<boo
   );
 };
 
-// False when it can still be there.
+const decodeSuccess = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ success: Schema.Literal(true) })),
+);
+
+// False when it can still be there. HTTP 200 alone proves nothing.
 export const deleteToken = async (id: string, values: Values): Promise<boolean> => {
   try {
-    await askCloudflare(`${accountPath(values)}/tokens/${encodeURIComponent(id)}`, values, {
-      method: "DELETE",
-    });
+    const answer = await askCloudflare(
+      `${accountPath(values)}/tokens/${encodeURIComponent(id)}`,
+      values,
+      { method: "DELETE" },
+    );
 
-    return true;
+    return Option.isSome(decodeSuccess(answer));
   } catch (error) {
     return error instanceof CloudflareFailure && error.status === 404;
   }

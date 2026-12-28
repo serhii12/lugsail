@@ -232,7 +232,7 @@ The deploy job needs a token for your Cloudflare account. `vp run deploy:token` 
 
 The command runs in step 5, because the environment has to be there first. It asks Cloudflare with a second token, which only you hold. Make that one now:
 
-1. In the Cloudflare dashboard, under **Manage Account > Account API Tokens**, create a token with `Account API Tokens Write` on the account and `Zone Read` on the one zone. The dashboard writes `Edit` in place of `Write`. Let it end after a day or a few.
+1. In the Cloudflare dashboard, under [**Manage account > Settings > Access management > Account API tokens**](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/), create a token with `Account API Tokens Write` on the account and `Zone Read` on the one zone. The dashboard writes `Edit` in place of `Write`. Let it end after a day or a few.
 2. **Never give it to the pipeline.** It can make a token with any right. Delete it when the command is done.
 
 **By hand,** if the command does not work, or for a command on your own machine, such as `vp run deploy:check`: create an account API token in the same place, with the rights of the first list. For your own machine, make one of its own and delete it after.
@@ -277,13 +277,13 @@ gh api repos/{owner}/{repo}/environments/production/deployment-branch-policies
 
 The last command must list `main` and nothing else. If GitHub refuses, stop here: without this rule, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy.
 
-Then make the token of the deploy job. In your shell, set `CLOUDFLARE_API_TOKEN` to the token that you made for this in step 4, and `CLOUDFLARE_ACCOUNT_ID` to [the ID of the account](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). You need `gh` 2.25.0 or later, logged in:
+Then make the token of the deploy job. In your shell, set `CLOUDFLARE_API_TOKEN` to the token that you made for this in step 4, and `CLOUDFLARE_ACCOUNT_ID` to [the ID of the account](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). You need `gh` 2.25.0 or later, logged in, or with its token in `GH_TOKEN`. The command uses the GitHub repo of the Git remote `origin`:
 
 ```sh
 vp run deploy:token
 ```
 
-It shows what it will make and asks for a typed `yes`. Then it sets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment on GitHub. When that fails, it deletes the new token again. When a run broke off, run it again: it also deletes the tokens that earlier runs left.
+It shows what it will make and asks for a typed `yes`. Then it sets `CLOUDFLARE_ACCOUNT_ID` in the environment on GitHub, makes the token, and sets `CLOUDFLARE_API_TOKEN` there. When it cannot set the token, it deletes the new one again. When a run broke off, run it again: it also deletes the tokens that earlier runs left.
 
 With a token made by hand, set the two yourself:
 
