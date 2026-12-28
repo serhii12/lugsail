@@ -176,6 +176,24 @@ The app makes one call: send this mail now. Resend has more, for when you need i
 - **[Templates](https://resend.com/docs/dashboard/templates/introduction)**, which a person edits in the dashboard. Here the texts are in `messages/en.json`, so a check and a review see each change. Use one or the other.
 - **An [MCP server](https://resend.com/docs/mcp-server)**, so your agent can read the log and the domains. Give it a key of its own, never the one of the app. An agent with a full key can write to all your customers.
 
+## Take the MCP door out
+
+The door is on in every app. `docs/agents.md` says what it does. It adds no right: whatever a tool can do, the same call over HTTP can do too. To have none:
+
+1. Delete `mcp.ts`, `mcp-token.ts` and `mcp-tools.ts` in `apps/app/src/server/app/`, and the call of `mcpDoor` in `shell.ts` there.
+2. Take `/mcp` and `/.well-known/oauth-protected-resource/mcp` out of `SERVER_PATHS` in `apps/app/hosting/host.ts`, and the line about MCP out of `apps/app/src/site/internal/lists.ts`.
+3. Take the two packages whose names start with `@modelcontextprotocol/` out of `apps/app/package.json` and `pnpm-workspace.yaml`, and run `pnpm install`.
+4. In `apps/app/test/`, delete each file with `mcp` in its name. Then take the door out of the tests that `vp check` and `vp run test` name.
+5. Take the parts about the door out of `AGENTS.md`, `docs/agents.md` and this page. Then run `node apps/app/scripts/check-docs.ts`: it names each file that a page still names and that is gone.
+
+<!-- only: cloudflare -->
+
+On Cloudflare, also take both addresses out of `MACHINES` and `countries` in `apps/app/hosting/cloudflare/edge/internal/rules.ts`. If not, the rules at the edge still let everyone through there. If the rules are on your zone already, run `vp run edge --put`.
+
+<!-- end -->
+
+The rest can stay: nothing calls it.
+
 ## Not built: how to do it well
 
 None of these is in the repo. Each one is a page of rules that people learned the hard way. Give the paragraph to your agent, with the page of the service.

@@ -90,13 +90,17 @@ describe("the join of the fixture", () => {
       "rename_board",
     ]);
     expect(plain).toEqual([
+      "DELETE /mcp",
+      "GET /.well-known/oauth-protected-resource/mcp",
       "GET /api/actions.md",
       "GET /api/openapi.json",
       "GET /api/v1/me",
       "GET /assets/*",
       "GET /auth/callback",
       "GET /auth/login",
+      "GET /mcp",
       "POST /auth/logout",
+      "POST /mcp",
     ]);
 
     expect(Object.fromEntries(actions.map(({ name, route }) => [name, route]))).toEqual({

@@ -11,6 +11,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 
 - a real payment at Stripe
 - a real mail through Resend
+- the MCP door, with any client but the official one in the tests, or with a real sign-in provider
 
 <!-- only: cloudflare -->
 

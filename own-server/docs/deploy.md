@@ -49,7 +49,7 @@ Register a web app with a client secret at any OpenID Connect provider:
 - Flow: authorization code with PKCE
 - Client authentication: `client_secret_basic`
 
-In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID. Leave `registration` at `open`. A second entry is only for a change of provider.
+In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID, and the client ID must not be the address of the MCP door, `/mcp` at your domain. If not, a sign-in token would open the API or the door. Leave `registration` at `open`. A second entry is only for a change of provider.
 
 `scopes` has the two names that this provider writes into an access token, for software that may read and software that may write. If no script or agent calls the app, leave them as they are. If one does, read `docs/agents.md`: a token with neither name can do nothing behind sign-in.
 
@@ -162,7 +162,7 @@ Then sign in once in a browser, if the app has sign-in. No tool here checks the 
 
 - **Limits on calls** are counted in the memory of the container. A deploy and a restart forget them. They stop bursts. They are not a cap on spending.
 - **The address of a visitor** comes from `X-Forwarded-For`, counted from its end: Cloudflare adds one, and kamal-proxy adds one. With no Cloudflare in front, change `PROXIES` in `hosting/own-server/caller-address.ts`, or a caller can choose its own address. A request that passed fewer proxies has no known address, and all of those share one limit.
-- **Rules against scanners** at Cloudflare are not in this repo. You can make [custom rules](https://developers.cloudflare.com/waf/custom-rules/) in the dashboard of your zone. Leave `/api/` out of every challenge, because only a browser can solve one.
+- **Rules against scanners** at Cloudflare are not in this repo. You can make [custom rules](https://developers.cloudflare.com/waf/custom-rules/) in the dashboard of your zone. Leave `/api/`, `/mcp` and `/.well-known/oauth-protected-resource/mcp` out of every challenge, because only a browser can solve one.
 - **Traces** go to `OTEL_EXPORTER_OTLP_ENDPOINT` in `config/deploy.yml`. Take the line out to send none.
 - **Jobs** run in the same container, every minute and after a change. They need no setup. Each step writes one log line with `job_name`, and `docs/modules.md` says how they work.
 - **A stop** gives the requests and the job steps that still run 18 seconds to end.

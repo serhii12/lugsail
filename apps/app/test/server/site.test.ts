@@ -206,3 +206,12 @@ it.each(["../de/blog/a", `${ORIGIN}/de/blog/a`, "//site.test/de/blog/a#top"])(
     );
   },
 );
+
+it("tells an agent where the API and the MCP door are", async () => {
+  const { files } = await build();
+  const text = files.get("llms.txt") ?? "";
+  const links = [...text.matchAll(/\]\(([^)]+)\)/gu)].map(([, to]) => to);
+
+  expect(links.slice(-2)).toEqual([`${ORIGIN}/api/openapi.json`, `${ORIGIN}/api/actions.md`]);
+  expect(text).toContain(`Model Context Protocol, at \`${ORIGIN}/mcp\``);
+});

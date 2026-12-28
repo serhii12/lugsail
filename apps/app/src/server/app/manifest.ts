@@ -58,7 +58,7 @@ export interface ListedAction {
 }
 
 // What another door needs to run an action as its route does.
-interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
+export interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
   // Finds the role of a user in a tenant. Null when the action asks for no role.
   readonly findRole: FindRole | null;
   // True for a GET. It takes no idempotency key.

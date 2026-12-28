@@ -1,7 +1,7 @@
 import { type Effect, Option, Schema } from "effect";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 
-import type { Role } from "../../business/action/action.ts";
+import type { Membership, Role } from "../../business/action/action.ts";
 import { TenantId, type UserId } from "../../foundation/ids.ts";
 import type { AppEnv } from "../env.ts";
 import { runEffect } from "../run-effect.ts";
@@ -16,20 +16,33 @@ export type FindRole = (
 
 const decodeTenantId = Schema.decodeUnknownOption(TenantId);
 
-// Finds who the caller is in the tenant of the URL, and refuses nobody: the gate does that. A
-// malformed ID finds nothing, so it looks the same as a tenant of someone else.
+// The place of the caller in the tenant that a call names, for either door. It refuses nobody: the gate
+// does that. A malformed ID finds nothing, so it looks the same as a tenant of someone else.
+export const placeIn = async (
+  c: Context<AppEnv>,
+  findRole: FindRole,
+  sentId: Schema.Json | undefined,
+): Promise<Membership | null> => {
+  const user = c.var.principal;
+  const tenantId = Option.getOrNull(decodeTenantId(sentId));
+
+  if (user === undefined || tenantId === null) {
+    return null;
+  }
+
+  const role = await runEffect(c, findRole(user.userId, tenantId));
+
+  return role === null ? null : { tenantId, role };
+};
+
+// Finds who the caller is in the tenant of the URL.
 export const membership = (findRole: FindRole): MiddlewareHandler<AppEnv, "/:tenantId/*"> =>
   middleware(
     async (c, next) => {
-      const user = c.var.principal;
-      const tenantId = Option.getOrNull(decodeTenantId(c.req.param("tenantId")));
+      const place = await placeIn(c, findRole, c.req.param("tenantId"));
 
-      if (user !== undefined && tenantId !== null) {
-        const role = await runEffect(c, findRole(user.userId, tenantId));
-
-        if (role !== null) {
-          c.set("membership", { tenantId, role });
-        }
+      if (place !== null) {
+        c.set("membership", place);
       }
 
       return next();

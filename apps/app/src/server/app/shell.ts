@@ -12,6 +12,7 @@ import type { HostTracing } from "../foundation/tracing.ts";
 import type { BotCheck } from "./bot-check.ts";
 import type { AppEnv } from "./env.ts";
 import { type Manifest, manifestOf } from "./manifest.ts";
+import { mcpDoor } from "./mcp.ts";
 import type { KeyResolver } from "./middleware/authenticate.ts";
 import { isMiddleware, middleware } from "./middleware/known.ts";
 import { requestServices } from "./middleware/request-services.ts";
@@ -202,7 +203,10 @@ export const createShell = <
     );
   }
 
-  publishActions(app, { name: en.app.name, problems: en.problem, signedIn: signIn !== null });
+  const about = { name: en.app.name, problems: en.problem, signedIn: signIn !== null };
+
+  publishActions(app, manifest, about);
+  mcpDoor(app, manifest, about, signIn);
 
   app.notFound((c) => problems.notFound(c));
   app.onError(answerFailure);

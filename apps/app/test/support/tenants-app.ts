@@ -6,8 +6,9 @@ import type { IdempotencyStore } from "../../src/server/business/idempotency/ide
 import type { Member, MemberStore } from "../../src/server/business/members/members.ts";
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
 import { jsonOf } from "./http.ts";
+import { type Era, mcpTo, tokenFor } from "./mcp.ts";
 import { requestsTo, type Sent, type SignIn } from "./requests.ts";
-import { signToken, testApp } from "./server.ts";
+import { APP_ORIGIN, signToken, testApp } from "./server.ts";
 
 const AuditRow = Schema.Struct({
   name: Schema.String,
@@ -82,6 +83,7 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const app = createApp({ ...dependencies, services });
   const { send, signedIn } = requestsTo(app, idp);
 
+  const door = mcpTo(send);
   const signIns = new Map<string, ReturnType<typeof signedIn>>();
 
   // One sign-in for each person, so that requests at once really start together.
@@ -111,6 +113,18 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
       authorization: `Bearer ${await signToken(subjectOf(user), { claims: { client_id: client } })}`,
     });
 
+  // The same over the MCP door, with the claims of a token.
+  const tool = async (
+    user: string,
+    name: string,
+    input: Parameters<typeof door.call>[1],
+    { era, ...claims }: Readonly<Record<string, string>> & { readonly era?: Era } = {},
+  ) =>
+    door.call(name, input, {
+      headers: await tokenFor(subjectOf(user), APP_ORIGIN, claims),
+      ...(era !== undefined && { era }),
+    });
+
   const create = async (user: string, name = "Acme"): Promise<Tenant> =>
     jsonOf<Tenant>(await as(user, "", { method: "POST", json: { name } }, "token"));
 
@@ -125,5 +139,5 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const tenantsOf = async (user: string) =>
     (await jsonOf<{ tenants: ReadonlyArray<Tenant> }>(await as(user, "", {}, "token"))).tenants;
 
-  return { app, as, asClient, create, add, credentials, membersOf, tenantsOf, signInAs };
+  return { app, as, asClient, tool, create, add, credentials, membersOf, tenantsOf, signInAs };
 };

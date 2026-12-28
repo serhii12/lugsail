@@ -43,6 +43,7 @@ catalog:
   "@hono/node-server": 2.1.13
   jose: 6.3.1
   oauth4webapi: 3.8.9
+  "@modelcontextprotocol/server": 2.6.0
   # Client
   react: 19.3.1
   react-dom: 19.3.1
@@ -72,6 +73,8 @@ catalog:
   "@formatjs/icu-messageformat-parser": 3.5.23
   # Checks real answers against the published JSON Schemas, in tests only.
   ajv: 8.20.0
+  # Calls the MCP door as a real client, in tests only.
+  "@modelcontextprotocol/client": 2.6.0
 
 # Every plugin loads the Vite copy that Vite+ ships.
 overrides:

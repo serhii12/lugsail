@@ -135,7 +135,7 @@ Register a web app with a client secret at any OpenID Connect provider:
 - Flow: authorization code with PKCE
 - Client authentication: `client_secret_basic`
 
-In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID. Leave `registration` at `open`. A second entry is only for a change of provider.
+In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID, and the client ID must not be the address of the MCP door, `/mcp` at your domain. If not, a sign-in token would open the API or the door. Leave `registration` at `open`. A second entry is only for a change of provider.
 
 `scopes` has the two names that this provider writes into an access token, for software that may read and software that may write. If no script or agent calls the app, leave them as they are. If one does, read `docs/agents.md`: a token with neither name can do nothing behind sign-in.
 
@@ -402,17 +402,17 @@ Do not use it while the pipeline deploys. Nothing stops two deploys at once.
 
 Cloudflare can stop a request before it reaches the Worker. The repo holds rules for that, and no deploy puts them on your zone. A person does it, once and after each change of the rules:
 
-| Rule                    | What it does                                                                       | At the start |
-| ----------------------- | ---------------------------------------------------------------------------------- | ------------ |
-| `edge_scanners`         | Blocks paths that scanners try, such as `/.env` and `/wp-login.php`                | On           |
-| `edge_empty_user_agent` | A call with no User-Agent has to solve a challenge                                 | On           |
-| `edge_machines`         | Turns Browser Integrity Check off for `/api/`, `/webhooks/` and `/.well-known/`    | On           |
-| `edge_countries`        | Visitors from the countries in `challengeCountries` have to solve a challenge once | Off          |
-| `edge_networks`         | The same for the networks in `challengeNetworks`                                   | Off          |
+| Rule                    | What it does                                                                            | At the start |
+| ----------------------- | --------------------------------------------------------------------------------------- | ------------ |
+| `edge_scanners`         | Blocks paths that scanners try, such as `/.env` and `/wp-login.php`                     | On           |
+| `edge_empty_user_agent` | A call with no User-Agent has to solve a challenge                                      | On           |
+| `edge_machines`         | Turns Browser Integrity Check off for `/api/`, `/mcp`, `/webhooks/` and `/.well-known/` | On           |
+| `edge_countries`        | Visitors from the countries in `challengeCountries` have to solve a challenge once      | Off          |
+| `edge_networks`         | The same for the networks in `challengeNetworks`                                        | Off          |
 
 **Why `edge_machines`:** [Browser Integrity Check](https://developers.cloudflare.com/waf/tools/browser-integrity-check/) is on for every new zone, and refuses calls with no User-Agent or an odd one. The rule is for every caller that is not a browser, such as a script of yours, a webhook or an agent. A person in a browser passes the check anyway.
 
-**What gets a challenge.** Only a browser can solve one. No rule here challenges a call to `/api/` or `/webhooks/`. Every other address can be challenged, also `/up`, `/version.json` and `/auth/`. So a tool that asks one of those must send a User-Agent. A bot that Cloudflare [knows as a good one](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.client.bot/), such as a search engine, passes the rules for countries and networks.
+**What gets a challenge.** Only a browser can solve one. No rule here challenges a call to `/api/`, `/mcp` or `/webhooks/`. Every other address can be challenged, also `/up`, `/version.json` and `/auth/`. So a tool that asks one of those must send a User-Agent. A bot that Cloudflare [knows as a good one](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.client.bot/), such as a search engine, passes the rules for countries and networks.
 
 **What it saves.** An unknown address is a static 404, which costs nothing. The block saves calls of the Worker only under `/api/`, `/auth/` and `/assets/`. Elsewhere it keeps scanners away from your pages, and that is all.
 
@@ -436,8 +436,8 @@ In the dashboard:
 
 **The two settings** are in `EDGE` in `apps/app/settings.ts`. An empty list means no rule. Think twice before you fill one:
 
-- They stop agents, uptime checks and previews of shared pages from there, not only bad bots. The API stays open.
-- The rule for countries has no exception for `/.well-known/`. Cloudflare's own checks for a certificate [still pass](https://developers.cloudflare.com/waf/troubleshooting/faq/). Any other file there gets a challenge.
+- They stop agents, uptime checks and previews of shared pages from there, not only bad bots. The API and the MCP door stay open.
+- The rule for countries has only one exception in `/.well-known/`: the page that tells an agent where to sign in. Cloudflare's own checks for a certificate [still pass](https://developers.cloudflare.com/waf/troubleshooting/faq/). Any other file there gets a challenge.
 - The rule for networks hits hosting companies, and with them people on a VPN. The repo keeps no list, because it would age. Look first at which networks really come, in [Security Analytics](https://developers.cloudflare.com/waf/analytics/security-analytics/) of your zone. Public lists exist too, such as [bad-asn-list](https://github.com/brianhama/bad-asn-list).
 
 **When you add a page or a route,** `test/server/cloudflare-edge-rules.test.ts` asks the rules about its address. If it says `blocked`, cut the word that hits it out of `apps/app/hosting/cloudflare/edge/internal/rules.ts`, and put the rules on the zone again before you deploy. A visitor who is blocked never reaches the app, so its log shows nothing: look in Security Events of the zone.

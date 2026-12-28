@@ -61,6 +61,12 @@ const PUBLIC_ROUTES = new Set([
   // The documents of the actions. Public by design, and the same for every caller.
   "GET /api/openapi.json",
   "GET /api/actions.md",
+  // The MCP door. Its tools are the actions, so the gate decides there too. The last one says where to
+  // get a token.
+  "POST /mcp",
+  "GET /mcp",
+  "DELETE /mcp",
+  "GET /.well-known/oauth-protected-resource/mcp",
   // The news of Stripe. Only a body that Stripe signed counts, and the answer has no body.
   "POST /api/stripe/webhook",
   // Browser sign-in. These set or clear cookies. They never return user data.

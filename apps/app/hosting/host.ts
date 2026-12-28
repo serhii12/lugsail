@@ -69,4 +69,6 @@ export const SERVER_PATHS: ReadonlyArray<string> = [
   "/assets/*",
   "/up",
   "/version.json",
+  "/mcp",
+  "/.well-known/oauth-protected-resource/mcp",
 ];
