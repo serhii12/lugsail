@@ -94,7 +94,7 @@ const outputSchemaOf = ({ output, price }: ListedAction): WireSchema | undefined
 
   const { $defs = {}, ...sold } = output;
 
-  // Without the type at the root, a client of 2025 gets each answer inside of another object.
+  // A client of 2025 takes only an object at the root. The SDK puts any other schema inside of one.
   return { type: "object", oneOf: [sold, UNPAID], $defs };
 };
 

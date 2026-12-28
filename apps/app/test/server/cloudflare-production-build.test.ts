@@ -22,6 +22,7 @@ import { edgeRules, fateOf } from "../../hosting/cloudflare/edge.ts";
 import { PAYMENTS, SIGN_IN } from "../../settings.ts";
 import { activeDatabase } from "../support/adapter.ts";
 import { MCP_CLIENT_MARKS } from "../support/mcp-client-marks.ts";
+import { postTo } from "../support/mcp.ts";
 
 // Real builds: about 3 seconds here, and many times that on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -218,8 +219,7 @@ describe("a production build", () => {
 
     expect({ status, output }).toMatchObject({ status: 0 });
     expect([...MARKERS, "planted-secret"].filter(found)).toEqual([]);
-    expect(MCP_CLIENT_MARKS.filter(ships)).toEqual([]);
-    expect(STRIPE.filter(ships)).toEqual(PAYMENTS === null ? [] : STRIPE);
+    expect([...STRIPE, ...MCP_CLIENT_MARKS].filter(ships)).toEqual(PAYMENTS === null ? [] : STRIPE);
     expect(found("AUTH_CLIENT_SECRET")).toBe(true);
     expect(found(NEWEST ?? "no migration")).toBe(true);
 
@@ -348,6 +348,7 @@ describe("a production build that sells something", () => {
               // Opened by nothing here: the answer comes before the action runs.
               DB: bindings.json({ connectionString: "none" }),
               API_LIMITER: limiter,
+              IP_LIMITER: limiter,
               VERSION: bindings.versionMetadata(),
             },
           },
@@ -368,6 +369,8 @@ describe("a production build that sells something", () => {
         400,
         expect.stringContaining("malformed-json"),
       ]);
+
+      expect(await (await postTo(origin, "tools/list")).text()).toContain('"buy_it"');
     } finally {
       await miniflare.dispose();
     }

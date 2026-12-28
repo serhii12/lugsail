@@ -12,6 +12,7 @@ import { limitsFor } from "../../hosting/limits.ts";
 import { PAYMENTS } from "../../settings.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { MCP_CLIENT_MARKS } from "../support/mcp-client-marks.ts";
+import { postTo, readResult } from "../support/mcp.ts";
 import { startCollector } from "../support/own-server-collector.ts";
 import { APP_DIR, builtProgram, COMMIT } from "../support/own-server-program.ts";
 
@@ -63,6 +64,18 @@ describe("the program of the own server", () => {
     // Longer than a proxy waits before it uses a connection again.
     expect(up?.headers.get("keep-alive")).toBe("timeout=65");
     expect(await page?.text()).toContain('lang="es"');
+  });
+
+  it("gives an agent its tools at the MCP door, and runs one", async () => {
+    const { port } = await serve();
+    const origin = `http://127.0.0.1:${port}`;
+    const id = newPublicId();
+
+    const order = await postTo(origin, "tools/call", { name: "read_order", arguments: { id } });
+
+    expect(await (await postTo(origin, "tools/list")).text()).toContain('"read_order"');
+    // The database looked for it, and there is none.
+    expect(await readResult(order)).toMatchObject({ isError: true, value: { code: "not-found" } });
   });
 
   it("keeps a hashed file in the browser for a year, however its address is written", async () => {

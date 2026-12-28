@@ -6,6 +6,7 @@ import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
 import { type Database, eventsOf, newPeople, openApp } from "../support/tenants-app.ts";
 import { tenantsAccessContract } from "./tenants-access.ts";
+import { tenantsMcpContract } from "./tenants-mcp.ts";
 import { tenantsSoftwareContract } from "./tenants-software.ts";
 
 // As if every claim had lapsed or expired, so each request runs, also a repeated one.
@@ -24,6 +25,7 @@ const statusesOf = (responses: ReadonlyArray<Response>) =>
 export const tenantsApiContract = (database: () => Database) => {
   tenantsAccessContract(database);
   tenantsSoftwareContract(database);
+  tenantsMcpContract(database);
 
   describe("tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];

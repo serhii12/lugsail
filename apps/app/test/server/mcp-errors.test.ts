@@ -40,7 +40,7 @@ const open = (renaming?: () => Effect.Effect<void>) => {
       { depth: 20, maxStringLength: null, maxArrayLength: null },
     )}`;
 
-  return { ...mcpTo(requestsTo(app, idp).send), spans, events, seen, runs };
+  return { ...mcpTo(requestsTo(app, idp).send), spans, events, seen, warned, runs };
 };
 
 it.each(ERAS)(
@@ -63,7 +63,7 @@ it.each(ERAS)(
 );
 
 it("says which door and which action it was, and nothing that the caller sent", async () => {
-  const { call, post, events, seen, spans } = open();
+  const { call, post, events, seen, spans, warned } = open();
   const mark = `kite-${crypto.randomUUID().slice(0, 8)}`;
   const key = crypto.randomUUID();
   const headers = await tokenFor("olga", APP_ORIGIN, { client_id: "https://agents.example/kite" });
@@ -100,6 +100,9 @@ it("says which door and which action it was, and nothing that the caller sent", 
     "action.by": "software",
     "action.outcome": "ok",
   });
+
+  // The SDK writes no line of its own.
+  expect(warned).not.toHaveBeenCalled();
 
   const token = headers.authorization.slice("Bearer ".length);
 
