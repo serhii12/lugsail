@@ -87,6 +87,7 @@ export interface Product {
       // The answer to the question after it, for a secret. With none, the input ends before it.
       readonly secret?: string;
       readonly atQuestion?: () => void;
+      readonly atSecret?: () => void;
       // Kills the command as soon as it prints this.
       readonly killAt?: string;
     },
@@ -262,7 +263,10 @@ export const createProduct = (
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
     envsOf: (program) => readFileSync(join(folder, `envs-${program}`), "utf8"),
-    run: (script, { args = [], env = {}, first = "", typed, secret, atQuestion, killAt } = {}) =>
+    run: (
+      script,
+      { args = [], env = {}, first = "", typed, secret, atQuestion, atSecret, killAt } = {},
+    ) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
@@ -281,7 +285,7 @@ export const createProduct = (
         // Each question that this answers, in order.
         const questions = [
           { at: "Type yes", answer: typed, before: atQuestion },
-          { at: "does not show: ", answer: secret, before: undefined },
+          { at: "does not show: ", answer: secret, before: atSecret },
         ].filter(({ answer }) => answer !== undefined);
 
         const read = (from: "stdout" | "stderr") => (chunk: Buffer) => {

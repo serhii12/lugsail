@@ -227,6 +227,16 @@ describe("a first deploy that does not make a config", () => {
     expectNothing();
   });
 
+  it("makes nothing when a file changes while it waits for the password", async () => {
+    const { status, output } = await rig.deploy({
+      atSecret: () => rig.product.write("settings.ts", "export {};\n"),
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain("changed since you were asked");
+    expectNothing();
+  });
+
   it("finds one that somebody made while it asked", async () => {
     const { status, output } = await rig.deploy({ atQuestion: () => rig.exists() });
 

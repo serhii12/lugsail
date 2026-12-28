@@ -28,18 +28,17 @@ const features = await featureProblems();
 
 const appSecrets = secretNames(worker.env);
 
-// What a person types for the make step. It never comes from the shell.
+// What a person types for the make step.
 export const typedSecret = database.maker?.secret;
 
 // The account ID is no secret, but a log is no place for it.
-const fromShell = [
+const secrets = [
   "CLOUDFLARE_API_TOKEN",
   "CLOUDFLARE_ACCOUNT_ID",
   ...database.secrets,
   ...appSecrets,
+  ...(typedSecret === undefined ? [] : [typedSecret.name]),
 ];
-
-const secrets = typedSecret === undefined ? fromShell : [...fromShell, typedSecret.name];
 
 const decodeMade = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -56,7 +55,7 @@ export const hasSavedId = async (): Promise<boolean> => {
 export const hostnames = worker.domains;
 
 // What a command hands to the target, out of its whole environment.
-export const valuesOf = (env: Values): Values => valuesFrom(env, fromShell);
+export const valuesOf = (env: Values): Values => valuesFrom(env, secrets);
 
 // Shows a line of a program that runs next to the target, such as the build.
 export const printWith =
