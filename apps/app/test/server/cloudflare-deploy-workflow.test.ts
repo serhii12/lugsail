@@ -171,8 +171,8 @@ describe("the deploy job", () => {
 
     const { steps, ...job } = deploy;
 
-    expect(JSON.stringify([job, steps.filter((step) => step !== deployStep)])).not.toContain(
-      "secrets.",
+    expect(JSON.stringify([job, steps.filter((step) => step !== deployStep)])).not.toMatch(
+      /\bsecrets\b/iu,
     );
   });
 
