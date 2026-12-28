@@ -51,6 +51,8 @@ Register a web app with a client secret at any OpenID Connect provider:
 
 In `apps/app/settings.ts`, fill in every field of the entry in `SIGN_IN`. Copy the issuer letter by letter from the provider, with its last slash if it has one: a sign-in fails when one character differs. The audience must differ from the client ID. Leave `registration` at `open`. A second entry is only for a change of provider.
 
+`scopes` has the two names that this provider writes into an access token, for software that may read and software that may write. If no script or agent calls the app, leave them as they are. If one does, read `docs/agents.md`: a token with neither name can do nothing behind sign-in.
+
 To change the provider later, or when a person leaves, read `docs/accounts.md`.
 
 ### A check against bots

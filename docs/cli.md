@@ -16,7 +16,7 @@ For the app on your own machine, use `http://localhost:5173`.
 
 ## Call an action
 
-The input is one JSON object on stdin. `API_TOKEN` is an access token of your sign-in provider.
+The input is one JSON object on stdin. `API_TOKEN` is an access token of your sign-in provider. `docs/agents.md` says what must be in it.
 
 ```sh
 export API_IDEMPOTENCY_KEY=$(node -p 'crypto.randomUUID()')
