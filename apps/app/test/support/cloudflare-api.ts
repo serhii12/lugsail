@@ -7,7 +7,7 @@ const ACCOUNT = "0123456789abcdef0123456789abcdef";
 
 const Port = Schema.Struct({ port: Schema.Number });
 
-export type Json =
+type Json =
   | string
   | number
   | boolean
@@ -16,13 +16,13 @@ export type Json =
   | { readonly [key: string]: Json | undefined };
 
 // What a request gets. `message` is what Cloudflare says about a failure.
-export interface Served {
+interface Served {
   readonly status: number;
   readonly result?: Json;
   readonly message?: string;
 }
 
-export interface Asked {
+interface Asked {
   readonly method: string | undefined;
   readonly authorization: string | undefined;
   readonly contentType: string | undefined;

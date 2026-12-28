@@ -20,10 +20,10 @@ import { job } from "../contracts/job-store.ts";
 import { moveTo, newOrder } from "../contracts/order-database.ts";
 import { sessionStoreContract } from "../contracts/session-store.ts";
 import { signOutEveryoneContract } from "../contracts/sign-out-everyone.ts";
-import { type CloudflareApi, type Served, startCloudflareApi } from "../support/cloudflare-api.ts";
+import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { ID } from "../support/d1-deploy.ts";
 import { failedJobsOn, holdToolsOn, resetStepOn } from "../support/d1-failed-jobs.ts";
-import { type D1Rest, serveD1 } from "../support/d1-rest.ts";
+import { type D1Rest, type Served, serveD1 } from "../support/d1-rest.ts";
 import { createD1 } from "../support/d1.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;

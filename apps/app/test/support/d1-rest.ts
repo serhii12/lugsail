@@ -1,6 +1,16 @@
 import { Option, Schema } from "effect";
 
-import type { Asked, CloudflareApi, Json, Served } from "./cloudflare-api.ts";
+import type { CloudflareApi } from "./cloudflare-api.ts";
+
+// What the stand-in asks of a handler. Taken from the one type that every project has, so that a project
+// without D1 exports nothing that it does not use.
+type Serve = Parameters<CloudflareApi["serve"]>[1];
+
+type Asked = Parameters<Serve>[0];
+
+export type Served = Awaited<ReturnType<Serve>>;
+
+type Json = NonNullable<Served["result"]>;
 
 // REST takes each value as text, and nothing else. With no values, `cf` leaves `params` out.
 const decodeQuery = Schema.decodeUnknownOption(
