@@ -31,11 +31,13 @@ const decodeCreated = Schema.decodeUnknownOption(
   ),
 );
 
-const readPage = async (page: number, values: Values) => {
+type AskCf = typeof askCf;
+
+const readPage = async (page: number, values: Values, ask: AskCf = askCf) => {
   const list = ["hyperdrive", "list", "--page", String(page), "--per-page", String(PAGE)];
 
   try {
-    return decodeList(await askCf(values, list));
+    return decodeList(await ask(values, list));
   } catch {
     // Without the cause: it holds the whole answer.
     return undefined;
@@ -43,14 +45,19 @@ const readPage = async (page: number, values: Values) => {
 };
 
 // The IDs of the configs with exactly this name, from this page on. Cloudflare cannot search for a name.
-const idsOf = async (name: string, values: Values, page = 1): Promise<ReadonlyArray<string>> => {
+const idsOf = async (
+  name: string,
+  values: Values,
+  ask: AskCf = askCf,
+  page = 1,
+): Promise<ReadonlyArray<string>> => {
   if (page > PAGES) {
     throw new Error(
       `The account has ${PAGE * PAGES} Hyperdrive configs or more, and this looks at no more than that. Make the config by hand, ${BY_HAND}.`,
     );
   }
 
-  const configs = await readPage(page, values);
+  const configs = await readPage(page, values, ask);
 
   if (configs === undefined) {
     throw new Error(
@@ -61,7 +68,7 @@ const idsOf = async (name: string, values: Values, page = 1): Promise<ReadonlyAr
   const ids = configs.flatMap((config) => (config.name === name ? [config.id] : []));
 
   // Only a page that is not full is the last one.
-  return configs.length < PAGE ? ids : [...ids, ...(await idsOf(name, values, page + 1))];
+  return configs.length < PAGE ? ids : [...ids, ...(await idsOf(name, values, ask, page + 1))];
 };
 
 // It can serve something else, so only a person can say whose it is.
@@ -152,9 +159,10 @@ const create = async (
   request: ReturnType<typeof requestFor>,
   values: Values,
   print: Print,
+  ask: AskCf = askCf,
 ): Promise<Created> => {
   const tried = await inPrivateFile("hyperdrive.json", JSON.stringify(request), (path) =>
-    tryCf(askCf(values, ["hyperdrive", "create", "--body:file", path]), print),
+    tryCf(ask(values, ["hyperdrive", "create", "--body:file", path]), print),
   );
 
   if (!tried.ok) {
@@ -174,8 +182,9 @@ const afterNoId = async (
   name: string,
   values: Values,
   created: Extract<Created, { kind: "refused" | "unknown" }>,
+  ask: AskCf = askCf,
 ): Promise<string> => {
-  const ids = await idsOf(name, values).catch(() => []);
+  const ids = await idsOf(name, values, ask).catch(() => []);
 
   if (ids.length > 0) {
     return `cf did not say that it made the config, but it is there now. ${alreadyThere(name, ids)}`;
@@ -192,20 +201,22 @@ const afterNoId = async (
     : `The Hyperdrive config ${name} may be made, and nobody can tell. Before you run the command again, look at the account: in apps/app, vp exec cf hyperdrive list --per-page ${PAGE}.`;
 };
 
-export const maker: NonNullable<DatabaseDeploy["maker"]> = {
-  secret: {
-    name: PASSWORD,
-    question: `Password of the database role ${APP_ROLE}, which does not show: `,
-  },
+interface MakerDeps {
+  readonly ask?: AskCf;
+  readonly folder?: string;
+  readonly env?: Values;
+}
 
-  look: async (name, values) => {
-    const ids = await idsOf(name, values);
+const lookWith =
+  (ask: AskCf, env: Values): NonNullable<DatabaseDeploy["maker"]>["look"] =>
+  async (name, values) => {
+    const ids = await idsOf(name, values, ask);
     const taken = ids.length === 0 ? [] : [alreadyThere(name, ids)];
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
 
     // The check of the database says what is wrong with the address. The pipeline makes nothing, and its
     // log is no place for the address.
-    if (!owner.ok || isPipeline(process.env)) {
+    if (!owner.ok || isPipeline(env)) {
       return { problems: taken, notes: [] };
     }
 
@@ -214,9 +225,11 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
     return planned.ok
       ? { problems: taken, notes: [describe(name, planned)] }
       : { problems: [...taken, planned.problem], notes: [] };
-  },
+  };
 
-  make: async (name, values, print) => {
+const makeWith =
+  (ask: AskCf, folder: string): NonNullable<DatabaseDeploy["maker"]>["make"] =>
+  async (name, values, print) => {
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
     const planned = owner.ok ? planOf(owner.target, values) : owner;
     const password = values[PASSWORD] ?? "";
@@ -230,16 +243,16 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
     }
 
     // Again, right before: the checks after the first look take a while.
-    const ids = await idsOf(name, values);
+    const ids = await idsOf(name, values, ask);
 
     if (ids.length > 0) {
       throw new Error(alreadyThere(name, ids));
     }
 
-    const created = await create(requestFor(name, planned, password), values, print);
+    const created = await create(requestFor(name, planned, password), values, print, ask);
 
     if (created.kind === "refused" || created.kind === "unknown") {
-      throw new Error(await afterNoId(name, values, created));
+      throw new Error(await afterNoId(name, values, created, ask));
     }
 
     const { id } = created;
@@ -254,7 +267,7 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
     print(`The new Hyperdrive config ${name} has the ID ${id}.`);
 
     try {
-      await saveMade(import.meta.dirname, id);
+      await saveMade(folder, id);
     } catch (error) {
       throw new Error(
         `The Hyperdrive config ${name} is made, with the ID ${id}, but ${MADE} could not be written. Put the ID in that file and commit it. Then run the command again.`,
@@ -263,5 +276,19 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
     }
 
     return `Made the Hyperdrive config ${name}, with the ID ${id}. Commit ${MADE}, which holds the ID now. Then run the command again.`;
+  };
+
+export const makerWith = ({
+  ask = askCf,
+  folder = import.meta.dirname,
+  env = process.env,
+}: MakerDeps = {}): NonNullable<DatabaseDeploy["maker"]> => ({
+  secret: {
+    name: PASSWORD,
+    question: `Password of the database role ${APP_ROLE}, which does not show: `,
   },
-};
+  look: lookWith(ask, env),
+  make: makeWith(ask, folder),
+});
+
+export const maker: NonNullable<DatabaseDeploy["maker"]> = makerWith();

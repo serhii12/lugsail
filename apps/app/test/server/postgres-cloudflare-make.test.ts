@@ -3,7 +3,11 @@ import { join } from "node:path";
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { deployOf } from "../../database/postgres/cloudflare/deploy.ts";
+import { makerWith } from "../../database/postgres/cloudflare/make.ts";
 import { APP_ROLE } from "../../database/postgres/migrations.ts";
+import { isPipeline } from "../../hosting/cloudflare/cf.ts";
+import { askFastCf } from "../support/cloudflare-cf.ts";
 import {
   CREATE,
   createPostgresDeploy,
@@ -44,6 +48,8 @@ const found = () =>
 
 describe("the first deploy with Hyperdrive", () => {
   it("shows the address, asks, makes one config with caching off, saves its ID and ends", async () => {
+    rig.realCf();
+
     const { worker } = rig.product;
     const { status, output, stdout } = await rig.deploy();
 
@@ -75,6 +81,7 @@ describe("the first deploy with Hyperdrive", () => {
   });
 
   it("goes out in the second run, once the ID is committed", async () => {
+    rig.realCf();
     rig.commitId(ID);
     rig.api().answer(`${CREATE}/${ID}`, {
       id: ID,
@@ -123,7 +130,7 @@ describe("the first deploy with Hyperdrive", () => {
     async (signal) => {
       rig.product.onCf(
         "hyperdrive",
-        `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; sleep 1; fi`,
+        `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; fi`,
       );
 
       const { status, output } = await rig.deploy();
@@ -154,14 +161,27 @@ describe("the first deploy with Hyperdrive", () => {
     expectNothing();
   });
 
-  it.each([{ CI: "true" }, { GITHUB_ACTIONS: "true" }, { GITHUB_ACTIONS: "true", CI: "false" }])(
-    "makes nothing in a pipeline with %j, asks nothing, and shows no address",
-    async (env) => {
-      const { status, output } = await rig.deploy({ args: ["--yes"], env });
+  it("makes nothing in a pipeline with CI=true, asks nothing, and shows no address", async () => {
+    const { status, output } = await rig.deploy({ args: ["--yes"], env: { CI: "true" } });
 
-      expect(status).toBe(2);
-      expect(output).toContain("is not made yet, so run `vp run deploy` on your own machine");
-      expect(output).not.toMatch(/Type yes|localhost|user:/u);
+    expect(status).toBe(2);
+    expect(output).toContain("is not made yet, so run `vp run deploy` on your own machine");
+    expect(output).not.toMatch(/Type yes|localhost|user:/u);
+    expectNothing();
+  });
+
+  it.each([{ GITHUB_ACTIONS: "true" }, { GITHUB_ACTIONS: "true", CI: "false" }])(
+    "sees %j as a pipeline and shows no address",
+    async (env) => {
+      const maker = makerWith({ ask: askFastCf, env });
+
+      const looked = await maker.look(rig.product.worker, {
+        ...rig.api().env,
+        DATABASE_OWNER_URL: `postgresql://owner:secret@localhost:${rig.port}/${rig.database}?sslmode=verify-full`,
+      });
+
+      expect(isPipeline(env)).toBe(true);
+      expect(looked).toEqual({ problems: [], notes: [] });
       expectNothing();
     },
   );
@@ -207,16 +227,31 @@ describe("the first deploy with Hyperdrive", () => {
     expectNothing();
   });
 
-  it.each(["harbor", `${ID}0`, ID.toUpperCase(), "", "0"])(
+  it("makes nothing in deploy:check with the wrong ID", async () => {
+    rig.commitId("harbor");
+
+    const { status, output } = await rig.run("deploy-check");
+
+    expect(status).toBe(1);
+    expect(output).toContain("The production Hyperdrive ID is not a real one.");
+    expect(output).not.toContain("is not made yet");
+  });
+
+  it.each([`${ID}0`, ID.toUpperCase(), "", "0"])(
     "makes nothing with the wrong ID %j",
     async (id) => {
-      rig.commitId(id);
+      const database = deployOf(id);
 
-      const { status, output } = await rig.run("deploy-check");
+      const checked = await database.check({
+        ...rig.api().env,
+        DATABASE_OWNER_URL: `postgresql://owner:secret@localhost:${rig.port}/${rig.database}?sslmode=verify-full`,
+      });
 
-      expect(status).toBe(1);
-      expect(output).toContain("The production Hyperdrive ID is not a real one.");
-      expect(output).not.toContain("is not made yet");
+      expect(database.missing).toBeUndefined();
+      expect(checked.problems.join("\n")).toContain(
+        "The production Hyperdrive ID is not a real one.",
+      );
+      expect(checked.problems.join("\n")).not.toContain("is not made yet");
     },
   );
 });
@@ -256,6 +291,7 @@ describe("a first deploy that does not make a config", () => {
   });
 
   it("shows what Cloudflare said without the password, and that nothing was made", async () => {
+    rig.realCf();
     rig.api().serve(CREATE, () =>
       Promise.resolve({
         status: 400,

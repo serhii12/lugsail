@@ -1,5 +1,4 @@
-import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 
@@ -28,8 +27,10 @@ type Answer = Awaited<ReturnType<Product["run"]>>;
 
 export interface PostgresDeploy {
   readonly product: Product;
-  // A fake account for each test. It has no config, and makes one when it is asked.
+  // A fake account shared across the file, reset before each test.
   readonly api: () => CloudflareApi;
+  // Switches this test to the real `cf` binary instead of the fast stand-in.
+  readonly realCf: () => void;
   // The address in DATABASE_OWNER_URL, which is the real local Postgres behind TLS.
   readonly port: number;
   readonly database: string;
@@ -43,36 +44,18 @@ export interface PostgresDeploy {
   ) => ReturnType<Product["run"]>;
   // A person who says yes and types the password.
   readonly deploy: (options?: RunOptions) => Promise<Answer>;
-  // Only the make step, for an address that nobody can connect to here. It looks, and makes the config when
-  // nothing stands in the way. Gives what it found and said.
-  readonly step: (owner: string, env?: Readonly<Record<string, string>>) => Promise<string>;
   // The programs that ran in this test and change something.
   readonly calls: () => ReadonlyArray<string>;
   // The body of each create call.
   readonly bodies: () => ReadonlyArray<unknown>;
-  readonly start: () => Promise<void>;
+  readonly start: () => void;
   // Fails when a temporary file or folder is left, whatever the test was about.
-  readonly end: () => Promise<void>;
+  readonly end: () => void;
   readonly stop: () => Promise<void>;
 }
 
-const STEP = `
-import { deployOf } from "./database/postgres/cloudflare/deploy.ts";
-
-const { maker } = deployOf("${ZEROS}");
-const [name] = process.argv.slice(1);
-const values = { ...process.env, [maker.secret.name]: process.env.TYPED };
-const { problems, notes } = await maker.look(name, values);
-
-console.log([...problems, ...notes].join("\\n"));
-
-if (problems.length === 0) {
-  await maker.make(name, values, console.log).then(console.log, (error) => console.log(error.message));
-}
-`;
-
-// The real deploy commands with Postgres. One copy of the app for all tests of a file: each test starts
-// with a fresh account and with no ID.
+// The real deploy commands with Postgres. One copy of the app and one stand-in API server for all tests
+// of a file: each test starts with a reset account and with no ID.
 export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
   // First, because it can fail, and then nothing else is left behind.
   const postgres = await createPostgres();
@@ -88,6 +71,7 @@ export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
     tls.pipe(behind).pipe(tls);
   });
 
+  const api = await startCloudflareApi();
   const product = createProduct({}, "postgres", "hyperdrive");
   const database = new URL(postgres.owner).pathname.slice(1);
 
@@ -96,9 +80,7 @@ export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
   owner.host = `localhost:${front.port}`;
   owner.searchParams.set("sslmode", "verify-full");
 
-  let api: CloudflareApi;
   let bodies: unknown[] = [];
-  let earlier = 0;
   let temporary = "";
 
   const exists = (id = ID, name = product.worker) => {
@@ -132,40 +114,18 @@ export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
     commitId,
     run,
     api: () => api,
+    realCf: () => product.useRealCf(true),
     saved: () => readFileSync(join(product.app, MADE), "utf8"),
     deploy: (options) => run("deploy-run", { typed: "yes", secret: PASSWORD, ...options }),
-    step: (address, more = {}) =>
-      new Promise((resolve) => {
-        execFile(
-          process.execPath,
-          ["--input-type=module", "--eval", STEP, product.worker],
-          {
-            cwd: product.app,
-            env: {
-              PATH: process.env["PATH"],
-              HOME: join(product.app, ".."),
-              ...env(),
-              DATABASE_OWNER_URL: address,
-              TYPED: PASSWORD,
-              ...more,
-            },
-          },
-          (_error, stdout, stderr) => {
-            resolve(stdout + stderr);
-          },
-        );
-      }),
-    calls: () => product.calls().slice(earlier),
+    calls: () => product.calls(),
     bodies: () => bodies,
-    start: async () => {
-      api = await startCloudflareApi();
+    start: () => {
+      api.reset();
+      product.reset();
+      product.useRealCf(false);
       bodies = [];
-      earlier = product.calls().length;
       mkdirSync(join(product.app, "node_modules/tmp"), { recursive: true });
       temporary = mkdtempSync(join(product.app, "node_modules/tmp/"));
-      product.onCf("hyperdrive", "");
-      product.git("checkout", "--quiet", "--force", "HEAD");
-      commitId(ZEROS);
       api.answer(listPath(1), []);
       api.serve(CREATE, (asked) => {
         bodies.push(JSON.parse(asked.body));
@@ -177,16 +137,17 @@ export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
         });
       });
     },
-    end: async () => {
-      await api.stop();
-
+    end: () => {
       const left = readdirSync(temporary);
+
+      rmSync(temporary, { recursive: true, force: true });
 
       if (left.length > 0) {
         throw new Error(`The command left this behind: ${left.join(", ")}`);
       }
     },
     stop: async () => {
+      await api.stop();
       front.stop();
       product.remove();
       certificate.dispose();
