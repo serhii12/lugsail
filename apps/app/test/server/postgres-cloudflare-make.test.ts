@@ -240,6 +240,21 @@ describe("a first deploy that does not make a config", () => {
     expectNothing();
   });
 
+  // A second look right before the make step also stops this. Only the missing question for the password
+  // shows that the first look did.
+  it("makes nothing when a file changes while it asks, and does not ask for the password", async () => {
+    const { status, output } = await rig.deploy({
+      atQuestion: () => rig.product.write("settings.ts", "export {};\n"),
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain(
+      "The files or the commit changed since you were asked. Run it again.\nNothing was deployed.",
+    );
+    expect(output).not.toContain("does not show: ");
+    expectNothing();
+  });
+
   it("makes nothing when a file changes while it waits for the password", async () => {
     const { status, output } = await rig.deploy({
       atSecret: () => rig.product.write("settings.ts", "export {};\n"),
