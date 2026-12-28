@@ -25,6 +25,8 @@ export interface AppEnv {
     // No new work starts after this time. The signal then cancels the calls to other services.
     deadline: number;
     signal: AbortSignal;
+    // Set when the database did not answer this request.
+    unanswered?: boolean;
     // Set when the request may claim an idempotency key.
     holdsKey?: boolean;
     // Set by a route that answers with a page made from data.

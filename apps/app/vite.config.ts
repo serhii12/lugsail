@@ -107,7 +107,15 @@ export default defineConfig(({ command, mode }) => {
     test: {
       forceRerunTriggers: RERUN_ALL,
       projects: [
-        { extends: true, test: { name: "server", include: [SERVER_TESTS], environment: "node" } },
+        {
+          extends: true,
+          test: {
+            name: "server",
+            include: [SERVER_TESTS],
+            environment: "node",
+            setupFiles: ["test/support/connection-limit.ts"],
+          },
+        },
         {
           extends: true,
           test: { name: "react-dom", include: [CLIENT_TESTS], environment: "happy-dom" },
