@@ -44,7 +44,7 @@ const hasRole = (allowed: Allowed, { membership }: Caller): boolean =>
   Predicate.isString(allowed) || (membership !== null && allowed.includes(membership.role));
 
 const isPerson = ({ door, user }: Caller): boolean =>
-  door === "http" && user?.signedInWith === "session";
+  door === "http" && user !== null && user.agent === null;
 
 // Decoding recurses, so this holds even if a schema that nests without end gets past the rules.
 const MAX_DEPTH = 32;
@@ -106,7 +106,7 @@ export const checkBots = (
   { allowed, costs }: Action,
   { caller, passesBotCheck }: Call,
 ): Effect.Effect<void, Refused<GateCode>> =>
-  allowed === "anyone" && costs === true && caller.user?.signedInWith !== "token"
+  allowed === "anyone" && costs === true && (caller.user?.agent ?? null) === null
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;
 

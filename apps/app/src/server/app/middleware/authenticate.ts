@@ -18,7 +18,7 @@ import {
 } from "jose";
 
 import type { SignInProvider } from "../../../../settings.ts";
-import type { SignIn } from "../../business/action/action.ts";
+import type { Agent } from "../../business/action/action.ts";
 import { Auth, Identity, type Principal } from "../../business/auth/auth.ts";
 import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
@@ -132,10 +132,10 @@ const fromBearer = async (
     : ({ ok: false, reason: "not-linked" } as const);
 };
 
-// `signedInWith` comes from the credential that was checked, never from what the client says.
-const signIn = (c: Context<AppEnv>, { userId }: Principal, signedInWith: SignIn): void => {
-  c.set("principal", { userId, signedInWith });
-  c.var.event.set("auth_method", signedInWith);
+// `agent` comes from the credential that was checked, never from what the client says.
+const signIn = (c: Context<AppEnv>, { userId }: Principal, agent: Agent | null): void => {
+  c.set("principal", { userId, agent });
+  c.var.event.set("auth_method", agent === null ? "session" : "token");
   c.var.event.set("user_id", userId);
 };
 
@@ -148,7 +148,7 @@ export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEn
       const result = await fromBearer(c, signInEnv(c.env), header, resolveKey);
 
       if (result.ok) {
-        signIn(c, result.principal, "token");
+        signIn(c, result.principal, { clientId: null, may: "write" });
       } else {
         c.var.event.set("auth_error", result.reason);
       }
@@ -172,7 +172,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
         return problems.unauthenticated(c);
       }
 
-      signIn(c, result.principal, "token");
+      signIn(c, result.principal, { clientId: null, may: "write" });
 
       return next();
     }
@@ -213,7 +213,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
       return refuse(c, "session-changed");
     }
 
-    signIn(c, principal.value, "session");
+    signIn(c, principal.value, null);
 
     return next();
   }, "signed-in");

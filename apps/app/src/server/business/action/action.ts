@@ -1,7 +1,7 @@
 // Actions: everything a caller can do in the product, and the one gate that every call passes.
 import { type Effect, Schema } from "effect";
 
-import type { TenantId, UserId } from "../../foundation/ids.ts";
+import type { ClientId, TenantId, UserId } from "../../foundation/ids.ts";
 import type { IdempotencyStore } from "../idempotency/idempotency.ts";
 import type { Payment, Price } from "../payments/payments.ts";
 import {
@@ -23,12 +23,18 @@ export type Allowed = "anyone" | "signed-in" | ReadonlyArray<Role>;
 // How a call came in: a person in the app, or an agent. A command line is an HTTP client.
 export type Door = "http" | "mcp";
 
-// A session is a person in a browser. A token is software, whoever owns it.
-export type SignIn = "session" | "token";
+// Software that acts for a person, as its verified token says.
+export interface Agent {
+  // Null when the token names no client. Such a caller runs nothing behind sign-in.
+  readonly clientId: ClientId | null;
+  // What the scopes of the token allow. "write" includes "read".
+  readonly may: "nothing" | "read" | "write";
+}
 
 export interface User {
   readonly userId: UserId;
-  readonly signedInWith: SignIn;
+  // Null is a person in a browser session. A token never gives null, whoever owns it.
+  readonly agent: Agent | null;
 }
 
 export interface Membership {
@@ -46,6 +52,8 @@ export interface Caller {
 // What a door hands to the gate.
 export interface Call {
   readonly caller: Caller;
+  // True when the door knows that the call changes nothing. Over HTTP, that is a GET or a HEAD.
+  readonly readOnly: boolean;
   // For a day, a retry with the same key gets the first answer. A refusal frees the key. After any
   // other failure the action may have written, so the key stays in use for 30 seconds.
   readonly idempotencyKey: string | null;

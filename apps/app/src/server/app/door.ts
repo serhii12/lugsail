@@ -54,6 +54,7 @@ const callOf = (c: Context<AppEnv>, action: Action): Call => ({
     user: c.var.principal ?? null,
     membership: c.var.membership ?? null,
   },
+  readOnly: isSafeMethod(c),
   // A read is never saved, or a retry would show old data.
   idempotencyKey: isSafeMethod(c) ? null : (c.req.header("idempotency-key") ?? null),
   passesBotCheck: Effect.promise(() => c.var.botCheck?.(c, action.name) ?? Promise.resolve(true)),

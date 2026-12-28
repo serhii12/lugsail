@@ -126,7 +126,7 @@ describe("what a run function learns", () => {
 
   it("is the user and no tenant in a signed-in action", async () => {
     expect(await run("list", call)).toEqual({
-      caller: { door: "http", user: { userId: userNamed("ana"), signedInWith: "session" } },
+      caller: { door: "http", user: { userId: userNamed("ana"), agent: null } },
     });
   });
 
