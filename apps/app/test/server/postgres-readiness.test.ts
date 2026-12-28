@@ -279,6 +279,9 @@ it.each([
     const took = Date.now() - started;
 
     frozen.stop();
+    expect(frozen.froze()).toBe(true);
+    // The connection, and after a query also the one that asks to cancel it. Never a chain of them.
+    expect(frozen.connections()).toBeLessThanOrEqual(2);
     expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });
     expect(took).toBeLessThan(4_500);
