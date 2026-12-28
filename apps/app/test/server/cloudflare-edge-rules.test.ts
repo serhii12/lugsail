@@ -175,7 +175,7 @@ describe("the addresses of the app", () => {
       ]),
     );
     expect(skipped).toEqual(
-      ADDRESSES.filter((path) => /^\/(?:api|webhooks|\.well-known)\//u.test(path)),
+      ADDRESSES.filter((path) => /^\/(?:mcp$|(?:api|webhooks|\.well-known)\/)/u.test(path)),
     );
     expect(ADDRESSES).toContain("/blog/ink");
     expect(skipped).not.toContain("/blog/ink");
@@ -192,7 +192,7 @@ describe("the addresses of the app", () => {
     });
   });
 
-  // On purpose: the rules spare only the API, the webhooks and /.well-known/.
+  // On purpose: the rules spare only the API, the MCP door, the webhooks and /.well-known/.
   it.each(["/", "/up", "/version.json", "/auth/login", "/auth/callback", "/blog/ink.md"])(
     "%s is challenged for the callers that a rule names",
     (path) => {
