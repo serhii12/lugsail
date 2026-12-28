@@ -18,6 +18,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 - the rules at the edge, on a real zone
 - `vp run deploy:github`, with a real GitHub repo
 - `vp run deploy:token`, with a real Cloudflare account and a real GitHub repo
+- the commands for an alert on errors, with a real Cloudflare account. Nobody saw yet whether Issues puts all failed jobs into one issue, or whether a mail arrives
 - `vp run rollback`, with a real Cloudflare account. It is also not known whether a deploy that sends the same secrets again counts as a changed secret there, or which 100 versions Cloudflare lists for a Worker that has more
 
 <!-- end -->
@@ -260,7 +261,7 @@ Skip this part when the app sends none.
 
 <!-- only: cloudflare -->
 
-- [ ] **One alert on errors.** [Issues](https://developers.cloudflare.com/workers/observability/issues/) groups the failures of the app. It is on already, and `deploy:check` holds that. It is a beta. It tells nobody by itself: on the Issues page of the Cloudflare dashboard, [add an automation](https://developers.cloudflare.com/workers/observability/issues/automations/) that writes to your chat or calls whoever is on duty. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
+- [ ] **One alert on errors.** [Issues](https://developers.cloudflare.com/workers/observability/issues/) groups the failures of the app. It is on already, and `deploy:check` holds that. It is a beta. It tells nobody by itself: add an automation that writes to your chat or calls whoever is on duty. "An alert on errors at Cloudflare" below has the commands. If you send logs to another tool, make the alert there: more than 1% of the log lines have a `status` of 500 or more, for five minutes. **You do this.**
 
 <!-- end -->
 
@@ -275,6 +276,55 @@ Skip this part when the app sends none.
 - [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/ready` each minute. It answers 200 or 503. **You do this.**
 - [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
 - [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
+
+<!-- only: cloudflare -->
+
+### An alert on errors at Cloudflare
+
+[Issues](https://developers.cloudflare.com/workers/observability/issues/) counts a crash, an answer with a status of 500 or more, and each line that the app writes as an error. A failed job writes such a line. Know this before you rely on it:
+
+- **It tells you when a kind of failure shows up, not how often.** One automation runs once, when an issue is first seen. A second one runs when an issue comes back after a quiet time. Neither is an alert on a rate of errors. For that, send the logs to another tool.
+- **It is a beta.** It costs nothing for now.
+- **Mail is not on [Cloudflare's list](https://developers.cloudflare.com/workers/observability/issues/automations/) of where an issue can go.** A webhook and a chat are. So send it to a chat, or try mail and see whether a real failure arrives.
+
+A person may prefer the dashboard, on the Issues page. The commands need a token of your own with Account, Notifications, Edit and Account, Workers Observability, Edit. Do not give those rights to the token of the deploy, and delete the token after. `<name>` is the name of the Worker. Run them in `apps/app`.
+
+See that the account has this kind of alert. The answer must name the alert type that the policy below has:
+
+```sh
+vp exec cf alerting available-alerts list
+```
+
+Say where a message goes. This makes a webhook to your chat and prints its `id`:
+
+```sh
+vp exec cf alerting destinations webhooks create --name "<name>" --url <address-of-your-chat>
+```
+
+Make the policy with it. It prints the `id` of the policy:
+
+```sh
+vp exec cf alerting policies create --name "<name>: errors" --alert-type workers_observability_real_time_issue --enabled true --mechanisms-webhooks '[{"id":"<webhook-id>"}]'
+```
+
+For mail, end it with `--mechanisms-email '[{"id":"<your-inbox>"}]'` in place of the webhook.
+
+Tie the issues of the Worker to the policy, once for a new issue and once for one that comes back after an hour:
+
+```sh
+vp exec cf o11y issues automations create --policy-id <policy-id> --service <name> --name "<name>: new error" --after-occurrences 1 --enabled true
+vp exec cf o11y issues automations create --policy-id <policy-id> --service <name> --name "<name>: error is back" --after-inactivity-seconds 3600 --enabled true
+```
+
+Send a test message:
+
+```sh
+vp exec cf alerting policies test <policy-id>
+```
+
+The test proves only that the message can arrive. So make one job fail too, and see that an issue reaches you. Add `--dry-run` to see what a command would send.
+
+<!-- end -->
 
 ## Jobs and limits
 
