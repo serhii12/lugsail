@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import {
-  CHECKED,
-  DATABASES,
-  GH_LOGIN,
-  NOT_FOR_GH,
-  REPO,
-  startTokenRun,
-  type TokenRun,
-} from "../support/cloudflare-token.ts";
+import { GH_LOGIN, NOT_FOR_GH, REPO } from "../support/cloudflare-gh.ts";
+import { CHECKED, DATABASES, startTokenRun, type TokenRun } from "../support/cloudflare-token.ts";
 
 // Each one starts a real program. What the command asks `gh`, and what it gives to it.
 vi.setConfig({ testTimeout: 30_000 });

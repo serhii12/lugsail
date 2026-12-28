@@ -4,7 +4,7 @@ import { placeholderProblems } from "../../scripts/placeholders.ts";
 import type { Values } from "../deploy.ts";
 import { askCloudflare, CloudflareFailure } from "./deploy-api.ts";
 import { zoneNames } from "./deploy-https.ts";
-import { Stop } from "./deploy-token-stop.ts";
+import { Stop } from "./stop.ts";
 import { type Grant, policiesFor, type Right } from "./token-rights.ts";
 
 // The most that one page holds.

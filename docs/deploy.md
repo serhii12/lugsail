@@ -261,23 +261,17 @@ Only a person can make it: `--yes` does not answer this question, and the pipeli
 
 ## 5. GitHub environment
 
-First protect `main`. After this, only a pull request that is up to date and passes every check can change it:
+You need `gh` 2.25.0 or later, logged in as an admin of the repo, or with a token in `GH_TOKEN`. Both commands here use the GitHub repo of the Git remote `origin`. First set up the repo:
 
 ```sh
-gh api --method POST repos/{owner}/{repo}/rulesets --input .github/rulesets/main.json
+vp run deploy:github
 ```
 
-Then make the environment, and let only `main` use it:
+It shows what will change, asks for a typed `yes` and reads all of it back: the ruleset for `main` from `.github/rulesets/main.json`, the environment `production` for `main` alone, secret scanning with push protection, a `GITHUB_TOKEN` that only reads, and actions pinned to a full commit SHA. It changes nothing when you are not an admin, when the default branch is not `main`, or on a private repo on GitHub Free.
 
-```sh
-gh api --method PUT repos/{owner}/{repo}/environments/production -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
-gh api --method POST repos/{owner}/{repo}/environments/production/deployment-branch-policies -f name=main
-gh api repos/{owner}/{repo}/environments/production/deployment-branch-policies
-```
+After this, only a pull request that is up to date and passes every check can change `main`. If the command fails, stop here: without these rules, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy. The command keeps the ones that you add.
 
-The last command must list `main` and nothing else. If GitHub refuses, stop here: without this rule, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy.
-
-Then make the token of the deploy job. In your shell, set `CLOUDFLARE_API_TOKEN` to the token that you made for this in step 4, and `CLOUDFLARE_ACCOUNT_ID` to [the ID of the account](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). You need `gh` 2.25.0 or later, logged in, or with its token in `GH_TOKEN`. The command uses the GitHub repo of the Git remote `origin`:
+Then make the token of the deploy job. In your shell, set `CLOUDFLARE_API_TOKEN` to the token that you made for this in step 4, and `CLOUDFLARE_ACCOUNT_ID` to [the ID of the account](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/). Then run:
 
 ```sh
 vp run deploy:token

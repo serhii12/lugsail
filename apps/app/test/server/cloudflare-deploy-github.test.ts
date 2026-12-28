@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+
+import { REPO } from "../support/cloudflare-gh.ts";
+import { asGithubShows, setUp, WANTED } from "../support/cloudflare-github-state.ts";
+import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
+
+// Each one starts a real program. What it writes, and what it leaves alone.
+vi.setConfig({ testTimeout: 30_000 });
+
+const ALL = [
+  "the ruleset main",
+  "the environment production",
+  "secret scanning and push protection",
+  "the rights of GITHUB_TOKEN",
+  "the pinning of actions",
+];
+
+const POLICIES = "/environments/production/deployment-branch-policies";
+const BY_NAME = { protected_branches: false, custom_branch_policies: true };
+
+const EVERY_WRITE = [
+  "POST /rulesets",
+  "PUT /environments/production",
+  `POST ${POLICIES}`,
+  "PATCH ",
+  "PUT /actions/permissions/workflow",
+  "PUT /actions/permissions",
+];
+
+let run: GithubRun;
+
+beforeEach(async () => {
+  run = await startGithubRun();
+});
+
+afterEach(async () => {
+  await run.stop();
+});
+
+const bodyOf = (request: string) =>
+  run.asked().flatMap((asked) => (asked.request === request ? [JSON.parse(asked.body)] : []));
+
+it("sets all of a new repo, in order, and reads it back", async () => {
+  const { status, output, stdout } = await run.start();
+
+  expect({ status, output }).toMatchObject({ status: 0 });
+  expect(JSON.parse(stdout)).toEqual({ repo: REPO, changed: ALL, unchanged: [], notPossible: [] });
+  expect(run.writes()).toEqual(EVERY_WRITE);
+  expect(EVERY_WRITE.map(bodyOf)).toEqual([
+    [{ bypass_actors: [], ...WANTED }],
+    [{ deployment_branch_policy: BY_NAME }],
+    [{ name: "main", type: "branch" }],
+    [
+      {
+        security_and_analysis: {
+          secret_scanning: { status: "enabled" },
+          secret_scanning_push_protection: { status: "enabled" },
+        },
+      },
+    ],
+    [{ default_workflow_permissions: "read", can_approve_pull_request_reviews: false }],
+    [{ enabled: true, allowed_actions: "selected", sha_pinning_required: true }],
+  ]);
+
+  for (const { request, headers } of run.asked()) {
+    expect(headers).toEqual({
+      host: "github.com",
+      accept: "application/vnd.github+json",
+      version: "2026-03-10",
+      type: request.startsWith("GET ") ? undefined : "application/json",
+    });
+  }
+
+  // Each setting is read again after the last write.
+  const requests = run.asked().map(({ request }) => request);
+
+  expect(requests.slice(requests.lastIndexOf("PUT /actions/permissions") + 1)).toEqual([
+    "GET ",
+    "GET /actions/permissions/workflow",
+    "GET /rulesets",
+    "GET /rulesets/7",
+    "GET /environments/production",
+    `GET ${POLICIES}`,
+    "GET /actions/permissions",
+  ]);
+});
+
+it("sends each body on stdin, and in no argument", async () => {
+  await run.start();
+
+  const writes = run.gh.calls().filter(({ stdin }) => stdin !== "");
+
+  expect(writes).toHaveLength(EVERY_WRITE.length);
+
+  for (const { args, stdin } of writes) {
+    expect(args.join(" ")).toContain("--input -");
+    expect(args.filter((arg) => arg.includes("{") || stdin.includes(`"${arg}"`))).toEqual([]);
+  }
+});
+
+it("changes nothing in a second run, and asks nobody", async () => {
+  await run.start();
+
+  const before = run.writes();
+  // With nobody there to say yes.
+  const { status, stdout, stderr } = await run.start({});
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("Nothing changed");
+  expect(JSON.parse(stdout)).toEqual({ repo: REPO, changed: [], unchanged: ALL, notPossible: [] });
+  expect(run.writes()).toEqual(before);
+});
+
+it("puts a ruleset back that drifted, and names what goes", async () => {
+  setUp(run.held);
+
+  const [ruleset = asGithubShows(WANTED)] = run.held.rulesets;
+
+  run.held.rulesets = [
+    // Of the organisation, with the same name, and it stays.
+    { ...ruleset, id: 3, source_type: "Organization" },
+    {
+      ...ruleset,
+      enforcement: "disabled",
+      bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }],
+      rules: [{ type: "deletion" }, { type: "required_signatures" }],
+    },
+  ];
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("the enforcement disabled becomes active");
+  expect(stderr).toContain("the bypass actor RepositoryRole 5 (always) will be removed");
+  expect(stderr).toContain("the rule required_signatures will be removed");
+  expect(stderr).toContain("the rule pull_request will be added");
+  expect(run.writes()).toEqual(["PUT /rulesets/7"]);
+  expect(run.held.rulesets.find(({ id }) => id === 7)).toEqual(asGithubShows(WANTED));
+});
+
+it.each([
+  ["a check that is not enforced", { do_not_enforce_on_create: true }],
+  ["another check", { required_status_checks: [{ context: "other" }] }],
+  ["a check that need not be up to date", { strict_required_status_checks_policy: false }],
+])("sees %s as a change of the ruleset", async (_name, change) => {
+  setUp(run.held);
+  run.held.rulesets = [
+    asGithubShows({
+      ...WANTED,
+      rules: [
+        {
+          type: "required_status_checks",
+          parameters: {
+            strict_required_status_checks_policy: true,
+            required_status_checks: [{ context: "checks-passed" }],
+            ...change,
+          },
+        },
+      ],
+    }),
+  ];
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("the rule required_status_checks will be as in .github/rulesets");
+  expect(run.writes()).toEqual(["PUT /rulesets/7"]);
+});
+
+it("keeps the reviewers and the timer of an environment", async () => {
+  setUp(run.held);
+  run.held.environment = {
+    protection_rules: [
+      { id: 1, node_id: "n", type: "wait_timer", wait_timer: 30 },
+      {
+        id: 2,
+        node_id: "n",
+        type: "required_reviewers",
+        prevent_self_review: true,
+        reviewers: [
+          { type: "User", reviewer: { id: 41, login: "someone" } },
+          { type: "Team", reviewer: { id: 42, slug: "crew" } },
+        ],
+      },
+    ],
+    deployment_branch_policy: null,
+  };
+
+  expect((await run.start()).status).toBe(0);
+  // `main` was a branch of it before, and GitHub answers 303.
+  expect(run.writes()).toEqual(["PUT /environments/production", `POST ${POLICIES}`]);
+  expect(bodyOf("PUT /environments/production")).toEqual([
+    {
+      wait_timer: 30,
+      prevent_self_review: true,
+      reviewers: [
+        { type: "User", id: 41 },
+        { type: "Team", id: 42 },
+      ],
+      deployment_branch_policy: BY_NAME,
+    },
+  ]);
+});
+
+it("adds main before it deletes the others, and names each one", async () => {
+  setUp(run.held);
+  run.held.policies = [
+    { id: 11, name: "release/*", type: "branch" },
+    { id: 12, name: "main", type: "tag" },
+  ];
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("the branch release/* will be deleted");
+  expect(stderr).toContain("the tag main will be deleted");
+  expect(run.writes()).toEqual([
+    `POST ${POLICIES}`,
+    `DELETE ${POLICIES}/11`,
+    `DELETE ${POLICIES}/12`,
+  ]);
+  expect(run.held.policies).toEqual([{ id: 900, name: "main", type: "branch" }]);
+});
+
+it("finds the extra branches on every page", async () => {
+  setUp(run.held);
+  run.held.policies = [
+    { id: 1, name: "main", type: "branch" },
+    ...Array.from({ length: 99 }, (_, index) => ({ id: index + 2, name: "main", type: "branch" })),
+    { id: 200, name: "last", type: "branch" },
+  ];
+
+  expect((await run.start()).status).toBe(0);
+  expect(run.writes()).toEqual([`DELETE ${POLICIES}/200`]);
+});

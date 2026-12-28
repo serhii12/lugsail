@@ -78,7 +78,7 @@ export interface Product {
   // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
   // there.
   readonly run: (
-    script: "deploy-run" | "deploy-check" | "deploy-token" | "operator",
+    script: "deploy-run" | "deploy-check" | "deploy-github" | "deploy-token" | "operator",
     options?: {
       readonly args?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;
