@@ -15,6 +15,7 @@ import { type Served, servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
 import { type Guard, guardsOf, isRole } from "./guards.ts";
 import { isMiddleware } from "./middleware/known.ts";
+import type { FindRole } from "./middleware/membership.ts";
 import { statusOf } from "./refusals.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -56,9 +57,19 @@ export interface ListedAction {
   readonly route: Route;
 }
 
+// What another door needs to run an action as its route does.
+interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
+  // Finds the role of a user in a tenant. Null when the action asks for no role.
+  readonly findRole: FindRole | null;
+  // True for a GET. It takes no idempotency key.
+  readonly readOnly: boolean;
+}
+
 export interface Manifest {
   // Sorted by name. An action with no route is not here.
   readonly actions: ReadonlyArray<ListedAction>;
+  // How to run each of these actions, by name. It is never published.
+  readonly runs: ReadonlyMap<string, Runnable>;
   // The actions that a page outside of /api runs. They are not in the contract.
   readonly pages: ReadonlyArray<
     Pick<ListedAction, "name" | "allowed"> & { readonly route: string }
@@ -148,7 +159,7 @@ const placesOf = (method: Method, found: Found, input: WireSchema) => {
   return { fields, problems: [...problems, ...methodProblems(method, found, input)] };
 };
 
-// The tenant comes from the address, and a GET has no body and no key.
+// The tenant and the key are not fields of the input, and a GET has no body and no key.
 const methodProblems = (
   method: Method,
   { label, action, served }: Found,
@@ -161,6 +172,10 @@ const methodProblems = (
     [
       !(isRole(action) && Object.hasOwn(properties, "tenantId")),
       "tenantId is the tenant of the address, so no input may take it.",
+    ],
+    [
+      isGet || !Object.hasOwn(properties, "idempotencyKey"),
+      "idempotencyKey is what a door calls the key of the call, so no input may take it.",
     ],
     [!(isGet && served.body), "a GET reads no body, so it may not use serveJson."],
     [!(isGet && action.once === true), "a GET takes no idempotency key, so it may not be once."],
@@ -292,7 +307,7 @@ const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
     if (served === undefined) {
       plain.push(label);
     } else {
-      const { action } = served;
+      const { action } = served.ready;
 
       found.push({ label, route, action, served, guard: guardOf(label, route, action) });
     }
@@ -302,7 +317,7 @@ const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
 };
 
 const listOf = (one: Found) => {
-  const { label, route, action, served } = one;
+  const { label, route, action, served, guard } = one;
   const method = methodOf(route.method);
 
   if (method === null) {
@@ -316,6 +331,13 @@ const listOf = (one: Found) => {
   return {
     problems: [...addressProblems(one), ...problems],
     listed: toListed(action, { method, path, fields, body: served.body }, input),
+    run: {
+      ready: served.ready,
+      path: served.path,
+      query: served.query,
+      findRole: guard.findRole,
+      readOnly: method === "GET",
+    },
   };
 };
 
@@ -348,6 +370,11 @@ export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
     actions: joined
       .flatMap(({ listed }) => (listed === undefined ? [] : [listed]))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
+    runs: new Map(
+      joined.flatMap(({ run }) =>
+        run === undefined ? [] : [[run.ready.action.name, run] as const],
+      ),
+    ),
     pages: found.flatMap(({ label, route, action: { name, allowed } }) =>
       isApi(route) ? [] : [{ name, allowed, route: label }],
     ),

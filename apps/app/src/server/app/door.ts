@@ -24,7 +24,7 @@ import type { Services } from "./services.ts";
 
 // What a route runs, and where its address and query string give each input field.
 export interface Served {
-  readonly action: Action;
+  readonly ready: Ready<Action, Services>;
   // Each input field that the address gives, with the name it has there.
   readonly path: ReadonlyMap<string, string>;
   // How the door reads each input field from the query string.
@@ -148,9 +148,9 @@ const namesThing = (action: Action, field: string): boolean =>
 
 type Handler = Parameters<typeof served.set>[0];
 
-const register = (handler: Handler, action: Action, places: Omit<Served, "action">): void => {
-  refusePublicIdInPath(action, places.path.keys());
-  served.set(handler, { action, ...places });
+const register = (handler: Handler, route: Served): void => {
+  refusePublicIdInPath(route.ready.action, route.path.keys());
+  served.set(handler, route);
 };
 
 const answer = <A extends Action, R extends Services, P extends Path<A>, B extends Answer>(
@@ -237,7 +237,8 @@ export const serve = <
   const handler = async (c: Context<AppEnv, string, { in: QueryInput<A, Rest<A, P>> }>) =>
     answer(c, ready, use, NO_BODY);
 
-  register(handler, ready.action, {
+  register(handler, {
+    ready,
     path: namesIn(use.path),
     query: use.query ?? {},
     body: false,
@@ -274,7 +275,8 @@ export const serveJson = <
     return refused === undefined ? answer(c, ready, use, c.req.valid("json")) : refused;
   };
 
-  register(handler, ready.action, {
+  register(handler, {
+    ready,
     path: namesIn(use.path),
     query: use.query ?? {},
     body: true,
