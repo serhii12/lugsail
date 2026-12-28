@@ -1,119 +1,23 @@
-import { execFile } from "node:child_process";
-import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import { createServer as createTlsServer } from "node:https";
 import { createServer as createSocketServer } from "node:net";
-import { join } from "node:path";
 
-import { Effect, Layer, Schema } from "effect";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { createApp } from "../../src/server/app/app.ts";
-import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { createCertificate } from "../support/certificate.ts";
-import { memoryServices, testDependencies, testEnv } from "../support/server.ts";
+import {
+  answerAs,
+  failure,
+  listen,
+  type Release,
+  resultFile,
+  serve,
+  setUpVerify,
+  stopServer,
+  verify,
+} from "../support/cloudflare-verify.ts";
 
-const SCRIPT = join(import.meta.dirname, "../../hosting/cloudflare/deploy-verify.ts");
-
-let stop: (() => void) | undefined;
-
-afterEach(() => {
-  stop?.();
-  stop = undefined;
-});
-
-type State = "ready" | "unsafe-role" | "schema-behind";
-
-interface Release {
-  readonly version: string;
-  readonly state?: State;
-  readonly secret?: string;
-}
-
-type Answer = Release | { status: number; body: string };
-
-const Port = Schema.Struct({ port: Schema.Number });
-
-const answerAs = async ({ version, state = "ready", secret = "set" }: Release, path: string) => {
-  const app = createApp({
-    ...testDependencies(),
-    services: (env) =>
-      Layer.merge(
-        memoryServices()(env),
-        Layer.succeed(DatabaseProbe)({ check: Effect.succeed(state) }),
-      ),
-  });
-
-  const VERSION = { ...testEnv().VERSION, tag: version };
-
-  const response = await app.request(
-    path,
-    {},
-    { ...testEnv(), VERSION, AUTH_CLIENT_SECRET: secret },
-  );
-
-  return {
-    status: response.status,
-    body: await response.text(),
-    cacheControl: response.headers.get("cache-control"),
-  };
-};
-
-interface Listening {
-  readonly listen: (port: number, host: string, ready: () => void) => object;
-  readonly address: () => object | string | null;
-  readonly close: () => object;
-}
-
-const listen = async (server: Listening): Promise<number> => {
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  stop = () => server.close();
-
-  return Schema.decodeUnknownSync(Port)(server.address()).port;
-};
-
-// The real app over HTTP. Each request takes the next answer, and the last one repeats. A
-// request that a cache may answer gets the version from before the deploy.
-const serve = async (answers: ReadonlyArray<Answer>) => {
-  let count = 0;
-
-  const server = createServer((request, response) => {
-    const answer = answers[Math.min(count, answers.length - 1)]!;
-
-    const reply = async () => {
-      const cached = request.headers["cache-control"] !== "no-cache";
-
-      const { status, body } =
-        "body" in answer
-          ? answer
-          : await answerAs(cached ? { ...answer, version: "cached" } : answer, request.url ?? "/");
-
-      response.writeHead(status, { "content-type": "application/json" });
-      response.end(body);
-    };
-
-    count += 1;
-    void reply();
-  });
-
-  return `http://127.0.0.1:${await listen(server)}`;
-};
-
-const verify = (args: ReadonlyArray<string>) =>
-  new Promise<{ code: number | string | null; output: string }>((resolve) => {
-    execFile(process.execPath, [SCRIPT, ...args], (error, stdout, stderr) => {
-      resolve({ code: error === null ? 0 : (error.code ?? null), output: stdout + stderr });
-    });
-  });
-
-const failure = async (origin: string): Promise<string> => {
-  const { code, output } = await verify(["new", "--origin", origin, "--limit", "1"]);
-
-  expect(code).toBe(1);
-
-  return output;
-};
+setUpVerify();
 
 it("passes when the deployed version is ready", async () => {
   const origin = await serve([{ version: "new" }]);
@@ -179,7 +83,7 @@ describe("at the limit, it says what is wrong:", () => {
   it("a server that is down", async () => {
     const port = await listen(createSocketServer());
 
-    stop?.();
+    stopServer();
 
     expect(await failure(`http://127.0.0.1:${port}`)).toContain(
       "Last answer: no connection (ECONNREFUSED)",
@@ -216,4 +120,5 @@ it.each([
 
   expect(code).toBe(1);
   expect(output).toContain("Usage:");
+  expect(existsSync(resultFile())).toBe(false);
 });

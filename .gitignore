@@ -1,6 +1,7 @@
 node_modules/
 # only: cloudflare
 .cloudflare/
+deploy-verify.json
 # end
 dist/
 coverage/

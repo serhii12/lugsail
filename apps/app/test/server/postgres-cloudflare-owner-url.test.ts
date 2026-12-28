@@ -6,6 +6,8 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
 import { withConnection } from "../../database/postgres/connect.ts";
 import { createCertificate } from "../support/certificate.ts";
+import { startCloudflareApi } from "../support/cloudflare-api.ts";
+import { createProduct, SECRETS } from "../support/cloudflare-product.ts";
 import { type Listener, startPostgresListener } from "../support/postgres-listener.ts";
 
 const APP_DIR = join(import.meta.dirname, "../..");
@@ -90,6 +92,26 @@ describe("a DATABASE_OWNER_URL that would not be safe", () => {
       expect(output).not.toMatch(/Sesame|Kite|db\.invalid/u);
     }
   });
+});
+
+it("does not reach cf, which reads the Hyperdrive config", async () => {
+  const api = await startCloudflareApi();
+  const product = createProduct(api.env, "postgres");
+
+  product.write("database/postgres/cloudflare/made.json", '{ "id": "made-id" }\n');
+
+  const { output } = await product.run("deploy-check", {
+    env: { DATABASE_OWNER_URL: "postgres://owner:Sesame@127.0.0.1:1/app?sslmode=verify-full" },
+  });
+
+  const cf = product.envOf("hyperdrive");
+
+  await api.stop();
+  product.remove();
+
+  expect(output).toContain("cf could not read Hyperdrive made-id");
+  expect(cf).toContain(SECRETS.CLOUDFLARE_API_TOKEN);
+  expect(cf).not.toContain("Sesame");
 });
 
 describe("a database that cannot be used", () => {

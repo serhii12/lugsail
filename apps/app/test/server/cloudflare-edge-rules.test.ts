@@ -11,6 +11,7 @@ import {
   edgeRules,
   fateOf,
 } from "../../hosting/cloudflare/edge.ts";
+import { VERIFY_AGENT } from "../../hosting/cloudflare/verify-agent.ts";
 import { DEV_ASSETS } from "../../scripts/site-dev.ts";
 import { siteInput } from "../../scripts/site-input.ts";
 import { createApp } from "../../src/server/app/app.ts";
@@ -267,7 +268,7 @@ describe("the two shared lists", () => {
 });
 
 describe("the settings", () => {
-  it("are off, and then no rule looks at a country or a network", () => {
+  it("are off, and then no rule looks at a country or a network, or stops deploy:verify", () => {
     const rules = edgeRules(appAt(HOST), OFF);
 
     expect(rules.map(({ ref, kind }) => [ref, kind])).toEqual([
@@ -277,6 +278,11 @@ describe("the settings", () => {
     ]);
     expect(kindAt("/", CALLERS["a listed country"], rules)).toBe("passes");
     expect(kindAt("/", CALLERS["a listed network"], rules)).toBe("passes");
+
+    const deployVerify = { userAgent: VERIFY_AGENT, country: "SG" };
+
+    expect(kindAt("/", deployVerify, rules)).toBe("passes");
+    expect(kindAt("/site/site-a1b2.css", deployVerify, rules)).toBe("passes");
   });
 
   it("make at most five rules, which is all that a Free zone has", () => {

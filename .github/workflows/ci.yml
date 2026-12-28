@@ -7,7 +7,7 @@
 #   checks-passed -> fails unless every job above passed
 # only: cloudflare
 #   deploy  -> main only, and only when the repo variable DEPLOY_ENABLED is true:
-#              check the settings, apply migrations, deploy one tagged build, wait for it
+#              `vp run deploy`, the command that a person runs too
 # end
 #
 # The first install uses pnpm, because `vp` comes with it. After that, `pnpm exec vp` runs the
@@ -828,18 +828,11 @@ jobs:
 
   # only: cloudflare
   deploy:
+    # No always() or failure() here: with one, a failed check would not stop the deploy.
     if: >-
       vars.DEPLOY_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs:
-      - static
-      - test
-      # end
-      # only: cloudflare, postgres
-      - test-postgres-15
-      # end
-      # only: cloudflare
-      - browser
+    needs: checks-passed
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
@@ -847,7 +840,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # deploy:check compares the migrations with the commit before the push.
+          # The deploy compares the migrations with the commit before the push.
           fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -857,63 +850,32 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Before the migrations, so a wrong setting changes nothing.
-      - name: Check the settings, secrets and database
-        working-directory: apps/app
-        run: pnpm exec vp run deploy:check
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # end
-          # only: cloudflare, postgres
-          DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
-          # end
-          # only: cloudflare
-          AUTH_CLIENT_SECRET: ${{ secrets.AUTH_CLIENT_SECRET }}
-          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-
-      # Before the migrations, so a build that fails changes nothing.
-      - name: Build
-        working-directory: apps/app
-        run: pnpm exec vp exec cf build --mode production
-
-      # Migrations are additive (expand and contract), so old and new code both work
-      # while the deploy rolls out.
-      - name: Apply migrations
-        working-directory: apps/app
-        run: pnpm exec vp run migrate
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # end
-          # only: cloudflare, postgres
-          DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
-          # end
-          # only: cloudflare
-
-      # Uploads that build as one version, tagged with the commit. A binding with no ID fails here,
-      # because `cf` would make a new resource for it.
-      # The secrets go with it, because a Worker that does not exist yet cannot hold any.
+      # Checks, builds, migrates, uploads and waits for the new version, and stops at the first that fails.
+      # hosting/cloudflare/deploy-run.ts holds the order. Exit code 2 means that a person has to make a
+      # database first.
       - name: Deploy
         working-directory: apps/app
-        run: |
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/secrets.json"' EXIT
-          node hosting/cloudflare/deploy-secrets.ts > "$RUNNER_TEMP/secrets.json"
-          pnpm exec vp exec cf deploy --mode production --prebuilt --no-provision --tag "${GITHUB_SHA}" --message "${GITHUB_SHA}" --secrets-file "$RUNNER_TEMP/secrets.json"
+        run: pnpm exec vp run deploy --yes "${GITHUB_SHA}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          # end
+          # only: cloudflare, postgres
+          DATABASE_OWNER_URL: ${{ secrets.DATABASE_OWNER_URL }}
+          # end
+          # only: cloudflare
           AUTH_CLIENT_SECRET: ${{ secrets.AUTH_CLIENT_SECRET }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
 
-      - name: Wait until this version is ready
-        working-directory: apps/app
-        run: pnpm exec vp run deploy:verify "${GITHUB_SHA}"
+      # What the new version answered. There is no file when the deploy stopped before the upload.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          # A second try of the same run has a name of its own.
+          name: deploy-verify-${{ github.run_attempt }}
+          path: apps/app/deploy-verify.json
+          retention-days: 14
   # end

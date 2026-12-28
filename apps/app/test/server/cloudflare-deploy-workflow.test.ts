@@ -1,27 +1,46 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { Schema } from "effect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { parse } from "yaml";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { secretNames } from "../../hosting/cloudflare/deploy-rules.ts";
+import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
+import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
-const WORKFLOW = readFileSync(
-  join(import.meta.dirname, "../../../../.github/workflows/ci.yml"),
-  "utf8",
-);
+// Each one of the first part starts a real program.
+vi.setConfig({ testTimeout: 30_000 });
 
-const stepText = (name: string): string =>
-  WORKFLOW.split(/\n {6}- /u).find((step) => step.startsWith(`name: ${name}\n`)) ?? "";
+const Texts = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]));
 
-// The lines of the step's `run: |` block.
-const scriptOf = (name: string): string =>
-  (/\n {8}run: \|\n((?: {10}.*\n|\n)+)/u.exec(stepText(name))?.[1] ?? "").replaceAll(
-    /^ {10}/gmu,
-    "",
-  );
+const Step = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  uses: Schema.optionalKey(Schema.String),
+  run: Schema.optionalKey(Schema.String),
+  if: Schema.optionalKey(Schema.String),
+  env: Schema.optionalKey(Texts),
+  with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+
+const Job = Schema.Struct({
+  if: Schema.optionalKey(Schema.String),
+  needs: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+  env: Schema.optionalKey(Texts),
+  steps: Schema.Array(Step),
+});
+
+const { jobs } = Schema.decodeUnknownSync(
+  Schema.Struct({ jobs: Schema.Record(Schema.String, Job) }),
+)(parse(readFileSync(join(import.meta.dirname, "../../../../.github/workflows/ci.yml"), "utf8")));
+
+const deploy = jobs["deploy"]!;
+const gate = jobs["checks-passed"]!;
+
+const COMMAND = 'pnpm exec vp run deploy --yes "${GITHUB_SHA}"';
+
+const deployStep = deploy.steps.find(({ run }) => run === COMMAND);
 
 const declared = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
 
@@ -32,136 +51,168 @@ const names = [
   "RESEND_API_KEY",
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
-];
+] as const;
 
-let folder: string;
+// The real command, with what the step gives it.
+describe("the deploy step", () => {
+  let api: CloudflareApi;
+  let product: Product;
 
-beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "deploy-step-"));
-});
-
-afterEach(() => {
-  rmSync(folder, { recursive: true, force: true });
-});
-
-// Runs the real step, as GitHub does, with a `pnpm` that records what it got.
-const runDeployStep = (exitCode: number, given: ReadonlyArray<string> = names) => {
-  const pnpm = join(folder, "pnpm");
-
-  writeFileSync(
-    pnpm,
-    `#!/bin/bash
-printf '%s\\n' "$@" > "$RECORD/arguments"
-file="\${@: -1}"
-cp "$file" "$RECORD/uploaded" && ls -l "$file" | cut -c1-10 > "$RECORD/mode"
-exit ${exitCode}
-`,
-  );
-  chmodSync(pnpm, 0o755);
-
-  const { status } = spawnSync("bash", ["-e", "-c", scriptOf("Deploy")], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      // GitHub gives an empty text for a secret that nobody set.
-      ...Object.fromEntries(
-        names.map((name) => [name, given.includes(name) ? `value "of" $${name}` : ""]),
-      ),
-      PATH: `${folder}${delimiter}${process.env["PATH"] ?? ""}`,
-      RECORD: folder,
-      RUNNER_TEMP: folder,
-      GITHUB_SHA: "abc123",
-    },
+  beforeEach(async () => {
+    api = await startCloudflareApi();
+    product = createProduct(api.env);
   });
 
-  const read = (file: string) => readFileSync(join(folder, file), "utf8").trim();
+  afterEach(async () => {
+    await api.stop();
+    product.remove();
+  });
 
-  return {
-    status,
-    read,
-    uploaded: existsSync(join(folder, "uploaded")),
-    left: existsSync(join(folder, "secrets.json")),
-  };
-};
+  const runDeployStep = (env: Readonly<Record<string, string>> = {}) =>
+    product.run("deploy-run", {
+      args: (COMMAND.split(" deploy ")[1] ?? "")
+        .replace('"${GITHUB_SHA}"', product.git("rev-parse", "HEAD"))
+        .split(" "),
+      env: { CI: "true", GITHUB_ACTIONS: "true", ...env },
+    });
 
-describe("the deploy step", () => {
-  it("deploys production, tagged with the commit, and sends only the declared secrets", () => {
-    const { status, read } = runDeployStep(0);
-
-    expect(status).toBe(0);
-    expect(read("arguments").split("\n")).toEqual([
-      "exec",
-      "vp",
-      "exec",
-      "cf",
+  // Copies the file with the secrets out, and ends as `cf` would.
+  const recordUpload = (exitCode: number) => {
+    product.onCf(
       "deploy",
-      "--mode",
-      "production",
-      "--prebuilt",
-      "--no-provision",
-      "--tag",
-      "abc123",
-      "--message",
-      "abc123",
-      "--secrets-file",
-      join(folder, "secrets.json"),
+      `cp "$SECRETS" "${product.app}/uploaded"; ls -l "$SECRETS" | cut -c1-10 > "${product.app}/mode"
+echo "$SECRETS" > "${product.app}/path"; exit ${exitCode}`,
+    );
+  };
+
+  const read = (file: string) => readFileSync(join(product.app, file), "utf8").trim();
+
+  it("checks, builds, migrates, deploys and verifies the commit, in this order, and asks nobody", async () => {
+    const commit = product.git("rev-parse", "HEAD");
+    const { status, output } = await runDeployStep();
+
+    expect({ status, output }).toMatchObject({ status: 0 });
+    expect(output).not.toMatch(/Type yes|do not deploy from here/u);
+    expect(product.calls().map((call) => call.replace(/ --secrets-file .*/u, ""))).toEqual([
+      "build --mode production",
+      "migrate",
+      `deploy --mode production --prebuilt --no-provision --tag ${commit} --message ${commit}`,
+      `verify ${commit}`,
     ]);
+  });
+
+  it("sends only the declared secrets", async () => {
+    recordUpload(0);
+    await runDeployStep();
+
+    const planted: Readonly<Record<string, string>> = SECRETS;
+
     expect(JSON.parse(read("uploaded"))).toEqual(
-      Object.fromEntries(declared.map((name) => [name, `value "of" $${name}`])),
+      Object.fromEntries(declared.map((name) => [name, planted[name]])),
     );
   });
 
-  it("deploys nothing when a secret has no value", () => {
-    const { status, uploaded } = runDeployStep(0, []);
-
-    expect({ failed: status !== 0, uploaded }).toEqual({
-      failed: declared.length > 0,
-      uploaded: declared.length === 0,
+  it("changes nothing when a secret has no value", async () => {
+    // GitHub gives an empty text for a secret that nobody set.
+    const { status, output } = await runDeployStep({
+      CLOUDFLARE_API_TOKEN: "",
+      ...Object.fromEntries(names.map((name) => [name, ""])),
     });
+
+    expect(status).toBe(1);
+    expect(
+      ["CLOUDFLARE_API_TOKEN", ...declared].filter(
+        (name) => !output.includes(`${name} has no value.`),
+      ),
+    ).toEqual([]);
+    expect(product.calls()).toEqual([]);
   });
 
-  it.each([0, 3])("keeps the secrets file private and removes it, with exit code %i", (code) => {
-    const { status, read, left } = runDeployStep(code);
+  it("migrates nothing when the build fails", async () => {
+    product.onCf("build", "exit 1");
 
-    expect(status).toBe(code);
-    expect(read("mode")).toBe("-rw-------");
-    expect(left).toBe(false);
+    expect((await runDeployStep()).status).toBe(1);
+    expect(product.calls()).toEqual(["build --mode production"]);
   });
+
+  it.each([0, 3])(
+    "keeps the secrets file private and removes it, with exit code %i",
+    async (code) => {
+      recordUpload(code);
+
+      expect((await runDeployStep()).status).toBe(code === 0 ? 0 : 1);
+      expect(read("mode")).toBe("-rw-------");
+      expect(existsSync(read("path"))).toBe(false);
+    },
+  );
 });
 
 describe("the deploy job", () => {
-  it("gives every secret to the check and to the deploy", () => {
-    const steps = [stepText("Check the settings, secrets and database"), stepText("Deploy")];
+  it("runs only the one command to deploy, after the install", () => {
+    expect(deploy.steps.flatMap(({ run }) => (run === undefined ? [] : [run]))).toEqual([
+      "pnpm install --frozen-lockfile",
+      COMMAND,
+    ]);
+    expect(deploy.steps.flatMap(({ uses }) => uses?.split("@")[0] ?? [])).toEqual([
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node",
+      "actions/upload-artifact",
+    ]);
+  });
 
+  it("gives every secret to that command, and to no other step", () => {
     expect(names).toEqual(expect.arrayContaining([...declared]));
+    expect(deployStep?.env).toMatchObject(
+      Object.fromEntries(
+        ["CLOUDFLARE_API_TOKEN", ...names].map((name) => [name, `\${{ secrets.${name} }}`]),
+      ),
+    );
 
-    for (const step of steps) {
-      expect(names.filter((name) => !step.includes(`${name}: \${{ secrets.${name} }}`))).toEqual(
-        [],
-      );
-    }
+    const { steps, ...job } = deploy;
+
+    expect(JSON.stringify([job, steps.filter((step) => step !== deployStep)])).not.toMatch(
+      /\bsecrets\b/iu,
+    );
   });
 
   it("has the older commits, which the check compares the migrations with", () => {
-    const job = WORKFLOW.slice(WORKFLOW.indexOf("\n  deploy:\n"));
+    const checkout = deploy.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
 
-    expect(job.slice(0, job.indexOf("run deploy:check"))).toContain("fetch-depth: 0");
+    expect(checkout?.with).toMatchObject({ "fetch-depth": 0 });
   });
 
-  it("checks, builds, migrates, deploys and verifies, in this order", () => {
-    const job = WORKFLOW.slice(WORKFLOW.indexOf("\n  deploy:\n"));
+  // A job with a status function such as always() also runs after a job that failed.
+  it("waits for the one check that needs every other job, and does not run after a failure", () => {
+    expect(deploy.needs).toBe("checks-passed");
+    expect(deploy.if).toContain("vars.DEPLOY_ENABLED == 'true'");
+    expect(deploy.if).toContain("github.ref == 'refs/heads/main'");
+    expect(deploy.if).toContain("github.event_name == 'push'");
+    expect(deploy.if).not.toMatch(/\b(?:always|failure|cancelled|success)\s*\(/u);
 
-    const commands = [
-      "run deploy:check",
-      "cf build --mode production",
-      "run migrate",
-      "cf deploy",
-      "run deploy:verify",
-    ];
+    expect(gate.needs).toEqual(
+      Object.keys(jobs).filter((name) => !["checks-passed", "deploy"].includes(name)),
+    );
+    expect(gate.if).toBe("always()");
+    expect(gate.steps).toHaveLength(1);
+    expect(gate.steps[0]?.run).toBe('test "$ALL_PASSED" = "true"');
+    expect(gate.steps[0]?.env?.["ALL_PASSED"]).toBe(
+      `\${{ ${["failure", "cancelled", "skipped"]
+        .map((result) => `!contains(needs.*.result, '${result}')`)
+        .join(" && ")} }}`,
+    );
+  });
 
-    const places = commands.map((command) => job.indexOf(command));
+  it("keeps what the new version answered for 14 days, also after a failure", () => {
+    const uploads = Object.values(jobs)
+      .flatMap(({ steps }) => steps)
+      .filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
 
-    expect(places).not.toContain(-1);
-    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(deploy.steps.at(-1)).toMatchObject({
+      if: "always()",
+      with: { path: "apps/app/deploy-verify.json", "retention-days": 14 },
+    });
+    expect(uploads).toContain(deploy.steps.at(-1));
+    expect(new Set(uploads.map(({ uses }) => uses)).size).toBe(1);
   });
 });

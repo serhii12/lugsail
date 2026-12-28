@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,6 +105,15 @@ const ship = async (parts: Parts, commit: string, values: Values): Promise<void>
   const folder = await mkdtemp(join(tmpdir(), "release-"));
   const secrets = join(folder, "secrets.json");
 
+  // A signal, such as Ctrl-C or a run that is canceled, ends Node without the `finally` below.
+  const removeAndEnd = (signal: NodeJS.Signals) => {
+    rmSync(folder, { recursive: true, force: true });
+    process.kill(process.pid, signal);
+  };
+
+  process.once("SIGINT", removeAndEnd);
+  process.once("SIGTERM", removeAndEnd);
+
   try {
     await writeFile(secrets, JSON.stringify(secretValues(worker.env, values)), { mode: 0o600 });
 
@@ -115,6 +125,8 @@ const ship = async (parts: Parts, commit: string, values: Values): Promise<void>
       throw new Error("cf could not deploy the build. Its own message is above.");
     }
   } finally {
+    process.off("SIGINT", removeAndEnd);
+    process.off("SIGTERM", removeAndEnd);
     await rm(folder, { recursive: true, force: true });
   }
 };

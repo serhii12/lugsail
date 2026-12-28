@@ -17,10 +17,16 @@ class GitFailed extends Error {
   override readonly name = "GitFailed";
 }
 
+// A deploy runs this with its secrets around it, and Git needs none of them.
+const GIT_ENV = Object.fromEntries(
+  ["PATH", "HOME", "XDG_CONFIG_HOME"].map((name) => [name, process.env[name]]),
+);
+
 const run = (folder: string, args: ReadonlyArray<string>) => {
   const { status, stdout, stderr, error } = spawnSync("git", args, {
     cwd: folder,
     encoding: "utf8",
+    env: GIT_ENV,
   });
 
   const failure = `"git ${args.join(" ")}" failed, so the older files were not compared. ${error?.message ?? stderr.trim()}`;
