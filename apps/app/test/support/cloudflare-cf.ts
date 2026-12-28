@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import * as fs from "node:fs";
+// only: d1
 import { join } from "node:path";
+// end
 
 import { Option, Schema } from "effect";
 
@@ -34,7 +36,16 @@ const flagOf = (args: ReadonlyArray<string>, flag: string): string => {
   return index === -1 ? "" : (args[index + 1] ?? "");
 };
 
-const hyperdriveRequest = (args: ReadonlyArray<string>): ApiRequest => {
+type RequestBuilder = (args: ReadonlyArray<string>) => ApiRequest | undefined;
+
+const REQUESTS: RequestBuilder[] = [];
+
+// only: postgres
+const hyperdriveRequest: RequestBuilder = (args) => {
+  if (args[0] !== "hyperdrive") {
+    return undefined;
+  }
+
   if (args[1] === "list") {
     const page = flagOf(args, "--page");
     const perPage = flagOf(args, "--per-page");
@@ -45,17 +56,19 @@ const hyperdriveRequest = (args: ReadonlyArray<string>): ApiRequest => {
   if (args[1] === "create") {
     const file = flagOf(args, "--body:file");
 
-    return { method: "POST", path: "/hyperdrive/configs", body: readFileSync(file, "utf8") };
+    return { method: "POST", path: "/hyperdrive/configs", body: fs.readFileSync(file, "utf8") };
   }
 
-  if (args[1] === "get") {
-    return { method: "GET", path: `/hyperdrive/configs/${args[2] ?? ""}` };
-  }
-
-  throw new Error(`Unsupported cf command: ${args.join(" ")}`);
+  return args[1] === "get"
+    ? { method: "GET", path: `/hyperdrive/configs/${args[2] ?? ""}` }
+    : undefined;
 };
 
-const d1Request = (args: ReadonlyArray<string>): ApiRequest => {
+REQUESTS.push(hyperdriveRequest);
+// end
+
+// only: d1
+const d1Simple = (args: ReadonlyArray<string>): ApiRequest | undefined => {
   if (args[1] === "list") {
     const name = encodeURIComponent(flagOf(args, "--name"));
     const perPage = flagOf(args, "--per-page");
@@ -71,8 +84,12 @@ const d1Request = (args: ReadonlyArray<string>): ApiRequest => {
     };
   }
 
-  if (args[1] === "get") {
-    return { method: "GET", path: `/d1/database/${args[2] ?? ""}` };
+  return args[1] === "get" ? { method: "GET", path: `/d1/database/${args[2] ?? ""}` } : undefined;
+};
+
+const d1Request: RequestBuilder = (args) => {
+  if (args[0] !== "d1") {
+    return undefined;
   }
 
   if (args[1] === "raw") {
@@ -87,11 +104,23 @@ const d1Request = (args: ReadonlyArray<string>): ApiRequest => {
     return { method: "GET", path: `/d1/database/${args[3] ?? ""}/time_travel/bookmark` };
   }
 
-  throw new Error(`Unsupported cf command: ${args.join(" ")}`);
+  return d1Simple(args);
 };
 
-const requestFor = (args: ReadonlyArray<string>): ApiRequest =>
-  args[0] === "hyperdrive" ? hyperdriveRequest(args) : d1Request(args);
+REQUESTS.push(d1Request);
+// end
+
+const requestFor = (args: ReadonlyArray<string>): ApiRequest => {
+  for (const build of REQUESTS) {
+    const request = build(args);
+
+    if (request !== undefined) {
+      return request;
+    }
+  }
+
+  throw new Error(`Unsupported cf command: ${args.join(" ")}`);
+};
 
 class CfError extends Error {
   readonly stderr: string;
@@ -157,7 +186,7 @@ const applyOne = async (
     return true;
   }
 
-  const sql = `-- ${name}\n${readFileSync(join(dir, name), "utf8")}`;
+  const sql = `-- ${name}\n${fs.readFileSync(join(dir, name), "utf8")}`;
 
   const response = await callApi(values, {
     method: "POST",
@@ -181,12 +210,53 @@ export const runFastCf = async (
   const id = args[3] ?? "";
   const dir = flagOf(args, "--dir");
 
-  const files = readdirSync(dir)
+  const files = fs
+    .readdirSync(dir)
     .filter((name) => name.endsWith(".sql"))
     .toSorted();
 
   return applyOne(values, id, dir, files);
 };
+// end
+
+const FAST_HANDLERS: string[] = [];
+
+// only: d1
+FAST_HANDLERS.push(`
+if (args[0] === "d1" && args[1] === "migrations" && args[2] === "apply") {
+  const id = args[3] ?? "";
+  const dir = flag("--dir");
+  for (const name of readdirSync(dir).filter((f) => f.endsWith(".sql")).toSorted()) {
+    const sql = "-- " + name + "\\n" + readFileSync(join(dir, name), "utf8");
+    const res = await send("POST", "/d1/database/" + id + "/query", JSON.stringify({ sql }));
+    if (!res.ok) fail(res.status, await res.text());
+  }
+  process.exit(0);
+}
+if (args[0] === "d1" && args[1] === "list") {
+  req = ["GET", "/d1/database?name=" + encodeURIComponent(flag("--name")) + "&per_page=" + flag("--per-page")];
+} else if (args[0] === "d1" && args[1] === "create") {
+  req = ["POST", "/d1/database", JSON.stringify({ name: flag("--name") })];
+} else if (args[0] === "d1" && args[1] === "get") {
+  req = ["GET", "/d1/database/" + (args[2] ?? "")];
+} else if (args[0] === "d1" && args[1] === "raw") {
+  req = ["POST", "/d1/database/" + (args[2] ?? "") + "/raw", JSON.stringify({ sql: flag("--sql") })];
+} else if (args[0] === "d1" && args[1] === "time-travel" && args[2] === "get-bookmark") {
+  req = ["GET", "/d1/database/" + (args[3] ?? "") + "/time_travel/bookmark"];
+}
+`);
+// end
+
+// only: postgres
+FAST_HANDLERS.push(`
+if (args[0] === "hyperdrive" && args[1] === "list") {
+  req = ["GET", "/hyperdrive/configs?page=" + flag("--page") + "&per_page=" + flag("--per-page")];
+} else if (args[0] === "hyperdrive" && args[1] === "create") {
+  req = ["POST", "/hyperdrive/configs", readFileSync(flag("--body:file"), "utf8")];
+} else if (args[0] === "hyperdrive" && args[1] === "get") {
+  req = ["GET", "/hyperdrive/configs/" + (args[2] ?? "")];
+}
+`);
 // end
 
 // Plain ESM script with zero external imports (~23ms startup) used by `cloudflare-product.ts` when a test
@@ -226,35 +296,9 @@ const fail = (status, raw) => {
   process.exit(1);
 };
 
-if (args[0] === "d1" && args[1] === "migrations" && args[2] === "apply") {
-  const id = args[3] ?? "";
-  const dir = flag("--dir");
-  for (const name of readdirSync(dir).filter((f) => f.endsWith(".sql")).toSorted()) {
-    const sql = "-- " + name + "\\n" + readFileSync(join(dir, name), "utf8");
-    const res = await send("POST", "/d1/database/" + id + "/query", JSON.stringify({ sql }));
-    if (!res.ok) fail(res.status, await res.text());
-  }
-  process.exit(0);
-}
-
 let req;
-if (args[0] === "hyperdrive" && args[1] === "list") {
-  req = ["GET", "/hyperdrive/configs?page=" + flag("--page") + "&per_page=" + flag("--per-page")];
-} else if (args[0] === "hyperdrive" && args[1] === "create") {
-  req = ["POST", "/hyperdrive/configs", readFileSync(flag("--body:file"), "utf8")];
-} else if (args[0] === "hyperdrive" && args[1] === "get") {
-  req = ["GET", "/hyperdrive/configs/" + (args[2] ?? "")];
-} else if (args[0] === "d1" && args[1] === "list") {
-  req = ["GET", "/d1/database?name=" + encodeURIComponent(flag("--name")) + "&per_page=" + flag("--per-page")];
-} else if (args[0] === "d1" && args[1] === "create") {
-  req = ["POST", "/d1/database", JSON.stringify({ name: flag("--name") })];
-} else if (args[0] === "d1" && args[1] === "get") {
-  req = ["GET", "/d1/database/" + (args[2] ?? "")];
-} else if (args[0] === "d1" && args[1] === "raw") {
-  req = ["POST", "/d1/database/" + (args[2] ?? "") + "/raw", JSON.stringify({ sql: flag("--sql") })];
-} else if (args[0] === "d1" && args[1] === "time-travel" && args[2] === "get-bookmark") {
-  req = ["GET", "/d1/database/" + (args[3] ?? "") + "/time_travel/bookmark"];
-} else {
+${FAST_HANDLERS.join("\n")}
+if (req === undefined) {
   console.error("Unsupported cf command: " + args.join(" "));
   process.exit(1);
 }
