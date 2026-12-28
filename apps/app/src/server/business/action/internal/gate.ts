@@ -96,12 +96,36 @@ const isTooDeep = (input: Schema.Json): boolean => {
   return level.some(Predicate.isObjectKeyword);
 };
 
+// The fields whose text has half of a character pair, such as half of an emoji. That is no Unicode text:
+// one database fails on it, and another saves what nobody can read again. A field with such a name is
+// answered as the one that holds it, so that no answer repeats the name.
+const brokenTexts = (value: Schema.Json, field = ""): ReadonlyArray<string> => {
+  if (Predicate.isString(value)) {
+    return value.isWellFormed() ? [] : [field];
+  }
+
+  return Predicate.isObjectKeyword(value)
+    ? Object.entries(value).flatMap(([name, inner]) =>
+        name.isWellFormed()
+          ? brokenTexts(inner, field === "" ? name : `${field}.${name}`)
+          : [field],
+      )
+    : [];
+};
+
 const decode = (
   { input: schema }: Action,
   input: Schema.Json,
-): Effect.Effect<object, Refused<GateCode>> =>
-  isTooDeep(input)
-    ? Effect.fail(new Refused("invalid-input", { issues: [{ field: "", code: "invalid" }] }))
+): Effect.Effect<object, Refused<GateCode>> => {
+  // The depth first, because the search for broken texts recurses too.
+  const invalid = isTooDeep(input) ? [""] : [...new Set(brokenTexts(input))];
+
+  return invalid.length > 0
+    ? Effect.fail(
+        new Refused("invalid-input", {
+          issues: invalid.map((field) => ({ field, code: "invalid" })),
+        }),
+      )
     : Schema.decodeUnknownEffect(
         schema,
         STRICT,
@@ -110,6 +134,7 @@ const decode = (
           (error) => new Refused("invalid-input", { issues: fieldIssues(error.issue) }),
         ),
       );
+};
 
 export interface Admitted {
   readonly caller: CallerFor<Allowed>;

@@ -278,6 +278,12 @@ export const paymentsContract = (
       expect((await resendLinks(longest)).status).toBe(200);
       expect((await resendLinks(`🦊${longest}`)).status).toBe(422);
     });
+
+    it("takes no address with half of an emoji, which no database can keep", async () => {
+      const { resendLinks } = open();
+
+      expect((await resendLinks("ana\u{D800}@a.test")).status).toBe(422);
+    });
   });
 
   afterwardsContract(open);

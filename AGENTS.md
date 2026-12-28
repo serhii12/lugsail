@@ -120,7 +120,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. The 
 
 ## Input and output
 
-1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
+1. An action checks its own input. The gate refuses a text with half of a character pair before that, in every field: `test/server/action.test.ts` holds this. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
 2. Reject unknown fields. Do not bind a body directly to a domain object.
 3. Return a response DTO with plain fields. Branded types do not survive JSON.
 4. Use parameterized SQL. Do not build SQL, shell commands or HTML from strings.

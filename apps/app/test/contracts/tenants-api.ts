@@ -8,6 +8,7 @@ import { type Database, eventsOf, newPeople, openApp } from "../support/tenants-
 import { tenantsAccessContract } from "./tenants-access.ts";
 import { tenantsMcpContract } from "./tenants-mcp.ts";
 import { tenantsSoftwareContract } from "./tenants-software.ts";
+import { tenantsTextContract } from "./tenants-text.ts";
 
 // As if every claim had lapsed or expired, so each request runs, also a repeated one.
 const forgetsKeys = Layer.succeed(IdempotencyStore)({
@@ -26,6 +27,7 @@ export const tenantsApiContract = (database: () => Database) => {
   tenantsAccessContract(database);
   tenantsSoftwareContract(database);
   tenantsMcpContract(database);
+  tenantsTextContract(database);
 
   describe("tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
