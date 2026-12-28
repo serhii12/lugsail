@@ -19,6 +19,12 @@ afterEach(() => {
 
 const SECRET = "password=hunter2";
 
+const textOf = (spans: ReturnType<typeof recordSpans>["spans"]): string =>
+  inspect(
+    spans.map(({ name, attributes, status, events }) => ({ name, attributes, status, events })),
+    { depth: 20, maxStringLength: null, maxArrayLength: null },
+  );
+
 const open = (renaming?: () => Effect.Effect<void>) => {
   const { spans, tracing } = recordSpans();
   const { dependencies, idp } = testApp();
@@ -31,14 +37,7 @@ const open = (renaming?: () => Effect.Effect<void>) => {
   const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const events = captureEvents();
 
-  const seen = () =>
-    `${events.text()} ${inspect(
-      [
-        warned.mock.calls,
-        spans.map(({ name, attributes, status }) => ({ name, attributes, status })),
-      ],
-      { depth: 20, maxStringLength: null, maxArrayLength: null },
-    )}`;
+  const seen = () => `${events.text()} ${inspect(warned.mock.calls)} ${textOf(spans)}`;
 
   return { ...mcpTo(requestsTo(app, idp).send), spans, events, seen, warned, runs };
 };
@@ -143,7 +142,8 @@ it("answers a call that uses a key at work with how long to wait", async () => {
 it.each(ERAS)(
   "says where to pay as an answer to a client of %s, and sells once it is paid",
   async (era) => {
-    const { send, stripe, buy } = newShop();
+    const { spans, tracing } = recordSpans();
+    const { send, stripe, buy } = newShop({ tracing });
     const { call } = mcpTo(send);
     const headers = await tokenFor("ana", APP_ORIGIN);
     const events = captureEvents();
@@ -167,7 +167,6 @@ it.each(ERAS)(
     expect(unpaid).toEqual({ status: 200, isError: false, value: answer, structured: answer });
     expect(JSON.stringify(unpaid)).not.toContain(session?.client_reference_id);
     expect(events.last()).toMatchObject({ status: 200, error_type: "payment-required" });
-    expect(events.text()).not.toContain(unpaid.value.payment.payAt);
 
     // The same order over HTTP.
     expect((await askIn(await buy(idempotencyKey))).payAt).toBe(unpaid.value.payment.payAt);
@@ -182,6 +181,8 @@ it.each(ERAS)(
       structured: sold,
     });
     expect(stripe.sessions.size).toBe(1);
+    expect(spans.map(({ name }) => name)).toContain("buy_result");
+    expect(`${events.text()} ${textOf(spans)}`).not.toContain(unpaid.value.payment.payAt);
   },
 );
 
