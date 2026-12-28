@@ -82,12 +82,14 @@ Test: run the `deploy` job again, as above. Its step "Deploy" connects with the 
 
 1. Read the host, the database and the user with `vp exec cf hyperdrive get <hyperdrive-id>`. Copy the user as it is. Some hosts add a dot and an ID to `lugsail_app`.
 2. Put the new password in a file with no line break at the end, outside the repo. Run `\password lugsail_app`, without a dot and an ID.
-3. Give it to Hyperdrive. Without `--caching-disabled`, old answers come back.
+3. Give it to Hyperdrive, with a token that has `Hyperdrive Write`. Without `--caching-disabled`, caching goes on again and serves old answers. The root certificate and the connection limit stay as they are.
 
 ```sh
 vp exec cf hyperdrive replace <hyperdrive-id> --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user <app-user> --origin-password:file <file> --caching-disabled
 vp exec cf hyperdrive restart <hyperdrive-id>
 ```
+
+The first command changes only new connections. The second ends the old ones, so a query that runs at that moment can fail.
 
 4. Test: `/api/health/ready` answers 200. Delete the file.
 

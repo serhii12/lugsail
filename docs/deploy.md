@@ -60,20 +60,49 @@ Which address goes where depends on the host:
 
 ### Hyperdrive, with caching off
 
-Take the host and the user from the list above. The database is the one in `DATABASE_OWNER_URL`.
+Nothing to do yet for most hosts: a command makes the config at the end of step 4. In `database/postgres/cloudflare/binding.ts`, set `placement` to the region of the database.
 
-Put the app role's password in a file with no line break at the end, outside the repo. Delete it afterwards.
+Caching is on by default and serves reads up to a minute old, sessions included. So the command turns it off in the same call that makes the config.
+
+#### A root certificate of your own
+
+Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. Skip this if a public authority signed it, as at PlanetScale and Neon.
+
+Supabase signs its own. For Supabase, and any other host that does this, give Cloudflare the root certificate first, and turn it on for Hyperdrive:
 
 ```sh
-vp exec cf hyperdrive create --name <name> --origin-scheme postgres --origin-host <host> --origin-port 5432 --origin-database <database> --origin-user <app-user> --origin-password:file <file>
-vp exec cf hyperdrive edit <hyperdrive-id> --caching-disabled
+vp exec cf ssl mtls-certificates create --ca --certificates:file <file>.pem --name <name>
+vp exec cf hyperdrive mtls bind --mtls-certificate-id <certificate-id> --enabled
 ```
 
-The second command matters. Caching is on by default and serves reads up to a minute old, sessions included.
+The first command prints the `id` that the second one needs. The file must hold one certificate. With an API token, the first needs `Account SSL and Certificates Write`, and the second `Hyperdrive Write` and `Account SSL and Certificates Read`. The certificate then takes a moment to go out. Then set `HYPERDRIVE_CA_CERTIFICATE_ID` to that ID in the shell where you run `vp run deploy`.
 
-Hyperdrive always encrypts, and by default it [checks the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database against the public authorities. If the host signs with its own authority, as Supabase does, upload that root certificate as the same page says, and add `--mtls-ca-certificate-id <id> --mtls-sslmode verify-full` to the first command.
+#### By hand
 
-Put the ID in `database/postgres/cloudflare/made.json`. In `binding.ts` next to it, set `placement` to the region of the database.
+When you want another name, or the command does not work. Take the host and the user from the list above. The database is the one in `DATABASE_OWNER_URL`. Write this to a file outside the repo that only you can read, and delete it afterwards:
+
+```json
+{
+  "name": "<name>",
+  "caching": { "disabled": true },
+  "origin": {
+    "scheme": "postgres",
+    "host": "<host>",
+    "port": 5432,
+    "database": "<database>",
+    "user": "<app-user>",
+    "password": "<password>"
+  }
+}
+```
+
+With a root certificate of your own, add `"mtls": { "ca_certificate_id": "<certificate-id>", "sslmode": "verify-full" }`.
+
+```sh
+vp exec cf hyperdrive create --body:file <file>
+```
+
+Put the ID that it prints in `database/postgres/cloudflare/made.json`, and commit it.
 
 <!-- end -->
 
@@ -244,6 +273,23 @@ Two more rights are optional. The command leaves them out. Without them, `deploy
 
 **Keep the Workers right as it is after the first deploy.** Do not narrow it to one Worker. The next deploy would break: a right on one Worker cannot [upload the files of the build](https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/assets/subresources/upload/methods/create/), and [does not work for custom domains yet](https://developers.cloudflare.com/workers/authorization/workers/#limitations). Cloudflare has newer roles for Workers too. Of those, the deploy needs `Admin` on all Workers.
 
+<!-- only: postgres -->
+
+### Make the Hyperdrive config
+
+Skip this if you made it by hand. Do it before step 5, because after that only a pull request can change `main`.
+
+1. Commit the settings of steps 2 and 3. The command wants no uncommitted change.
+2. Set `CLOUDFLARE_API_TOKEN` to a token that you made by hand, as above, but with `Hyperdrive Write` in place of `Hyperdrive Read`. Only this one run needs it. The token of the pipeline keeps `Hyperdrive Read`.
+3. Set `CLOUDFLARE_ACCOUNT_ID`, `DATABASE_OWNER_URL` and the secrets of your settings, such as `AUTH_CLIENT_SECRET`, as environment variables. For a host that signs its own certificate, set `HYPERDRIVE_CA_CERTIFICATE_ID` too, as step 1 says.
+4. Run `vp run deploy`. It takes the address from `DATABASE_OWNER_URL` and shows the host, the port, the database and the user. Type `yes`, and then the password of `lugsail_app`, which does not show. Cloudflare tries the connection before it makes the config.
+5. It gives the config the name of the Worker, writes the ID to `database/postgres/cloudflare/made.json` and ends with exit code 1. It deploys nothing.
+6. Commit `made.json` and push. Delete the token.
+
+Only a person can make it: `--yes` does not answer this question, and the pipeline never makes one. When the account has a config with that name already, also after a run that broke off, the command stops and prints its ID. If it is the config of this app, put the ID in `made.json`.
+
+<!-- end -->
+
 <!-- only: d1 -->
 
 ### Make the D1 database
@@ -340,7 +386,7 @@ When the deploy step fails, it still says which version answers. That version be
 
 <!-- only: postgres -->
 
-It makes no Hyperdrive config. With no ID in `made.json`, it stops and names what is missing.
+With no ID in `made.json`, it asks to make the Hyperdrive config and stops there, as step 4 says.
 
 <!-- end -->
 
