@@ -16,6 +16,8 @@ interface Tools {
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
   // How this database writes false.
   readonly no: string;
+  // What a person reads when the order is not paid, and what is left of the try.
+  readonly refused: { readonly says: string; readonly step: object };
   // The way of the command to the database, as each role that a host may give it.
   readonly roles: Readonly<Record<string, () => OnDatabase>>;
 }
@@ -48,7 +50,7 @@ const moveOrder = (id: PublicId, status: "paid" | "refunded" | "disputed", job: 
 
 export const failedJobsHoldContract = (
   services: () => Layer.Layer<OrderStore | JobStore>,
-  { files, run, no, roles }: Tools,
+  { files, run, no, refused, roles }: Tools,
 ) => {
   const inStores = <A, E>(use: Effect.Effect<A, E, OrderStore | JobStore>) =>
     Effect.runPromise(Effect.provide(use, services()));
@@ -174,10 +176,17 @@ export const failedJobsHoldContract = (
         expect(await runAgain(job.id)).toEqual({
           exitCode: 1,
           stdout: "",
-          stderr: expect.stringContaining("It did not finish."),
+          stderr: expect.stringContaining(refused.says),
         });
-        expect(await rowOf(job.id)).toEqual(before);
+        expect(await rowOf(job.id)).toEqual([{ ...before[0], ...refused.step }]);
         expect(await isTaken(job)).toBe(false);
+
+        // The database itself refuses it too, whatever a statement asks for.
+        await expect(
+          run(`UPDATE jobs SET status = 'waiting', failure = NULL, finished_at = NULL
+               WHERE id = '${job.id}'`),
+        ).rejects.toThrow(/cannot move like this|order of this job is not paid/u);
+        expect(await rowOf(job.id)).toEqual([{ ...before[0], ...refused.step }]);
       },
     );
 

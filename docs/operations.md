@@ -175,9 +175,26 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 After a leak, when someone could have a session that is not theirs. **Run it after the new secrets are live.** Before that, whoever has the old ones can come back in. Each person has to sign in again. It also clears the sign-ins that wait for the person to come back from the provider, so those start again too.
 
+<!-- only: cloudflare -->
+
+Check out the commit that is live. The command asks for a typed `yes`. In your shell, it needs:
+
+<!-- end -->
+
 <!-- only: cloudflare, postgres -->
 
-Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell. The command asks for a typed `yes`:
+- `DATABASE_OWNER_URL`
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`, an API token with D1 Write on that account. It needs no other right, so make one for this and delete it after.
+
+<!-- end -->
+
+<!-- only: cloudflare -->
 
 ```sh
 vp run operator sign-out-everyone
@@ -205,22 +222,7 @@ From your own machine, with the secrets of Kamal loaded, this asks you too: `kam
 
 <!-- end -->
 
-<!-- only: postgres -->
-
 It prints how many sessions and how many waiting sign-ins it cleared. Nothing else keeps a record, so write it down. After `It did not finish`, run it again: it goes on with what is left.
-
-<!-- end -->
-
-<!-- only: d1 -->
-
-`vp run operator sign-out-everyone` cannot reach a D1 database from a terminal yet, and refuses. Until it can, run these two, in this order. They ask nothing:
-
-```sh
-vp exec cf d1 query <database-id> --sql "DELETE FROM login_attempts"
-vp exec cf d1 query <database-id> --sql "DELETE FROM sessions"
-```
-
-<!-- end -->
 
 What it does not end:
 
@@ -350,9 +352,9 @@ When a job has failed for good and you fixed the cause, such as a wrong key. The
 1. **Find the whole ID of the job.** For an order, it is `job_id` in the first command of the part above. In the log, `job_ref` has the first 8 characters: `SELECT id, name, failure FROM jobs WHERE id LIKE '<job_ref>%'`. For a job that asks Stripe: `SELECT id, cause, failure FROM jobs WHERE name = 'sync_stripe' AND status = 'failed'`. Keep the ID to yourself, because whoever has it can read the job. A job is removed 30 days after it ended.
 2. **Run the command.** It asks for the ID, shows the job, and asks for a typed `yes`. It never takes the ID as an argument, because other people on the machine can see those. An ID that you type shows on the screen, so when that is shared or recorded, send the ID from a file and add `--yes`. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
 
-<!-- only: cloudflare, postgres -->
+<!-- only: cloudflare -->
 
-Check out the commit that is live, and set `DATABASE_OWNER_URL` in your shell:
+Check out the commit that is live. In your shell, set the same values as for "Sign out everyone" above:
 
 ```sh
 vp run operator run-job-again
@@ -380,19 +382,14 @@ From your own machine, with the secrets of Kamal loaded, this asks you too: `kam
 
 <!-- end -->
 
-<!-- only: d1 -->
-
-`vp run operator run-job-again` cannot reach a D1 database from a terminal yet, and refuses. Until it can, tell the buyer and refund. Do not change the row by hand.
-
-<!-- end -->
-
 3. **See how it ends**, in the log or with command five of the part above. The command only starts the job. It prints the first 8 characters of the ID and the `window` of the step: `kept` or `new`. Nothing else keeps a record, so write it down.
 
 What it can say:
 
 - **A mail of it can go out twice.** The first try of the step was 23 hours ago or more, so the step starts new. Resend forgets the key of a mail after a day, and would send it again. Before you type `yes`, look for the mail under **Emails** in Resend, by address, subject and time. With `--yes`, nobody sees this warning. A step that calls another service has the same problem, so look there too.
 - **This job is on hold.** Its order is refunded or in dispute. Do not work around it, or you make what nobody pays for. When a dispute is won, the hold goes away by itself, and then you can run the command.
-- **Only a failed job can run again.** It waits, runs or is done already, or it changed while you read the question.
+- **Only a failed job can run again.** It waits, runs or is done already, it changed while you read the question, or its order is not paid.
+- **This command did not queue the job.** The sentence after it says why. The step may count its tries from zero now, and nothing runs until you run the command again.
 - **It did not finish.** Run the command again. It never starts a job that is not failed. If it says this each time, look at the order: the database also refuses a job whose order is not paid.
 
 `sync_stripe` and `repair_orders` may run again too. They only ask Stripe and save what it says, so one more run does no harm, also next to a newer one. A job that runs again does not count as a new one, so the repair still starts at most three.

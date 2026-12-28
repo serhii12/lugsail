@@ -1,7 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 import { expect, it, vi } from "vite-plus/test";
 
-import { type Io, type OnDatabase, operate } from "../../hosting/operator.ts";
+import { type Io, type OnDatabase, operate, Repairable } from "../../hosting/operator.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
 import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
@@ -147,5 +147,22 @@ it("shows nothing of an error, which can hold a secret and an address", async ()
 
   expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
   expect(stderr).toContain("It did not finish.");
+  expect(stderr).not.toMatch(/Sesame|kite|ana@/u);
+});
+
+it("shows the one sentence of an error that a person can repair, and nothing of its cause", async () => {
+  const { run } = await setup();
+
+  const error = new Repairable("Give the token one more right.", {
+    cause: new Error("https://owner:Sesame@kite.example refused ana@b.example"),
+  });
+
+  const { exitCode, stdout, stderr } = await run([COMMAND, "--yes"], {
+    ok: true,
+    run: () => Promise.reject(error),
+  });
+
+  expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+  expect(stderr).toMatch(/^It did not finish\..*\nGive the token one more right\.\n$/u);
   expect(stderr).not.toMatch(/Sesame|kite|ana@/u);
 });

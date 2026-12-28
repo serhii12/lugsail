@@ -71,6 +71,8 @@ failedJobsHoldContract(stores, {
   files: migrationFiles(),
   run: async (statement) => (await database.db.prepare(statement).all()).results,
   no: "0",
+  // Two steps, and the first one is done.
+  refused: { says: "its order is not paid", step: { tries: 0, first_tried_at: null } },
   roles: {
     "the one role": () => ({
       ok: true,
@@ -99,7 +101,7 @@ const inBatch = async (statements: ReadonlyArray<string>) =>
 
 operationsContract({
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
-  commands: 16,
+  commands: 14,
   open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
   roles: { "the one role": inBatch },

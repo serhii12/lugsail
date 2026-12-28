@@ -15,6 +15,20 @@ type Json =
   | ReadonlyArray<Json>
   | { readonly [key: string]: Json | undefined };
 
+// What a request gets. `message` is what Cloudflare says about a failure.
+interface Served {
+  readonly status: number;
+  readonly result?: Json;
+  readonly message?: string;
+}
+
+interface Asked {
+  readonly method: string | undefined;
+  readonly authorization: string | undefined;
+  readonly contentType: string | undefined;
+  readonly body: string;
+}
+
 export interface CloudflareApi {
   // What `cf` needs to talk to this server and not to Cloudflare.
   readonly env: Readonly<Record<string, string>>;
@@ -22,6 +36,8 @@ export interface CloudflareApi {
   readonly answer: (path: string, result: Json, holding?: string) => void;
   // Refuses each request for this path with an HTTP status, until a newer answer.
   readonly fail: (path: string, status: number) => void;
+  // Answers each request for this path, over any other answer.
+  readonly serve: (path: string, run: (asked: Asked) => Promise<Served>) => void;
   // Runs this before each answer to a request for this path, so that one request can change the others.
   readonly when: (path: string, run: () => void) => void;
   // The end of each path that was asked for, after the ID of the account.
@@ -33,7 +49,22 @@ export interface CloudflareApi {
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
   const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
+  const servers: { path: string; run: (asked: Asked) => Promise<Served> }[] = [];
   const hooks: { path: string; run: () => void }[] = [];
+
+  const answerTo = async (url: string, request: Asked): Promise<Served> => {
+    const end = url.split(`/accounts/${ACCOUNT}`)[1] ?? "";
+    const own = servers.findLast(({ path }) => path === end);
+
+    // The newest answer wins.
+    return own === undefined
+      ? (answers.findLast(
+          ({ path, holding }) => url.endsWith(path) && request.body.includes(holding),
+        ) ?? {
+          status: 404,
+        })
+      : own.run(request);
+  };
 
   const reply = async (request: IncomingMessage, response: ServerResponse) => {
     asked.push(request.url?.split(`/accounts/${ACCOUNT}`)[1] ?? "");
@@ -44,21 +75,26 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       run();
     }
 
-    // The newest answer wins.
-    const answer = answers.findLast(
-      ({ path, holding }) => request.url?.endsWith(path) === true && body.includes(holding),
-    );
+    const {
+      status,
+      result = null,
+      message = "not found",
+    } = await answerTo(request.url ?? "", {
+      method: request.method,
+      authorization: request.headers.authorization,
+      contentType: request.headers["content-type"],
+      body,
+    });
 
-    const status = answer?.status ?? 404;
     const found = status === 200;
 
     response.writeHead(status, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
         success: found,
-        errors: found ? [] : [{ code: 10_000, message: "not found" }],
+        errors: found ? [] : [{ code: 10_000, message }],
         messages: [],
-        result: answer?.result ?? null,
+        result,
       }),
     );
   };
@@ -84,6 +120,9 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
     },
     fail: (path, status) => {
       answers.push({ path, result: null, holding: "", status });
+    },
+    serve: (path, run) => {
+      servers.push({ path, run });
     },
     when: (path, run) => {
       hooks.push({ path, run });
