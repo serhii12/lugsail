@@ -45,6 +45,10 @@ export const childEnv = (values: Values): NodeJS.ProcessEnv => ({
 export const valuesFrom = (env: Values, names: ReadonlyArray<string>): Values =>
   pick([...ACCOUNT, "CLOUDFLARE_API_BASE_URL", ...names], env);
 
+// `cf` gets the account, and never another secret that a release holds. The ones of the Worker go to it in
+// a private file.
+const cfEnv = (values: Values): NodeJS.ProcessEnv => childEnv(valuesFrom(values, []));
+
 // Empty in GitHub for a secret that nobody set. `deploy:check` names the missing one.
 export const canAsk = (values: Values): boolean =>
   ACCOUNT.every((name) => (values[name] ?? "") !== "");
@@ -56,7 +60,7 @@ export const askCf = async (
   cf = CF,
 ): Promise<string> => {
   const { stdout } = await promisify(execFile)(cf, args, {
-    env: childEnv(values),
+    env: cfEnv(values),
     timeout: 30_000,
     maxBuffer: 16 * 1_024 * 1_024,
   });
@@ -83,7 +87,7 @@ export const runCf = async (
 ): Promise<boolean> => {
   const running = spawn(cf, args, {
     cwd: APP_DIR,
-    env: childEnv(values),
+    env: cfEnv(values),
     stdio: ["ignore", "pipe", "pipe"],
   });
 

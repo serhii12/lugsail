@@ -26,7 +26,7 @@ const {
 });
 
 const git = (...args: ReadonlyArray<string>): string =>
-  execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8" }).trim();
+  execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8", env: childEnv({}) }).trim();
 
 // Prints nothing of its own but the state of the new version.
 const verify = (commit: string): boolean =>

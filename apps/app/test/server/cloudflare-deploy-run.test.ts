@@ -235,6 +235,21 @@ describe("what a deploy shows and hands on", () => {
 
     expect(product.envOf("build")).not.toContain("planted");
   });
+
+  // The secrets of the Worker go in a file, and the ones of the database to its driver.
+  it("gives cf the account and no other secret, and git none at all", async () => {
+    const { status } = await product.run("deploy-run", { args: ["--yes"] });
+
+    expect(status).toBe(0);
+    expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
+
+    const { CLOUDFLARE_API_TOKEN: token, ...others } = SECRETS;
+    const [cf, git] = [product.envsOf("cf"), product.envsOf("git")];
+
+    expect(cf).toContain(token);
+    expect(Object.values(others).filter((secret) => cf.includes(secret))).toEqual([]);
+    expect(Object.values(SECRETS).filter((secret) => git.includes(secret))).toEqual([]);
+  });
 });
 
 describe("the plan of the account", () => {

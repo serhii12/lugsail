@@ -178,4 +178,22 @@ describe("a make step that breaks off", () => {
     expect(rig.names()).toEqual(["d1 create"]);
     expect(rig.product.envOf("d1")).not.toContain("marked");
   });
+
+  // The secrets of the Worker go in a file, and the ones of the database to its driver.
+  it("gives cf the account and no other secret, and git none at all", async () => {
+    rig.commitId(ID);
+    rig.answerNew();
+
+    const { status } = await rig.deploy();
+
+    expect(status).toBe(0);
+    expect(rig.names()).toContain("d1 migrations");
+
+    const { CLOUDFLARE_API_TOKEN: token, ...others } = SECRETS;
+    const [cf, git] = [rig.product.envsOf("cf"), rig.product.envsOf("git")];
+
+    expect(cf).toContain(token);
+    expect(Object.values(others).filter((secret) => cf.includes(secret))).toEqual([]);
+    expect(Object.values(SECRETS).filter((secret) => git.includes(secret))).toEqual([]);
+  });
 });

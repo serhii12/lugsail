@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { CF as REAL_CF } from "../../hosting/cloudflare/cf.ts";
@@ -73,6 +73,8 @@ export interface Product {
   readonly calls: () => ReadonlyArray<string>;
   // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
+  // The environments of all the times that a command ran this program, one after the other.
+  readonly envsOf: (program: "cf" | "git") => string;
   // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
   // there.
   readonly run: (
@@ -135,6 +137,7 @@ const CF = (folder: string, database: string) => `#!/bin/bash
 HERE="${folder}"
 SECRETS="\${@: -1}"
 env > "$HERE/env-$1"
+cat "$HERE/env-$1" >> "$HERE/envs-cf"
 case "$1 $2" in
   "workers deployments") cat "$HERE/deployments"; exit 0;;
   "workers versions") cat "$HERE/versions"; exit 0;;
@@ -149,6 +152,12 @@ if [ "$1" = "${database}" ]; then
 fi
 echo "$*" >> "$HERE/calls"
 if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
+`;
+
+// First on the path of a command. The real one is behind it.
+const GIT = (folder: string) => `#!/bin/bash
+env >> "${folder}/envs-git"
+PATH="\${PATH#*:}" exec git "$@"
 `;
 
 const VERIFY = (folder: string) => `
@@ -193,6 +202,9 @@ export const createProduct = (
 
   writeFileSync(join(programs, "cf"), CF(folder, database));
   chmodSync(join(programs, "cf"), 0o755);
+
+  mkdirSync(join(folder, "path"));
+  writeFileSync(join(folder, "path/git"), GIT(folder), { mode: 0o755 });
 
   for (const path of ["settings.ts", "cloudflare.config.ts"]) {
     edit(path, finished);
@@ -246,12 +258,13 @@ export const createProduct = (
         ? readFileSync(join(folder, "calls"), "utf8").trimEnd().split("\n")
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
+    envsOf: (program) => readFileSync(join(folder, `envs-${program}`), "utf8"),
     run: (script, { args = [], env = {}, first = "", typed, atQuestion, killAt } = {}) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
           env: {
-            PATH: process.env["PATH"],
+            PATH: `${join(folder, "path")}${delimiter}${process.env["PATH"] ?? ""}`,
             HOME: folder,
             ...account,
             ...SECRETS,

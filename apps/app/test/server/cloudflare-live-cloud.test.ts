@@ -52,9 +52,9 @@ const recordingCf = (exitCode: number): string => {
   writeFileSync(
     cf,
     `#!/bin/bash
-printf '%s\\n' "$@" > "$RECORD/arguments"
+printf '%s\\n' "$@" > "${folder}/arguments"
 file="\${@: -1}"
-cp "$file" "$RECORD/uploaded" && ls -l "$file" | cut -c1-10 > "$RECORD/mode"
+cp "$file" "${folder}/uploaded" && ls -l "$file" | cut -c1-10 > "${folder}/mode"
 exit ${exitCode}
 `,
   );
@@ -65,7 +65,7 @@ exit ${exitCode}
 
 const read = (file: string) => readFileSync(join(folder, file), "utf8").trim();
 
-const values = () => ({ RECORD: folder, SESSION_SECRET: `value "of" $it`, OTHER: "not sent" });
+const values = () => ({ SESSION_SECRET: `value "of" $it`, OTHER: "not sent" });
 
 describe("shipping with cf", () => {
   it("sends the commit and only the declared secrets, and makes nothing", async () => {
