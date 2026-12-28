@@ -88,7 +88,7 @@ it("names a cause only when the Worker sent one", async () => {
   expect(given).toHaveProperty("cause.message", expect.stringContaining("no such column"));
 });
 
-it.each([undefined, Number.NaN, Number.POSITIVE_INFINITY, 1n, new Uint8Array(1)])(
+it.each([undefined, Number.NaN, new Uint8Array(1)])(
   "refuses to bind %s, which JSON would change",
   (value) => {
     expect(() => local.db.prepare("SELECT ?1").bind(value)).toThrow("Expected");

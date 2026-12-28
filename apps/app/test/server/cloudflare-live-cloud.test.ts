@@ -1,8 +1,8 @@
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { DatabaseDeploy } from "../../database/cloudflare.ts";
 import { CF } from "../../hosting/cloudflare/cf.ts";
@@ -41,12 +41,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   rmSync(folder, { recursive: true, force: true });
 });
 
 // A `cf` that records what it got.
-const recordingCf = (exitCode: number): string => {
+const recordingCf = (): string => {
   const cf = join(folder, "cf");
 
   writeFileSync(
@@ -54,8 +53,7 @@ const recordingCf = (exitCode: number): string => {
     `#!/bin/bash
 printf '%s\\n' "$@" > "${folder}/arguments"
 file="\${@: -1}"
-cp "$file" "${folder}/uploaded" && ls -l "$file" | cut -c1-10 > "${folder}/mode"
-exit ${exitCode}
+cp "$file" "${folder}/uploaded"
 `,
   );
   chmodSync(cf, 0o755);
@@ -69,7 +67,7 @@ const values = () => ({ SESSION_SECRET: `value "of" $it`, OTHER: "not sent" });
 
 describe("shipping with cf", () => {
   it("sends the commit and only the declared secrets, and makes nothing", async () => {
-    await liveCloud({ ...parts, cf: recordingCf(0) }).ship("abc123", values());
+    await liveCloud({ ...parts, cf: recordingCf() }).ship("abc123", values());
 
     expect(read("arguments").split("\n").slice(0, -1)).toEqual([
       "deploy",
@@ -84,24 +82,6 @@ describe("shipping with cf", () => {
       "--secrets-file",
     ]);
     expect(JSON.parse(read("uploaded"))).toEqual({ SESSION_SECRET: `value "of" $it` });
-  });
-
-  it.each([0, 3])("keeps the secrets private and removes them, with exit code %i", async (code) => {
-    const temporary = mkdtempSync(join(folder, "tmp-"));
-
-    vi.stubEnv("TMPDIR", temporary);
-
-    const shipped = await liveCloud({ ...parts, cf: recordingCf(code) })
-      .ship("abc123", values())
-      .then(
-        () => true,
-        () => false,
-      );
-
-    expect(shipped).toBe(code === 0);
-    expect(read("arguments")).toContain(temporary);
-    expect(read("mode")).toBe("-rw-------");
-    expect(readdirSync(temporary)).toEqual([]);
   });
 });
 

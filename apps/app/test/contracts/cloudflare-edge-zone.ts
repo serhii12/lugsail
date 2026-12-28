@@ -9,7 +9,50 @@ import {
   type Put,
   type Stop,
 } from "../../hosting/cloudflare/edge.ts";
-import type { Bench, Fault, Start } from "../../hosting/cloudflare/edge/internal/memory.ts";
+
+export type Fault =
+  // The token may read nothing.
+  | "denied"
+  // The token may read, and not write.
+  | "read-only"
+  | "outage"
+  // An answer that nobody can read.
+  | "garbage"
+  // The next write happens, and its answer gets lost.
+  | "lost-answer"
+  // Cloudflare does not take the text of a rule.
+  | "refuses"
+  // Cloudflare drops the ref of a new rule.
+  | "drops-ref"
+  // A write turns the order of the rules around.
+  | "moves-others"
+  // The write that makes the third rule turns the first one off.
+  | "undoes-first";
+
+export interface Start {
+  readonly name?: string;
+  readonly active?: boolean;
+  // False for an ID that Cloudflare does not know.
+  readonly exists?: boolean;
+  // A paid plan has room for more than one app.
+  readonly paid?: boolean;
+  // The rules that a person made, in their order. A name alone is a rule like none of ours.
+  readonly theirs?: ReadonlyArray<string | EdgeRule>;
+}
+
+// What a test sees of a zone, and does to it.
+export interface Bench {
+  // Every rule in its order, by its ref, or by its name for one of a person.
+  readonly names: () => ReadonlyArray<string>;
+  // The same rules, with all that they hold.
+  readonly texts: () => ReadonlyArray<string>;
+  readonly writes: () => number;
+  // Undefined repairs it.
+  readonly breakAt: (fault: Fault | undefined) => void;
+  // What a person does to a rule of ours in the dashboard.
+  readonly turnOff: (ref: string) => void;
+  readonly rewrite: (ref: string) => void;
+}
 
 // A zone, and how each app sees it. A Free one of example.com, active and with no rule, if not said.
 export type RigWith = (

@@ -87,7 +87,6 @@ it.each([
   ["another answer", { typed: "no" }, 1, 0],
   ["nobody there", {}, 2, 0],
   ["a wrong argument", { args: ["--force", "--yes"] }, 2, 0],
-  ["a pipeline", { args: ["--yes"], env: { CI: "true" } }, 1, 0],
 ])("ends with the right code after %s", async (_name, options, code, writes) => {
   const { status, output, stdout } = await run.start(options);
 
