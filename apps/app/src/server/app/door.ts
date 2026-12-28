@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Predicate, type Schema } from "effect";
 import type { Context, TypedResponse } from "hono";
 import type { RouterRoute } from "hono/types";
 import { findTargetHandler } from "hono/utils/handler";
@@ -14,7 +14,7 @@ import {
 import type { IdempotencyStore } from "../business/idempotency/idempotency.ts";
 import type { PaymentRequired } from "../business/payments/payments.ts";
 import { isSafeMethod } from "./browser.ts";
-import { queryValues, validJson } from "./decode.ts";
+import { JsonObject, queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
 import { askedIn, paymentProblem } from "./problem.ts";
 import { noteDenied, refusalOf, sendRefusal } from "./refusals.ts";
@@ -37,13 +37,6 @@ const served = new WeakMap<object, Served>();
 // What a route runs, or undefined when it is not made with `serve`.
 export const servedBy = ({ handler }: Pick<RouterRoute, "handler">): Served | undefined =>
   served.get(findTargetHandler(handler));
-
-// Does not look inside: the gate checks every field, and its depth first.
-const AnyJson = Schema.declare((_value): _value is Schema.Json => true);
-
-const JsonObject = Schema.Record(Schema.String, AnyJson);
-
-type JsonObject = typeof JsonObject.Type;
 
 const readJson = validJson(JsonObject);
 

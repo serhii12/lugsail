@@ -5,10 +5,9 @@ import { Predicate, type Schema } from "effect";
 import { keyPatternOf, type WireSchema, wireSchemaOf } from "../business/action/action.ts";
 import type { Ask } from "../business/payments/payments.ts";
 import { TenantId } from "../foundation/ids.ts";
+import type { JsonObject } from "./decode.ts";
 import type { ListedAction, Manifest, Runnable } from "./manifest.ts";
 import { STATUS } from "./refusals.ts";
-
-type JsonObject = Readonly<Record<string, Schema.Json>>;
 
 export interface Tool {
   readonly name: string;
