@@ -15,7 +15,7 @@ import {
   setUpVerify,
   stopServer,
   verify,
-} from "../support/deploy-verify.ts";
+} from "../support/cloudflare-verify.ts";
 
 setUpVerify();
 
