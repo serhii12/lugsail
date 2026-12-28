@@ -9,6 +9,7 @@
     "edge": null,
     "migrate": null,
     "operator": null,
+    "rollback": null,
     "types": null
   }
 }

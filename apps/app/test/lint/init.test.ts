@@ -186,7 +186,7 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(scripts.dev).toBe("vp run @acme-notes/app#dev");
     expect(leads.filter((name) => app.scripts[name] === undefined)).toEqual([]);
 
-    for (const name of ["deploy:github", "deploy:token"]) {
+    for (const name of ["deploy:github", "deploy:token", "rollback"]) {
       expect(leads.includes(name)).toBe(on === "cloudflare");
       expect(name in app.scripts).toBe(on === "cloudflare");
     }

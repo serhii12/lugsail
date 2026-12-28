@@ -16,6 +16,7 @@ import { liveCloud } from "./deploy/live.ts";
 import { targetOn } from "./deploy/release.ts";
 import { edgeProblems } from "./edge.ts";
 import { hidden } from "./hide.ts";
+import type { Rollback } from "./rollback-run.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -65,25 +66,35 @@ export const printWith =
     console.log(hidden(line, secrets, values));
   };
 
-export const target: DeployTarget = targetOn(
-  liveCloud({
-    worker: { ...worker, needsPaidPlan: worker.limits !== undefined },
-    database,
-    secrets,
-    print: console.log,
-    cf: CF,
-  }),
-  {
-    name: worker.name,
-    problems: (values) => [
-      ...settingProblems(worker),
-      ...edgeProblems(worker, EDGE),
-      ...features,
-      // Git and the runner know the base branch, not the values of a release.
-      ...checkMigrations(process.env).problems,
-      ...stripeKeyProblems(worker.env, values),
-      ...missingValues(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...appSecrets], values),
-    ],
-    secrets,
-  },
-);
+const cloud = liveCloud({
+  worker: { ...worker, needsPaidPlan: worker.limits !== undefined },
+  database,
+  secrets,
+  print: console.log,
+  cf: CF,
+});
+
+const app: Parameters<typeof targetOn>[1] = {
+  name: worker.name,
+  problems: (values) => [
+    ...settingProblems(worker),
+    ...edgeProblems(worker, EDGE),
+    ...features,
+    // Git and the runner know the base branch, not the values of a release.
+    ...checkMigrations(process.env).problems,
+    ...stripeKeyProblems(worker.env, values),
+    ...missingValues(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...appSecrets], values),
+  ],
+  secrets,
+};
+
+export const target: DeployTarget = targetOn(cloud, app);
+
+// What `vp run rollback` works on. Only Cloudflare keeps old secrets with a version, so the yes to them
+// goes into the target here, and no other host has to know of it.
+export const rollback: Pick<Rollback, "worker" | "secrets" | "versions" | "targetWith"> = {
+  worker: worker.name,
+  secrets,
+  versions: cloud.versions,
+  targetWith: (acceptsOldSecrets) => targetOn(cloud, { ...app, acceptsOldSecrets }),
+};
