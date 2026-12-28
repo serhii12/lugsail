@@ -15,8 +15,8 @@ export const ZEROS = "00000000000000000000000000000000";
 export const MADE = "database/postgres/cloudflare/made.json";
 export const CREATE = "/hyperdrive/configs";
 
-// With what JSON, a URL and a shell would each write in another way.
-export const PASSWORD = `Planted "app" p@ss/1%$HOME`;
+// With what JSON, a URL and a shell would each write in another way, and a space at its end, which counts.
+export const PASSWORD = `Planted "app" p@ss/1%$HOME `;
 
 export const madeText = (id: string) => `${JSON.stringify({ id }, null, 2)}\n`;
 
@@ -74,8 +74,9 @@ if (problems.length === 0) {
 // The real deploy commands with Postgres. One copy of the app for all tests of a file: each test starts
 // with a fresh account and with no ID.
 export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
-  const certificate = createCertificate("localhost");
+  // First, because it can fail, and then nothing else is left behind.
   const postgres = await createPostgres();
+  const certificate = createCertificate("localhost");
 
   // The local Postgres has no TLS, and the server of a host does. So this stands in front of it.
   const front = await startPostgresListener(certificate, (tls) => {

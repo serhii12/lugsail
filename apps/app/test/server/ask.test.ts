@@ -84,7 +84,50 @@ it.each([
   expect(askSecretWith(typed, false)).toEqual({ answer, shown: "Password: \n", modes: [] });
 });
 
-it("takes Ctrl-C for no answer", () => {
-  expect(askSecretWith("pw\u0003", true)).toMatchObject({ answer: null });
+it("takes Ctrl-C for no answer, shows nothing and gives the terminal back", () => {
+  expect(askSecretWith("pw\u0003", true)).toEqual({
+    answer: null,
+    shown: "Password: \n",
+    modes: [
+      [true, ""],
+      [false, "Password: "],
+    ],
+  });
+});
+
+// If not, the shell would show nothing of what the person types next.
+it.each([
+  ["askSecret", "the output breaks", `output.write = () => { throw new Error("broken"); };`],
+  [
+    "askSecret",
+    "the input breaks",
+    `setTimeout(() => process.stdin.destroy(new Error("broken")));`,
+  ],
+  [
+    "askPerson",
+    "the input breaks",
+    `setTimeout(() => process.stdin.destroy(new Error("broken")));`,
+  ],
+])("%s gives the terminal back when %s", (ask, _name, fault) => {
+  const { stdout } = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `import { Writable } from "node:stream";
+       import { ${ask} } from ${JSON.stringify(ASK)};
+       const modes = [];
+       const output = new Writable({ write: (_chunk, _encoding, next) => { next(); } });
+       output.isTTY = true;
+       process.stdin.isTTY = true;
+       process.stdin.setRawMode = (raw) => { modes.push(raw); };
+       ${fault}
+       const end = await ${ask}("Password: ", output).then(() => "answer", ({ message }) => message);
+       console.log(JSON.stringify({ end, modes }));`,
+    ],
+    { encoding: "utf8" },
+  );
+
+  expect(JSON.parse(stdout)).toEqual({ end: "broken", modes: [true, false] });
 });
 // end

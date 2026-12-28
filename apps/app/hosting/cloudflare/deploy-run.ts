@@ -134,7 +134,7 @@ const isMakeAnswered = async (commit: string, missing: Provision): Promise<boole
   const all = await withTyped();
 
   if (all === undefined) {
-    console.error("\nNothing was typed, so nothing was made. Nothing was deployed.");
+    console.error("Nothing was typed, so nothing was made. Nothing was deployed.");
 
     return false;
   }

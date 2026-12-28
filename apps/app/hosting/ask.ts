@@ -4,16 +4,17 @@ import type { Writable } from "node:stream";
 
 // Undefined when the input ends with no answer.
 const answerOf = async (terminal: Interface, question: string): Promise<string | undefined> => {
-  const answer = await Promise.race([
-    terminal.question(question).catch(() => undefined),
-    // A last line with no line break, as in a pipe, comes only this way.
-    once(terminal, "line").then(([line]) => String(line)),
-    once(terminal, "close").then(() => undefined),
-  ]);
-
-  terminal.close();
-
-  return answer;
+  try {
+    return await Promise.race([
+      terminal.question(question).catch(() => undefined),
+      // A last line with no line break, as in a pipe, comes only this way.
+      once(terminal, "line").then(([line]) => String(line)),
+      once(terminal, "close").then(() => undefined),
+    ]);
+  } finally {
+    // Also gives a real terminal back to the shell as it was.
+    terminal.close();
+  }
 };
 
 // One line from the person at the terminal. Undefined when nobody is there: the input then ends with no
@@ -41,13 +42,13 @@ export const askPerson = async (
 
 // only: cloudflare
 
-// The same, and nothing of what the person types shows.
+// The same, and nothing of what the person types shows. What comes next starts on a line of its own.
 export const askSecret = async (
   question: string,
   output: Writable,
 ): Promise<string | undefined> => {
   if (process.stdin.readableEnded) {
-    output.write(question);
+    output.write(`${question}\n`);
 
     return undefined;
   }
@@ -56,13 +57,18 @@ export const askSecret = async (
   // readline does not either. This looks only at the input, because the output can go to a file.
   const terminal = createInterface({ input: process.stdin, terminal: process.stdin.isTTY });
 
-  // Only now, because the terminal repeats what comes before.
-  output.write(question);
+  try {
+    // Only now, because the terminal repeats what comes before.
+    output.write(question);
 
-  const answer = await answerOf(terminal, "");
+    const answer = await answerOf(terminal, "");
 
-  output.write("\n");
+    output.write("\n");
 
-  return answer;
+    return answer;
+  } finally {
+    // After an error too. If not, the shell would show nothing of what the person types next.
+    terminal.close();
+  }
 };
 // end

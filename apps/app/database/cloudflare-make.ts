@@ -14,7 +14,13 @@ const decodeError = Schema.decodeUnknownOption(
       error: Schema.Struct({
         status: Schema.Number,
         errors: Schema.optionalKey(
-          Schema.Array(Schema.Struct({ code: Schema.Number, message: Schema.String })),
+          Schema.Array(
+            // `cf` can leave out either one.
+            Schema.Struct({
+              code: Schema.optionalKey(Schema.Number),
+              message: Schema.optionalKey(Schema.String),
+            }),
+          ),
         ),
       }),
     }),
@@ -25,7 +31,7 @@ export interface CfFailure {
   readonly ok: false;
   // What Cloudflare answered. Undefined when no answer came.
   readonly status: number | undefined;
-  readonly errors: ReadonlyArray<{ readonly code: number; readonly message: string }>;
+  readonly errors: ReadonlyArray<{ readonly code?: number; readonly message?: string }>;
   // Cloudflare said no, so it made nothing. After any other failure it can have made something.
   readonly isRefusal: boolean;
 }

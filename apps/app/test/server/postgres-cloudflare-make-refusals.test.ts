@@ -1,13 +1,4 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { APP_ROLE } from "../../database/postgres/migrations.ts";
 import {
@@ -39,13 +30,14 @@ let rig: PostgresDeploy;
 
 beforeAll(async () => {
   rig = await createPostgresDeploy();
+
+  // Runs at the end, and only when the line above went well.
+  return () => rig.stop();
 });
 
 beforeEach(() => rig.start());
 
 afterEach(() => rig.end());
-
-afterAll(() => rig.stop());
 
 const expectNothing = () => {
   expect(rig.calls()).toEqual([]);
@@ -57,7 +49,7 @@ const found = () =>
   `The account already has a Hyperdrive config ${rig.product.worker}, with the ID ${ID}. If this is the config of this app, put the ID in ${MADE}.`;
 
 // What Cloudflare answers to the create call. It makes nothing.
-const refuse = (status: number, code: number, message = "Marked reason") => {
+const refuse = (status: number, code?: number, message?: string) => {
   rig.api().serve(CREATE, () =>
     Promise.resolve({
       status,
@@ -90,8 +82,12 @@ describe("no second config", () => {
     expectNothing();
   });
 
-  it("does not take a name that only looks alike for the same one", async () => {
-    rig.exists(OTHER_ID, `${rig.product.worker}-old`);
+  it.each([
+    ["is longer", (name: string) => `${name}-old`],
+    ["has capitals", (name: string) => name.toUpperCase()],
+    ["has a space at its end", (name: string) => `${name} `],
+  ])("does not take a name for the same one that %s", async (_name, change) => {
+    rig.exists(OTHER_ID, change(rig.product.worker));
 
     const said = await rig.step(PLAIN);
 
@@ -176,12 +172,15 @@ describe("a make step that does not end well", () => {
     [400, 2014, "Marked reason", "The host has no database with that name."],
     [403, 10_000, "Marked reason", "Give the API token Hyperdrive Write."],
     [400, 2015, "Marked reason", "nothing was made. Fix that"],
-  ])("says what to do after %i with the code %i and %j", async (status, code, message, hint) => {
+    // `cf` can leave out the message or the code.
+    [400, 2016, undefined, "its test query failed"],
+    [400, undefined, "Marked reason", "nothing was made. Fix that"],
+  ])("says what to do after %i with the code %j and %j", async (status, code, message, hint) => {
     refuse(status, code, message);
 
     const said = await rig.step(PLAIN);
 
-    expect(said).toContain(message);
+    expect(said).toContain(message ?? String(code));
     expect(said).toContain("Cloudflare said no, so nothing was made.");
     expect(said).toContain(hint);
     expect(rig.saved()).toBe(madeText(ZEROS));
@@ -203,6 +202,21 @@ describe("a make step that does not end well", () => {
     rig.api().when(CREATE, () => rig.exists());
 
     expect(await rig.step(PLAIN)).toContain(`it is there now. ${found()}`);
+    expect(rig.saved()).toBe(madeText(ZEROS));
+  });
+
+  it("saves no ID of a config with another name", async () => {
+    rig.api().serve(CREATE, () =>
+      Promise.resolve({
+        status: 200,
+        result: { id: OTHER_ID, name: "marked", caching: { disabled: true } },
+      }),
+    );
+
+    const said = await rig.step(PLAIN);
+
+    expect(said).toContain("may be made, and nobody can tell.");
+    expect(said).not.toContain(OTHER_ID);
     expect(rig.saved()).toBe(madeText(ZEROS));
   });
 

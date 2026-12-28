@@ -105,7 +105,8 @@ const describe = (name: string, { origin, caId }: Extract<Planned, { ok: true }>
 
 // The codes are in https://developers.cloudflare.com/hyperdrive/observability/troubleshooting/
 const hintFor = ({ status, errors }: CfFailure): string => {
-  const has = (...codes: ReadonlyArray<number>) => errors.some(({ code }) => codes.includes(code));
+  const has = (...codes: ReadonlyArray<number>) =>
+    errors.some(({ code }) => code !== undefined && codes.includes(code));
 
   if (has(2013)) {
     return `The password or the user is wrong. It must be the password of ${APP_ROLE}, not the one of the owner.`;
@@ -115,12 +116,16 @@ const hintFor = ({ status, errors }: CfFailure): string => {
     return "Cloudflare cannot reach the host. The database must have a public address, and its firewall must let Cloudflare in.";
   }
 
-  if (has(2012) || errors.some(({ message }) => message.includes("TLS handshake failed"))) {
+  if (has(2012) || errors.some(({ message }) => message?.includes("TLS handshake failed"))) {
     return `The database has no TLS, or Cloudflare does not trust its certificate. For a host that signs its own, see "A root certificate of your own" in step 1 of docs/deploy.md.`;
   }
 
   if (has(2014)) {
     return "The host has no database with that name.";
+  }
+
+  if (has(2016)) {
+    return `Cloudflare could connect, but its test query failed. Check that ${APP_ROLE} may run queries in this database.`;
   }
 
   return status === 403 ? "Give the API token Hyperdrive Write." : "";
