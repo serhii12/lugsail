@@ -484,17 +484,19 @@ vp run rollback <commit>
 
 It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as environment variables. `Workers Scripts Write` is enough for the token. It needs no build and none of the app's secrets, and you may have uncommitted changes.
 
-With no commit, it lists the commits that you can roll back to. With one, it shows what is live now, what will be live, and the migrations that the older commit does not have. Then it asks for a `yes`. `--yes` skips the question. After it, one version of that commit answers every visitor, and `deploy:verify` checks that. If the check fails, so does the command, and nothing proves which release answers.
+With no commit, it lists the commits that you can roll back to. With one, it shows what is live now, what will be live, and the migrations that the live release has and the older commit does not. When Git cannot tell, it says so. Then it asks for a `yes`. `--yes` skips the question. After it, one version of that commit answers every visitor, and `deploy:verify` checks that. If the check fails, so does the command, and nothing proves which release answers.
 
 Then revert the bad commit on `main`, or the next push deploys it again. Do not roll back while the pipeline deploys. Nothing stops the two from crossing.
 
 It changes nothing when:
 
 - **A pipeline runs it.** Only a person can say which release is good.
-- **Cloudflare has no version of that commit.** You can go back to [the 100 newest versions](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/). Cloudflare deletes a version after 30 days, unless it is live or one of those 100.
+- **Cloudflare has no version of that commit.** You can go back to [the 100 newest versions](https://developers.cloudflare.com/workers/versions-and-deployments/). Cloudflare deletes a version after 30 days, unless it is live or one of those 100.
 - **Something was deployed while it asked.** Run it again, and read the plan again.
 - **A secret changed since that version.** A version keeps the secret values of its time, so the old code would run with the old ones. The command names the secrets. If the old values still work, add `--old-secrets`. Cloudflare can then skip its other checks too. If you ended one of them, such as after a leak, do not: fix the code and deploy. The next deploy puts the new values back.
-- **Cloudflare refuses for [another reason](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/),** such as a bucket that is gone. The command shows it.
+- **Cloudflare refuses for [another reason](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/),** such as a bucket that is gone. The command shows it.
+
+With no token at hand, the Cloudflare dashboard does the same: under **Workers & Pages**, select the Worker, then **Deployments**, then the three dots next to the version, then **Rollback**.
 
 **By hand,** if the command does not work. In `apps/app`, list the deployments, newest first, and take the `version_id` of the one before:
 
