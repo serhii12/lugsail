@@ -1,28 +1,32 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  createD1Deploy,
+  type D1Deploy,
   ID,
   MADE,
   madeText,
   OTHER_ID,
   ZEROS,
-  type D1Deploy,
-  startD1Deploy,
 } from "../support/d1-deploy.ts";
 
 // Each one starts real programs, some of them many times.
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let rig: D1Deploy;
 
-beforeEach(async () => {
-  rig = await startD1Deploy();
+beforeAll(async () => {
+  rig = await createD1Deploy();
+
+  return () => rig.stop();
 });
 
-afterEach(() => rig.stop());
+beforeEach(() => rig.start());
 
 describe("the first deploy to D1", () => {
   it("asks, makes the database, writes its ID and ends there", async () => {
+    rig.realCf();
+
     const { status, output } = await rig.product.run("deploy-run", { typed: "yes" });
 
     expect(status).toBe(1);
@@ -53,6 +57,7 @@ describe("the first deploy to D1", () => {
     expect(rig.names()).toEqual(["d1 create"]);
 
     rig.product.git("commit", "--quiet", "--all", "--message", "id");
+    rig.realCf();
 
     const { status, output } = await rig.deploy();
 
@@ -197,7 +202,13 @@ describe("no second database", () => {
   });
 
   it.each([
-    ["is refused", () => rig.api.fail(rig.list, 403)],
+    [
+      "is refused",
+      () => {
+        rig.realCf();
+        rig.api.fail(rig.list, 403);
+      },
+    ],
     ["has the placeholder as an ID", () => rig.exists(ZEROS)],
     ["is no list of databases", () => rig.api.answer(rig.list, [{ name: "harbor" }])],
     [

@@ -18,6 +18,8 @@ export interface D1Deploy {
   readonly product: Product;
   // The path of the search for the name of this app.
   readonly list: string;
+  // Switches this test to the real `cf` binary instead of the fast stand-in.
+  readonly realCf: () => void;
   // The text of made.json.
   readonly saved: () => string;
   readonly commitId: (id: string) => void;
@@ -32,11 +34,13 @@ export interface D1Deploy {
   readonly creates: () => ReadonlyArray<string>;
   // What the command says about a database that has the name already.
   readonly found: () => string;
+  readonly start: () => void;
   readonly stop: () => Promise<void>;
 }
 
-// The real deploy commands with D1, for an account that has no database and makes one when it is asked.
-export const startD1Deploy = async (): Promise<D1Deploy> => {
+// The real deploy commands with D1. One copy of the app and one stand-in API server for all tests
+// of a file: each test starts with a reset account and with no ID.
+export const createD1Deploy = async (): Promise<D1Deploy> => {
   const api = await startCloudflareApi();
   const product = createProduct(api.env, "d1");
   const list = `${CREATE}?name=${product.worker}&per_page=10000`;
@@ -58,18 +62,16 @@ export const startD1Deploy = async (): Promise<D1Deploy> => {
     api.answer(`/d1/database/${ID}/raw`, [{ results, success: true, meta: {} }], query);
   };
 
-  commitId(ZEROS);
-  api.answer(list, []);
-  api.answer(CREATE, { uuid: ID, name: product.worker, version: "production" });
-  api.when(CREATE, () => exists());
+  const saved = () => readFileSync(join(product.app, MADE), "utf8");
 
   return {
     api,
     product,
     list,
+    realCf: () => product.useRealCf(true),
     exists,
     commitId,
-    saved: () => readFileSync(join(product.app, MADE), "utf8"),
+    saved,
     answerNew: () => {
       api.answer(`/d1/database/${ID}`, { uuid: ID, name: product.worker });
       api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
@@ -88,6 +90,19 @@ export const startD1Deploy = async (): Promise<D1Deploy> => {
     creates: () => api.asked().filter((path) => path === CREATE),
     found: () =>
       `The account already has a D1 database ${product.worker}, with the ID ${ID}. If this is the database of this app, put the ID in ${MADE}.`,
+    start: () => {
+      api.reset();
+      product.reset();
+      product.useRealCf(false);
+
+      if (saved() !== madeText(ZEROS)) {
+        commitId(ZEROS);
+      }
+
+      api.answer(list, []);
+      api.answer(CREATE, { uuid: ID, name: product.worker, version: "production" });
+      api.when(CREATE, () => exists());
+    },
     stop: async () => {
       await api.stop();
       product.remove();

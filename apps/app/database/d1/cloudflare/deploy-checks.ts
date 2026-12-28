@@ -26,8 +26,10 @@ const decodeRows = Schema.decodeUnknownSync(
   ),
 );
 
-const ask = (values: Values, ...args: ReadonlyArray<string>): Promise<string> =>
-  askCf(values, ["d1", ...args]);
+type AskCf = typeof askCf;
+
+const ask = (values: Values, args: ReadonlyArray<string>, run: AskCf = askCf): Promise<string> =>
+  run(values, ["d1", ...args]);
 
 // The value before a database exists.
 const PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
@@ -57,8 +59,12 @@ export const idProblems = (id: string): ReadonlyArray<string> =>
         "The production D1 ID is not a real one. Put the ID of the database in database/d1/cloudflare/made.json.",
       ];
 
-export const databaseProblems = async (id: string, env: Values): Promise<ReadonlyArray<string>> => {
-  const found = await ask(env, "get", id)
+export const databaseProblems = async (
+  id: string,
+  env: Values,
+  run: AskCf = askCf,
+): Promise<ReadonlyArray<string>> => {
+  const found = await ask(env, ["get", id], run)
     .then((answer) => decodeDatabase(answer).uuid === id)
     .catch(() => false);
 
@@ -76,9 +82,10 @@ export const appliedMigrations = async (
   id: string,
   values: Values,
   where: ReadonlyArray<string> = [],
+  run: AskCf = askCf,
 ): Promise<ReadonlyArray<string>> => {
   const read = async (query: string): Promise<ReadonlyArray<string>> => {
-    const [{ results }] = decodeRows(await ask(values, "raw", id, "--sql", query, ...where));
+    const [{ results }] = decodeRows(await ask(values, ["raw", id, "--sql", query, ...where], run));
 
     return results.rows.flat();
   };
@@ -99,19 +106,23 @@ export const missingMigrations = async (
   id: string,
   expected: ReadonlyArray<string>,
   where: ReadonlyArray<string> = [],
-  values: Values = {},
+  options: { readonly values?: Values; readonly ask?: AskCf } = {},
 ): Promise<ReadonlyArray<string>> => {
-  const applied = new Set(await appliedMigrations(id, values, where));
+  const applied = new Set(await appliedMigrations(id, options.values ?? {}, where, options.ask));
 
   return expected.filter((name) => !applied.has(name));
 };
 
 // The options of `cf d1 time-travel restore` that bring back the database of this moment.
-export const restorePoint = async (id: string, env: Values): Promise<string> => {
+export const restorePoint = async (
+  id: string,
+  env: Values,
+  run: AskCf = askCf,
+): Promise<string> => {
   const now = new Date().toISOString();
 
   try {
-    return `--bookmark ${decodeBookmark(await ask(env, "time-travel", "get-bookmark", id)).bookmark}`;
+    return `--bookmark ${decodeBookmark(await ask(env, ["time-travel", "get-bookmark", id], run)).bookmark}`;
   } catch {
     return `--timestamp ${now}`;
   }
