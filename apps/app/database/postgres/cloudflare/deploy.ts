@@ -4,16 +4,16 @@ import { APP_ROLE, migrate, migrationFiles, newestMigration } from "../migration
 import { operatorOn } from "../operator.ts";
 import { roleProblems } from "./deploy-checks.ts";
 import { hyperdriveProblems, idProblems, missingHyperdrive } from "./hyperdrive-check.ts";
-import { CA_ID, maker } from "./make.ts";
+import { maker } from "./make.ts";
 import { readOwnerUrl } from "./owner-url.ts";
+import { SECRETS } from "./secrets.ts";
 
 export const deployOf = (id: string): DatabaseDeploy => ({
   missing: missingHyperdrive(id),
 
   maker,
 
-  // The second is no secret, but a log is no place for it.
-  secrets: ["DATABASE_OWNER_URL", CA_ID],
+  secrets: SECRETS.shell,
 
   check: async (values) => {
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);

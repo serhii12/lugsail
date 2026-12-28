@@ -232,6 +232,10 @@ export const createProduct = (
   if (database === "standin") {
     write("database/standin/cloudflare/binding.ts", BINDING);
     write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+    write(
+      "database/standin/cloudflare/secrets.ts",
+      'export const SECRETS = { shell: ["STAND_IN_URL"], typed: [] };\n',
+    );
     // As its binding, which has no ID.
     write("database/standin/cloudflare/made.json", '{ "id": "" }\n');
     write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
