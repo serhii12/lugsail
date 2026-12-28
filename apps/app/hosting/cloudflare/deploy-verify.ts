@@ -80,13 +80,16 @@ const read = async (address: URL): Promise<{ answer?: Answer; failure?: string }
 
     const [contentType = ""] = (response.headers.get("content-type") ?? "").split(";");
 
-    return {
-      answer: {
-        status: response.status,
-        contentType: contentType.trim().toLowerCase(),
-        body: await response.text(),
-      },
-    };
+    const answer = { status: response.status, contentType: contentType.trim().toLowerCase() };
+
+    // Nobody reads the text of another status.
+    if (response.status !== 200) {
+      await response.body?.cancel();
+
+      return { answer: { ...answer, body: "" } };
+    }
+
+    return { answer: { ...answer, body: await response.text() } };
   } catch (error) {
     return { failure: error instanceof Error ? explain(error) : "no connection" };
   }
