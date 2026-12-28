@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { asGithubShows, RULESET_FILE, setUp, WANTED } from "../support/cloudflare-github-state.ts";
 import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
 
 // Each one starts a real program. When it stops, and what GitHub has then.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const POLICIES = "/environments/production/deployment-branch-policies";
 const WORKFLOW = "PUT /actions/permissions/workflow";
@@ -12,13 +12,13 @@ const PINNING = "PUT /actions/permissions";
 
 let run: GithubRun;
 
-beforeEach(async () => {
+beforeAll(async () => {
   run = await startGithubRun();
+
+  return () => run.stop();
 });
 
-afterEach(async () => {
-  await run.stop();
-});
+beforeEach(() => run.reset());
 
 const change = (fields: GithubRun["held"]["repo"]) => {
   run.held.repo = { ...run.held.repo, ...fields };

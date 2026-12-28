@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
 import { Schema } from "effect";
@@ -17,39 +16,33 @@ import {
 } from "./cloudflare-github-state.ts";
 import { createProduct, type Product, SECRETS } from "./cloudflare-product.ts";
 
-// What the real `gh api` does with its flags, its input and an error. $CALL is where the stand-in for `gh`
-// keeps what it got.
-const FORWARD = `
-import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
-
-const [base, call] = process.argv.slice(2);
-const { values, positionals } = parseArgs({
-  args: readFileSync(call + "-args", "utf8").trimEnd().split("\\n"),
-  allowPositionals: true,
-  options: {
-    hostname: { type: "string" },
-    method: { type: "string" },
-    header: { type: "string", multiple: true },
-    input: { type: "string" },
-  },
-});
-
-const response = await fetch(base + "/" + positionals[1], {
-  method: values.method,
-  headers: { ...Object.fromEntries(values.header.map((line) => line.split(": "))), "x-hostname": values.hostname },
-  ...(values.input === "-" ? { body: readFileSync(call + "-stdin") } : {}),
-});
-const body = await response.text();
-
-process.stdout.write(body);
-
-if (!response.ok) {
-  const status = "HTTP " + response.status;
-
-  console.error("gh: " + (body === "" ? status : JSON.parse(body).message + " (" + status + ")"));
-  process.exitCode = 1;
-}
+// What the real `gh api` does with its flags, its input and an error. Uses curl instead of spawning Node
+// for every API call (~6ms vs ~65ms). $CALL is where the stand-in for `gh` keeps what it got.
+const forwardWith = (base: string) => `
+method=GET; host=""; input=""; path=""; headers=()
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hostname) host="$2"; shift 2;;
+    --method) method="$2"; shift 2;;
+    --header) headers+=(-H "$2"); shift 2;;
+    --input) input="$2"; shift 2;;
+    *) path="$1"; shift;;
+  esac
+done
+body_file="$CALL-body"
+if [ "$input" = "-" ]; then
+  code=$(curl -sS -o "$body_file" -w '%{http_code}' -X "$method" "\${headers[@]}" -H "x-hostname: $host" --data-binary "@$CALL-stdin" "${base}/$path")
+else
+  code=$(curl -sS -o "$body_file" -w '%{http_code}' -X "$method" "\${headers[@]}" -H "x-hostname: $host" "${base}/$path")
+fi
+cat "$body_file"
+if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+  msg=$(sed -n 's/.*"message":"\\([^"]*\\)".*/\\1/p' "$body_file")
+  if [ -n "$msg" ]; then echo "gh: $msg (HTTP $code)" >&2; else echo "gh: HTTP $code" >&2; fi
+  exit 1
+fi
+exit 0
 `;
 
 interface Asked {
@@ -79,6 +72,8 @@ export interface GithubRun {
   readonly refuse: (request: string, refusal: Refusal) => void;
   // From now on GitHub says yes to this one and does nothing.
   readonly forget: (request: string) => void;
+  // Resets the repo, product and stand-in state so one harness can serve a whole file.
+  readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -150,20 +145,28 @@ export const startGithubRun = async (): Promise<GithubRun> => {
   });
 
   const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }))(server.address());
+  const apiScript = forwardWith(`http://127.0.0.1:${port}`);
 
-  product.write(RULESET_FILE, WANTED_TEXT);
-  product.write("forward.mjs", FORWARD);
   product.git("remote", "add", "origin", `https://github.com/${REPO}.git`);
 
-  gh.on(
-    "api",
-    `"${process.execPath}" "${join(product.app, "forward.mjs")}" "http://127.0.0.1:${port}" "$CALL"; exit $?`,
-  );
+  const reset = () => {
+    asked.length = 0;
+    refusals.clear();
+    forgotten.clear();
+    Object.assign(held, newRepo());
+    product.reset();
+    product.write(RULESET_FILE, WANTED_TEXT);
+    gh.reset();
+    gh.on("api", apiScript);
+  };
+
+  reset();
 
   return {
     product,
     gh,
     held,
+    reset,
     start: async (options = { args: ["--yes"] }) => {
       const answer = await product.run("deploy-github", {
         ...options,
