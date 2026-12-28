@@ -206,16 +206,20 @@ describe("a rollback on Cloudflare", () => {
     expect(cloud.writes).toEqual(["checked v3"]);
   });
 
-  it("replaces a split deployment, also when the commit has a part of it", async () => {
+  it.each([
+    ["good", "v3"],
+    ["bad", "v4"],
+  ])("replaces a split deployment, though %s has a part of it", async (commit, id) => {
     const split = VERSIONS.map((version) => ({
-      ...version,
+      id: version.id,
+      commit: version.commit,
       live: ["v4", "v3"].includes(version.id),
     }));
 
     const cloud = memoryCloud({ database: READY, versions: split });
 
-    expect((await targetOn(cloud, app()).rollBack("good", {})).kind).toBe("rolled-back");
-    expect(cloud.writes).toEqual(["checked v3"]);
+    expect((await targetOn(cloud, app()).rollBack(commit, {})).kind).toBe("rolled-back");
+    expect(cloud.writes).toEqual([`checked ${id}`]);
   });
 
   it("stops when a secret changed, names it, and bypasses nothing", async () => {

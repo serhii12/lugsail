@@ -160,10 +160,13 @@ It does not undo migrations, data,`);
   it("names both versions of a split deployment, and replaces them", async () => {
     const start = versions().map(({ id, commit }) => ({ id, commit, live: id !== "v1" }));
     const { output, writes } = await run({ args: ["--yes", good], start });
+    const first = await run({ args: ["--yes", bad], start });
 
     expect(output).toContain(`for a part of the visitors: commit ${bad}`);
     expect(output).toContain("for a part of the visitors: no commit tag (version v2)");
     expect(writes).toEqual(["checked v1"]);
+    // This one has a part of the visitors already.
+    expect(first.writes).toEqual(["checked v3"]);
   });
 
   it.each([
@@ -267,10 +270,16 @@ It does not undo migrations, data,`);
   });
 
   it("changes nothing when Cloudflare gives no list", async () => {
-    const { exitCode, output, writes } = await run({ args: [good, "--yes"], fault: "silence" });
+    const { exitCode, output, writes } = await run({
+      args: [good, "--yes"],
+      fault: "silence",
+      says: `No list for ${TOKEN}.`,
+    });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("Refused. Nothing changed. Check CLOUDFLARE_API_TOKEN");
+    expect(output).toContain(
+      "No list for <CLOUDFLARE_API_TOKEN>. Nothing changed. Check CLOUDFLARE_API_TOKEN",
+    );
     expect(writes).toEqual([]);
   });
 
