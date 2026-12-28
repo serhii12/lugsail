@@ -36,7 +36,10 @@ describe("typed client", () => {
     const ana = await whoIs("ana");
     const raj = await whoIs("raj");
 
-    expectTypeOf(ana).toEqualTypeOf<{ userId: string }>();
+    expectTypeOf(ana).toEqualTypeOf<{
+      userId: string;
+      agent: { clientId: string | null; may: "nothing" | "read" | "write" } | null;
+    }>();
     expect([ana, raj].map(({ userId }) => Schema.is(UserId)(userId))).toEqual([true, true]);
     expect(raj).not.toEqual(ana);
     expect([await whoIs("ana"), await whoIs("raj")]).toEqual([ana, raj]);

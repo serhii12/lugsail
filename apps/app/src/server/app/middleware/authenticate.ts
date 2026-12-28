@@ -20,6 +20,7 @@ import {
 import type { SignInProvider } from "../../../../settings.ts";
 import type { Agent } from "../../business/action/action.ts";
 import { Auth, Identity, type Principal } from "../../business/auth/auth.ts";
+import { agentOf, clientHash } from "../agent.ts";
 import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
 import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
@@ -121,22 +122,39 @@ const fromBearer = async (
 
   const identity = decodeIdentity({ issuer: provider.issuer, subject: verified.payload.sub });
 
-  if (Option.isNone(identity)) {
+  const agent = agentOf(verified.payload, provider);
+
+  // Before userOf, which can make a user.
+  if (Option.isNone(identity) || Option.isNone(agent)) {
     return { ok: false, reason: "claims" } as const;
   }
 
   const user = await userOf(c, env, identity.value);
 
-  return Option.isSome(user)
-    ? ({ ok: true, principal: { userId: user.value } } as const)
-    : ({ ok: false, reason: "not-linked" } as const);
+  if (Option.isNone(user)) {
+    return { ok: false, reason: "not-linked" } as const;
+  }
+
+  c.set("tokenScopes", provider.scopes);
+
+  return { ok: true, principal: { userId: user.value }, agent: agent.value } as const;
 };
 
 // `agent` comes from the credential that was checked, never from what the client says.
-const signIn = (c: Context<AppEnv>, { userId }: Principal, agent: Agent | null): void => {
+const signIn = async (
+  c: Context<AppEnv>,
+  { userId }: Principal,
+  agent: Agent | null,
+): Promise<void> => {
+  const clientId = agent?.clientId ?? null;
+
   c.set("principal", { userId, agent });
   c.var.event.set("auth_method", agent === null ? "session" : "token");
   c.var.event.set("user_id", userId);
+
+  if (clientId !== null) {
+    c.var.event.set("agent_client", await clientHash(clientId));
+  }
 };
 
 // For a public action, where a good token only spares the caller the check against bots.
@@ -148,7 +166,7 @@ export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEn
       const result = await fromBearer(c, signInEnv(c.env), header, resolveKey);
 
       if (result.ok) {
-        signIn(c, result.principal, { clientId: null, may: "write" });
+        await signIn(c, result.principal, result.agent);
       } else {
         c.var.event.set("auth_error", result.reason);
       }
@@ -172,7 +190,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
         return problems.unauthenticated(c);
       }
 
-      signIn(c, result.principal, { clientId: null, may: "write" });
+      await signIn(c, result.principal, result.agent);
 
       return next();
     }
@@ -213,7 +231,7 @@ export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv>
       return refuse(c, "session-changed");
     }
 
-    signIn(c, principal.value, null);
+    await signIn(c, principal.value, null);
 
     return next();
   }, "signed-in");

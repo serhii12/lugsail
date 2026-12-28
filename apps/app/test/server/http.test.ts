@@ -9,7 +9,7 @@ import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { wideEvent } from "../../src/server/app/middleware/wide-event.ts";
-import { PROVIDER } from "../support/idp.ts";
+import { CLIENT, PROVIDER } from "../support/idp.ts";
 import {
   APP_ORIGIN,
   deny,
@@ -35,7 +35,14 @@ describe("authentication", () => {
 
     const ana = await whoIs("ana");
     const raj = await whoIs("raj");
-    const someone = { status: 200, body: { userId: expect.stringMatching(/^[\da-f-]{36}$/u) } };
+
+    const someone = {
+      status: 200,
+      body: {
+        userId: expect.stringMatching(/^[\da-f-]{36}$/u),
+        agent: { clientId: CLIENT, may: "write" },
+      },
+    };
 
     expect([ana, raj]).toEqual([someone, someone]);
     expect(raj).not.toEqual(ana);
