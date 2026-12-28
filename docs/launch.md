@@ -287,7 +287,7 @@ Skip this part when the app sends none.
 - **It is a beta.** It costs nothing for now.
 - **Mail is not on [Cloudflare's list](https://developers.cloudflare.com/workers/observability/issues/automations/) of where an issue can go.** A webhook and a chat are. So send it to a chat, or try mail and see whether a real failure arrives.
 
-A person may prefer the dashboard, on the Issues page. The commands need a token of your own with Account, Notifications, Edit and Account, Workers Observability, Edit. Do not give those rights to the token of the deploy, and delete the token after. `<name>` is the name of the Worker. Run them in `apps/app`.
+A person may prefer the dashboard, on the Issues page. The commands need a token of your own with the account permission [Observability Write](https://developers.cloudflare.com/changelog/post/2026-12-21-observability-and-dashboards-roles/), and they read it from `CLOUDFLARE_API_TOKEN`, with the account in `CLOUDFLARE_ACCOUNT_ID`. That right also covers the logs, so do not give it to the token of the deploy, and delete the token after. `<name>` is the name of the Worker. Run them in `apps/app`.
 
 See that the account has this kind of alert. The answer must name the alert type that the policy below has:
 
@@ -295,10 +295,10 @@ See that the account has this kind of alert. The answer must name the alert type
 vp exec cf alerting available-alerts list
 ```
 
-Say where a message goes. This makes a webhook to your chat and prints its `id`:
+Say where a message goes. Your chat gives you the address of an incoming webhook. This saves it and prints its `id`. Keep the quotes, because such an address can hold `?` and `&`:
 
 ```sh
-vp exec cf alerting destinations webhooks create --name "<name>" --url <address-of-your-chat>
+vp exec cf alerting destinations webhooks create --name "<name>" --url '<address-of-the-webhook>'
 ```
 
 Make the policy with it. It prints the `id` of the policy:
