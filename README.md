@@ -35,7 +35,7 @@ It is not a finished product, a library, or a set of pretty screens. You get one
 | **Public pages** | A landing page, a blog and pages made from data                                                        |
 | **Languages**    | English, Spanish, German, French and Japanese                                                          |
 | **Telemetry**    | Health checks, traces, and one log line for each request                                               |
-| **For agents**   | An OpenAPI document, a short Markdown list of the actions, and a command line. There is no MCP door    |
+| **For agents**   | An OpenAPI document, a short Markdown list of the actions, a command line, and an MCP door at `/mcp`   |
 | **CI**           | One required check, and a guide for the first deploy                                                   |
 
 **Stack:** Hono, Effect (server only), React, TanStack Router and Query, StyleX, Vite+ and pnpm. All versions are in the `catalog` in `pnpm-workspace.yaml`.

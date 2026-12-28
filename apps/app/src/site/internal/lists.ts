@@ -92,11 +92,14 @@ export const llms = (
 
   const english = languageNames.toSorted((a, b) => Number(b === "en") - Number(a === "en"));
 
-  // The two documents of the API, for an agent that calls it.
+  // For an agent that calls the app.
   const api = [
     "## API",
     `- [OpenAPI document](${origin}/api/openapi.json): Every action, with its fields and its refusals.`,
     `- [Actions](${origin}/api/actions.md): The actions in short, and what each code of a refusal means.`,
+    "",
+    // No link, because the door answers no GET.
+    `The same actions are tools of the Model Context Protocol, at \`${origin}/mcp\`.`,
   ].join("\n");
 
   return `${[`# ${name}`, `> ${description}`, ...english.flatMap(section), api].join("\n\n")}\n`;

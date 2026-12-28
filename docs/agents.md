@@ -1,13 +1,13 @@
 # Software that acts for a person
 
-A script or an agent calls the API with an access token of your sign-in provider. It acts as the user of that token. This page says what the token needs, what it can do, and how to set it up at Clerk. `docs/cli.md` shows how to make a call.
+A script or an agent calls the API with an access token of your sign-in provider. It acts as the user of that token. This page says what the token needs, what it can do, how an agent uses the MCP door, and how to set it up at Clerk. `docs/cli.md` shows how to make a call.
 
 ## What a token needs
 
 | Claim                                       | What the API wants                                                                                                            |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `iss`                                       | The `issuer` of an entry of `SIGN_IN` in `apps/app/settings.ts`, letter by letter                                             |
-| `aud`                                       | The `audience` of that entry                                                                                                  |
+| `aud`                                       | The `audience` of that entry. The MCP door wants its own address, see below                                                   |
 | `sub`                                       | The ID of the person, the same one as in the browser. If the provider sends another one, the agent gets an account of its own |
 | `exp`                                       | A time in the future                                                                                                          |
 | `client_id`, `azp`, `appid` or `cid`        | Which software it is: 1 to 512 visible ASCII characters with no space. An `https` address is fine                             |
@@ -37,6 +37,29 @@ A scope never gives more than the role of the user. Some things take write also 
 
 **A first call.** The first page of `GET /api/v1/tenants` makes a personal workspace for a caller who is in no workspace. Someone who was added to a shared one gets no other from it.
 
+## The MCP door
+
+An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) needs only one address: `https://<your domain>/mcp`. It finds the rest itself. The door is on in every app. `docs/modules.md` says how to take it out.
+
+**Tools.** Each action of `docs/system.md` that has a route under `/api` is one tool with the same name. A call goes through the same checks as over HTTP, counts on the same limits and leaves the same records. The door adds two arguments:
+
+- `tenantId`, for an action that asks for a role. Over HTTP it is in the address.
+- `idempotencyKey`, for an action that is no GET. Over HTTP it is a header. A key works on both doors: the same call with it does the work once. The server never makes one.
+
+**The token of the door is another one.** Its `aud` must be the address of the door, `<APP_ORIGIN>/mcp`. The API wants the `audience` of the entry in `SIGN_IN`. So a token for one does not open the other. To use one token for both, set `audience` to the address of the door. The door reads no cookie.
+
+**Where to get a token.** `GET /.well-known/oauth-protected-resource/mcp` names the door and the issuers in `SIGN_IN`. A client finds it by itself: a call that needs someone signed in gets a 401, and its `WWW-Authenticate` has the address in `resource_metadata`. A bad or old token gets a 401 for every message, also for a public tool. With `SIGN_IN` set to `null` there is no such page, and only public tools.
+
+**Scopes.** The metadata names only the scope to read. A token that may not write gets a 403 with `insufficient_scope`, which names both scopes, so that a client that asks for just these can still read. When two providers call their scopes differently, the metadata and the 401 name none.
+
+**Everything else that is refused** is an answer to the model, with HTTP 200 and `isError: true`. Its text is the JSON of a refusal over HTTP. After `idempotency-key-in-use` it has `retryAfterSeconds` too.
+
+**A tool with a price** that is not paid yet is no error. It answers `{"status":402,"code":"payment-required","payment":{"pay":"checkout","payAt":"..."}}`. Whoever has that link can see the order, so the agent gives it only to the person who pays. After that, the same call with the same key gives what was sold.
+
+**Two protocols.** The door speaks the one of 2026-07-28 and the one of 2025, and keeps nothing between two calls. There are no events, no prompts and no resources.
+
+**Never tried:** the tests use the official client, version 2.6.0, with a fake provider in the same process. Nobody has connected Claude, ChatGPT, Cursor or any other real client, and nobody has signed in to the door with a real Clerk account. Clients can differ in how they find the metadata, ask for more scopes and show the link to pay.
+
 ## Clerk
 
 Read on their pages on 28 Dec 2026. **Never run by us with a real Clerk account.** Try it with a test account first.
@@ -46,7 +69,7 @@ What their pages say:
 1. The token of an agent comes from an [OAuth application](https://clerk.com/docs/guides/configure/auth-strategies/oauth/how-clerk-implements-oauth). It can also be a client that Clerk knows by the `https` address of its description.
 2. In **OAuth applications**, on the tab **Settings**, keep **Access token format** at **JWT access tokens**. The API cannot read the opaque ones.
 3. On the same tab, turn on [**Include Audience**](https://clerk.com/docs/guides/configure/auth-strategies/oauth/verify-oauth-tokens). Clerk then puts the `resource` that the client asked for into `aud`. A client that sends no `resource` gets a token with no `aud`, and the API refuses it.
-4. So `audience` in `SIGN_IN` is the address of your server, and each agent sends that same address as `resource`.
+4. So `audience` in `SIGN_IN` is the address of your server, and each agent sends that same address as `resource`. A client of the MCP door sends the address of the door by itself.
 5. On the tab **Scopes**, make two scopes of your own, `read` and `write`.
    - **An OAuth application that you register by hand:** assign it the scopes that it may ask for, `read` alone or both.
    - **Clients that register themselves:** in **Settings**, under **Client onboarding**, add both scopes to [**Allowed scopes for dynamic clients**](https://clerk.com/docs/nextjs/guides/ai/mcp/step-up-scopes), and only `read` to **Default scopes for dynamic clients**, which a client gets when it asks for none. The allowed scopes must include every default one.

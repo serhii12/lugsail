@@ -8,10 +8,12 @@ export interface SignInProvider {
   // Exactly as the provider writes it in its tokens, with the last slash if it has one.
   readonly issuer: string;
   readonly jwksUrl: string;
-  // Of the API's access tokens. It must differ from clientId, or an ID token would work as one.
+  // Of the API's access tokens. It must differ from clientId, or an ID token would work as one. The MCP
+  // door takes only tokens for its own address. Give that one here, and one token opens both.
   // A token for it acts as its user, as far as `scopes` below lets it.
   readonly audience: string;
-  // The client that signs people in. Its secret is AUTH_CLIENT_SECRET.
+  // The client that signs people in. Its secret is AUTH_CLIENT_SECRET. It must not be /mcp at the origin
+  // of the app: that is the audience of the MCP door, and an ID token would open it.
   readonly clientId: string;
   // The one algorithm that this provider signs with. It holds for ID tokens and for access tokens: a
   // token with another one is refused, also when the key is right.

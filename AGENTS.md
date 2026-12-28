@@ -42,6 +42,15 @@ To build a product, start with `docs/build-an-app.md`. For the database, read `d
 13. A break in the contract is a new action name that ends in a version number, on its own route. Keep the old action for a while. The diff of `docs/actions.json` shows the change in review (review only).
 14. A result that the browser works out also has a public action that stores nothing (review only).
 
+## The MCP door
+
+1. Every tool of `POST /mcp` comes from the manifest, so a new action is a tool with no other code. Do not write a second list. `test/server/mcp-tools.test.ts` holds this.
+2. `app/mcp.ts` reads the token and the arguments, and words what the gate answers. Do not check a role, a scope or an input there. `test/contracts/tenants-mcp.ts` holds on every database that the gate and the stores decide.
+3. Only a missing or bad token (401) and a missing scope (403) are answers of HTTP. Every other refusal is a result with `isError: true`. `test/server/mcp-tokens.test.ts` holds this.
+4. An unpaid action is a result and no error, with no ID of the order. Never put its link in an error, in the log or on a span. `test/server/mcp-errors.test.ts` holds this, and that no text of a defect or of the SDK reaches the caller.
+5. Read the whole answer of the SDK before the request ends, because the database closes with it. Add no method to the list in `app/mcp.ts` that keeps a stream open. `test/server/mcp-eras.test.ts` holds this for the protocols of 2025 and 2026.
+6. Import only `@modelcontextprotocol/server` in `src/`. The client package is for tests, and the tests of the production builds hold that it never ships.
+
 ## Jobs and mails
 
 1. Work that takes more than a few seconds, or that calls a service after a change, is a job. `docs/modules.md` shows how to add one and how to send a mail.
@@ -157,6 +166,7 @@ On Cloudflare, only `foundation/cloudflare-tracing.ts` uses the platform's traci
 ## The API for people and agents
 
 - `GET /api/openapi.json` is the contract, made from the routes. `GET /api/actions.md` is the short list of the actions and of every code.
+- `POST /mcp` gives the same actions as tools, over the Model Context Protocol. `docs/agents.md` says how.
 - `node apps/app/scripts/cli.ts list`, `describe <action>` and `call <action> [--key]` read only the OpenAPI document. A token and a key come from `API_TOKEN` and `API_IDEMPOTENCY_KEY`, never from an argument.
 - Only `src/client/api.ts`, `telemetry.ts` and the site's counter may call the network from the browser. The lint refuses a raw `fetch` anywhere else in `src/client` and `src/site`.
 
