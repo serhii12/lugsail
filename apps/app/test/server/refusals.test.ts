@@ -1,9 +1,13 @@
 import { Effect, Schema } from "effect";
+import { Hono } from "hono";
 import { expect, it } from "vite-plus/test";
 
-import { refusalOf, STATUS } from "../../src/server/app/refusals.ts";
+import type { AppEnv } from "../../src/server/app/env.ts";
+import { refusalOf, refuse, STATUS } from "../../src/server/app/refusals.ts";
+import { createShell } from "../../src/server/app/shell.ts";
 import { action, implement, Refused } from "../../src/server/business/action/action.ts";
 import { PublicId } from "../../src/server/foundation/ids.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
 
 const Text = Schema.String.check(Schema.isMaxLength(9));
 
@@ -78,4 +82,13 @@ it.each([
       ? { status: 404, code, errors: null }
       : { status: 422, code, errors: issues },
   );
+});
+
+it("asks for a token with a 401 over HTTP", async () => {
+  const api = new Hono<AppEnv>().get("/closed", (c) => refuse(c, "unauthenticated"));
+  const app = createShell(testDependencies(), api);
+  const response = await app.request("/api/closed", {}, testEnv());
+
+  expect(response.status).toBe(401);
+  expect(response.headers.get("www-authenticate")).toBe('Bearer realm="api"');
 });
