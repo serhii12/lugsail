@@ -16,6 +16,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 
 - a real deploy to Cloudflare, with its real database connection
 - the rules at the edge, on a real zone
+- `vp run deploy:github`, with a real GitHub repo
 - `vp run deploy:token`, with a real Cloudflare account and a real GitHub repo
 
 <!-- end -->

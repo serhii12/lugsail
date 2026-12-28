@@ -1,5 +1,5 @@
 import type { Values } from "../deploy.ts";
-import { isPipeline, valuesFrom } from "./cf.ts";
+import { valuesFrom } from "./cf.ts";
 import { CloudflareFailure } from "./deploy-api.ts";
 import {
   createToken,
@@ -12,43 +12,20 @@ import {
   tokensNamed,
   type Zone,
 } from "./deploy-token-account.ts";
-import {
-  checkEnvironment,
-  ENVIRONMENT,
-  findRepo,
-  GH_SECRETS,
-  putInGitHub,
-  type Repo,
-} from "./deploy-token-github.ts";
-import { Stop } from "./deploy-token-stop.ts";
+import { checkEnvironment, putInGitHub } from "./deploy-token-github.ts";
+import { ENVIRONMENT, findRepo, type Repo } from "./github.ts";
 import { hidden } from "./hide.ts";
+import { ended, type Ended, type Io, refusal, runForPerson } from "./person.ts";
+import { Stop } from "./stop.ts";
 import { type Grant, isForZone, type Right } from "./token-rights.ts";
 
 const TOKEN = "CLOUDFLARE_API_TOKEN";
 const ACCOUNT = "CLOUDFLARE_ACCOUNT_ID";
 
-interface Io {
-  readonly args: ReadonlyArray<string>;
-  readonly env: Values;
-  // One line from the person. Undefined when nobody is there.
-  readonly ask: (question: string) => Promise<string | undefined>;
-  // A line for the person, with no secret in it.
-  readonly tell: (line: string) => void;
-}
-
 interface App {
   readonly domains: ReadonlyArray<string>;
   readonly rights: ReadonlyArray<Right> | undefined;
 }
-
-// Exit 0: done, with one JSON value on stdout. 1: refused or failed. 2: a wrong argument, or nobody there to
-// say yes, and nothing changed.
-interface Ended {
-  readonly exitCode: 0 | 1 | 2;
-  readonly stdout: string;
-}
-
-const ended = (exitCode: 1 | 2): Ended => ({ exitCode, stdout: "" });
 
 // All that a run needs to know before it makes something.
 interface Plan {
@@ -109,25 +86,6 @@ const describePlan = ({ name, repo, zone, grants, old }: Plan, values: Values): 
           "A deploy that runs at that moment can fail, and you may run it again.",
         ]),
   ].join("\n");
-
-// Undefined when the person said yes.
-const refusal = async ({ args, ask, tell }: Io): Promise<Ended | undefined> => {
-  const answer = args.includes("--yes") ? "yes" : await ask("Shall it be made? Type yes: ");
-
-  if (answer === undefined) {
-    tell("\nNobody answered, so nothing changed. Add --yes to run without a question.");
-
-    return ended(2);
-  }
-
-  if (answer.trim() !== "yes") {
-    tell("Nothing changed.");
-
-    return ended(1);
-  }
-
-  return undefined;
-};
 
 const make = async ({ name, grants, zone }: Plan, values: Values): Promise<Made> => {
   const unclear = `A token with the name "${name}" can be there now, and nobody has its value. Run this again: it deletes that one.`;
@@ -201,7 +159,7 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
 
   io.tell(describePlan(plan, values));
 
-  const refused = await refusal(io);
+  const refused = await refusal(io, "Shall it be made? Type yes: ");
 
   if (refused !== undefined) {
     return refused;
@@ -258,41 +216,20 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
   return { exitCode: 0, stdout: `${JSON.stringify(result)}\n` };
 };
 
-const describeError = (error: Error): string => {
-  if (error instanceof CloudflareFailure) {
-    return describeFailure(error);
-  }
-
-  return error instanceof Stop
-    ? error.message
-    : "It broke off. The error itself is not shown, because it can hold a secret.";
-};
-
 // Makes the token of the deploy job and hands it to GitHub. Only for a person.
-export const runDeployToken = async (io: Io, app: App): Promise<Ended> => {
+export const runDeployToken = (io: Io, app: App): Promise<Ended> => {
   const values = valuesFrom(io.env, []);
 
-  const tell = (line: string): void => {
-    io.tell(hidden(line, [TOKEN, ...GH_SECRETS], { ...io.env, ...values }));
-  };
-
-  if (io.args.some((arg) => arg !== "--yes")) {
-    tell("Use: vp run deploy:token [--yes]");
-
-    return ended(2);
-  }
-
-  if (isPipeline(io.env)) {
-    tell(
-      "Only a person runs this, on their own machine. A pipeline must never hold a token that makes tokens.",
-    );
-
-    return ended(1);
-  }
-
-  return act({ ...io, tell }, app, values).catch((error: Error) => {
-    tell(describeError(error));
-
-    return ended(1);
-  });
+  return runForPerson(
+    io,
+    {
+      name: "vp run deploy:token",
+      secrets: [TOKEN],
+      notInPipeline: "A pipeline must never hold a token that makes tokens.",
+    },
+    (safe) =>
+      act(safe, app, values).catch((error: Error) => {
+        throw error instanceof CloudflareFailure ? new Stop(describeFailure(error)) : error;
+      }),
+  );
 };

@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
+import { REPO } from "../support/cloudflare-gh.ts";
 import {
   CHECKED,
   DATABASES,
   DONE,
   MADE,
   NAME,
-  REPO,
   startTokenRun,
   type TokenRun,
   ZONE,

@@ -254,7 +254,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - name: Check queue time
         timeout-minutes: 1
@@ -329,7 +329,7 @@ jobs:
       # Pull requests targeting a non-main branch run only tests affected by the diff,
       # plus repo-wide tests that read files outside the module import graph.
       # Pull requests targeting main and pushes to main always run the full test suite.
-      - name: Tests (affected, shard ${{ matrix.shard }}/2)
+      - name: Tests (affected, shard ${{ matrix.shard }}/3)
         id: affected-tests
         timeout-minutes: 3
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
@@ -341,7 +341,7 @@ jobs:
             echo "Base commit '${BASE_SHA}' is missing from the checkout; refusing to select affected tests." >&2
             exit 1
           fi
-          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
+          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/3 --passWithNoTests
 
       - name: Tests (always-run repo checks)
         timeout-minutes: 2
@@ -363,11 +363,11 @@ jobs:
           # end
           pnpm exec vp test run "$@"
 
-      - name: Tests (full, shard ${{ matrix.shard }}/2)
+      - name: Tests (full, shard ${{ matrix.shard }}/3)
         timeout-minutes: 3
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
 
   # only: postgres
   # Some hosts still run 15, so no SQL here may need a newer version.
@@ -380,7 +380,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - name: Check queue time
         timeout-minutes: 1
@@ -454,7 +454,7 @@ jobs:
       # end
       # only: postgres
 
-      - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (affected, shard ${{ matrix.shard }}/3)
         timeout-minutes: 3
         if: github.event_name == 'pull_request' && github.base_ref != 'main'
         working-directory: apps/app
@@ -465,13 +465,13 @@ jobs:
             echo "Base commit '${BASE_SHA}' is missing from the checkout; refusing to select affected tests." >&2
             exit 1
           fi
-          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/2 --passWithNoTests
+          pnpm exec vp test run --changed "$BASE_SHA" --shard=${{ matrix.shard }}/3 --passWithNoTests
 
-      - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/2)
+      - name: Tests on Postgres 15 (full, shard ${{ matrix.shard }}/3)
         timeout-minutes: 3
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         working-directory: apps/app
-        run: pnpm exec vp test run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
   # end
 
   browser:

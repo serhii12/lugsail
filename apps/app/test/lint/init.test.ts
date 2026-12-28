@@ -185,8 +185,11 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
 
     expect(scripts.dev).toBe("vp run @acme-notes/app#dev");
     expect(leads.filter((name) => app.scripts[name] === undefined)).toEqual([]);
-    expect(leads.includes("deploy:token")).toBe(on === "cloudflare");
-    expect("deploy:token" in app.scripts).toBe(on === "cloudflare");
+
+    for (const name of ["deploy:github", "deploy:token"]) {
+      expect(leads.includes(name)).toBe(on === "cloudflare");
+      expect(name in app.scripts).toBe(on === "cloudflare");
+    }
   });
 
   it("has nothing that serves only the template", () => {
