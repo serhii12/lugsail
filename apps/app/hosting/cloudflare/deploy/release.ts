@@ -1,32 +1,16 @@
-import type { DeployTarget, Plan, Released, RolledBack, Step, Values } from "../../deploy.ts";
+import type { DeployTarget, Plan, Released, Step, Values } from "../../deploy.ts";
 import { PLAN_NOT_CHECKED } from "../deploy-account.ts";
 import { tell } from "../deploy-api.ts";
 import { hidden } from "../hide.ts";
+import { type App, attemptFor, readLive } from "./attempt.ts";
 import type { Cloud } from "./cloud.ts";
-
-interface App {
-  // Of the Worker, and of what it needs.
-  readonly name: string;
-  // What is wrong before anybody asks Cloudflare.
-  readonly problems: (values: Values) => ReadonlyArray<string>;
-  // The names of the values that no text may show.
-  readonly secrets: ReadonlyArray<string>;
-}
+import { rollBackOn } from "./roll-back.ts";
 
 type Provision = Extract<Step, { kind: "provision" }>;
 
 type Migrate = Extract<Step, { kind: "migrate" }>;
 
-type Tried<Answer> =
-  | { readonly ok: true; readonly answer: Answer }
-  | { readonly ok: false; readonly reason: string };
-
 const SHIP: Step = { kind: "ship" };
-
-const NO_ROLLBACK: RolledBack = {
-  kind: "failed",
-  reason: "No command rolls back yet. The steps are under Roll back in docs/deploy.md.",
-};
 
 const NOT_ASKED = tell(
   `${PLAN_NOT_CHECKED} The deploy asks about the account and the hostname once the other problems are gone.`,
@@ -65,27 +49,8 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   return { plan, provision, migrate, problems: blockers.length > 0 ? blockers : fixes };
 };
 
-// The IDs of the versions that answer visitors, or undefined when nobody can tell.
-const readLive = async (cloud: Cloud, values: Values): Promise<ReadonlySet<string> | undefined> => {
-  try {
-    const versions = await cloud.versions(values);
-
-    return new Set(versions.flatMap(({ id, live }) => (live ? [id] : [])));
-  } catch {
-    return undefined;
-  }
-};
-
 export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
-  const attempt = async <Answer>(step: Promise<Answer>, values: Values): Promise<Tried<Answer>> => {
-    try {
-      return { ok: true, answer: await step };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "Unknown error.";
-
-      return { ok: false, reason: hidden(reason, app.secrets, values) };
-    }
-  };
+  const attempt = attemptFor(app);
 
   // A release is one commit, and this one does not hold the new ID. So the run ends here.
   const make = async (at: Provision, values: Values): Promise<Released> => {
@@ -146,6 +111,6 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
         : { kind: "failed", at: migrate, done: [], reason: migrated.reason };
     },
 
-    rollBack: () => Promise.resolve(NO_ROLLBACK),
+    rollBack: rollBackOn(cloud, app),
   };
 };

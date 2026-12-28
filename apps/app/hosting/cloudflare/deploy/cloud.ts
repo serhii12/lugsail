@@ -19,6 +19,12 @@ export interface Version {
   readonly live: boolean;
 }
 
+export type PutLive =
+  | { readonly kind: "live" }
+  // Cloudflare refused, because a secret changed since that version. Nothing changed. `says` is its own
+  // sentence, which names the secrets.
+  | { readonly kind: "secrets-changed"; readonly says: string };
+
 // What the Cloudflare target asks of the account. Private to it: live.ts talks to Cloudflare, and the
 // tests have one in memory. The secrets are in `values`. A failure is an Error with a plain sentence.
 export interface Cloud {
@@ -34,4 +40,11 @@ export interface Cloud {
   // The newest versions, first the newest, and every one that is live. None for a Worker that does not
   // exist. Fails when the answers of Cloudflare do not fit together.
   readonly versions: (values: Values) => Promise<ReadonlyArray<Version>>;
+  // Puts this version in front of every visitor, and changes nothing else. "bypassed" skips the check of
+  // Cloudflare for changed secrets, and can skip others.
+  readonly putLive: (
+    id: string,
+    checks: "checked" | "bypassed",
+    values: Values,
+  ) => Promise<PutLive>;
 }

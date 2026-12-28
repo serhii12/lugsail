@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import { tryCf } from "../../../database/cloudflare-make.ts";
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
 import { askCf, canAsk, type Print, runCf } from "../cf.ts";
@@ -7,7 +8,7 @@ import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
 import { inPrivateFile } from "../private-file.ts";
-import type { Cloud, Database, Version } from "./cloud.ts";
+import type { Cloud, Database, PutLive, Version } from "./cloud.ts";
 
 interface Parts {
   readonly worker: {
@@ -164,6 +165,43 @@ const readVersions = async (
   return [...listed, ...older.map((id) => ({ id, commit: undefined, live: true }))];
 };
 
+// Cloudflare refuses a version with this code when a secret changed since then.
+const SECRETS_CHANGED = 10_220;
+
+const putLive = async (
+  { worker, cf }: Parts,
+  id: string,
+  checks: "checked" | "bypassed",
+  values: Values,
+): Promise<PutLive> => {
+  const lines: string[] = [];
+  const versions = JSON.stringify([{ version_id: id, percentage: 100 }]);
+
+  const create = ["workers", "deployments", "create", "--worker", worker.name];
+  const all = ["--strategy", "percentage", "--versions", versions];
+  const bypass = checks === "bypassed" ? ["--bypass-deployment-checks"] : [];
+
+  const tried = await tryCf(askCf(values, [...create, ...all, ...bypass], cf), (line) => {
+    lines.push(line);
+  });
+
+  if (tried.ok) {
+    return { kind: "live" };
+  }
+
+  const changed = tried.errors.find(({ code }) => code === SECRETS_CHANGED);
+
+  if (changed !== undefined) {
+    return { kind: "secrets-changed", says: changed.message ?? "" };
+  }
+
+  // Without an answer of Cloudflare, `cf` itself says what is wrong, or nothing when its time ran out.
+  const said = tried.errors.flatMap(({ message }) => message ?? []);
+  const reason = (said.length > 0 ? said : lines).join(" ");
+
+  throw new Error(reason === "" ? "cf gave no answer." : reason);
+};
+
 export const liveCloud = (parts: Parts): Cloud => ({
   findDatabase: (values) => findDatabase(parts, values),
 
@@ -188,4 +226,6 @@ export const liveCloud = (parts: Parts): Cloud => ({
       throw new Error("cf could not list the versions of the Worker.", { cause: error });
     }
   },
+
+  putLive: (id, checks, values) => putLive(parts, id, checks, values),
 });

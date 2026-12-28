@@ -9,14 +9,23 @@ interface Rig {
   readonly target: DeployTarget;
   // Everything that a release needs.
   readonly values: Values;
-  // Every write to the account of the host, in order, by the kind of its step.
-  readonly writes: () => ReadonlyArray<Step["kind"]>;
+  // Every write to the account of the host, in order, by the kind of its step. A rollback is no step.
+  readonly writes: () => ReadonlyArray<Step["kind"] | "roll-back">;
   // The commit of each build that the host was given.
   readonly shipped: () => ReadonlyArray<string>;
   // The next runs meet this fault. "none" repairs the host. "half-done": the build is live, and what the
   // host does after that fails. "lost-make": the missing thing is made, and nobody hears of it.
+  // "roll-back": the host refuses to put an older release back.
   readonly breakAt: (
-    fault: "make" | "lost-make" | "migrate" | "ship" | "half-done" | "lost-answer" | "none",
+    fault:
+      | "make"
+      | "lost-make"
+      | "migrate"
+      | "ship"
+      | "half-done"
+      | "lost-answer"
+      | "roll-back"
+      | "none",
   ) => void;
 }
 
@@ -197,6 +206,31 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       },
     );
 
+    it("puts an older commit back, and changes nothing else", async () => {
+      const { target, values, writes, shipped } = rigWith({});
+
+      await target.release("abc", values, "person");
+      await target.release("def", values, "person");
+
+      const before = writes().length;
+
+      expect(await target.rollBack("abc", values)).toEqual({ kind: "rolled-back", commit: "abc" });
+      expect(writes().slice(before)).toEqual(["roll-back"]);
+      expect(shipped()).toEqual(["abc", "def"]);
+    });
+
+    it("writes nothing when the commit answers already, or when the host does not have it", async () => {
+      const { target, values, writes } = rigWith({});
+
+      await target.release("abc", values, "person");
+
+      const before = writes().length;
+
+      expect(await target.rollBack("abc", values)).toEqual({ kind: "rolled-back", commit: "abc" });
+      expect(await target.rollBack("unknown", values)).toEqual({ kind: "no-such-release" });
+      expect(writes()).toHaveLength(before);
+    });
+
     it("shows no secret, whatever the host says", async () => {
       const leaks = "planted-secret-value";
       const { target, values, breakAt } = rigWith({ leaks });
@@ -207,6 +241,14 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       const spies = (["log", "error", "warn", "info"] as const).map((method) =>
         vi.spyOn(console, method).mockImplementation(() => {}),
       );
+
+      const older = rigWith({ leaks });
+
+      await older.target.release("abc", values, "person");
+      await older.target.release("def", values, "person");
+      older.breakAt("roll-back");
+
+      const back = await older.target.rollBack("abc", values);
 
       breakAt("migrate");
 
@@ -224,7 +266,7 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         await refused.target.release("abc", values, "person"),
         await missing.target.plan(values),
         await missing.target.release("abc", values, "person"),
-        await target.rollBack("abc", values),
+        back,
       ].map((answer) => JSON.stringify(answer));
 
       // Objects too, with all that they hold.
@@ -234,6 +276,7 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
 
       expect(Object.values(values)).toContain(leaks);
       expect(migrated.kind).toBe("failed");
+      expect(back.kind).toBe("failed");
       expect([...texts, ...printed].filter((text) => text.includes(leaks))).toEqual([]);
     });
   });

@@ -116,6 +116,16 @@ it("says that a check of the database broke, and does not say that it is missing
   });
 });
 
+const refusal = (code: number, message: string) => ({
+  status: 400,
+  raw: JSON.stringify({
+    success: false,
+    errors: [{ code, message }],
+    messages: [],
+    result: null,
+  }),
+});
+
 // The real `cf` command, against a server here in place of Cloudflare.
 describe("the versions of the Worker", () => {
   const cloud = liveCloud(parts);
@@ -180,5 +190,54 @@ describe("the versions of the Worker", () => {
     await expect(
       cloud.versions({ ...api.env, CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4" }),
     ).rejects.toThrow("cf could not list the versions");
+  });
+
+  // What Cloudflare got, and whether it came with the bypass.
+  const heardWith = (answer: () => { status: number; result?: string; raw?: string }) => {
+    const heard: { force: boolean; method: string | undefined; body: unknown }[] = [];
+
+    for (const [path, force] of [
+      [DEPLOYMENTS, false],
+      [`${DEPLOYMENTS}?force=true`, true],
+    ] as const) {
+      api.serve(path, async ({ method, body }) => {
+        heard.push({ force, method, body: JSON.parse(body) });
+
+        return answer();
+      });
+    }
+
+    return heard;
+  };
+
+  it.each([
+    ["checked", false],
+    ["bypassed", true],
+  ] as const)("go in front of every visitor, %s", async (checks, force) => {
+    const heard = heardWith(() => ({ status: 200, result: "done" }));
+
+    expect(await cloud.putLive("a", checks, api.env)).toEqual({ kind: "live" });
+    expect(heard).toEqual([
+      {
+        force,
+        method: "POST",
+        body: { strategy: "percentage", versions: [{ version_id: "a", percentage: 100 }] },
+      },
+    ]);
+  });
+
+  it("do not go back when a secret changed, or for another reason of Cloudflare", async () => {
+    heardWith(() => refusal(10_220, "The following secrets have changed: A_KEY"));
+
+    expect(await cloud.putLive("a", "checked", api.env)).toEqual({
+      kind: "secrets-changed",
+      says: "The following secrets have changed: A_KEY",
+    });
+
+    heardWith(() => refusal(10_064, "The class Counter changed."));
+
+    await expect(cloud.putLive("a", "checked", api.env)).rejects.toThrow(
+      /^The class Counter changed\.$/u,
+    );
   });
 });
