@@ -69,6 +69,20 @@ const decodeRepo = Schema.decodeUnknownOption(
   ),
 );
 
+// A login inside the address is for Git alone, and no argument of `gh` may hold it.
+const withoutLogin = (address: string): string => {
+  if (!/^https?:/u.test(address) || !URL.canParse(address)) {
+    return address;
+  }
+
+  const url = new URL(address);
+
+  url.username = "";
+  url.password = "";
+
+  return url.href;
+};
+
 // By itself, `gh` takes the remote `upstream` before `origin`. In a fork, that is the repo of somebody else.
 const originUrl = (): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -78,7 +92,7 @@ const originUrl = (): Promise<string> =>
       { cwd: APP_DIR, env: childEnv({}) },
       (error, stdout) => {
         if (error === null) {
-          resolve(stdout.trim());
+          resolve(withoutLogin(stdout.trim()));
         } else {
           reject(
             new Stop("This folder has no Git remote origin. Push the project to GitHub first."),
@@ -116,7 +130,7 @@ export const findRepo = async (): Promise<Repo> => {
 
   if (!found.ok || repo === undefined) {
     throw new Stop(
-      "gh finds no GitHub repo at the Git remote origin. Push the project to GitHub first.",
+      "gh finds no GitHub repo at the Git remote origin. Push the project to GitHub first. An origin with an SSH host alias does not count: give it the github.com address.",
     );
   }
 
