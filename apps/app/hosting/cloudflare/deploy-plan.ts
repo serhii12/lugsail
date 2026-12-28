@@ -7,6 +7,7 @@ const Subscription = Schema.Struct({
   rate_plan: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
+        id: Schema.optional(Schema.NullOr(Schema.String)),
         public_name: Schema.optional(Schema.NullOr(Schema.String)),
         is_contract: Schema.optional(Schema.NullOr(Schema.Boolean)),
       }),
@@ -36,9 +37,25 @@ export type PlanAnswer =
 
 type Plan = (typeof Subscription.Type)["rate_plan"];
 
+const nameOf = (plan: Plan): string =>
+  (plan?.public_name ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+// The IDs are in Cloudflare's list of subscriptions for tenants. It gives no names, and says that it is
+// not complete.
+const isPaid = (plan: Plan): boolean =>
+  plan?.id === "WORKERS_PAID" || nameOf(plan) === "workers paid";
+
+const isFree = (plan: Plan): boolean =>
+  plan?.id === "WORKERS_FREE" || /^workers\b.*\bfree\b/u.test(nameOf(plan));
+
+// A name that only holds the word, such as Analytics for Workers, is another product.
+const isUnknownWorkers = (plan: Plan): boolean =>
+  !isFree(plan) &&
+  (/^(?:PARTNERS_)?WORKERS_/u.test(plan?.id ?? "") || /^workers\b/u.test(nameOf(plan)));
+
 // Workers Paid can hide behind a plan with no name, and behind a contract, which has a name of its own.
 const isUnclear = (plan: Plan): boolean =>
-  (plan?.public_name ?? "").trim() === "" || plan?.is_contract === true;
+  (nameOf(plan) === "" && !isFree(plan)) || plan?.is_contract === true;
 
 const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
   plan: "not-checked",
@@ -55,8 +72,12 @@ export const readPlan = async (env: NodeJS.ProcessEnv): Promise<PlanAnswer> => {
     const { result } = decodePlans(answer);
     const plans = result.filter(({ state }) => !OVER.has(state)).map((plan) => plan.rate_plan);
 
-    if (plans.some((plan) => plan?.public_name === "Workers Paid")) {
+    if (plans.some(isPaid)) {
       return { plan: "paid" };
+    }
+
+    if (plans.some(isUnknownWorkers)) {
+      return notChecked("It has a Workers plan with a name that this check does not know.");
     }
 
     return result.length >= MOST || plans.some(isUnclear)

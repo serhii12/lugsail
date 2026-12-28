@@ -8,7 +8,7 @@ import { Role } from "../members/members.ts";
 
 const TenantName = Schema.String.check(
   Schema.isMinLength(1),
-  Schema.isMaxLength(80),
+  Schema.isMaxCodePoints(80),
   Schema.isPattern(/\S/u),
   Schema.isPattern(/^\P{Cc}*$/u),
 );

@@ -21,8 +21,8 @@ To build a product, start with `docs/build-an-app.md`. For the database, read `d
 3. Give each feature one interface file, `business/<feature>/<feature>.ts`: its data types, what it offers and its store contract. Put logic and stores in `internal/`.
 4. Import `internal/` only from the same feature, a `composition.ts` in `database/<adapter>/` and tests. Lint holds this.
 5. `foundation/` imports nothing from the project. Lint holds this.
-6. Write the path of an `import()` as a plain string, not in backticks. Lint holds this.
-7. Code in `src/` runs on every host. It asks for what a host must give through `hosting/host.ts`, and never imports a package of a host, code from `hosting/<host>/` or `node:child_process`. Lint holds this.
+6. Write the path of an `import()` as a plain string, not in backticks. Outside `scripts/` and `test/`, do not compute it either, and do not use `import.meta.glob`. Lint holds this.
+7. Code in `src/` runs on every host. It asks for what a host must give through `hosting/host.ts`, and never imports a package of a host, code from `hosting/<host>/`, `node:child_process` or `node:module`. Lint holds this.
 8. Do not import from `src/server/e2e/` in production code. Only the entry of the dev and e2e modes does. A test of the production build in `test/server/` holds this.
 
 ## Actions
@@ -120,7 +120,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. The 
 
 ## Input and output
 
-1. An action checks its own input. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
+1. An action checks its own input. The gate refuses a text with half of a character pair before that, in every field: `test/server/action.test.ts` holds this. Limit a text with `Schema.isMaxCodePoints`, which counts as the published schema does. Lint holds this. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
 2. Reject unknown fields. Do not bind a body directly to a domain object.
 3. Return a response DTO with plain fields. Branded types do not survive JSON.
 4. Use parameterized SQL. Do not build SQL, shell commands or HTML from strings.

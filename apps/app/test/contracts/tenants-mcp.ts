@@ -77,6 +77,18 @@ export const tenantsMcpContract = (database: () => Database) =>
       expect(await database().audit(value.id)).toHaveLength(1);
     });
 
+    it("takes a name of 80 emoji, as its schema says, and refuses one more", async () => {
+      const { tool } = openApp(database());
+
+      const make = async (name: string) =>
+        readResult(await tool(ana, "create_tenant", { name, idempotencyKey: crypto.randomUUID() }));
+
+      const longest = "🦊".repeat(80);
+
+      expect(await make(longest)).toMatchObject({ isError: false, value: { name: longest } });
+      expect(await make(`${longest}🦊`)).toMatchObject(refusedWith("invalid-input"));
+    });
+
     it("writes nothing with a token that may only read", async () => {
       const { create, tool } = openApp(database());
       const { id: tenantId } = await create(ana);

@@ -118,7 +118,7 @@ describe("an action that may start", () => {
 
 const NAMED = "must name each of its fields";
 const LIST = "must be Schema.Array with Schema.isMaxLength";
-const LENGTH = "needs Schema.isMaxLength";
+const LENGTH = "needs Schema.isMaxCodePoints";
 const HIDDEN = "may turn text only into";
 const TYPE = "has a type that no input may have";
 const UNDEFINED = "may be undefined, which JSON cannot say";

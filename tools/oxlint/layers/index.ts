@@ -17,11 +17,15 @@ const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
 // The entries of the server hand the platform's tracing to its one adapter.
 const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
 
-// The packages of one host, and starting a program, which not every host can.
+// The packages of one host, and what not every host can: start a program, or load a file by its path.
 const HOST_PACKAGE =
-  /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?child_process$)/u;
+  /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?(?:child_process|module)$)/u;
 
 const HOST_CODE = /\/hosting\/[^/]+\//u;
+
+// Scripts and tests may load a file that they find. The folder of the app is in it, because a person can
+// keep all their projects in a folder called test.
+const MAY_COMPUTE = /\/apps\/[^/]+\/(?:scripts|test)\/|\/scripts\/init(?:\/|\.ts$)/u;
 
 interface Import {
   readonly importer: string;
@@ -131,11 +135,15 @@ const imports = defineRule({
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       tracing: "Only the server entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
+      computed: "No import rule can read a path that is computed. Fix: write it as a plain string.",
+      glob: "No import rule can read what import.meta.glob finds. Fix: import each file by its path.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
     },
   },
   createOnce(context) {
+    const mayCompute = () => MAY_COMPUTE.test(context.filename.replaceAll("\\", "/"));
+
     const check = (node: ESTree.Node, source: string) => {
       const found = resolve(context.filename, source);
       const messageId = CHECKS.find(([, isViolation]) => isViolation(found))?.[0];
@@ -172,10 +180,57 @@ const imports = defineRule({
           check(source, String(source.value));
         } else if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
           context.report({ node: source, messageId: "backticks" });
+        } else if (!mayCompute()) {
+          context.report({ node: source, messageId: "computed" });
+        }
+      },
+      MemberExpression: (node) => {
+        if (
+          node.object.type === "MetaProperty" &&
+          /\bglob\b/u.test(context.sourceCode.getText(node.property)) &&
+          !mayCompute()
+        ) {
+          context.report({ node, messageId: "glob" });
         }
       },
     };
   },
 });
 
-export default eslintCompatPlugin({ meta: { name: "layers" }, rules: { imports } });
+// These count an emoji as two. At least one is the same in both counts.
+const COUNTS_UNITS = /\bis(?:MaxLength|BetweenLength|MinLength(?!\(1\)))\b/u;
+
+const LIST = /^Schema\.(?:NonEmpty)?Array\(/u;
+
+const textLength = defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Count the characters of a text as the published schema does." },
+    messages: {
+      units:
+        "This counts an emoji as two characters, and the published schema as one. Fix: use Schema.isMaxCodePoints, isMinCodePoints or isBetweenCodePoints. For a list, call .check on Schema.Array(...) itself.",
+    },
+  },
+  createOnce(context) {
+    const textOf = (node: ESTree.Node) => context.sourceCode.getText(node);
+
+    return {
+      CallExpression: ({ callee, arguments: checks }) => {
+        if (
+          callee.type === "MemberExpression" &&
+          textOf(callee.property) === "check" &&
+          !LIST.test(textOf(callee.object))
+        ) {
+          for (const node of checks.filter((each) => COUNTS_UNITS.test(textOf(each)))) {
+            context.report({ node, messageId: "units" });
+          }
+        }
+      },
+    };
+  },
+});
+
+export default eslintCompatPlugin({
+  meta: { name: "layers" },
+  rules: { imports, "text-length": textLength },
+});

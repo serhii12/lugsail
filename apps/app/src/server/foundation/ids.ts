@@ -10,7 +10,7 @@ export type TenantId = typeof TenantId.Type;
 // Made by this app: a random UUID in lower case, and never the `sub` of a provider. Not a secret.
 export const UserId = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u),
-  Schema.isMaxLength(36),
+  Schema.isMaxCodePoints(36),
 ).pipe(Schema.brand("UserId"));
 
 export type UserId = typeof UserId.Type;
@@ -22,7 +22,7 @@ export const newUserId = (): UserId => UserId.make(crypto.randomUUID());
 // sometimes an https address. It is compared letter by letter.
 export const ClientId = Schema.String.check(
   Schema.isPattern(/^[!-~]{1,512}$/u),
-  Schema.isMaxLength(512),
+  Schema.isMaxCodePoints(512),
 ).pipe(Schema.brand("ClientId"));
 
 export type ClientId = typeof ClientId.Type;
@@ -38,7 +38,7 @@ export interface TenantScope {
 // Names something that belongs to no account: 256 random bits, so whoever has the ID may read it.
 export const PublicId = Schema.String.check(
   Schema.isPattern(/^[\w-]{43}$/u),
-  Schema.isMaxLength(43),
+  Schema.isMaxCodePoints(43),
 ).pipe(Schema.brand("PublicId"));
 
 export type PublicId = typeof PublicId.Type;

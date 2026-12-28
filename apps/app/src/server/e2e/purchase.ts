@@ -15,7 +15,7 @@ import { PublicId } from "../foundation/ids.ts";
 import type { createFakeStripe } from "./fake-stripe.ts";
 
 // A print for 5 USD, from the button to the finished thing, for the browser tests.
-const Name = Schema.String.check(Schema.isMaxLength(40));
+const Name = Schema.String.check(Schema.isMaxCodePoints(40));
 
 const orderPage = (id: PublicId) => `/__e2e/order?id=${id}`;
 

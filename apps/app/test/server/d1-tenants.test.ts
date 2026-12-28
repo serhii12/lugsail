@@ -107,6 +107,11 @@ describe("what the database itself refuses", () => {
     ["a tenant to go", "DELETE FROM tenants WHERE id = 't1'", "never removed"],
     ["a changed event", "UPDATE audit_events SET name = 'x'", "never changes"],
     ["a deleted event", "DELETE FROM audit_events", "never removed"],
+    [
+      "a name over 80 characters",
+      "INSERT INTO tenants (id, name) VALUES ('t3', printf('%.*c', 81, 'a'))",
+      "CHECK",
+    ],
     ["software with an empty name", eventBy("''"), "CHECK"],
     ["software with a name over 512 characters", eventBy("printf('%.*c', 513, 'a')"), "CHECK"],
   ])("does not allow %s", async (_case, statement, reason) => {

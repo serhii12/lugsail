@@ -269,6 +269,21 @@ export const paymentsContract = (
       expect((await readOrder(poster.id)).status).toBe(200);
       expect((await readResult(poster.id)).status).toBe(404);
     });
+
+    // The published schema counts characters, and an emoji is one of them.
+    it("takes an address of 254 characters, also of emoji, and refuses one more", async () => {
+      const { resendLinks } = open();
+      const longest = `${"🦊".repeat(247)}@a.test`;
+
+      expect((await resendLinks(longest)).status).toBe(200);
+      expect((await resendLinks(`🦊${longest}`)).status).toBe(422);
+    });
+
+    it("takes no address with half of an emoji, which no database can keep", async () => {
+      const { resendLinks } = open();
+
+      expect((await resendLinks("ana\u{D800}@a.test")).status).toBe(422);
+    });
   });
 
   afterwardsContract(open);

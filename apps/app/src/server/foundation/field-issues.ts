@@ -38,6 +38,10 @@ const Limit = Schema.Union([
     payload: Schema.Struct({ maxLength: Schema.Finite }),
   }),
   Schema.Struct({
+    id: Schema.Literal("effect/schema/isMaxCodePoints"),
+    payload: Schema.Struct({ maxCodePoints: Schema.Finite }),
+  }),
+  Schema.Struct({
     id: Schema.Literal("effect/schema/isGreaterThanOrEqualTo"),
     payload: Schema.Struct({ minimum: Schema.Finite }),
   }),
@@ -73,6 +77,8 @@ const limitIssue = ({ field, isList }: Place, limit: typeof Limit.Type): FieldIs
         code: isList ? "too-many" : "too-long",
         params: { max: limit.payload.maxLength },
       };
+    case "effect/schema/isMaxCodePoints":
+      return { field, code: "too-long", params: { max: limit.payload.maxCodePoints } };
     case "effect/schema/isGreaterThanOrEqualTo":
       return { field, code: "too-small", params: { min: limit.payload.minimum } };
     case "effect/schema/isLessThanOrEqualTo":

@@ -13,7 +13,7 @@ import { JobStore } from "../business/jobs/store.ts";
 import { newPublicId, PublicId } from "../foundation/ids.ts";
 
 // A form, a slow job, a page with the result and a mail with the link, for the browser tests.
-const Name = Schema.String.check(Schema.isMaxLength(40));
+const Name = Schema.String.check(Schema.isMaxCodePoints(40));
 
 const actions = {
   orderReport: action({

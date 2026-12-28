@@ -38,6 +38,12 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
+    // A script may read the files of a folder.
+    from("scripts/x.ts", "const a = import(path);"),
+    from("test/server/x.test.ts", "const a = import(path);"),
+    from("scripts/x.ts", 'import.meta.glob("../src/*.ts");'),
+    from("src/client/x.ts", "const a = import.meta.env;"),
+    { ...from("", "const a = import(path);"), filename: "/src/repo/apps/app/scripts/x.ts" },
     from("hosting/cloudflare/entry.ts", 'import { tracing } from "cloudflare:workers";'),
     from("database/any/binding.ts", 'import { env } from "cloudflare:workers";'),
     from("src/server/app/env.ts", 'import type { HostEnv } from "../../../hosting/host.ts";'),
@@ -75,6 +81,8 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "../../../hosting/cloudflare/state.ts",
       "node:child_process",
       "child_process",
+      "node:module",
+      "module",
     ].map((source) => refused("host", "src/server/app/x.ts", `import { a } from "${source}";`)),
     refused(
       "startJob",
@@ -139,6 +147,24 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     // Backticks hide the path from every import rule, also from the ones for the client.
     refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
     refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
+    ...[
+      "import(path)",
+      "import(pathOf())",
+      'import("../business/" + name)',
+      "import(`../business/${name}.ts`)",
+      'import("../business/auth/auth.ts" as string)',
+    ].flatMap((code) =>
+      [FOUNDATION, "src/client/x.ts", "hosting/host.ts", "database/any/x.ts", "vite.config.ts"].map(
+        (path) => refused("computed", path, `${code};`),
+      ),
+    ),
+    ...["src/client/x.ts", "src/server/app/x.ts", "hosting/host.ts", "database/any/x.ts"].flatMap(
+      (path) =>
+        [
+          'import.meta.glob("../x/*.ts");',
+          'import.meta["glob"]("../x/*.ts", { eager: true });',
+        ].map((code) => refused("glob", path, code)),
+    ),
     refused("http", FEATURE, 'import { Hono } from "hono";'),
     refused("http", FEATURE, 'import { a } from "./../../../app/problem.ts";'),
     refused(
@@ -162,5 +188,21 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "src/server/business/idempotency/x.ts",
       'export { a } from "../auth/internal/stores/sql.ts";',
     ),
+  ],
+});
+
+const TEXT = "src/server/business/x/x.ts";
+
+new RuleTester().run("layers/text-length", plugin.rules["text-length"]!, {
+  valid: [
+    from(TEXT, "Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(80));"),
+    from(TEXT, "Schema.Array(Schema.String).check(Schema.isMaxLength(50));"),
+    from(TEXT, "Schema.NonEmptyArray(Name).check(Schema.isBetweenLength(2, 5));"),
+  ],
+  invalid: [
+    refused("units", TEXT, "Schema.String.check(Schema.isMaxLength(80));"),
+    refused("units", TEXT, "Schema.String.check(Schema.isMinLength(2));"),
+    refused("units", TEXT, "Name.check(Schema.isPattern(/a/u), Schema.isBetweenLength(1, 9));"),
+    refused("units", TEXT, "Schema.Array(Schema.String.check(Schema.isMaxLength(9)));"),
   ],
 });

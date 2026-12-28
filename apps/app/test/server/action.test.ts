@@ -201,6 +201,27 @@ describe("the depth of an input", () => {
   });
 });
 
+// Half of a pair is no text, and a store fails on it or saves what nobody can read.
+describe("half of a character pair", () => {
+  it.each<[string, Schema.Json, string]>([
+    ["in a field", { name: "a\u{D800}", version: 1 }, "name"],
+    ["in a field that no action has", { more: { list: ["a", "\u{DC00}b"] } }, "more.list.1"],
+    ["in the name of a field, which the answer does not repeat", { "\u{D800}": 1 }, ""],
+    ["in the name of a deep field", { more: [{ "a\u{D800}": 1 }] }, "more.0"],
+  ])("is refused %s", async (_case, input, field) => {
+    expect(await rename(callFrom("http", "session", "owner"), input)).toEqual({
+      answer: { code: "invalid-input", issues: [{ field, code: "invalid" }] },
+      changes: [],
+    });
+  });
+
+  it("is not what a whole pair is", async () => {
+    expect(
+      outcome(await rename(callFrom("http", "session", "owner"), { name: "🦊", version: 1 })),
+    ).toBe(RAN);
+  });
+});
+
 describe("what the run function gets and gives", () => {
   it("gets the decoded input and the idempotency key, and its output comes back", async () => {
     expect(await rename(callFrom("mcp", "token", "admin"))).toEqual({

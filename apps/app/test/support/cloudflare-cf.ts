@@ -3,12 +3,13 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 // end
 
-import { Option, Schema } from "effect";
-
 // only: d1
 import type { Print } from "../../hosting/cloudflare/cf.ts";
 // end
 import type { Values } from "../../hosting/deploy.ts";
+
+// Tests import this file, and `cloudflare-product.ts` also starts it as a program, many times. So it loads
+// no package: Effect alone would take longer than all the rest.
 
 interface ApiRequest {
   readonly method: "GET" | "POST";
@@ -16,110 +17,151 @@ interface ApiRequest {
   readonly body?: string;
 }
 
-const ErrorItem = Schema.Struct({
-  code: Schema.optionalKey(Schema.Number),
-  message: Schema.optionalKey(Schema.String),
-});
+interface Input {
+  // What stands between the words and the flags, such as an ID.
+  readonly operand: string;
+  readonly flag: (name: string) => string;
+}
 
-const Envelope = Schema.Struct({
-  success: Schema.optionalKey(Schema.Boolean),
-  result: Schema.optionalKey(Schema.Json),
-  errors: Schema.optionalKey(Schema.Array(ErrorItem)),
-  messages: Schema.optionalKey(Schema.Array(Schema.Json)),
-});
+interface Command {
+  readonly words: ReadonlyArray<string>;
+  readonly takesOperand?: boolean;
+  // Each one takes a value.
+  readonly flags?: ReadonlyArray<string>;
+  // More than one for a command that asks once for each file.
+  readonly requests: (input: Input) => ReadonlyArray<ApiRequest>;
+}
 
-const decodeEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(Envelope));
-
-const flagOf = (args: ReadonlyArray<string>, flag: string): string => {
-  const index = args.indexOf(flag);
-
-  return index === -1 ? "" : (args[index + 1] ?? "");
-};
-
-type RequestBuilder = (args: ReadonlyArray<string>) => ApiRequest | undefined;
-
-const REQUESTS: RequestBuilder[] = [];
+const COMMANDS: Command[] = [];
 
 // only: postgres
-const hyperdriveRequest: RequestBuilder = (args) => {
-  if (args[0] !== "hyperdrive") {
-    return undefined;
-  }
-
-  if (args[1] === "list") {
-    const page = flagOf(args, "--page");
-    const perPage = flagOf(args, "--per-page");
-
-    return { method: "GET", path: `/hyperdrive/configs?page=${page}&per_page=${perPage}` };
-  }
-
-  if (args[1] === "create") {
-    const file = flagOf(args, "--body:file");
-
-    return { method: "POST", path: "/hyperdrive/configs", body: fs.readFileSync(file, "utf8") };
-  }
-
-  return args[1] === "get"
-    ? { method: "GET", path: `/hyperdrive/configs/${args[2] ?? ""}` }
-    : undefined;
-};
-
-REQUESTS.push(hyperdriveRequest);
+COMMANDS.push(
+  {
+    words: ["hyperdrive", "list"],
+    flags: ["--page", "--per-page"],
+    requests: ({ flag }) => [
+      {
+        method: "GET",
+        path: `/hyperdrive/configs?page=${flag("--page")}&per_page=${flag("--per-page")}`,
+      },
+    ],
+  },
+  {
+    words: ["hyperdrive", "create"],
+    flags: ["--body:file"],
+    requests: ({ flag }) => [
+      {
+        method: "POST",
+        path: "/hyperdrive/configs",
+        body: fs.readFileSync(flag("--body:file"), "utf8"),
+      },
+    ],
+  },
+  {
+    words: ["hyperdrive", "get"],
+    takesOperand: true,
+    requests: ({ operand }) => [{ method: "GET", path: `/hyperdrive/configs/${operand}` }],
+  },
+);
 // end
 
 // only: d1
-const d1Simple = (args: ReadonlyArray<string>): ApiRequest | undefined => {
-  if (args[1] === "list") {
-    const name = encodeURIComponent(flagOf(args, "--name"));
-    const perPage = flagOf(args, "--per-page");
+const APPLY = ["d1", "migrations", "apply"];
 
-    return { method: "GET", path: `/d1/database?name=${name}&per_page=${perPage}` };
-  }
-
-  if (args[1] === "create") {
-    return {
-      method: "POST",
-      path: "/d1/database",
-      body: JSON.stringify({ name: flagOf(args, "--name") }),
-    };
-  }
-
-  return args[1] === "get" ? { method: "GET", path: `/d1/database/${args[2] ?? ""}` } : undefined;
-};
-
-const d1Request: RequestBuilder = (args) => {
-  if (args[0] !== "d1") {
-    return undefined;
-  }
-
-  if (args[1] === "raw") {
-    return {
-      method: "POST",
-      path: `/d1/database/${args[2] ?? ""}/raw`,
-      body: JSON.stringify({ sql: flagOf(args, "--sql") }),
-    };
-  }
-
-  if (args[1] === "time-travel" && args[2] === "get-bookmark") {
-    return { method: "GET", path: `/d1/database/${args[3] ?? ""}/time_travel/bookmark` };
-  }
-
-  return d1Simple(args);
-};
-
-REQUESTS.push(d1Request);
+COMMANDS.push(
+  {
+    words: ["d1", "list"],
+    flags: ["--name", "--per-page"],
+    requests: ({ flag }) => [
+      {
+        method: "GET",
+        path: `/d1/database?name=${encodeURIComponent(flag("--name"))}&per_page=${flag("--per-page")}`,
+      },
+    ],
+  },
+  {
+    words: ["d1", "create"],
+    flags: ["--name"],
+    requests: ({ flag }) => [
+      { method: "POST", path: "/d1/database", body: JSON.stringify({ name: flag("--name") }) },
+    ],
+  },
+  {
+    words: ["d1", "get"],
+    takesOperand: true,
+    requests: ({ operand }) => [{ method: "GET", path: `/d1/database/${operand}` }],
+  },
+  {
+    words: ["d1", "raw"],
+    takesOperand: true,
+    flags: ["--sql"],
+    requests: ({ operand, flag }) => [
+      {
+        method: "POST",
+        path: `/d1/database/${operand}/raw`,
+        body: JSON.stringify({ sql: flag("--sql") }),
+      },
+    ],
+  },
+  {
+    words: ["d1", "time-travel", "get-bookmark"],
+    takesOperand: true,
+    requests: ({ operand }) => [
+      { method: "GET", path: `/d1/database/${operand}/time_travel/bookmark` },
+    ],
+  },
+  {
+    words: APPLY,
+    takesOperand: true,
+    flags: ["--mode", "--dir"],
+    requests: ({ operand, flag }) =>
+      fs
+        .readdirSync(flag("--dir"))
+        .filter((name) => name.endsWith(".sql"))
+        .toSorted()
+        .map((name) => ({
+          method: "POST",
+          path: `/d1/database/${operand}/query`,
+          body: JSON.stringify({
+            sql: `-- ${name}\n${fs.readFileSync(join(flag("--dir"), name), "utf8")}`,
+          }),
+        })),
+  },
+);
 // end
 
-const requestFor = (args: ReadonlyArray<string>): ApiRequest => {
-  for (const build of REQUESTS) {
-    const request = build(args);
+// Refuses what the real `cf` might not take, so a wrong flag never passes a test.
+const flagsOf = (
+  { flags = [] }: Command,
+  args: ReadonlyArray<string>,
+): ReadonlyMap<string, string> => {
+  const found = new Map<string, string>();
 
-    if (request !== undefined) {
-      return request;
+  for (let index = 0; index < args.length; index += 2) {
+    const [name = "", value] = args.slice(index, index + 2);
+
+    if (!flags.includes(name) || value === undefined) {
+      throw new Error(`Unsupported cf flag: ${name}`);
     }
+
+    found.set(name, value);
   }
 
-  throw new Error(`Unsupported cf command: ${args.join(" ")}`);
+  return found;
+};
+
+const requestsFor = (args: ReadonlyArray<string>): ReadonlyArray<ApiRequest> => {
+  const command = COMMANDS.find(({ words }) => words.every((word, index) => args[index] === word));
+
+  if (command === undefined) {
+    throw new Error(`Unsupported cf command: ${args.join(" ")}`);
+  }
+
+  const rest = args.slice(command.words.length);
+  const operand = command.takesOperand === true ? (rest.shift() ?? "") : "";
+  const flags = flagsOf(command, rest);
+
+  return command.requests({ operand, flag: (name) => flags.get(name) ?? "" });
 };
 
 class CfError extends Error {
@@ -131,182 +173,91 @@ class CfError extends Error {
   }
 }
 
-const errorJson = (status: number, body: Option.Option<typeof Envelope.Type>): string => {
-  const parsed = Option.getOrUndefined(body);
-  const errors = parsed?.errors;
-  const messages = parsed?.messages;
+const listOf = <T>(value: T): T | undefined => (Array.isArray(value) ? value : undefined);
+
+const parse = (raw: string) => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+};
+
+const errorJson = (status: number, answer: ReturnType<typeof parse>): string => {
+  const [errors, messages] = [listOf(answer?.errors), listOf(answer?.messages)];
   const message = errors?.[0]?.message ?? "Cloudflare API request failed";
   const hint = status === 403 ? "Check your API token permissions" : undefined;
 
-  return JSON.stringify({
-    error: { kind: "api", message, status, errors, messages, hint },
+  return JSON.stringify({ error: { kind: "api", message, status, errors, messages, hint } });
+};
+
+const send = (values: Values, { method, path, body }: ApiRequest): Promise<Response> => {
+  const base = values["CLOUDFLARE_API_BASE_URL"] ?? "";
+  const account = values["CLOUDFLARE_ACCOUNT_ID"] ?? "";
+  const headers = new Headers({ authorization: `Bearer ${values["CLOUDFLARE_API_TOKEN"] ?? ""}` });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
+  return fetch(`${base}/accounts/${account}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined && { body }),
   });
 };
 
-const callApi = async (values: Values, request: ApiRequest): Promise<Response> => {
-  const base = values["CLOUDFLARE_API_BASE_URL"] ?? "";
-  const account = values["CLOUDFLARE_ACCOUNT_ID"] ?? "";
-  const token = values["CLOUDFLARE_API_TOKEN"] ?? "";
-  const url = `${base}/accounts/${account}${request.path}`;
-  const headers = new Headers({ authorization: `Bearer ${token}` });
+const callApi = async (values: Values, request: ApiRequest): Promise<string> => {
+  const response = await send(values, request);
+  const answer = parse(await response.text());
 
-  if (request.body === undefined) {
-    return fetch(url, { method: request.method, headers });
+  if (!response.ok || answer === undefined || answer?.success === false) {
+    throw new CfError(errorJson(response.status, answer));
   }
 
-  headers.set("content-type", "application/json");
-
-  return fetch(url, { method: request.method, headers, body: request.body });
+  return JSON.stringify(answer?.result ?? null);
 };
 
-// Fast in-process stand-in for `askCf`, speaking HTTP to the fake Cloudflare API server with the same
-// endpoints and stdout/stderr JSON format as the real `cf` binary.
+// Fast stand-in for `askCf`, speaking HTTP to the fake Cloudflare API server with the same endpoints and
+// stdout/stderr JSON format as the real `cf` binary.
 export const askFastCf = async (values: Values, args: ReadonlyArray<string>): Promise<string> => {
-  const response = await callApi(values, requestFor(args));
-  const raw = await response.text();
-  const parsed = decodeEnvelope(raw);
-
-  if (!response.ok || Option.isNone(parsed) || parsed.value.success === false) {
-    throw new CfError(errorJson(response.status, parsed));
-  }
-
-  return JSON.stringify(parsed.value.result ?? null);
+  // One after the other, as migrations need.
+  return requestsFor(args).reduce<Promise<string>>(
+    (before, request) => before.then(() => callApi(values, request)),
+    Promise.resolve(""),
+  );
 };
 
 // only: d1
-const applyOne = async (
-  values: Values,
-  id: string,
-  dir: string,
-  files: ReadonlyArray<string>,
-): Promise<boolean> => {
-  const [name, ...rest] = files;
-
-  if (name === undefined) {
-    return true;
-  }
-
-  const sql = `-- ${name}\n${fs.readFileSync(join(dir, name), "utf8")}`;
-
-  const response = await callApi(values, {
-    method: "POST",
-    path: `/d1/database/${id}/query`,
-    body: JSON.stringify({ sql }),
-  });
-
-  return response.ok ? applyOne(values, id, dir, rest) : false;
-};
-
 // Fast in-process stand-in for `runCf` on `d1 migrations apply`.
 export const runFastCf = async (
   values: Values,
   args: ReadonlyArray<string>,
   _print: Print,
 ): Promise<boolean> => {
-  if (args[0] !== "d1" || args[1] !== "migrations" || args[2] !== "apply") {
+  if (APPLY.some((word, index) => args[index] !== word)) {
     throw new Error(`Unsupported cf run command: ${args.join(" ")}`);
   }
 
-  const id = args[3] ?? "";
-  const dir = flagOf(args, "--dir");
+  try {
+    await askFastCf(values, args);
 
-  const files = fs
-    .readdirSync(dir)
-    .filter((name) => name.endsWith(".sql"))
-    .toSorted();
+    return true;
+  } catch (error) {
+    if (error instanceof CfError) {
+      return false;
+    }
 
-  return applyOne(values, id, dir, files);
-};
-// end
-
-const FAST_HANDLERS: string[] = [];
-
-// only: d1
-FAST_HANDLERS.push(`
-if (args[0] === "d1" && args[1] === "migrations" && args[2] === "apply") {
-  const id = args[3] ?? "";
-  const dir = flag("--dir");
-  for (const name of readdirSync(dir).filter((f) => f.endsWith(".sql")).toSorted()) {
-    const sql = "-- " + name + "\\n" + readFileSync(join(dir, name), "utf8");
-    const res = await send("POST", "/d1/database/" + id + "/query", JSON.stringify({ sql }));
-    if (!res.ok) fail(res.status, await res.text());
+    throw error;
   }
-  process.exit(0);
-}
-if (args[0] === "d1" && args[1] === "list") {
-  req = ["GET", "/d1/database?name=" + encodeURIComponent(flag("--name")) + "&per_page=" + flag("--per-page")];
-} else if (args[0] === "d1" && args[1] === "create") {
-  req = ["POST", "/d1/database", JSON.stringify({ name: flag("--name") })];
-} else if (args[0] === "d1" && args[1] === "get") {
-  req = ["GET", "/d1/database/" + (args[2] ?? "")];
-} else if (args[0] === "d1" && args[1] === "raw") {
-  req = ["POST", "/d1/database/" + (args[2] ?? "") + "/raw", JSON.stringify({ sql: flag("--sql") })];
-} else if (args[0] === "d1" && args[1] === "time-travel" && args[2] === "get-bookmark") {
-  req = ["GET", "/d1/database/" + (args[3] ?? "") + "/time_travel/bookmark"];
-}
-`);
+};
 // end
 
-// only: postgres
-FAST_HANDLERS.push(`
-if (args[0] === "hyperdrive" && args[1] === "list") {
-  req = ["GET", "/hyperdrive/configs?page=" + flag("--page") + "&per_page=" + flag("--per-page")];
-} else if (args[0] === "hyperdrive" && args[1] === "create") {
-  req = ["POST", "/hyperdrive/configs", readFileSync(flag("--body:file"), "utf8")];
-} else if (args[0] === "hyperdrive" && args[1] === "get") {
-  req = ["GET", "/hyperdrive/configs/" + (args[2] ?? "")];
+if (import.meta.main) {
+  try {
+    process.stdout.write(`${await askFastCf(process.env, process.argv.slice(2))}\n`);
+  } catch (error) {
+    process.stderr.write(`${error instanceof CfError ? error.stderr : String(error)}\n`);
+    process.exitCode = 1;
+  }
 }
-`);
-// end
-
-// Plain ESM script with zero external imports (~23ms startup) used by `cloudflare-product.ts` when a test
-// does not need the real `cf` binary. Speaks the same HTTP API and stderr JSON format as real `cf`.
-export const FAST_CF_SCRIPT = `
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const args = process.argv.slice(2);
-const base = process.env.CLOUDFLARE_API_BASE_URL ?? "";
-const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
-const token = process.env.CLOUDFLARE_API_TOKEN ?? "";
-
-const flag = (name) => {
-  const i = args.indexOf(name);
-  return i === -1 ? "" : (args[i + 1] ?? "");
-};
-
-const send = (method, path, body) =>
-  fetch(base + "/accounts/" + account + path, {
-    method,
-    headers: {
-      authorization: "Bearer " + token,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    body,
-  });
-
-const fail = (status, raw) => {
-  let parsed;
-  try { parsed = JSON.parse(raw); } catch {}
-  const errors = Array.isArray(parsed?.errors) ? parsed.errors : undefined;
-  const messages = Array.isArray(parsed?.messages) ? parsed.messages : undefined;
-  const message = errors?.[0]?.message ?? "Cloudflare API request failed";
-  const hint = status === 403 ? "Check your API token permissions" : undefined;
-  console.error(JSON.stringify({ error: { kind: "api", message, status, errors, messages, hint } }));
-  process.exit(1);
-};
-
-let req;
-${FAST_HANDLERS.join("\n")}
-if (req === undefined) {
-  console.error("Unsupported cf command: " + args.join(" "));
-  process.exit(1);
-}
-
-const res = await send(req[0], req[1], req[2]);
-const raw = await res.text();
-let parsed;
-try { parsed = JSON.parse(raw); } catch {}
-if (!res.ok || parsed === undefined || parsed.success === false) fail(res.status, raw);
-process.stdout.write(JSON.stringify(parsed.result ?? null) + "\\n");
-`;

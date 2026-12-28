@@ -16,9 +16,10 @@ import { delimiter, join } from "node:path";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { CF as REAL_CF } from "../../hosting/cloudflare/cf.ts";
-import { FAST_CF_SCRIPT } from "./cloudflare-cf.ts";
 
 const APP = join(import.meta.dirname, "../..");
+
+const FAST_CF = join(import.meta.dirname, "cloudflare-cf.ts");
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -165,7 +166,7 @@ if [ "$1" = "${group}" ]; then
   if [ -f "$HERE/real-cf" ]; then
     "${REAL_CF}" "$@" > "$HERE/answer"
   else
-    "${process.execPath}" "$HERE/fast-cf.mjs" "$@" > "$HERE/answer"
+    "${process.execPath}" "${FAST_CF}" "$@" > "$HERE/answer"
   fi
   STATUS=$?
   if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
@@ -224,7 +225,6 @@ export const createProduct = (
     }
   }
 
-  writeFileSync(join(folder, "fast-cf.mjs"), FAST_CF_SCRIPT);
   writeFileSync(join(folder, "real-cf"), "");
   writeFileSync(join(programs, "cf"), CF(folder, group));
   chmodSync(join(programs, "cf"), 0o755);
@@ -274,7 +274,7 @@ export const createProduct = (
   git("add", "--all");
   git("commit", "--quiet", "--message", "x");
   const baseCommit = git("rev-parse", "HEAD");
-  const keep = new Set(["app", "path", "fast-cf.mjs", "real-cf"]);
+  const keep = new Set(["app", "path", "real-cf"]);
 
   live("v1");
 

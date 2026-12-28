@@ -12,7 +12,9 @@ import { wireProblems } from "./wire-schema.ts";
 const SECRET =
   /pass(?:word|wd|phrase)|secret|token|jwt|bearer|cookie|authorization|credential|session ?id|\b(?:otp|pin|cvv)\b|(?<!^|^idempotency )key$/u;
 
-const hasMaximum = hasCheck(marked("isMaxLength", "isBetweenLength", "isUUID"));
+const hasMaximum = hasCheck(
+  marked("isMaxLength", "isBetweenLength", "isMaxCodePoints", "isBetweenCodePoints", "isUUID"),
+);
 
 // From the decoded type to what arrives on the wire, which is last.
 const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
@@ -76,7 +78,7 @@ const stageProblems = (path: string, stage: AST.AST): ReadonlyArray<string> => {
   }
 
   if (AST.isString(stage) && !hasMaximum(stage)) {
-    return [`${path} needs Schema.isMaxLength on the text that arrives, before any transform.`];
+    return [`${path} needs Schema.isMaxCodePoints on the text that arrives, before any transform.`];
   }
 
   return isScalar(stage)
