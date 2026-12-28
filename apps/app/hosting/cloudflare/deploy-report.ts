@@ -10,6 +10,12 @@ export const describeStep = (step: Step): string => {
     : "Put the build in front of visitors.";
 };
 
+// What a person does about a step that the pipeline may not run.
+const describeForPerson = (step: Step): string =>
+  step.kind === "provision"
+    ? `The ${step.what} ${step.name} is not made yet, so run \`vp run deploy\` on your own machine, which makes it. Then commit its ID and push.`
+    : describeStep(step);
+
 const notReady = (problems: ReadonlyArray<string>): string =>
   [
     `Not ready to deploy. Problems: ${problems.length}`,
@@ -25,11 +31,7 @@ const doneText = (done: ReadonlyArray<Step>): string =>
 // Undefined when a release can start.
 export const refusalOf = ({ problems, steps }: Plan, runner: Runner): string | undefined => {
   const missing = steps.flatMap((step) =>
-    step.kind === "provision" && runner === "pipeline"
-      ? [
-          `The ${step.what} ${step.name} is not made yet, so run \`vp run deploy\` on your own machine, which makes it.`,
-        ]
-      : [],
+    step.kind === "provision" && runner === "pipeline" ? [describeForPerson(step)] : [],
   );
 
   const all = [...problems, ...missing];
@@ -52,7 +54,7 @@ export const describeRelease = (released: Released): string => {
   }
 
   if (released.kind === "needs-a-person") {
-    return ["Only a person may do this:", ...released.steps.map(describeStep)].join("\n- ");
+    return ["Only a person may do this:", ...released.steps.map(describeForPerson)].join("\n- ");
   }
 
   if (released.kind === "made") {

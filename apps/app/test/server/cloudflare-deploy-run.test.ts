@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
@@ -125,23 +128,68 @@ describe("a deploy by hand", () => {
   });
 });
 
-describe("a deploy that does not end well", () => {
-  it("fails when the new version is live but its cron or domain is not, though it answers", async () => {
-    product.onCf(
-      "deploy",
-      `echo '{"deployments":[{"versions":[{"version_id":"v2"}]}]}' > "$HERE/deployments"
-echo '[{"id":"v2"},{"id":"v1"}]' > "$HERE/versions"
-exit 1`,
-    );
+describe("a deploy that names its commit", () => {
+  it("goes out when that one is checked out", async () => {
+    const commit = product.git("rev-parse", "HEAD");
+    const { status } = await product.run("deploy-run", { args: ["--yes", commit] });
 
-    const { status, output } = await product.run("deploy-run", { args: ["--yes"] });
+    expect(status).toBe(0);
+    expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
+  });
+
+  it("changes nothing when another one is checked out", async () => {
+    const older = product.git("rev-parse", "HEAD");
+
+    product.git("commit", "--quiet", "--allow-empty", "--message", "y");
+
+    const { status, output } = await product.run("deploy-run", { args: ["--yes", older] });
 
     expect(status).toBe(1);
-    expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
-    expect(output).toContain("The stand-in check is ready.");
-    // Last, so that the good news of the check is not the end of it.
-    expect(output.trim().split("\n").at(-1)).toMatch(/cron.+before you try again/u);
+    expect(output).toContain(`is checked out, and not ${older}. Nothing was deployed.`);
+    expect(product.calls()).toEqual([]);
   });
+});
+
+describe("a deploy that does not end well", () => {
+  // Such as Ctrl-C, or a run on GitHub that somebody cancels.
+  it.each(["INT", "TERM"])("leaves no secret on the disk after the signal %s", async (signal) => {
+    const temporary = mkdtempSync(join(product.app, "node_modules/tmp-"));
+
+    product.onCf("deploy", `ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; sleep 1`);
+
+    const { status } = await product.run("deploy-run", {
+      args: ["--yes"],
+      env: { TMPDIR: temporary },
+    });
+
+    expect(status).toBe(null);
+    expect(product.calls().at(-1)).toMatch(/\/release-\w+\/secrets\.json$/u);
+    expect(product.calls().at(-1)).toContain(temporary);
+    expect(readdirSync(temporary)).toEqual([]);
+  });
+
+  it.each([
+    ["a person", {}],
+    ["the pipeline", { CI: "true" }],
+  ])(
+    "fails for %s when the new version is live but its cron or domain is not, though it answers",
+    async (_name, env) => {
+      product.onCf(
+        "deploy",
+        `echo '{"deployments":[{"versions":[{"version_id":"v2"}]}]}' > "$HERE/deployments"
+echo '[{"id":"v2"},{"id":"v1"}]' > "$HERE/versions"
+exit 1`,
+      );
+
+      const { status, output } = await product.run("deploy-run", { args: ["--yes"], env });
+
+      expect(status).toBe(1);
+      expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
+      expect(output).toContain("The stand-in check is ready.");
+      // Last, so that the good news of the check is not the end of it.
+      expect(output.trim().split("\n").at(-1)).toMatch(/cron.+before you try again/u);
+    },
+  );
 
   it("fails when Cloudflare refused the upload, though the old version has the same commit", async () => {
     const tag = JSON.stringify({ "workers/tag": product.git("rev-parse", "HEAD") });

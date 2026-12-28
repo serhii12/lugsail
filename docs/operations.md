@@ -76,7 +76,7 @@ A new password ends the old one at once. Set it as the admin of the database, wi
 gh secret set DATABASE_OWNER_URL --env production
 ```
 
-Test: run the `deploy` job again, as above. Its step "Check the settings, secrets and database" connects with the new string. `vp run deploy:check` on your machine does not test it, because it reads your shell and not GitHub.
+Test: run the `deploy` job again, as above. Its step "Deploy" connects with the new string before it changes anything. `vp run deploy:check` on your machine does not test it, because it reads your shell and not GitHub.
 
 **The app role** serves the site, through Hyperdrive. New connections fail between steps 2 and 3, so have the command ready.
 

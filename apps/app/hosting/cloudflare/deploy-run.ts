@@ -3,20 +3,27 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { askPerson } from "../ask.ts";
-import type { Runner, Step } from "../deploy.ts";
+import type { Released, Runner, Step } from "../deploy.ts";
 import { APP_DIR, childEnv, runCf } from "./cf.ts";
 import { questionAfter, questionToMake } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
 import { hasSavedId, hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
 
-// `vp run deploy`: deploys the commit that is checked out.
+// `vp run deploy`: deploys the commit that is checked out. The pipeline runs it too, and names the commit
+// that it means.
 const values = valuesOf(process.env);
 
 const runner: Runner = ["", "0", "false"].includes(process.env["CI"] ?? "") ? "person" : "pipeline";
 
 type Provision = Extract<Step, { kind: "provision" }>;
 
-const { yes } = parseArgs({ options: { yes: { type: "boolean", default: false } } }).values;
+const {
+  values: { yes },
+  positionals: [named],
+} = parseArgs({
+  allowPositionals: true,
+  options: { yes: { type: "boolean", default: false } },
+});
 
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8" }).trim();
@@ -75,6 +82,12 @@ const commitToRelease = async (): Promise<string | undefined> => {
     return undefined;
   }
 
+  if (named !== undefined && named !== commit) {
+    console.error(`Commit ${commit} is checked out, and not ${named}. Nothing was deployed.`);
+
+    return undefined;
+  }
+
   if (!(await hasSavedId())) {
     console.error("The ID in made.json changed while this ran. Run it again.");
 
@@ -102,8 +115,26 @@ const isMakeAnswered = async (commit: string, missing: Provision): Promise<boole
 };
 
 // 0 when every step went well and the new version answers. 2 when a database is missing and nobody was
-// there to say yes.
-const deploy = async (): Promise<0 | 1 | 2> => {
+// there to say yes, as in the pipeline.
+type ExitCode = 0 | 1 | 2;
+
+const finish = (released: Released, commit: string): ExitCode => {
+  if (released.kind === "uncertain") {
+    // Only to show which version answers. It says nothing about the step that failed.
+    verify(commit);
+    console.error(LOOK_FIRST);
+
+    return 1;
+  }
+
+  if (released.kind === "needs-a-person") {
+    return 2;
+  }
+
+  return released.kind === "released" && verify(commit) ? 0 : 1;
+};
+
+const deploy = async (): Promise<ExitCode> => {
   const plan = await target.plan(values);
 
   for (const note of plan.notes) {
@@ -115,7 +146,8 @@ const deploy = async (): Promise<0 | 1 | 2> => {
   if (refusal !== undefined) {
     console.error(refusal);
 
-    return 1;
+    // With no problem, the only thing in the way is a step for a person.
+    return plan.problems.length === 0 ? 2 : 1;
   }
 
   const commit = await commitToRelease();
@@ -132,9 +164,12 @@ const deploy = async (): Promise<0 | 1 | 2> => {
   }
 
   console.log([`Commit ${commit}:`, ...plan.steps.map(describeStep)].join("\n- "));
-  console.log(
-    "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
-  );
+
+  if (runner === "person") {
+    console.log(
+      "While DEPLOY_ENABLED is true on GitHub, the pipeline deploys. Then push to main, and do not deploy from here: two deploys at once can cross.",
+    );
+  }
 
   // Built before the migrations, so a build that fails changes nothing.
   if (!(await isBuilt(commit, questionAfter(plan.notes, hostnames)))) {
@@ -147,15 +182,7 @@ const deploy = async (): Promise<0 | 1 | 2> => {
 
   console.log(describeRelease(released));
 
-  if (released.kind === "uncertain") {
-    // Only to show which version answers. It says nothing about the step that failed.
-    verify(commit);
-    console.error(LOOK_FIRST);
-
-    return 1;
-  }
-
-  return released.kind === "released" && verify(commit) ? 0 : 1;
+  return finish(released, commit);
 };
 
 process.exitCode = await deploy();

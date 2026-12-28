@@ -1,6 +1,6 @@
 # First deploy
 
-Do the steps in order. The pipeline deploys nothing until step 7. `vp run deploy:check` says what is still missing, and the pipeline runs it again before it touches the database.
+Do the steps in order. The pipeline deploys nothing until step 7. `vp run deploy:check` says what is still missing. The pipeline and a person deploy with the same command, `vp run deploy`, which checks all of it again before it changes anything.
 
 `docs/database.md` helps you choose and set up the database. Before you tell people about the app, go through `docs/launch.md`.
 
@@ -308,7 +308,9 @@ It needs the values of step 5 as environment variables. With none set, it still 
 gh variable set DEPLOY_ENABLED --body true
 ```
 
-The next push to `main` checks, migrates and deploys. To stop deploys, set it to `false`.
+The next push to `main` deploys, once `checks-passed` is green. To stop deploys, set it to `false`.
+
+The `deploy` job runs `vp run deploy`, the same command as a person. It checks, builds, migrates, uploads and waits for the new version, in this order, and stops at the first that fails. In the pipeline it asks nothing. It never makes a database or anything else that costs money: when one is missing, the job fails and says what a person has to do.
 
 ### From your own machine
 
@@ -318,7 +320,7 @@ While `DEPLOY_ENABLED` is not `true`, a person can deploy the commit that is che
 vp run deploy
 ```
 
-It needs the values of step 5 as environment variables, and no uncommitted change. It checks, asks you, builds, migrates, deploys and waits for the new version. It stops when a file or the commit changes after it asked. `apps/app/hosting/deploy.ts` says what each answer means.
+It needs the values of step 5 as environment variables, and no uncommitted change. It does the same as in the pipeline, and asks you after the check. It stops when a file or the commit changes after it asked. `apps/app/hosting/deploy.ts` says what each answer means.
 
 When the deploy step fails, it still says which version answers. That version being ready does not mean that all is well: the cron or the domain can have failed after it went live. The last error of `cf` names the step. Repair it, then run the command again.
 
@@ -384,7 +386,18 @@ A file in the `public` folder of the app whose name matches the scanner list, su
 
 ## 8. Watch the deploy
 
-The job ends with `deploy:verify`. It waits up to five minutes for `/api/health/ready` to answer with the new commit. If it does not, it fails and says why, for example `wrong version` or `bad certificate`.
+The command ends with `deploy:verify`. It waits up to five minutes until all of these are right:
+
+1. `/api/health/ready` answers with the new commit.
+2. `/` answers 200 with HTML that is not empty.
+3. The first stylesheet that `/` links from its own address answers 200 with CSS that is not empty.
+
+If one stays wrong, it fails and says why, for example `wrong version`, `bad certificate` or `/ gave HTTP 500`.
+
+**The record.** `deploy:verify` saves each request with its time, status and content type, and the verdict. It saves no secret and no cookie. GitHub keeps the file for 14 days, also after a failure: on the page of the run, under **Artifacts**, as `deploy-verify-1`. A second try of the run has `-2`. On your own machine it is in `apps/app`, and Git ignores it.
+
+- There is no file when the deploy stopped before the upload, because nothing new was there to ask. The log of the job says why it stopped.
+- `ready` in the file is only about these three answers. When the upload, the domain or the cron failed, the job fails all the same.
 
 `HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. Each instance keeps its last answer, `ready` for at most five seconds and `not ready` for at most one. The log line of the request does:
 

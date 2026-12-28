@@ -3,6 +3,7 @@ import { readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
+import { parse } from "yaml";
 
 import type { Database, Host } from "../../../../scripts/init/answers.ts";
 import { belongsTo } from "../../../../scripts/init/project.ts";
@@ -158,6 +159,20 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(files.has("cloudflare.config.ts")).toBe(false);
     expect(files.has("apps/app/cloudflare.config.ts")).toBe(on === "cloudflare");
     expect(files.get("apps/app/package.json")).toContain(`./hosting/${on}/*.ts`);
+  });
+
+  it("deploys from CI only on Cloudflare, once every other job passed", () => {
+    const { jobs } = parse(files.get(".github/workflows/ci.yml") ?? "");
+    const checks = Object.keys(jobs).filter((name) => !["checks-passed", "deploy"].includes(name));
+
+    expect(jobs["checks-passed"].needs).toEqual(checks);
+    expect(jobs.deploy?.needs).toBe(on === "cloudflare" ? "checks-passed" : undefined);
+
+    const steps: ReadonlyArray<{ env?: object }> = jobs.deploy?.steps ?? [];
+
+    expect(steps.some(({ env = {} }) => "DATABASE_OWNER_URL" in env)).toBe(
+      on === "cloudflare" && database === "postgres",
+    );
   });
 
   it("starts every command of the root in the app", () => {

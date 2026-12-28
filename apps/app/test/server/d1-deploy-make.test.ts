@@ -91,10 +91,24 @@ describe("the first deploy to D1", () => {
       env: { CI: "true" },
     });
 
-    expect(status).toBe(1);
-    expect(output).toContain("is not made yet, so run `vp run deploy` on your own machine");
+    // The same code as for a person who is not there.
+    expect(status).toBe(2);
+    expect(output).toContain(
+      "is not made yet, so run `vp run deploy` on your own machine, which makes it. Then commit its ID and push.",
+    );
     expect(rig.creates()).toEqual([]);
     expect(rig.saved()).toBe(madeText(ZEROS));
+  });
+
+  it("does not call it a step for a person while a setting is wrong too", async () => {
+    const { status, output } = await rig.product.run("deploy-run", {
+      args: ["--yes"],
+      env: { CI: "true", AUTH_CLIENT_SECRET: "", CLOUDFLARE_API_TOKEN: "" },
+    });
+
+    expect(status).toBe(1);
+    expect(output).toContain("CLOUDFLARE_API_TOKEN has no value.");
+    expect(rig.creates()).toEqual([]);
   });
 
   it("makes nothing when a file changes while it asks", async () => {

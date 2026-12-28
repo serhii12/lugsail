@@ -58,7 +58,7 @@ In `apps/app`, `vp run e2e` runs the browser tests, and `vp run routes` generate
 
 <!-- only: cloudflare -->
 
-`vp run migrate`, also there, applies new migrations to the production database. `vp run deploy` deploys the checked out commit by hand, and `vp run edge` compares the rules against scanners with your zone, as `docs/deploy.md` says.
+`vp run migrate`, also there, applies new migrations to the production database. `vp run deploy` deploys the checked out commit. The pipeline runs it on `main`, and a person can run it by hand. `vp run edge` compares the rules against scanners with your zone, as `docs/deploy.md` says.
 
 `vp run operator` is for a bad day, as `docs/operations.md` says.
 
