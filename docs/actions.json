@@ -79,6 +79,14 @@
           "status": 401
         },
         {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
+        },
+        {
           "code": "invalid-input",
           "status": 422
         },
@@ -173,6 +181,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",
@@ -293,6 +309,14 @@
           "status": 401
         },
         {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
+        },
+        {
           "code": "invalid-input",
           "status": 422
         },
@@ -347,6 +371,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",
@@ -454,6 +486,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "not-found",
@@ -589,6 +629,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",
@@ -870,6 +918,14 @@
           "status": 401
         },
         {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
+        },
+        {
           "code": "invalid-input",
           "status": 422
         },
@@ -930,6 +986,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",
@@ -1008,6 +1072,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",
@@ -1150,6 +1222,14 @@
           "status": 401
         },
         {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
+        },
+        {
           "code": "invalid-input",
           "status": 422
         },
@@ -1259,6 +1339,14 @@
         {
           "code": "unauthenticated",
           "status": 401
+        },
+        {
+          "code": "client-required",
+          "status": 403
+        },
+        {
+          "code": "insufficient-scope",
+          "status": 403
         },
         {
           "code": "invalid-input",

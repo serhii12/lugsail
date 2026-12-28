@@ -49,6 +49,8 @@
   "problem": {
     "unknown": "Das hat nicht funktioniert. Bitte versuchen Sie es noch einmal.",
     "unauthenticated": "Melden Sie sich an, um fortzufahren.",
+    "client-required": "Das Zugriffstoken sagt nicht, zu welcher App es gehört.",
+    "insufficient-scope": "Das Zugriffstoken erlaubt das nicht.",
     "forbidden": "Dazu sind Sie nicht berechtigt.",
     "not-found": "Wir konnten das nicht finden.",
     "invalid-input": "Einige Felder stimmen nicht. Bitte prüfen Sie sie und versuchen Sie es noch einmal.",

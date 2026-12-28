@@ -103,6 +103,10 @@ export const noInput = Schema.Record(Schema.String, Schema.Never);
 export type GateCode =
   // Nobody is signed in, and the action needs it.
   | "unauthenticated"
+  // The token of this software names no client, so no record could say what it did.
+  | "client-required"
+  // The scopes of the token do not cover this call. `needs` of the refusal says which one does.
+  | "insufficient-scope"
   // The caller has no place in this tenant, which looks the same as a tenant that does not exist.
   | "not-found"
   // The input has a wrong, missing or unknown field.
@@ -125,6 +129,9 @@ export type GateCode =
 // The gate's own codes that this action can answer with, in the order above. A door that takes no
 // idempotency key, such as a GET, says so, and gets none of the codes about it.
 export { gateCodesOf } from "./internal/gate.ts";
+
+// Whether a run changes something or costs money, whatever the door says. No GET may run such an action.
+export { alwaysWrites } from "./internal/gate.ts";
 
 // The form of an idempotency key: visible ASCII, or a random UUID for a public action.
 export { keyPatternOf } from "./internal/once.ts";
@@ -158,8 +165,8 @@ export const implement = <As extends Readonly<Record<string, Action>>, Rs extend
   runs: Rs,
 ): Implemented<As, Rs> => bind(actions, runs);
 
-// Runs an action, and is the only way to. It checks who calls, the input, the role, then that a
-// person decided, and then that it is paid for. The answer is in its JSON form.
+// Runs an action, and is the only way to. It checks who calls, what their software may do, the input,
+// the role, then that a person decided, and then that it is paid for. The answer is in its JSON form.
 export const execute = <A extends Action, R>(
   ready: Ready<A, R>,
   call: Call,

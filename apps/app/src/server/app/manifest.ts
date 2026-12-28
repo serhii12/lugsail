@@ -7,6 +7,7 @@ import type { RouterRoute } from "hono/types";
 import {
   type Action,
   type Allowed,
+  alwaysWrites,
   gateCodesOf,
   type WireSchema,
   wireSchemaOf,
@@ -195,6 +196,15 @@ const addressProblems = ({ label, route, action, served }: Found): ReadonlyArray
   });
 };
 
+// Browsers and caches send a GET again as they like, and a token that may only read can send one too. So
+// this holds for the pages as well.
+const readProblems = ({ label, route, action }: Found): ReadonlyArray<string> =>
+  route.method === "GET" && alwaysWrites(action)
+    ? [
+        `${label}: a GET only reads, so it may not run ${action.name}, which has records, once, costs, price or confirm.`,
+      ]
+    : [];
+
 // An action works only behind the middleware that finds out what `allowed` asks for.
 const areaProblems = ({ label, action, areas }: Found): ReadonlyArray<string> => {
   const isPublic = areas.includes("public");
@@ -363,6 +373,7 @@ export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
     ...unansweredOf(app.routes),
     ...duplicatesOf(api, contract),
     ...found.flatMap(areaProblems),
+    ...found.flatMap(readProblems),
     ...joined.flatMap((one) => one.problems),
   ];
 

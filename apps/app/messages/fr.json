@@ -49,6 +49,8 @@
   "problem": {
     "unknown": "Cela n’a pas fonctionné. Veuillez réessayer.",
     "unauthenticated": "Connectez-vous pour continuer.",
+    "client-required": "Le jeton d’accès ne dit pas à quelle application il appartient.",
+    "insufficient-scope": "Le jeton d’accès ne permet pas de faire cela.",
     "forbidden": "Vous n’avez pas le droit de faire cela.",
     "not-found": "Nous n’avons rien trouvé.",
     "invalid-input": "Certains champs sont incorrects. Vérifiez-les et réessayez.",

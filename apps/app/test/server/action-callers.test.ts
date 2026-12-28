@@ -11,7 +11,7 @@ import {
   type User,
 } from "../../src/server/business/action/action.ts";
 import { memoryIdempotencyStore } from "../../src/server/business/idempotency/internal/stores/memory.ts";
-import { publicCall, TENANT, userCalled } from "../support/calls.ts";
+import { AGENT, publicCall, TENANT, userCalled } from "../support/calls.ts";
 import { userNamed } from "../support/people.ts";
 
 const says = {
@@ -70,6 +70,14 @@ const CALLERS = {
   "a place in the tenant but no user": { user: null, membership: member("owner") },
   "a session outside the tenant": { user: userCalled("ana"), membership: null },
   "a token outside the tenant": { user: userCalled("ana", "token"), membership: null },
+  "a token that may do nothing, as owner": {
+    user: { ...userCalled("ana"), agent: { ...AGENT, may: "nothing" } },
+    membership: member("owner"),
+  },
+  "a token with no client, as owner": {
+    user: { ...userCalled("ana"), agent: { ...AGENT, clientId: null } },
+    membership: member("owner"),
+  },
   "a session as owner": { user: userCalled("ana"), membership: member("owner") },
   "a token as owner": { user: userCalled("ana", "token"), membership: member("owner") },
   "a session as member": { user: userCalled("ana"), membership: member("member") },
@@ -79,6 +87,8 @@ const NO = "unauthenticated";
 const OUT = "not-found";
 const ROLE = "forbidden";
 const ASK = "needs-confirmation";
+const SCOPE = "insufficient-scope";
+const CLIENT = "client-required";
 
 const EXPECTED = {
   //                                    look   list   edit  drop
@@ -86,6 +96,8 @@ const EXPECTED = {
   "a place in the tenant but no user": ["ran", NO, NO, NO],
   "a session outside the tenant": ["ran", "ran", OUT, OUT],
   "a token outside the tenant": ["ran", "ran", OUT, OUT],
+  "a token that may do nothing, as owner": ["ran", SCOPE, SCOPE, SCOPE],
+  "a token with no client, as owner": ["ran", CLIENT, CLIENT, CLIENT],
   "a session as owner": ["ran", "ran", "ran", "ran at http only"],
   "a token as owner": ["ran", "ran", "ran", ASK],
   "a session as member": ["ran", "ran", ROLE, ROLE],
