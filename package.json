@@ -6,6 +6,7 @@
     "check": "vp exec vp run --log grouped check:all",
     "deploy": "vp run @lugsail/app#deploy",
     "deploy:check": "vp run @lugsail/app#deploy:check",
+    "deploy:token": "vp run @lugsail/app#deploy:token",
     "dev": "vp run @lugsail/app#dev",
     "edge": "vp run @lugsail/app#edge",
     "operator": "vp run @lugsail/app#operator",

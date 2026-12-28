@@ -3,6 +3,7 @@
   "scripts": {
     "dev": "node scripts/database.ts prepare dev && vp dev --mode dev --strictPort",
     "deploy": null,
+    "deploy:token": null,
     "deploy:verify": null,
     "edge": null,
     "migrate": null,

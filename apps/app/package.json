@@ -11,6 +11,7 @@
     "migrate": "node hosting/cloudflare/migrate.ts",
     "deploy": "node hosting/cloudflare/deploy-run.ts",
     "deploy:check": "node hosting/cloudflare/deploy-check.ts",
+    "deploy:token": "node hosting/cloudflare/deploy-token.ts",
     "edge": "node hosting/cloudflare/deploy-edge.ts",
     "deploy:verify": "node hosting/cloudflare/deploy-verify.ts",
     "operator": "node hosting/cloudflare/operator.ts",
