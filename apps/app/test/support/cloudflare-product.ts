@@ -16,6 +16,7 @@ import { delimiter, join } from "node:path";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
 import { CF as REAL_CF } from "../../hosting/cloudflare/cf.ts";
+import { FAST_CF_SCRIPT } from "./cloudflare-cf.ts";
 
 const APP = join(import.meta.dirname, "../..");
 
@@ -102,6 +103,10 @@ export interface Product {
       readonly killAt?: string;
     },
   ) => Promise<Answer>;
+  // Switches between the real `cf` binary and the fast stand-in for the database group.
+  readonly useRealCf: (real: boolean) => void;
+  // Restores the working tree, git commit and recorded calls to the clean initial state.
+  readonly reset: () => void;
   readonly remove: () => void;
 }
 
@@ -157,7 +162,11 @@ case "$1 $2" in
 esac
 if [ "$1" = "${group}" ]; then
   case "$2" in create|migrations) echo "$*" >> "$HERE/calls";; esac
-  "${REAL_CF}" "$@" > "$HERE/answer"
+  if [ -f "$HERE/real-cf" ]; then
+    "${REAL_CF}" "$@" > "$HERE/answer"
+  else
+    "${process.execPath}" "$HERE/fast-cf.mjs" "$@" > "$HERE/answer"
+  fi
   STATUS=$?
   if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
   cat "$HERE/answer"
@@ -215,6 +224,8 @@ export const createProduct = (
     }
   }
 
+  writeFileSync(join(folder, "fast-cf.mjs"), FAST_CF_SCRIPT);
+  writeFileSync(join(folder, "real-cf"), "");
   writeFileSync(join(programs, "cf"), CF(folder, group));
   chmodSync(join(programs, "cf"), 0o755);
 
@@ -262,7 +273,33 @@ export const createProduct = (
   git("init", "--quiet", "--initial-branch=main");
   git("add", "--all");
   git("commit", "--quiet", "--message", "x");
+  const baseCommit = git("rev-parse", "HEAD");
+  const keep = new Set(["app", "path", "fast-cf.mjs", "real-cf"]);
+
   live("v1");
+
+  const useRealCf = (real: boolean) =>
+    real
+      ? writeFileSync(join(folder, "real-cf"), "")
+      : rmSync(join(folder, "real-cf"), { force: true });
+
+  const reset = () => {
+    for (const entry of readdirSync(folder).filter((name) => !keep.has(name))) {
+      rmSync(join(folder, entry), { recursive: true, force: true });
+    }
+
+    live("v1");
+
+    const dirty = git("status", "--porcelain") !== "";
+
+    if (dirty || git("rev-parse", "HEAD") !== baseCommit) {
+      git("reset", "--quiet", "--hard", baseCommit);
+    }
+
+    if (dirty) {
+      git("clean", "--quiet", "-fd");
+    }
+  };
 
   return {
     app,
@@ -270,6 +307,8 @@ export const createProduct = (
     git,
     write,
     live,
+    useRealCf,
+    reset,
     onCf: (command, script) => writeFileSync(join(folder, `on-${command}`), script),
     setVersions: (json) => writeFileSync(join(folder, "versions"), json),
     notReady: () => writeFileSync(join(folder, "not-ready"), ""),

@@ -44,6 +44,8 @@ export interface CloudflareApi {
   readonly when: (path: string, run: () => void) => void;
   // The end of each path that was asked for, after the ID of the account.
   readonly asked: () => ReadonlyArray<string>;
+  // Clears every answer, server, hook and recorded request, keeping the listening server open.
+  readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -132,6 +134,12 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
       hooks.push({ path, run });
     },
     asked: () => asked,
+    reset: () => {
+      answers.length = 0;
+      asked.length = 0;
+      servers.length = 0;
+      hooks.length = 0;
+    },
     stop: () =>
       new Promise((resolve) => {
         server.close(() => {
