@@ -117,8 +117,9 @@ const FIELD_RULES: Readonly<Record<Exclude<keyof SignInProvider, "scopes">, Fiel
   registration: (value) => oneOf(["open", "linked"], value),
 };
 
-// A name goes between quotes in a header, so it has the characters that RFC 6749 gives a scope.
-const ScopeName = Schema.String.check(Schema.isPattern(/^[!#-[\]-~]+$/u));
+// A name goes between quotes in a header, so it has the characters that RFC 6749 gives a scope: ASCII that
+// prints, with no space, no quote and no backslash.
+const ScopeName = Schema.String.check(Schema.isPattern(/^(?!.*["\\])[!-~]+$/u));
 
 const decodeScopes = Schema.decodeUnknownOption(
   Schema.NullOr(Schema.Struct({ read: ScopeName, write: ScopeName })),
