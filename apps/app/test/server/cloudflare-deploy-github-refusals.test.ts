@@ -269,7 +269,9 @@ it("shows every problem that GitHub names, in each of its shapes", async () => {
   const { status, stderr } = await run.start();
 
   expect(status).toBe(1);
-  expect(stderr).toContain("(HTTP 422) Plain words rules invalid A full sentence\n");
+  expect(stderr).toContain(
+    "gh: Validation Failed (HTTP 422) Plain words rules invalid A full sentence\n",
+  );
 });
 
 it("says so when nobody can check the writes", async () => {

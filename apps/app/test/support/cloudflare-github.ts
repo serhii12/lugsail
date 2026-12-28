@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
     --method) method="$2"; shift 2;;
     --header) headers+=(-H "$2"); shift 2;;
     --input) input="$2"; shift 2;;
+    -*) echo "unknown flag: $1" >&2; exit 1;;
     *) path="$1"; shift;;
   esac
 done
@@ -38,7 +39,7 @@ else
 fi
 cat "$body_file"
 if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
-  msg=$(sed -n 's/.*"message":"\\([^"]*\\)".*/\\1/p' "$body_file")
+  msg=$(sed -n 's/^{"message":"\\([^"]*\\)".*/\\1/p' "$body_file")
   if [ -n "$msg" ]; then echo "gh: $msg (HTTP $code)" >&2; else echo "gh: HTTP $code" >&2; fi
   exit 1
 fi
