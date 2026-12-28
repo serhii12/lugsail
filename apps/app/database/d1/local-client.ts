@@ -57,7 +57,10 @@ export const localClient = (miniflare: Miniflare, binding: D1Database): D1Databa
     const answer = JSON.parse(await response.text());
 
     if (!response.ok) {
-      throw new Error(answer.message, { cause: new Error(answer.cause) });
+      throw new Error(
+        answer.message,
+        answer.cause === undefined ? undefined : { cause: new Error(answer.cause) },
+      );
     }
 
     return answer.result;

@@ -1,7 +1,9 @@
 import { types } from "node:util";
 
+import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 
+import { localClient } from "../../database/d1/local-client.ts";
 import { openLocalD1 } from "../../database/d1/local.ts";
 
 let local: Awaited<ReturnType<typeof openLocalD1>>;
@@ -53,6 +55,37 @@ it("fails with the words of D1, and then keeps nothing of the batch", async () =
   expect(await local.db.prepare("SELECT count(*) AS n FROM notes WHERE id >= 50").first("n")).toBe(
     0,
   );
+});
+
+const failureOn = (db: D1Database) =>
+  db
+    .prepare("SELECT nope")
+    .all()
+    .catch((error: Error) => error);
+
+it("names a cause only when the Worker sent one", async () => {
+  const silent = new Miniflare({
+    workers: [
+      {
+        config: { name: "silent", compatibilityDate: "2026-12-17" },
+        legacy: {
+          serviceWorkerScript: `addEventListener("fetch", (event) =>
+            event.respondWith(Response.json({ message: "broken" }, { status: 500 })));`,
+        },
+      },
+    ],
+  });
+
+  const [without, given] = await Promise.all([
+    failureOn(localClient(silent, local.db)),
+    failureOn(local.db),
+  ]);
+
+  await silent.dispose();
+
+  expect(without).toMatchObject({ message: "broken" });
+  expect(without).not.toHaveProperty("cause");
+  expect(given).toHaveProperty("cause.message", expect.stringContaining("no such column"));
 });
 
 it.each([undefined, Number.NaN, Number.POSITIVE_INFINITY, 1n, new Uint8Array(1)])(
