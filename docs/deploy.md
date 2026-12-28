@@ -394,10 +394,12 @@ The command ends with `deploy:verify`. It waits up to five minutes until all of 
 
 If one stays wrong, it fails and says why, for example `wrong version`, `bad certificate` or `/ gave HTTP 500`.
 
+It asks from where it runs: a runner of GitHub, which can be in any country, or your own machine. It names itself in its User-Agent. A rule that challenges a country or a network, such as `EDGE` in `apps/app/settings.ts`, can challenge it too, and a script cannot solve that. Then `/` or the stylesheet counts as not checked: the deploy does not fail, the log has a warning, and you look at the page in a browser. A challenge at `/api/health/ready` and any block do fail the deploy.
+
 **The record.** `deploy:verify` saves each request with its time, status and content type, and the verdict. It saves no secret and no cookie. GitHub keeps the file for 14 days, also after a failure: on the page of the run, under **Artifacts**, as `deploy-verify-1`. A second try of the run has `-2`. On your own machine it is in `apps/app`, and Git ignores it.
 
 - There is no file when the deploy stopped before the upload, because nothing new was there to ask. The log of the job says why it stopped.
-- `ready` in the file is only about these three answers. When the upload, the domain or the cron failed, the job fails all the same.
+- `ready` in the file is only about these three answers. What the edge challenged is in the list `notChecked`. When the upload, the domain or the cron failed, the job fails all the same.
 
 `HTTP 503` means that the app answers, but is not ready. The answer never says why, because anyone can read it. Each instance keeps its last answer, `ready` for at most five seconds and `not ready` for at most one. The log line of the request does:
 

@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { Option, Schema } from "effect";
 
 import { PRODUCTION_ORIGIN } from "../../settings.ts";
+import { VERIFY_AGENT } from "./verify-agent.ts";
 
 // A first deploy also waits for the certificate of the new domain.
 const DEFAULT_LIMIT_SECONDS = 300;
@@ -54,6 +55,9 @@ interface Answer {
   readonly status: number;
   // Without its parameters, such as the charset.
   readonly contentType: string;
+  // Cloudflare answered in place of the app, to see whether a person asks:
+  // https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/
+  readonly isChallenge: boolean;
   readonly body: string;
 }
 
@@ -70,17 +74,26 @@ interface Asked {
 
 const asked: Asked[] = [];
 
+// What the edge kept from this script.
+const notChecked: string[] = [];
+
+const CHALLENGED = "not checked, the edge challenged it";
+
 const read = async (address: URL): Promise<{ answer?: Answer; failure?: string }> => {
   try {
     const response = await fetch(address, {
-      headers: { "cache-control": "no-cache" },
+      headers: { "cache-control": "no-cache", "user-agent": VERIFY_AGENT },
       redirect: "manual",
       signal: AbortSignal.timeout(Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()))),
     });
 
     const [contentType = ""] = (response.headers.get("content-type") ?? "").split(";");
 
-    const answer = { status: response.status, contentType: contentType.trim().toLowerCase() };
+    const answer = {
+      status: response.status,
+      contentType: contentType.trim().toLowerCase(),
+      isChallenge: response.headers.get("cf-mitigated") === "challenge",
+    };
 
     // Nobody reads the text of another status.
     if (response.status !== 200) {
@@ -127,7 +140,11 @@ const readyProblem = ({ status, body }: Answer): string | undefined => {
 
 const fileProblem =
   (path: string, type: string) =>
-  ({ status, contentType, body }: Answer): string | undefined => {
+  ({ status, contentType, isChallenge, body }: Answer): string | undefined => {
+    if (isChallenge) {
+      return CHALLENGED;
+    }
+
     if (status !== 200) {
       return `${path} gave HTTP ${status}`;
     }
@@ -144,8 +161,9 @@ const stylesheetOf = (html: string, page: URL): URL | undefined =>
   (html.match(/<link\b[^>]*>/giu) ?? [])
     .flatMap((tag) => {
       const attributes = new Map(
-        [...tag.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)].map(
-          ([, name = "", double, single]) => [name.toLowerCase(), double ?? single ?? ""] as const,
+        [...tag.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gu)].map(
+          ([, name = "", double, single, bare = ""]) =>
+            [name.toLowerCase(), double ?? single ?? bare] as const,
         ),
       );
 
@@ -161,7 +179,8 @@ const stylesheetOf = (html: string, page: URL): URL | undefined =>
     })
     .find((address) => address.origin === page.origin);
 
-// Undefined means that the expected version is ready, and that its first page has its styles.
+// Undefined means that the expected version is ready, and that its first page has its styles, or that the
+// edge let nobody look at them.
 const askAll = async (): Promise<string | undefined> => {
   const ready = await ask(new URL("/api/health/ready", origin), readyProblem);
 
@@ -172,15 +191,31 @@ const askAll = async (): Promise<string | undefined> => {
   const home = new URL("/", origin);
   const page = await ask(home, fileProblem("/", "text/html"));
 
+  if (page.problem === CHALLENGED) {
+    notChecked.push("/", "the stylesheet of /");
+
+    return undefined;
+  }
+
   if (page.problem !== undefined) {
     return page.problem;
   }
 
   const stylesheet = stylesheetOf(page.body, home);
 
-  return stylesheet === undefined
-    ? "/ links no stylesheet of its own origin"
-    : (await ask(stylesheet, fileProblem(stylesheet.pathname, "text/css"))).problem;
+  if (stylesheet === undefined) {
+    return "/ links no stylesheet of its own origin";
+  }
+
+  const { problem } = await ask(stylesheet, fileProblem(stylesheet.pathname, "text/css"));
+
+  if (problem === CHALLENGED) {
+    notChecked.push(stylesheet.pathname);
+
+    return undefined;
+  }
+
+  return problem;
 };
 
 // Returns the last answer when the limit is reached first.
@@ -211,6 +246,7 @@ if (isUsable) {
     origin: new URL(origin).origin,
     verdict: lastAnswer === undefined ? "ready" : "not ready",
     lastProblem: lastAnswer ?? null,
+    notChecked,
     asked,
   };
 
@@ -218,6 +254,15 @@ if (isUsable) {
 
   if (lastAnswer === undefined) {
     console.log(`Version ${expected} is ready at ${origin}.`);
+
+    if (notChecked.length > 0) {
+      const what =
+        notChecked.length > 1 ? "/ and its stylesheet were" : `${notChecked.join("")} was`;
+
+      console.log(
+        `Warning: ${what} not checked, because the edge challenged this script. A rule of the zone, such as EDGE in settings.ts, challenges the country or the network of this machine. Open the page in a browser.`,
+      );
+    }
   } else {
     console.error(
       `Version ${expected} was not ready at ${origin} within ${limit} seconds. Last answer: ${lastAnswer}.`,
