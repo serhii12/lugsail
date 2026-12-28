@@ -38,6 +38,9 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
+    // A script may read the files of a folder.
+    from("scripts/x.ts", "const a = import(path);"),
+    { ...from("", "const a = import(path);"), filename: "/src/repo/apps/app/scripts/x.ts" },
     from("hosting/cloudflare/entry.ts", 'import { tracing } from "cloudflare:workers";'),
     from("database/any/binding.ts", 'import { env } from "cloudflare:workers";'),
     from("src/server/app/env.ts", 'import type { HostEnv } from "../../../hosting/host.ts";'),
@@ -139,6 +142,15 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     // Backticks hide the path from every import rule, also from the ones for the client.
     refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
     refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
+    ...[
+      "import(path)",
+      "import(pathOf())",
+      'import("../business/" + name)',
+      "import(`../business/${name}.ts`)",
+      'import("../business/auth/auth.ts" as string)',
+    ].flatMap((code) =>
+      [FOUNDATION, "src/client/x.ts"].map((path) => refused("computed", path, `${code};`)),
+    ),
     refused("http", FEATURE, 'import { Hono } from "hono";'),
     refused("http", FEATURE, 'import { a } from "./../../../app/problem.ts";'),
     refused(

@@ -23,6 +23,9 @@ const HOST_PACKAGE =
 
 const HOST_CODE = /\/hosting\/[^/]+\//u;
 
+// Not only /src/, because a person can keep all their projects in a folder with that name.
+const APP_CODE = /\/apps\/[^/]+\/src\//u;
+
 interface Import {
   readonly importer: string;
   readonly source: string;
@@ -131,6 +134,7 @@ const imports = defineRule({
       http: "business/ must not import HTTP code. Fix: move the HTTP part to app/.",
       tracing: "Only the server entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
+      computed: "No import rule can read a path that is computed. Fix: write it as a plain string.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
     },
@@ -172,6 +176,8 @@ const imports = defineRule({
           check(source, String(source.value));
         } else if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
           context.report({ node: source, messageId: "backticks" });
+        } else if (APP_CODE.test(context.filename.replaceAll("\\", "/"))) {
+          context.report({ node: source, messageId: "computed" });
         }
       },
     };
