@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 import { childEnv } from "./cf.ts";
+import type { Version } from "./deploy/cloud.ts";
 
 // Undefined when Git says no.
 const git = (folder: string, ...args: ReadonlyArray<string>): string | undefined => {
@@ -17,23 +18,32 @@ const git = (folder: string, ...args: ReadonlyArray<string>): string | undefined
 export const fullCommit = (folder: string, typed: string): string =>
   git(folder, "rev-parse", "--verify", "--quiet", `${typed}^{commit}`) ?? typed;
 
-// The migration files that the checked-out commit has and this one does not. Undefined when Git cannot
-// tell, such as for a commit that was never fetched.
+const addedSince = (
+  folder: string,
+  commit: string,
+  live: string | undefined,
+): ReadonlyArray<string> | undefined => {
+  if (live === undefined) {
+    return undefined;
+  }
+
+  const how = ["--name-only", "--no-renames", "--diff-filter=A", "--relative", "--end-of-options"];
+
+  return git(folder, "diff", ...how, commit, live, "--", "migrations")
+    ?.split("\n")
+    .filter((path) => path !== "");
+};
+
+// The migration files that a live version has and this commit does not. Undefined when Git cannot tell,
+// such as for a live version with no commit, or a commit that was never fetched.
 export const newerMigrations = (
   folder: string,
   commit: string,
-): ReadonlyArray<string> | undefined =>
-  git(
-    folder,
-    "diff",
-    "--name-only",
-    "--no-renames",
-    "--diff-filter=A",
-    "--relative",
-    commit,
-    "HEAD",
-    "--",
-    "migrations",
-  )
-    ?.split("\n")
-    .filter((path) => path !== "");
+  live: ReadonlyArray<Version>,
+): ReadonlyArray<string> | undefined => {
+  const added = live.map((version) => addedSince(folder, commit, version.commit));
+
+  return added.includes(undefined)
+    ? undefined
+    : [...new Set(added.flatMap((paths) => paths ?? []))].toSorted();
+};

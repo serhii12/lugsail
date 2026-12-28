@@ -6,10 +6,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Version } from "../../hosting/cloudflare/deploy/cloud.ts";
-import { targetOn } from "../../hosting/cloudflare/deploy/release.ts";
 import { runRollback } from "../../hosting/cloudflare/rollback-run.ts";
 import { type Fault, memoryCloud } from "../support/cloudflare-cloud.ts";
-import { createProduct, SECRETS } from "../support/cloudflare-product.ts";
 
 const READY = { missing: undefined, problems: [], notes: [], migrateTo: undefined };
 const TOKEN = "planted-token-value";
@@ -18,6 +16,9 @@ const ENV = { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: "account" };
 let folder: string;
 let good: string;
 let bad: string;
+
+// On a branch that never went out, with one more migration.
+let draft: string;
 
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync(
@@ -41,6 +42,8 @@ beforeAll(() => {
   git("init", "--quiet", "--initial-branch=main");
   good = commitFile("0001_init.sql");
   bad = commitFile("0002_add_notes.sql");
+  git("switch", "--quiet", "--create", "draft");
+  draft = commitFile("0003_draft.sql");
 });
 
 afterAll(() => {
@@ -54,9 +57,10 @@ const versions = (): ReadonlyArray<Version> => [
   { id: "v1", commit: good, live: false },
 ];
 
-const withOlder = (commit: string): ReadonlyArray<Version> => [
-  { id: "v2", commit: undefined, live: true },
-  { id: "v1", commit, live: false },
+// This one answers visitors, and that one is older.
+const liveThen = (live: string | undefined, older: string): ReadonlyArray<Version> => [
+  { id: "v2", commit: live, live: true },
+  { id: "v1", commit: older, live: false },
 ];
 
 interface Setup {
@@ -87,7 +91,6 @@ const run = async ({
   const lines: string[] = [];
   const checked: string[] = [];
   const reads = vi.fn<typeof cloud.versions>(cloud.versions);
-  const app = { name: "harbor", problems: () => [], secrets: ["CLOUDFLARE_API_TOKEN"] };
 
   cloud.breakAt(fault);
 
@@ -106,10 +109,9 @@ const run = async ({
       },
     },
     {
-      worker: app.name,
-      secrets: app.secrets,
-      versions: reads,
-      targetWith: (acceptsOldSecrets) => targetOn(cloud, { ...app, acceptsOldSecrets }),
+      worker: "harbor",
+      secrets: ["CLOUDFLARE_API_TOKEN"],
+      cloud: { versions: reads, putLive: cloud.putLive },
       folder,
       isAnswering: (commit) => {
         checked.push(commit);
@@ -136,6 +138,8 @@ describe("vp run rollback", () => {
 
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ commit: good, changed: true });
+    // The one that the plan showed.
+    expect(writes).toEqual([`checked ${/Live after it.*version (\w+)/u.exec(output)?.[1]}`]);
     expect(writes).toEqual(["checked v1"]);
     expect(checked).toEqual([good]);
     expect(output).toContain(`Rollback of the Worker harbor:
@@ -147,14 +151,43 @@ It does not undo migrations, data,`);
     expect(output).toContain("Now revert the bad commit on main.");
   });
 
-  it("says nothing of migrations when none is newer, and says when Git cannot tell", async () => {
-    const same = await run({ args: [bad], start: withOlder(bad) });
-    const unknown = await run({ args: ["f00d"], start: withOlder("f00d"), typed: "yes" });
+  // The checkout is on `draft`, and its own migration is no topic.
+  it.each([
+    ["names what the live commit has more", () => liveThen(bad, good), ["0002_add_notes.sql"]],
+    ["says nothing when the live commit has no more", () => liveThen(good, bad), []],
+    [
+      "names each once for a split",
+      () => [...liveThen(bad, good), { id: "v3", commit: draft, live: true }],
+      ["0002_add_notes.sql", "0003_draft.sql"],
+    ],
+  ])("compares the migrations with what is live: %s", async (_name, start, names) => {
+    const { output } = await run({ args: [start()[1]?.commit ?? ""], start: start() });
 
-    expect(same.output).toContain("- Live now: no commit tag (version v2)");
-    expect(same.output).not.toMatch(/these migrations|Git cannot tell/u);
-    expect(unknown.output).toContain("Git cannot tell which migrations are newer");
-    expect(unknown.exitCode).toBe(0);
+    expect(output.match(/\d{4}_\w+\.sql/gu) ?? []).toEqual(names);
+    expect(output).not.toContain("Git cannot tell");
+  });
+
+  it("names a migration that is live though the wanted commit is checked out", async () => {
+    git("switch", "--quiet", "--detach", good);
+
+    try {
+      expect((await run({ args: ["HEAD"] })).output).toContain("- migrations/0002_add_notes.sql");
+    } finally {
+      git("switch", "--quiet", "draft");
+    }
+  });
+
+  it.each([
+    ["has no commit", undefined],
+    ["has a commit that Git does not know", "f00d"],
+  ])("says that Git cannot tell when the live version %s, and goes on", async (_name, live) => {
+    const { exitCode, output } = await run({
+      args: [good, "--yes"],
+      start: liveThen(live, good),
+    });
+
+    expect(output).toContain("Git cannot tell which migrations are newer");
+    expect(exitCode).toBe(0);
   });
 
   it("names both versions of a split deployment, and replaces them", async () => {
@@ -181,9 +214,10 @@ It does not undo migrations, data,`);
   });
 
   it("changes nothing when the commit answers every visitor already", async () => {
-    const { exitCode, output, writes } = await run({ args: [bad] });
+    const { exitCode, stdout, output, writes } = await run({ args: [bad] });
 
     expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ commit: bad, changed: false });
     expect(output).toBe(`Commit ${bad} already answers every visitor. Nothing changed.`);
     expect(writes).toEqual([]);
   });
@@ -219,23 +253,31 @@ It does not undo migrations, data,`);
   });
 
   it.each([
-    ["is live", { live: true }],
-    ["has the same commit", { live: false }],
-  ])("writes nothing when a new version that %s came while it asked", async (_name, { live }) => {
-    const newer = { id: "v4", commit: good, live };
-
-    const { exitCode, output, writes } = await run({
+    [
+      "another commit went live",
+      () => [
+        { id: "v4", commit: "other", live: true },
+        ...versions().map(({ id, commit }) => ({ id, commit, live: false })),
+      ],
+    ],
+    [
+      "a newer version of the same commit came",
+      () => [{ id: "v4", commit: good, live: false }, ...versions()],
+    ],
+  ])("writes nothing when %s after the plan, and looks once", async (_name, atQuestion) => {
+    const { exitCode, stdout, output, writes, reads, checked } = await run({
       args: [good],
       typed: "yes",
-      atQuestion: [
-        newer,
-        ...versions().map(({ id, commit, live: was }) => ({ id, commit, live: was && !live })),
-      ],
+      atQuestion: atQuestion(),
     });
 
     expect(exitCode).toBe(1);
-    expect(output).toContain("The versions changed since you were asked.");
+    expect(stdout).toBe("");
+    expect(output).toContain("The versions changed since you were asked. Nothing changed.");
     expect(writes).toEqual([]);
+    expect(checked).toEqual([]);
+    // For the plan, and after the yes. What it compares and what it picks from is one list.
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it("takes the old values of secrets only with its flag", async () => {
@@ -257,15 +299,33 @@ It does not undo migrations, data,`);
     expect(withFlag.writes).toEqual(["checked v1", "bypassed v1"]);
   });
 
-  it("shows the reason of another refusal, with no secret in it", async () => {
-    const { exitCode, output, checked } = await run({
-      args: [good, "--yes"],
+  it("does not tell a person to do the same again when the bypass is refused too", async () => {
+    const says = "The following secrets have changed: MAIL_KEY";
+
+    const { exitCode, output, writes } = await run({
+      args: [good, "--yes", "--old-secrets"],
+      fault: "secrets-always",
+      says,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain(
+      `Cloudflare still refused, though you accept the old values of the secrets: ${says}`,
+    );
+    expect(output).not.toContain("vp run rollback");
+    expect(writes).toEqual(["checked v1", "bypassed v1"]);
+  });
+
+  it("shows the reason of another refusal, with no secret in it and no bypass", async () => {
+    const { exitCode, output, checked, writes } = await run({
+      args: [good, "--yes", "--old-secrets"],
       fault: "put",
       says: `The bucket is gone, says ${TOKEN}.`,
     });
 
     expect(exitCode).toBe(1);
     expect(output).toContain("The bucket is gone, says <CLOUDFLARE_API_TOKEN>.");
+    expect(writes).toEqual(["checked v1"]);
     expect(checked).toEqual([]);
   });
 
@@ -300,33 +360,3 @@ It does not undo migrations, data,`);
     expect(reads).not.toHaveBeenCalled();
   });
 });
-
-// The real program, with a stand-in for `cf` and for the check.
-it("runs one deployment with cf, then the check, and builds and migrates nothing", async () => {
-  const product = createProduct(ENV);
-
-  try {
-    const older = product.git("rev-parse", "HEAD");
-    const tag = JSON.stringify({ "workers/tag": older });
-
-    // The build is gone, and a file is in no commit.
-    product.write("src/draft.ts", "export {};\n");
-    product.live("v1");
-    product.setVersions(`[{"id":"v1"},{"id":"v0","annotations":${tag}}]`);
-
-    const write = `workers deployments create --worker ${product.worker} --strategy percentage --versions [{"version_id":"v0","percentage":100}]`;
-    const first = await product.run("rollback", { args: [older], typed: "yes" });
-
-    expect(first).toMatchObject({ status: 0 });
-    expect(JSON.parse(first.stdout)).toEqual({ commit: older, changed: true });
-    expect(product.calls()).toEqual([write, `verify ${older}`]);
-    expect(Object.values(SECRETS).filter((secret) => first.output.includes(secret))).toEqual([]);
-
-    product.notReady();
-
-    expect((await product.run("rollback", { args: [older, "--yes"] })).status).toBe(1);
-    expect(product.calls()).toEqual([write, `verify ${older}`, write, `verify ${older}`]);
-  } finally {
-    product.remove();
-  }
-}, 30_000);

@@ -2,9 +2,18 @@ import type { DeployTarget, Plan, Released, Step, Values } from "../../deploy.ts
 import { PLAN_NOT_CHECKED } from "../deploy-account.ts";
 import { tell } from "../deploy-api.ts";
 import { hidden } from "../hide.ts";
-import { type App, attemptFor, readLive } from "./attempt.ts";
+import { attemptFor, readLive } from "./attempt.ts";
 import type { Cloud } from "./cloud.ts";
 import { rollBackOn } from "./roll-back.ts";
+
+interface App {
+  // Of the Worker, and of what it needs.
+  readonly name: string;
+  // What is wrong before anybody asks Cloudflare.
+  readonly problems: (values: Values) => ReadonlyArray<string>;
+  // The names of the values that no text may show.
+  readonly secrets: ReadonlyArray<string>;
+}
 
 type Provision = Extract<Step, { kind: "provision" }>;
 
@@ -50,7 +59,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
 };
 
 export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
-  const attempt = attemptFor(app);
+  const attempt = attemptFor(app.secrets);
 
   // A release is one commit, and this one does not hold the new ID. So the run ends here.
   const make = async (at: Provision, values: Values): Promise<Released> => {
@@ -111,6 +120,6 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
         : { kind: "failed", at: migrate, done: [], reason: migrated.reason };
     },
 
-    rollBack: rollBackOn(cloud, app),
+    rollBack: rollBackOn(cloud, app.secrets),
   };
 };

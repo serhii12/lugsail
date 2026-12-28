@@ -5,6 +5,9 @@ type Versions = ReadonlyArray<Version>;
 
 export const liveIn = (versions: Versions): Versions => versions.filter(({ live }) => live);
 
+export const liveIds = (versions: Versions): ReadonlySet<string> =>
+  new Set(liveIn(versions).map(({ id }) => id));
+
 // Two versions can have one commit, such as after a deploy that ran twice.
 export const newestOf = (versions: Versions, commit: string): Version | undefined =>
   versions.find((version) => version.commit === commit);

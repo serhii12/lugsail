@@ -1,7 +1,8 @@
-import type { DeployTarget, Values } from "../deploy.ts";
+import type { RolledBack, Values } from "../deploy.ts";
 import { valuesFrom } from "./cf.ts";
-import type { Version } from "./deploy/cloud.ts";
-import { answersAlone, liveIn, newestOf } from "./deploy/versions.ts";
+import type { Version, CloudVersions } from "./deploy/cloud.ts";
+import { rollBackOn } from "./deploy/roll-back.ts";
+import { answersAlone, liveIds, liveIn, newestOf } from "./deploy/versions.ts";
 import { ended, type Ended, type Io, refusal, runForPerson } from "./person.ts";
 import { fullCommit, newerMigrations } from "./rollback-git.ts";
 import { describeChoices, describePlan, describeRefusal, LEFT_TO_DO } from "./rollback-report.ts";
@@ -14,8 +15,7 @@ export interface Rollback {
   readonly worker: string;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
-  readonly versions: (values: Values) => Promise<ReadonlyArray<Version>>;
-  readonly targetWith: (acceptsOldSecrets: boolean) => DeployTarget;
+  readonly cloud: CloudVersions;
   // The folder of the app, in the Git repo of the project.
   readonly folder: string;
   // Whether this commit answers visitors in the end.
@@ -28,24 +28,12 @@ interface Asked {
   readonly acceptsOldSecrets: boolean;
 }
 
-const readVersions = ({ versions }: Rollback, values: Values): Promise<ReadonlyArray<Version>> =>
-  versions(values).catch((error: Error) => {
+const readVersions = ({ cloud }: Rollback, values: Values): Promise<ReadonlyArray<Version>> =>
+  cloud.versions(values).catch((error: Error) => {
     throw new Stop(
       `${error.message} Nothing changed. Check CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.`,
     );
   });
-
-const liveIds = (versions: ReadonlyArray<Version>): ReadonlySet<string> =>
-  new Set(liveIn(versions).map(({ id }) => id));
-
-// What the person says yes to: who answers now, and who does after it.
-const isSame = (
-  before: ReadonlyArray<Version>,
-  after: ReadonlyArray<Version>,
-  commit: string,
-): boolean =>
-  liveIds(before).symmetricDifference(liveIds(after)).size === 0 &&
-  newestOf(before, commit)?.id === newestOf(after, commit)?.id;
 
 const done = (commit: string, changed: boolean): Ended => ({
   exitCode: 0,
@@ -53,14 +41,12 @@ const done = (commit: string, changed: boolean): Ended => ({
 });
 
 // After the yes.
-const putBack = async (
+const finish = (
   { tell }: Io,
-  on: Rollback,
-  { commit, acceptsOldSecrets }: Asked,
-  values: Values,
-): Promise<Ended> => {
-  const result = await on.targetWith(acceptsOldSecrets).rollBack(commit, values);
-
+  { isAnswering }: Rollback,
+  commit: string,
+  result: RolledBack,
+): Ended => {
   if (result.kind !== "rolled-back") {
     tell(describeRefusal(result));
 
@@ -69,7 +55,7 @@ const putBack = async (
 
   tell(`Cloudflare took the rollback to ${commit}.`);
 
-  const isGood = on.isAnswering(commit);
+  const isGood = isAnswering(commit);
 
   tell(LEFT_TO_DO);
 
@@ -117,7 +103,7 @@ const act = async (io: Io, on: Rollback, asked: Asked): Promise<Ended> => {
   }
 
   const { acceptsOldSecrets } = asked;
-  const newer = newerMigrations(on.folder, commit);
+  const newer = newerMigrations(on.folder, commit, liveIn(versions));
 
   io.tell(describePlan({ worker: on.worker, versions, goal, newer, acceptsOldSecrets }));
 
@@ -128,11 +114,9 @@ const act = async (io: Io, on: Rollback, asked: Asked): Promise<Ended> => {
   }
 
   // The question can wait for long, and the pipeline can deploy meanwhile.
-  if (!isSame(versions, await readVersions(on, values), commit)) {
-    throw new Stop("The versions changed since you were asked. Nothing changed. Run it again.");
-  }
+  const agreed = { goal: goal.id, live: liveIds(versions), acceptsOldSecrets };
 
-  return putBack(io, on, { commit, acceptsOldSecrets }, values);
+  return finish(io, on, commit, await rollBackOn(on.cloud, on.secrets, agreed)(commit, values));
 };
 
 // Puts an older commit back in front of visitors. Only for a person.

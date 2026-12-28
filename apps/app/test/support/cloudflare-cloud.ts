@@ -20,12 +20,14 @@ export type Fault =
   | "silence"
   // Cloudflare refuses to put a version back.
   | "put"
-  // It puts it back, and its answer is lost.
+  // It puts it back, and no answer comes.
   | "after-put"
   // It half puts it back: another version answers now, and not the right one.
   | "wrong-put"
   // It refuses until its checks are bypassed, because a secret changed.
-  | "secrets";
+  | "secrets"
+  // It refuses for that reason with the bypass too.
+  | "secrets-always";
 
 export interface MemoryCloud extends Cloud {
   // Every call that changes the account, in order.
@@ -127,11 +129,14 @@ export const memoryCloud = ({
     putLive: async (id, checks) => {
       writes.push(`${checks} ${id}`);
 
-      if (fault === "secrets" && checks === "checked") {
+      if (fault === "secrets-always" || (fault === "secrets" && checks === "checked")) {
         return { kind: "secrets-changed", says };
       }
 
-      failAt("put");
+      if (fault === "put") {
+        return { kind: "refused", says };
+      }
+
       versions = versions.map((version) => ({
         id: version.id,
         commit: version.commit,
