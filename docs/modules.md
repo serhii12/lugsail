@@ -183,7 +183,14 @@ The door is on in every app. `docs/agents.md` says what it does. It adds no righ
 1. Delete `mcp.ts`, `mcp-token.ts` and `mcp-tools.ts` in `apps/app/src/server/app/`, and the call of `mcpDoor` in `shell.ts` there.
 2. Take `/mcp` and `/.well-known/oauth-protected-resource/mcp` out of `SERVER_PATHS` in `apps/app/hosting/host.ts`, and the line about MCP out of `apps/app/src/site/internal/lists.ts`.
 3. Take the two packages whose names start with `@modelcontextprotocol/` out of `apps/app/package.json` and `pnpm-workspace.yaml`, and run `pnpm install`.
-4. Delete the tests with `mcp` in their name, and what is left of the door in the tests that then fail.
+4. In `apps/app/test/`, delete each file with `mcp` in its name. Then take the door out of the tests that `vp check` and `vp run test` name.
+5. Take the parts about the door out of `AGENTS.md`, `docs/agents.md` and this page. Then run `node apps/app/scripts/check-docs.ts`: it names each file that a page still names and that is gone.
+
+<!-- only: cloudflare -->
+
+On Cloudflare, also take both addresses out of `MACHINES` and `countries` in `apps/app/hosting/cloudflare/edge/internal/rules.ts`. If not, the rules at the edge still let everyone through there. If the rules are on your zone already, run `vp run edge --put`.
+
+<!-- end -->
 
 The rest can stay: nothing calls it.
 
