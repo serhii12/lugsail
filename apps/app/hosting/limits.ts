@@ -1,6 +1,7 @@
 import type { Mode } from "./modes.ts";
 
-// The most calls of one caller in a minute.
+// The most calls of one caller in a minute. A person is one caller, and each client that acts for them
+// is another.
 export const limitsFor = (mode: Mode) => {
   // The browser tests all come from one IP, and the counts stay when they run again.
   const perMinute = (limit: number) => ({
