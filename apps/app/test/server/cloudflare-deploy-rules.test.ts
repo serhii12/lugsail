@@ -147,6 +147,7 @@ describe("each provider of the list", () => {
     ["the client ID as audience", { audience: "harbor" }, "audience"],
     ["no audience", { audience: undefined }, "audience"],
     ["no client ID", { clientId: undefined }, "clientId"],
+    ["the MCP door as client ID", { clientId: "https://harbor.example/mcp" }, "clientId"],
     ["an unknown way in", { registration: "closed" }, "registration"],
     ["a field that it does not have", { secret: "x" }, "secret"],
     ["a field that every object has", { valueOf: "x" }, "valueOf"],
@@ -302,15 +303,12 @@ describe("where the traces and logs go", () => {
 
 describe("placeholders", () => {
   it("are found in every setting and in any letter case", () => {
+    const second = { ...SECOND, issuer: `https://auth.${DOMAIN.toUpperCase()}/` };
+
     const problems = settingProblems({
       ...withEnv({
         APP_ORIGIN: text(`https://App.${DOMAIN}`),
-        AUTH_PROVIDERS: text(
-          JSON.stringify([
-            PROVIDER,
-            { ...SECOND, issuer: `https://auth.${DOMAIN.toUpperCase()}/` },
-          ]),
-        ),
+        AUTH_PROVIDERS: text(JSON.stringify([PROVIDER, second])),
       }),
       name: PROJECT,
       domains: [`App.${DOMAIN}`],

@@ -159,6 +159,7 @@ describe("an app where sign-in is on but half set", () => {
     ["audience", { audience: PROVIDER.clientId }],
     ["audience", { audience: undefined }],
     ["clientId", { clientId: undefined }],
+    ["clientId", { clientId: `${testEnv().APP_ORIGIN}/mcp` }],
     ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
     ["idTokenAlgorithm", { idTokenAlgorithm: undefined }],
     ["registration", { registration: "closed" }],
@@ -184,6 +185,13 @@ describe("an app where sign-in is on but half set", () => {
     );
 
     expect(answers).toEqual(lists.map(([, at]) => refusalFor(`AUTH_PROVIDERS[${at}].${field}`)));
+  });
+
+  it("is ready when the audience of the API is the address of the MCP door", async () => {
+    const provider = { ...PROVIDER, audience: `${testEnv().APP_ORIGIN}/mcp` };
+    const { ready } = await answersWith({ AUTH_PROVIDERS: JSON.stringify([provider]) });
+
+    expect(ready).toContain('"status":"ready"');
   });
 
   it("is not ready with one issuer two times, also with no last slash", async () => {

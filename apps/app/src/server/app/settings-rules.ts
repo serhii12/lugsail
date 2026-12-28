@@ -103,7 +103,18 @@ const isIssuer = (value: string): boolean =>
 const oneOf = (allowed: ReadonlyArray<string>, value: string): string | undefined =>
   allowed.includes(value) ? undefined : `must be one of ${allowed.join(", ")}`;
 
-type FieldRule = (value: string, record: ProviderRecord) => string | undefined;
+// The address of the MCP door, and the audience of a token for it. The door is at this one address.
+export const mcpAddress = (appOrigin: string): string => new URL("/mcp", appOrigin).href;
+
+// An ID token has the client ID as its audience, so it would open the door.
+const isMcpAddress = (value: string, appOrigin = ""): boolean =>
+  URL.canParse(appOrigin) && value === mcpAddress(appOrigin);
+
+type FieldRule = (
+  value: string,
+  record: ProviderRecord,
+  appOrigin: string | undefined,
+) => string | undefined;
 
 // A new field of SignInProvider does not compile without its rule.
 const FIELD_RULES: Readonly<Record<Exclude<keyof SignInProvider, "scopes">, FieldRule>> = {
@@ -112,7 +123,8 @@ const FIELD_RULES: Readonly<Record<Exclude<keyof SignInProvider, "scopes">, Fiel
   jwksUrl: (value) => (isHttps(value) ? undefined : "must be a real https address"),
   audience: (value, { clientId }) =>
     value === clientId ? "must differ from the clientId of this provider" : undefined,
-  clientId: () => undefined,
+  clientId: (value, _record, appOrigin) =>
+    isMcpAddress(value, appOrigin) ? "must differ from /mcp at APP_ORIGIN" : undefined,
   idTokenAlgorithm: (value) => oneOf(ALGORITHMS, value),
   registration: (value) => oneOf(["open", "linked"], value),
 };
@@ -140,10 +152,17 @@ const sameIssuer = (issuer = ""): string =>
 const isFake = (address = ""): boolean =>
   URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
 
-const recordProblems = ({ record, scopes }: Written, index: number, reader: Reader) => [
+const recordProblems = (
+  { record, scopes }: Written,
+  index: number,
+  { APP_ORIGIN }: Values<SettingName>,
+  reader: Reader,
+) => [
   ...Object.entries(FIELD_RULES).flatMap(([field, rule]) => {
     const value = record[field];
-    const wrong = value === undefined || isBlank(value) ? "is empty" : rule(value, record);
+
+    const wrong =
+      value === undefined || isBlank(value) ? "is empty" : rule(value, record, APP_ORIGIN);
 
     return wrong === undefined ? [] : [[providerField(index, field), wrong] as const];
   }),
@@ -187,15 +206,15 @@ const listProblems = (records: ReadonlyArray<Written>) => {
   ];
 };
 
-const providersProblems = (text: string | undefined, reader: Reader) => {
-  const records = readRecords(text);
+const providersProblems = (values: Values<SettingName>, reader: Reader) => {
+  const records = readRecords(values.AUTH_PROVIDERS);
 
   if (records.length === 0) {
     return [["AUTH_PROVIDERS", "must be a list of providers, with texts as values"] as const];
   }
 
   return [
-    ...records.flatMap((written, index) => recordProblems(written, index, reader)),
+    ...records.flatMap((written, index) => recordProblems(written, index, values, reader)),
     ...listProblems(records),
   ];
 };
@@ -203,7 +222,7 @@ const providersProblems = (text: string | undefined, reader: Reader) => {
 // Sign-in sends people back to the app, so it needs the origin too.
 export const signInProblems = (values: Values<SettingName>, reader: Reader = "log"): Problems =>
   new Map([
-    ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values.AUTH_PROVIDERS, reader)),
+    ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values, reader)),
     ...problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values),
   ]);
 
