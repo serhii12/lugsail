@@ -99,6 +99,31 @@ it("takes other sessions in place of those that a cleanup removes at the same mo
   expect(await removeSome(10)).toBe(2);
 });
 
+it("ends sessions within the time limit while Postgres still thinks that there are none", async () => {
+  const many = 100_000;
+
+  const add = (count: number) =>
+    withConnection(
+      database.app,
+      (sql) => sql`INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at)
+        SELECT 'unknown-' || i, 'ana', now(), now() FROM generate_series(1, ${count}::int) i`,
+    );
+
+  const clear = () => withConnection(database.app, (sql) => sql`DELETE FROM sessions`);
+
+  // The rows that are gone keep the pages, so an ANALYZE saves that they hold nothing.
+  await add(60);
+  await clear();
+  await withConnection(database.owner, (sql) => sql`ANALYZE sessions`);
+  await add(many);
+
+  try {
+    expect(await removeSome(1_000)).toBe(1_000);
+  } finally {
+    await clear();
+  }
+}, 30_000);
+
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));
 
 // One after another on one connection, as in psql.

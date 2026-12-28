@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -24,8 +26,29 @@ const TOKENS_STAY = "Access tokens of agents still work until they expire.";
 
 // The command as a person runs it, on every real database.
 export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
-  const signOut = () =>
-    operate({ args: ["sign-out-everyone"], ask: async () => "yes" }, database().onDatabase);
+  // The command never shows an error of the database, so a failed test could not say why. `errors` can.
+  const signOut = async () => {
+    const { onDatabase } = database();
+    const errors: string[] = [];
+
+    const noting: OnDatabase = onDatabase.ok
+      ? {
+          ok: true,
+          run: async (program) => {
+            try {
+              return await onDatabase.run(program);
+            } catch (error) {
+              errors.push(inspect(error, { depth: 6 }));
+              throw error;
+            }
+          },
+        }
+      : onDatabase;
+
+    const ended = await operate({ args: ["sign-out-everyone"], ask: async () => "yes" }, noting);
+
+    return { ...ended, errors };
+  };
 
   const count = async (what: string) =>
     decodeCount(await database().run(`SELECT CAST(${what} AS TEXT) AS n`))[0].n;
@@ -75,9 +98,10 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
       const back = idp.approve(await redirectOf(login), "ana");
       // The helper starts each sign-in twice, so more than this one are open.
       const { attempts } = await left();
-      const { exitCode, stdout, stderr } = await signOut();
+      const { exitCode, stdout, stderr, errors } = await signOut();
 
-      expect({ exitCode, stdout }).toEqual({
+      expect({ exitCode, stdout, errors }).toEqual({
+        errors: [],
         exitCode: 0,
         stdout: `{"sessions":2,"signIns":${attempts},"accessTokens":"valid-until-they-expire"}\n`,
       });
@@ -99,6 +123,7 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
       await addSessions(1_003);
 
       expect(await signOut()).toMatchObject({
+        errors: [],
         exitCode: 0,
         stdout: expect.stringContaining('"sessions":1003'),
       });
@@ -107,6 +132,7 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
 
     it("does not call it a failure when there is nothing to end", async () => {
       expect(await signOut()).toMatchObject({
+        errors: [],
         exitCode: 0,
         stdout: expect.stringContaining('"sessions":0,"signIns":0'),
       });
