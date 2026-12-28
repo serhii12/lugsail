@@ -1,25 +1,28 @@
+import type { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import {
   missingValues,
   secretNames,
+  settingNotes,
   settingProblems,
 } from "../../hosting/cloudflare/deploy-rules.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
-import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN } from "../../settings.ts";
+import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN, type SignInProvider } from "../../settings.ts";
 
 const [DOMAIN = "", PROJECT = ""] = PLACEHOLDERS;
 
 const text = (value: string) => ({ type: "text", value });
 
-const PROVIDER = {
+const PROVIDER: SignInProvider = {
   issuer: "https://login.harbor.example/",
   jwksUrl: "https://login.harbor.example/keys",
   audience: "harbor-api",
   clientId: "harbor",
   idTokenAlgorithm: "RS256",
   registration: "open",
+  scopes: { read: "read", write: "write" },
 };
 
 const SECOND = {
@@ -50,7 +53,7 @@ const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: s
   env: { ...ENV, ...env },
 });
 
-type Changes = Readonly<Record<string, string | undefined>>;
+type Changes = Readonly<Record<string, Schema.Json | undefined>>;
 
 // Each place in the list gets the same mistake once, because a check of the first one is not enough.
 const withProviders = (first: Changes, second: Changes = {}) =>
@@ -147,6 +150,7 @@ describe("each provider of the list", () => {
     ["an unknown way in", { registration: "closed" }, "registration"],
     ["a field that it does not have", { secret: "x" }, "secret"],
     ["a field that every object has", { valueOf: "x" }, "valueOf"],
+    ["a blank scope", { scopes: { read: "read", write: "" } }, "scopes"],
   ])("fails with %s", (_name, change, field) => {
     const wrong = [withProviders(change), withProviders({}, change)].map((settings) =>
       settingProblems(settings).map((problem) => problem.split(" ")[3]),
@@ -169,6 +173,17 @@ describe("each provider of the list", () => {
     expect(settingProblems(withEnv({ AUTH_PROVIDERS: text(list) }))).toEqual([
       "The production setting env.AUTH_PROVIDERS must be a list of providers, with texts as values.",
     ]);
+  });
+
+  it("may name its scopes in its own way, or turn them off, which the deploy says", () => {
+    const named = { ...PROVIDER, scopes: { read: "api/read", write: "https://api.example/w" } };
+    const off = { ...PROVIDER, scopes: null };
+
+    expect([named, off].map((change) => settingProblems(withProviders(change)))).toEqual([[], []]);
+    expect(settingNotes([named, off])).toEqual([
+      "Scopes are off for https://login.harbor.example/: each of its tokens may write.",
+    ]);
+    expect(settingNotes(null)).toEqual([]);
   });
 
   it("lets new people in at the only one", () => {

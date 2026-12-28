@@ -11,6 +11,8 @@ interface App {
   readonly name: string;
   // What is wrong before anybody asks Cloudflare.
   readonly problems: (values: Values) => ReadonlyArray<string>;
+  // What its settings allow, and a person should know.
+  readonly notes: ReadonlyArray<string>;
   // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
 }
@@ -50,7 +52,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
       ...blockers,
       ...(byHand === undefined ? [] : [`Not made yet: ${byHand.what}, for ${app.name}.`]),
     ],
-    notes: [...fixes, ...[...notes, ...account.notes].map(hide)],
+    notes: [...fixes, ...app.notes, ...[...notes, ...account.notes].map(hide)],
     steps: [provision, migrate, SHIP].filter((step) => step !== undefined),
   };
 

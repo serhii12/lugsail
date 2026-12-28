@@ -16,6 +16,7 @@ export const PROVIDER: SignInProvider = {
   clientId: "lugsail",
   idTokenAlgorithm: "ES256",
   registration: "open",
+  scopes: { read: "read", write: "write" },
 };
 
 interface TokenChanges {

@@ -67,17 +67,32 @@ export const ALGORITHMS = ["RS256", "ES256", "EdDSA"] as const satisfies Readonl
   SignInProvider["idTokenAlgorithm"]
 >;
 
+// Every field but `scopes`, which is no text.
 type ProviderRecord = Readonly<Record<string, string>>;
 
-const Records = Schema.fromJsonString(
-  Schema.Array(Schema.Record(Schema.String, Schema.String)).check(Schema.isMinLength(1)),
+interface Written {
+  readonly record: ProviderRecord;
+  readonly scopes: Schema.Json | undefined;
+}
+
+const decodeList = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.Json))),
 );
 
-const decodeRecords = Schema.decodeUnknownOption(Records);
+const decodeRecords = Schema.decodeUnknownOption(
+  Schema.Array(Schema.Record(Schema.String, Schema.String)),
+);
 
 // The providers as they are written, also with mistakes in them. None when the text is no such list.
-const readRecords = (text = ""): ReadonlyArray<ProviderRecord> =>
-  Option.getOrElse(decodeRecords(text), () => []);
+const readRecords = (text = ""): ReadonlyArray<Written> => {
+  const list = Option.getOrElse(decodeList(text), () => []);
+  const records = decodeRecords(list.map(({ scopes: _scopes, ...record }) => record));
+
+  return Option.getOrElse(records, () => []).map((record, index) => ({
+    record,
+    scopes: list[index]?.["scopes"],
+  }));
+};
 
 const providerField = (index: number, field: string): string => `AUTH_PROVIDERS[${index}].${field}`;
 
@@ -91,7 +106,7 @@ const oneOf = (allowed: ReadonlyArray<string>, value: string): string | undefine
 type FieldRule = (value: string, record: ProviderRecord) => string | undefined;
 
 // A new field of SignInProvider does not compile without its rule.
-const FIELD_RULES: Readonly<Record<keyof SignInProvider, FieldRule>> = {
+const FIELD_RULES: Readonly<Record<Exclude<keyof SignInProvider, "scopes">, FieldRule>> = {
   issuer: (value) =>
     isIssuer(value) ? undefined : "must be a real https address, with no query and no fragment",
   jwksUrl: (value) => (isHttps(value) ? undefined : "must be a real https address"),
@@ -101,6 +116,17 @@ const FIELD_RULES: Readonly<Record<keyof SignInProvider, FieldRule>> = {
   idTokenAlgorithm: (value) => oneOf(ALGORITHMS, value),
   registration: (value) => oneOf(["open", "linked"], value),
 };
+
+// A name goes between quotes in a header, so it has the characters that RFC 6749 gives a scope.
+const ScopeName = Schema.String.check(Schema.isPattern(/^[!#-[\]-~]+$/u));
+
+const decodeScopes = Schema.decodeUnknownOption(
+  Schema.NullOr(Schema.Struct({ read: ScopeName, write: ScopeName })),
+  { onExcessProperty: "error" },
+);
+
+const areScopes = (value: Schema.Json | undefined): boolean =>
+  Option.exists(decodeScopes(value), (scopes) => scopes === null || scopes.read !== scopes.write);
 
 const unknownFields = (record: ProviderRecord): ReadonlyArray<string> =>
   Object.keys(record).filter((field) => !Object.hasOwn(FIELD_RULES, field));
@@ -113,13 +139,21 @@ const sameIssuer = (issuer = ""): string =>
 const isFake = (address = ""): boolean =>
   URL.canParse(address) && new URL(address).hostname.endsWith(".e2e");
 
-const recordProblems = (record: ProviderRecord, index: number, reader: Reader) => [
+const recordProblems = ({ record, scopes }: Written, index: number, reader: Reader) => [
   ...Object.entries(FIELD_RULES).flatMap(([field, rule]) => {
     const value = record[field];
     const wrong = value === undefined || isBlank(value) ? "is empty" : rule(value, record);
 
     return wrong === undefined ? [] : [[providerField(index, field), wrong] as const];
   }),
+  ...(areScopes(scopes)
+    ? []
+    : [
+        [
+          providerField(index, "scopes"),
+          "must be null, or a read and a write that differ, with no space, quote or backslash in them",
+        ] as const,
+      ]),
   ...unknownFields(record).map((field) =>
     reader === "deploy"
       ? ([providerField(index, field), "is not a field"] as const)
@@ -132,8 +166,8 @@ const recordProblems = (record: ProviderRecord, index: number, reader: Reader) =
   ),
 ];
 
-const listProblems = (records: ReadonlyArray<ProviderRecord>) => {
-  const issuers = records.map(({ issuer }) => sameIssuer(issuer));
+const listProblems = (records: ReadonlyArray<Written>) => {
+  const issuers = records.map(({ record }) => sameIssuer(record["issuer"]));
 
   return [
     ...issuers.flatMap((issuer, index) =>
@@ -141,7 +175,7 @@ const listProblems = (records: ReadonlyArray<ProviderRecord>) => {
         ? []
         : [[providerField(index, "issuer"), "is the issuer of another provider too"] as const],
     ),
-    ...(records.length === 1 && records[0]?.["registration"] === "linked"
+    ...(records.length === 1 && records[0]?.record["registration"] === "linked"
       ? [
           [
             providerField(0, "registration"),
@@ -160,7 +194,7 @@ const providersProblems = (text: string | undefined, reader: Reader) => {
   }
 
   return [
-    ...records.flatMap((record, index) => recordProblems(record, index, reader)),
+    ...records.flatMap((written, index) => recordProblems(written, index, reader)),
     ...listProblems(records),
   ];
 };

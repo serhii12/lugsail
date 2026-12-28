@@ -1,4 +1,5 @@
 import { placeholderProblems } from "../../scripts/placeholders.ts";
+import type { SIGN_IN } from "../../settings.ts";
 import { isBlank, settingsProblems, signInProblems } from "../../src/server/app/settings-rules.ts";
 import { isHostname } from "../addresses.ts";
 
@@ -161,6 +162,12 @@ export const settingProblems = (settings: ProductionSettings): ReadonlyArray<str
     ...placeholderProblems(bindings),
   ];
 };
+
+// What the settings may say, but a person should know before a deploy.
+export const settingNotes = (providers: typeof SIGN_IN): ReadonlyArray<string> =>
+  (providers ?? []).flatMap(({ issuer, scopes }) =>
+    scopes === null ? [`Scopes are off for ${issuer}: each of its tokens may write.`] : [],
+  );
 
 export const secretNames = (env: Bindings): ReadonlyArray<string> =>
   Object.entries(env).flatMap(([name, { type }]) => (type === "secret" ? [name] : []));

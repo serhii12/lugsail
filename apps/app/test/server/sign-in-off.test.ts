@@ -163,6 +163,15 @@ describe("an app where sign-in is on but half set", () => {
     ["idTokenAlgorithm", { idTokenAlgorithm: undefined }],
     ["registration", { registration: "closed" }],
     ["registration", { registration: undefined }],
+    ["scopes", { scopes: undefined }],
+    ["scopes", { scopes: "read write" }],
+    ["scopes", { scopes: { write: "write" } }],
+    ["scopes", { scopes: { read: "read", write: "" } }],
+    ["scopes", { scopes: { read: "all", write: "all" } }],
+    ["scopes", { scopes: { read: "read", write: "read write" } }],
+    ["scopes", { scopes: { read: 'a"b', write: "write" } }],
+    ["scopes", { scopes: { read: "read", write: "a\\b" } }],
+    ["scopes", { scopes: { read: "read", write: "write", admin: "x" } }],
   ])("is not ready when the %s of any provider is wrong: %o", async (field, change) => {
     const lists = [
       [[{ ...PROVIDER, ...change }], 0],
@@ -189,7 +198,7 @@ describe("an app where sign-in is on but half set", () => {
     const { spans, tracing } = recordSpans();
     const events = captureEvents();
     const app = createApp({ ...testDependencies(), tracing });
-    const second = { ...SECOND, "https://login.quay.example/?key=private": "x", scopes: "all" };
+    const second = { ...SECOND, "https://login.quay.example/?key=private": "x", extra: "all" };
     const env = { ...testEnv(), AUTH_PROVIDERS: JSON.stringify([PROVIDER, second]) };
     const settings = "AUTH_PROVIDERS[1] has an unknown field";
 
@@ -198,7 +207,7 @@ describe("an app where sign-in is on but half set", () => {
     expect(spans.map(({ name, attributes }) => [name, attributes.get("settings")])).toEqual([
       ["readiness", settings],
     ]);
-    expect(events.text()).not.toMatch(/quay|private|scopes/u);
+    expect(events.text()).not.toMatch(/quay|private|extra/u);
   });
 });
 

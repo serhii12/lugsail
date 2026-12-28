@@ -27,6 +27,7 @@ const decodeProviders: (text: string | undefined) => Providers = Schema.decodeUn
         clientId: Schema.String,
         idTokenAlgorithm: Schema.Literals(ALGORITHMS),
         registration: Schema.Literals(["open", "linked"]),
+        scopes: Schema.NullOr(Schema.Struct({ read: Schema.String, write: Schema.String })),
       }),
     ),
   ),

@@ -9,8 +9,7 @@ export interface SignInProvider {
   readonly issuer: string;
   readonly jwksUrl: string;
   // Of the API's access tokens. It must differ from clientId, or an ID token would work as one.
-  // Each token for it gets the full access of its user, whatever its scope or client, so issue them
-  // only to clients that you fully trust.
+  // A token for it acts as its user, as far as `scopes` below lets it.
   readonly audience: string;
   // The client that signs people in. Its secret is AUTH_CLIENT_SECRET.
   readonly clientId: string;
@@ -20,6 +19,11 @@ export interface SignInProvider {
   // Who may come in: "open" makes a user for each new person. "linked" lets in only people whose
   // identity there is tied to a user already.
   readonly registration: "open" | "linked";
+  // What this provider calls the two rights of a token: "read" and "write" at most, or a longer name such
+  // as "api/write". A token with neither can do nothing behind sign-in, and write includes read. Null
+  // turns the check off for this provider: each of its tokens may then do all that its user may, but for
+  // what only a person in a browser can do. docs/agents.md says more.
+  readonly scopes: { readonly read: string; readonly write: string } | null;
 }
 
 // The OpenID Connect providers whose tokens the API takes. The browser signs in at the first. More than
@@ -33,6 +37,7 @@ export const SIGN_IN: readonly [SignInProvider, ...SignInProvider[]] | null = [
     clientId: "lugsail",
     idTokenAlgorithm: "RS256",
     registration: "open",
+    scopes: { read: "read", write: "write" },
   },
 ];
 

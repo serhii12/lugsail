@@ -20,6 +20,7 @@ const next = await fakeIssuer({
   clientId: "quay-web",
   idTokenAlgorithm: "EdDSA",
   registration: "linked",
+  scopes: { read: "read", write: "write" },
 });
 
 const as = (provider: SignInProvider, registration: SignInProvider["registration"]) => ({
