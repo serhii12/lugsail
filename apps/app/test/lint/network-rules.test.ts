@@ -29,7 +29,9 @@ const PLACES = ["src/client/routes", "src/site"];
 describe("the lint of the client and the site", () => {
   it.each(PLACES)("refuses every raw network call in %s", (place) => {
     const files = PLANTED.map(([name, source], index) => {
-      const file = join(REPO, "apps/app", place, `planted-network-${process.pid}-${index}.ts`);
+      // The dash in front keeps the file out of the route tree, and the copy of the app leaves it out, so
+      // a test that builds or copies the app at the same moment does not see it.
+      const file = join(REPO, "apps/app", place, `-planted-network-${process.pid}-${index}.ts`);
 
       writeFileSync(file, `${source}\n`);
 
