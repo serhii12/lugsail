@@ -38,7 +38,7 @@ export const tenantsApiContract = (database: () => Database) => {
       const acme = await create(ana);
       const other = await create(zoe, "Other");
 
-      expect(acme).toMatchObject({ name: "Acme", version: 1, personal: false, role: "owner" });
+      expect(acme).toMatchObject({ name: "Acme", version: 1, personalOf: null, role: "owner" });
       expect((await add(ana, acme.id, bob, "member")).status).toBe(201);
 
       expect(await tenantsOf(bob)).toEqual([{ ...acme, role: "member" }]);
@@ -248,7 +248,7 @@ export const tenantsApiContract = (database: () => Database) => {
       const mine = await tenantsOf(ana);
       const id = mine[0]?.id ?? "";
 
-      expect(mine).toEqual([{ id, name: null, version: 1, personal: true, role: "owner" }]);
+      expect(mine).toEqual([{ id, name: null, version: 1, personalOf: ana, role: "owner" }]);
       expect(await database().audit(id)).toEqual([
         expect.objectContaining({ name: "tenant.created", agentClientId: null }),
       ]);
@@ -264,7 +264,7 @@ export const tenantsApiContract = (database: () => Database) => {
         "personal-workspace",
         "personal-workspace",
       ]);
-      expect(await tenantsOf(bob)).toContainEqual(expect.objectContaining({ id, personal: false }));
+      expect(await tenantsOf(bob)).toContainEqual(expect.objectContaining({ id, personalOf: ana }));
     });
 
     it("refuses a wrong value before the database sees it", async () => {

@@ -93,17 +93,21 @@ export const userIdConversionContract = (database: () => OldDatabase) => {
   it("keeps each person of a project from before our own user IDs, with their tenants", async () => {
     const { services, run } = database();
     const { dependencies, idp } = testApp();
-    const { send, signIn } = requestsTo(createApp({ ...dependencies, services }), idp);
+    const { send, signIn, whoIs } = requestsTo(createApp({ ...dependencies, services }), idp);
 
     const tenantsOf = async (subject: string) => {
       const { jar } = await signIn(subject);
       const headers = { cookie: jar.header() };
 
+      const me = await whoIs(headers);
+
       const { tenants } = await jsonOf<{
-        tenants: ReadonlyArray<{ id: string; role: string; personal: boolean }>;
+        tenants: ReadonlyArray<{ id: string; role: string; personalOf: string | null }>;
       }>(await send("/api/v1/tenants", { headers }));
 
-      return Object.fromEntries(tenants.map(({ id, role, personal }) => [id, [role, personal]]));
+      return Object.fromEntries(
+        tenants.map(({ id, role, personalOf }) => [id, [role, personalOf === me]]),
+      );
     };
 
     expect(await tenantsOf("old|ana")).toEqual({

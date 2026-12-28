@@ -54,7 +54,7 @@ describe("typed client", () => {
     const page = await response.json();
 
     expectTypeOf(page.next).toEqualTypeOf<string | null>();
-    expect(page).toEqual({ tenants: [], next: null });
+    expect(page).toMatchObject({ tenants: [{ name: null, role: "owner" }], next: null });
 
     // @ts-expect-error The list has no filter by name.
     await tenants.$get({ query: { name: "Acme" } });

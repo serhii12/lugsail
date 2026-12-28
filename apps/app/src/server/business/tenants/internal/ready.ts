@@ -20,8 +20,21 @@ const scopeOf = ({ caller: { user, membership } }: Admitted): TenantScope => ({
 export const tenants = implement(actions, {
   listTenants: ({ caller }, asked) => {
     const page = pageFrom(asked);
+    const { userId } = caller.user;
 
-    return TenantStore.use((store) => store.list(caller.user.userId, page)).pipe(
+    return TenantStore.use((store) =>
+      store.list(userId, page).pipe(
+        Effect.flatMap((found) =>
+          // An empty page after another one is only the end of the list.
+          found.length === 0 && page.after === null
+            ? Effect.andThen(
+                store.openPersonal(userId, agentOf(caller.user)),
+                store.list(userId, page),
+              )
+            : Effect.succeed(found),
+        ),
+      ),
+    ).pipe(
       Effect.map((found) => cutPage(found, page, ({ id }) => id)),
       Effect.map(({ items, next }) => ({ tenants: items, next })),
     );

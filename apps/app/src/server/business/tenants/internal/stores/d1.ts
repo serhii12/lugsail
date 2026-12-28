@@ -5,20 +5,15 @@ import { Refused } from "../../../action/action.ts";
 import { actions, Tenant, TenantStore, type TenantStoreContract } from "../../tenants.ts";
 import { whyNotRenamed } from "../policy.ts";
 
-const Row = Schema.Struct({ ...Tenant.fields, personal: Schema.Literals([0, 1]) });
-
-const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
+const decodeTenants = Schema.decodeUnknownEffect(Schema.Array(Tenant));
 
 const toTenants = (result: Pick<D1Result, "results"> | undefined) =>
-  decodeRows(result?.results ?? []).pipe(
-    Effect.map((found) => found.map((row) => ({ ...row, personal: row.personal === 1 }))),
-    Effect.orDie,
-  );
+  Effect.orDie(decodeTenants(result?.results ?? []));
 
 const CREATED = actions.createTenant.records;
 
 // What the user in ?1 sees. Each query adds which tenants.
-const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of IS ?1 AS personal, m.role
+const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of AS personalOf, m.role
   FROM members m JOIN tenants t ON t.id = m.tenant_id
   WHERE m.user_id = ?1`;
 

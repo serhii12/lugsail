@@ -48,12 +48,12 @@ Send it in the `idempotency-key` header of a write. A retry with the same key th
 
 ## Tenants
 
-| Action          | Route                              | What it does                                                                      | Who may              | Needs a person | Can refuse with                                                                | Records          |
-| --------------- | ---------------------------------- | --------------------------------------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------ | ---------------- |
-| `list_tenants`  | `GET /api/v1/tenants`              | List the tenants that the caller belongs to, a page at a time.                    | anyone signed in     | no             | nothing more                                                                   | nothing          |
-| `create_tenant` | `POST /api/v1/tenants`             | Make a tenant, with the caller as its owner.                                      | anyone signed in     | no             | `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `tenant.created` |
-| `read_tenant`   | `GET /api/v1/tenants/{tenantId}`   | Read the name and the version of the tenant.                                      | owner, admin, member | no             | nothing more                                                                   | nothing          |
-| `rename_tenant` | `PATCH /api/v1/tenants/{tenantId}` | Give the tenant another name, unless someone changed it after the caller read it. | owner, admin         | no             | `version-conflict`                                                             | `tenant.renamed` |
+| Action          | Route                              | What it does                                                                                             | Who may              | Needs a person | Can refuse with                                                                | Records          |
+| --------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------- | -------------- | ------------------------------------------------------------------------------ | ---------------- |
+| `list_tenants`  | `GET /api/v1/tenants`              | List the tenants that the caller belongs to, a page at a time, and make a personal one if there is none. | anyone signed in     | no             | nothing more                                                                   | nothing          |
+| `create_tenant` | `POST /api/v1/tenants`             | Make a tenant, with the caller as its owner.                                                             | anyone signed in     | no             | `idempotency-key-reused`, `idempotency-key-required`, `idempotency-key-in-use` | `tenant.created` |
+| `read_tenant`   | `GET /api/v1/tenants/{tenantId}`   | Read the name and the version of the tenant.                                                             | owner, admin, member | no             | nothing more                                                                   | nothing          |
+| `rename_tenant` | `PATCH /api/v1/tenants/{tenantId}` | Give the tenant another name, unless someone changed it after the caller read it.                        | owner, admin         | no             | `version-conflict`                                                             | `tenant.renamed` |
 
 # What it sells
 

@@ -80,6 +80,33 @@ export const tenantsSoftwareContract = (database: () => Database) =>
       );
     });
 
+    it("gets one personal workspace for a user who never used a browser", async () => {
+      const { tenantsOf } = openApp(database());
+
+      const pages = await Promise.all([tenantsOf(ana), tenantsOf(ana)]);
+      const id = pages[0][0]?.id ?? "";
+      const mine = { id, name: null, version: 1, personalOf: ana, role: "owner" };
+
+      expect(pages).toEqual([[mine], [mine]]);
+      expect(await database().audit(id)).toEqual([by(CLIENT)("tenant.created")]);
+      expect(await tenantsOf(ana)).toEqual([mine]);
+    });
+
+    it("gets nothing new for an empty page at the end of a list", async () => {
+      const { asClient, tenantsOf } = openApp(database());
+      const end = "?after=ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+      expect(await jsonOf(await asClient("late-cli", bob, end))).toEqual({
+        tenants: [],
+        next: null,
+      });
+
+      const [mine] = await tenantsOf(bob);
+
+      // The page from the start made it, and not the one before.
+      expect(await database().audit(mine?.id ?? "")).toEqual([by(CLIENT)("tenant.created")]);
+    });
+
     it("may have the longest name that a token can give", async () => {
       const { asClient } = openApp(database());
       const longest = `https://agents.example/${"a".repeat(489)}`;

@@ -19,8 +19,7 @@ const CREATED = actions.createTenant.records;
 
 // What this user sees. Each query adds which tenants.
 const tenantsOf = (sql: SqlClient, userId: UserId) =>
-  sql`SELECT t.id, t.name, t.version, t.personal_of IS NOT DISTINCT FROM ${userId} AS personal,
-             m.role
+  sql`SELECT t.id, t.name, t.version, t.personal_of AS "personalOf", m.role
       FROM members m JOIN tenants t ON t.id = m.tenant_id
       WHERE m.user_id = ${userId}`;
 
@@ -68,7 +67,7 @@ const createTenant = (sql: SqlClient) =>
     const id = TenantId.make(crypto.randomUUID());
 
     if (yield* insertTenant(sql, id, made)) {
-      return { id, name, version: 1, personal: false, role: "owner" } as const;
+      return { id, name, version: 1, personalOf: null, role: "owner" } as const;
     }
 
     const [earlier] = yield* asUser(

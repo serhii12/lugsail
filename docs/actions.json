@@ -271,8 +271,17 @@
               }
             ]
           },
-          "personal": {
-            "type": "boolean"
+          "personalOf": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "role": {
             "enum": [
@@ -292,7 +301,7 @@
           "id",
           "name",
           "version",
-          "personal",
+          "personalOf",
           "role"
         ],
         "type": "object"
@@ -526,7 +535,7 @@
       "allowed": "signed-in",
       "confirm": false,
       "costs": false,
-      "does": "List the tenants that the caller belongs to, a page at a time.",
+      "does": "List the tenants that the caller belongs to, a page at a time, and make a personal one if there is none.",
       "input": {
         "additionalProperties": false,
         "properties": {
@@ -587,8 +596,17 @@
                     }
                   ]
                 },
-                "personal": {
-                  "type": "boolean"
+                "personalOf": {
+                  "anyOf": [
+                    {
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "role": {
                   "enum": [
@@ -608,7 +626,7 @@
                 "id",
                 "name",
                 "version",
-                "personal",
+                "personalOf",
                 "role"
               ],
               "type": "object"
@@ -880,8 +898,17 @@
               }
             ]
           },
-          "personal": {
-            "type": "boolean"
+          "personalOf": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "role": {
             "enum": [
@@ -901,7 +928,7 @@
           "id",
           "name",
           "version",
-          "personal",
+          "personalOf",
           "role"
         ],
         "type": "object"
@@ -1176,8 +1203,17 @@
               }
             ]
           },
-          "personal": {
-            "type": "boolean"
+          "personalOf": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "role": {
             "enum": [
@@ -1197,7 +1233,7 @@
           "id",
           "name",
           "version",
-          "personal",
+          "personalOf",
           "role"
         ],
         "type": "object"

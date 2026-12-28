@@ -158,7 +158,7 @@ export const providerSwitchContract = (database: () => OwnedDatabase) => {
 
       const tenants = await tenantsBy(start.old, session);
 
-      expect(tenants).toMatchObject({ tenants: [{ personal: true, role: "owner" }] });
+      expect(tenants).toMatchObject({ tenants: [{ personalOf: userId, role: "owner" }] });
 
       const both = deploy(as(old.provider, "open"), next.provider);
 

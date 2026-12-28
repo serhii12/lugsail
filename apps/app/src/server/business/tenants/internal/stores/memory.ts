@@ -35,9 +35,7 @@ const seenBy = ({ tenants, members }: Rows, userId: UserId, id: TenantId): Tenan
   const row = tenants.get(id);
   const role = members.get(id)?.get(userId);
 
-  return row === undefined || role === undefined
-    ? null
-    : { id, name: row.name, version: row.version, personal: row.personalOf === userId, role };
+  return row === undefined || role === undefined ? null : { id, ...row, role };
 };
 
 interface New {
@@ -52,9 +50,9 @@ const make = (
   { userId, name, key, agentClientId }: New,
 ): Tenant => {
   const id = TenantId.make(crypto.randomUUID());
-  const personal = name === null;
+  const row: Row = { name, version: 1, personalOf: name === null ? userId : null };
 
-  tenants.set(id, { name, version: 1, personalOf: personal ? userId : null });
+  tenants.set(id, row);
   members.set(id, new Map([[userId, "owner"]]));
   events.push({
     tenantId: id,
@@ -65,7 +63,7 @@ const make = (
     agentClientId,
   });
 
-  return { id, name, version: 1, personal, role: "owner" };
+  return { id, ...row, role: "owner" };
 };
 
 const rename = (
