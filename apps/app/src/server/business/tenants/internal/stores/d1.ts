@@ -24,7 +24,7 @@ const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of IS ?1 AS perso
 
 const createTenant =
   (db: D1Database): TenantStoreContract["create"] =>
-  (userId, name, key) =>
+  (userId, name, key, agentClientId) =>
     Effect.suspend(() => {
       const id = crypto.randomUUID();
       const details = JSON.stringify({ name });
@@ -45,10 +45,11 @@ const createTenant =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key)
-               SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
+              `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key,
+                 agent_client_id)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1`,
             )
-            .bind(id, userId, CREATED, details, key),
+            .bind(id, userId, CREATED, details, key, agentClientId),
           // Finds the tenant of the first run with this key, which may be this one.
           db
             .prepare(
@@ -71,7 +72,7 @@ const createTenant =
 
 const openPersonal =
   (db: D1Database): TenantStoreContract["openPersonal"] =>
-  (userId) =>
+  (userId, agentClientId) =>
     Effect.suspend(() => {
       const id = TenantId.make(crypto.randomUUID());
 
@@ -88,10 +89,10 @@ const openPersonal =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, user_id, name, details)
-               SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
+              `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+               SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
             )
-            .bind(id, userId, CREATED, JSON.stringify({ name: null })),
+            .bind(id, userId, CREATED, JSON.stringify({ name: null }), agentClientId),
         ]),
       );
     }).pipe(Effect.asVoid, Effect.withSpan("d1.tenants.openPersonal"));
@@ -116,10 +117,16 @@ const renameTenant = (db: D1Database) =>
           ),
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, user_id, name, details)
-             SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
+            `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
           )
-          .bind(by.tenantId, by.userId, actions.renameTenant.records, JSON.stringify({ name })),
+          .bind(
+            by.tenantId,
+            by.userId,
+            actions.renameTenant.records,
+            JSON.stringify({ name }),
+            by.agentClientId,
+          ),
         db.prepare(`${TENANTS_OF} AND t.id = ?2`).bind(by.userId, by.tenantId),
       ]),
     );

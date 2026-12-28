@@ -1,9 +1,9 @@
-import { Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { liveServices } from "../../database/d1/cloudflare/composition.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
 import { createD1 } from "../support/d1.ts";
+import { decodeAudit } from "../support/tenants-app.ts";
 
 let database: Awaited<ReturnType<typeof createD1>>;
 
@@ -29,17 +29,17 @@ const recorded = (): D1Database =>
         : db.batch.bind(db),
   });
 
-const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
-
 tenantsApiContract(() => ({
   services: () => liveServices({ DB: recorded() }),
-  events: async (tenantId) => {
+  audit: async (tenantId) => {
     const { results } = await database.db
-      .prepare("SELECT name FROM audit_events WHERE tenant_id = ?1 ORDER BY id")
+      .prepare(
+        "SELECT name, agent_client_id AS agentClientId FROM audit_events WHERE tenant_id = ?1 ORDER BY id",
+      )
       .bind(tenantId)
       .all();
 
-    return decodeNames(results).map(({ name }) => name);
+    return decodeAudit(results);
   },
 }));
 
@@ -76,6 +76,10 @@ it("checks the role in every write on them, or that the write before it took eff
   expect(open.filter((sql) => !/^\s*INSERT INTO tenants \(id,/u.test(sql))).toEqual([]);
 });
 
+const eventBy = (agent: string) =>
+  `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+   VALUES ('t1', 'ana', 'x', '{}', ${agent})`;
+
 describe("what the database itself refuses", () => {
   beforeAll(async () => {
     await database.db.batch([
@@ -103,6 +107,8 @@ describe("what the database itself refuses", () => {
     ["a tenant to go", "DELETE FROM tenants WHERE id = 't1'", "never removed"],
     ["a changed event", "UPDATE audit_events SET name = 'x'", "never changes"],
     ["a deleted event", "DELETE FROM audit_events", "never removed"],
+    ["software with an empty name", eventBy("''"), "CHECK"],
+    ["software with a name over 512 characters", eventBy("printf('%.*c', 513, 'a')"), "CHECK"],
   ])("does not allow %s", async (_case, statement, reason) => {
     await expect(database.db.prepare(statement).run()).rejects.toThrow(reason);
   });

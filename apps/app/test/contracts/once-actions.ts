@@ -19,11 +19,15 @@ const callBy = (user: User, membership: Membership | null): Call => ({
 
 const join = ({ tenantId }: Membership, by: User, { userId }: User, role: Role) =>
   MemberStore.use((store) =>
-    store.add({ tenantId, userId: by.userId }, { userId, role }, crypto.randomUUID()),
+    store.add(
+      { tenantId, userId: by.userId, agentClientId: null },
+      { userId, role },
+      crypto.randomUUID(),
+    ),
   ).pipe(Effect.orDie);
 
 const newTenant = ({ userId }: User) =>
-  TenantStore.use((store) => store.create(userId, "Acme", crypto.randomUUID())).pipe(
+  TenantStore.use((store) => store.create(userId, "Acme", crypto.randomUUID(), null)).pipe(
     Effect.map(({ id }): Membership => ({ tenantId: id, role: "owner" })),
     Effect.orDie,
   );
@@ -73,7 +77,10 @@ const countMembers: OnceCase<AppServices>["effects"] = ({ caller: { user, member
   user === null || membership === null
     ? Effect.die("Nobody is in a tenant")
     : MemberStore.use((store) =>
-        store.list({ tenantId: membership.tenantId, userId: user.userId }, PAGE),
+        store.list(
+          { tenantId: membership.tenantId, userId: user.userId, agentClientId: null },
+          PAGE,
+        ),
       ).pipe(Effect.map((found) => found.length));
 
 const MEMBER = { userId: userNamed("bob"), role: "member" };

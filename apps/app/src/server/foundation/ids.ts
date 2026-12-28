@@ -31,6 +31,8 @@ export type ClientId = typeof ClientId.Type;
 export interface TenantScope {
   readonly tenantId: TenantId;
   readonly userId: UserId;
+  // The software that acts for the user. Null when the person acts, in a browser.
+  readonly agentClientId: ClientId | null;
 }
 
 // Names something that belongs to no account: 256 random bits, so whoever has the ID may read it.

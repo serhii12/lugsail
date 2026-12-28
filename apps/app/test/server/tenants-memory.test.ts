@@ -8,8 +8,5 @@ const services = memoryServices(undefined, undefined, rows);
 
 tenantsApiContract(() => ({
   services,
-  events: (tenantId) =>
-    Promise.resolve(
-      rows.events.filter((event) => event.tenantId === tenantId).map(({ name }) => name),
-    ),
+  audit: (tenantId) => Promise.resolve(rows.events.filter((event) => event.tenantId === tenantId)),
 }));

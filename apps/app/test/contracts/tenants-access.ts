@@ -9,7 +9,7 @@ import {
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
 import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
-import { type Database, newPeople, openApp } from "../support/tenants-app.ts";
+import { type Database, eventsOf, newPeople, openApp } from "../support/tenants-app.ts";
 
 type Change = () => Promise<void>;
 
@@ -53,7 +53,7 @@ export const tenantsAccessContract = (database: () => Database) =>
     ) => ({
       tenant: await jsonOf<Tenant>(await as(ana, `/${id}`)),
       members: await membersOf(ana, id),
-      events: await database().events(id),
+      events: await eventsOf(database(), id),
     });
 
     it("lets no token of an owner take an owner out, by any route", async () => {

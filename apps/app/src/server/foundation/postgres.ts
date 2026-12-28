@@ -88,11 +88,14 @@ const inScope = <A, E, R>(
     ),
   );
 
+// What the policies compare with. Which software acts is only for the audit rows.
+type Scope = Pick<TenantScope, "tenantId" | "userId">;
+
 // Reads in one transaction that can see only this tenant's rows. Postgres refuses a write in it. After
 // the transaction the setting is an empty string, so a policy must compare with
 // nullif(current_setting('app.tenant_id', true), '').
 export const inTenant = <A, E, R>(
-  { tenantId, userId }: TenantScope,
+  { tenantId, userId }: Scope,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("READ ONLY", tenantId, userId, program);
 
@@ -118,7 +121,7 @@ interface Writers<Denied> {
 // running, and no other change made here can take it away until this transaction ends. Someone who may
 // not write is refused, and the program does not start.
 export const writeInTenant = <A, E, R, Denied>(
-  { tenantId, userId }: TenantScope,
+  { tenantId, userId }: Scope,
   { allowed, refuse }: Writers<Denied>,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | Denied | SqlError, R | SqlClient> =>
@@ -150,7 +153,7 @@ export const writeInTenant = <A, E, R, Denied>(
 // Makes a tenant that does not exist yet, so nobody has a role in it. Never a way around the check of
 // `writeInTenant`: it refuses a tenant that is there.
 export const inNewTenant = <A, E, R>(
-  { tenantId, userId }: TenantScope,
+  { tenantId, userId }: Scope,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> =>
   inScope(

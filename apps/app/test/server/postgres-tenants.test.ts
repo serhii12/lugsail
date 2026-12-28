@@ -4,12 +4,12 @@ import type { SqlError } from "effect/sql/SqlError";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
-import { withConnection } from "../../database/postgres/connect.ts";
 import { newUserId, TenantId, type UserId } from "../../src/server/foundation/ids.ts";
 import { postgresClient } from "../../src/server/foundation/postgres.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
 import {
   asSuperuser,
+  auditIn,
   createPostgres,
   tablesWithoutPolicy,
   withSettings,
@@ -29,13 +29,7 @@ const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: 
 
 tenantsApiContract(() => ({
   services: () => servicesOn(postgresClient(database.app)),
-  events: async (tenantId) =>
-    decodeNames(
-      await withConnection(
-        database.superuser,
-        (sql) => sql`SELECT name FROM audit_events WHERE tenant_id = ${tenantId}::uuid ORDER BY id`,
-      ),
-    ).map(({ name }) => name),
+  audit: auditIn(database.superuser),
 }));
 
 const run = <T>(program: Effect.Effect<T, SqlError, SqlClient>) =>
@@ -79,6 +73,10 @@ describe("what the database itself refuses, as the app role", () => {
       ),
     );
 
+  const eventBy = (agent: string) =>
+    `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+     VALUES ('${A}', '${ana}', 'x', '{}', ${agent})`;
+
   // No WHERE on purpose: only the policies keep the tenants apart.
   const ALL = `SELECT id::text AS name FROM tenants
     UNION ALL SELECT tenant_id::text FROM members
@@ -121,6 +119,8 @@ describe("what the database itself refuses, as the app role", () => {
     ["a tenant to go", A, `DELETE FROM tenants`, "42501"],
     ["a changed event", A, `UPDATE audit_events SET name = 'x'`, "42501"],
     ["a deleted event", A, `DELETE FROM audit_events`, "42501"],
+    ["software with an empty name", A, eventBy("''"), "23514"],
+    ["software with a name over 512 characters", A, eventBy("repeat('a', 513)"), "23514"],
   ])("does not allow %s", async (_case, tenantId, statement, code) => {
     expect(JSON.stringify(await sqlIn(tenantId, statement))).toContain(`"code":"${code}"`);
   });

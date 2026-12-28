@@ -1,17 +1,18 @@
 import { Effect } from "effect";
 
-import type { TenantScope, UserId } from "../../../foundation/ids.ts";
+import type { TenantScope } from "../../../foundation/ids.ts";
 import { cutPage, pageFrom } from "../../../foundation/pages.ts";
-import { implement, type Membership } from "../../action/action.ts";
+import { implement, type Membership, type User } from "../../action/action.ts";
 import { actions, type Member, MemberStore } from "../members.ts";
 
 interface Admitted {
-  readonly caller: { readonly user: { readonly userId: UserId }; readonly membership: Membership };
+  readonly caller: { readonly user: User; readonly membership: Membership };
 }
 
-const scopeOf = ({ caller }: Admitted): TenantScope => ({
-  tenantId: caller.membership.tenantId,
-  userId: caller.user.userId,
+const scopeOf = ({ caller: { user, membership } }: Admitted): TenantScope => ({
+  tenantId: membership.tenantId,
+  userId: user.userId,
+  agentClientId: user.agent?.clientId ?? null,
 });
 
 const add = (call: Admitted & { readonly idempotencyKey: string }, member: Member) =>
