@@ -1,8 +1,3 @@
-import { rmSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { Option, Schema } from "effect";
 
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
@@ -11,6 +6,7 @@ import { askCf, canAsk, type Print, runCf } from "../cf.ts";
 import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
+import { inPrivateFile } from "../private-file.ts";
 import type { Cloud, Database, Version } from "./cloud.ts";
 
 interface Parts {
@@ -100,34 +96,25 @@ const printFor =
 const ship = async (parts: Parts, commit: string, values: Values): Promise<void> => {
   const { worker, cf } = parts;
 
-  // A Worker that does not exist yet cannot hold secrets, so they go with the version. Nobody else can
-  // open the folder.
-  const folder = await mkdtemp(join(tmpdir(), "release-"));
-  const secrets = join(folder, "secrets.json");
+  // Without --no-provision, `cf` makes a new database for a binding that has no ID.
+  const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
+  const names = ["--tag", commit, "--message", commit];
 
-  // A signal, such as Ctrl-C or a run that is canceled, ends Node without the `finally` below.
-  const removeAndEnd = (signal: NodeJS.Signals) => {
-    rmSync(folder, { recursive: true, force: true });
-    process.kill(process.pid, signal);
-  };
+  // A Worker that does not exist yet cannot hold secrets, so they go with the version.
+  const isShipped = await inPrivateFile(
+    "secrets.json",
+    JSON.stringify(secretValues(worker.env, values)),
+    (path) =>
+      runCf(
+        values,
+        ["deploy", ...flags, ...names, "--secrets-file", path],
+        printFor(parts, values),
+        cf,
+      ),
+  );
 
-  process.once("SIGINT", removeAndEnd);
-  process.once("SIGTERM", removeAndEnd);
-
-  try {
-    await writeFile(secrets, JSON.stringify(secretValues(worker.env, values)), { mode: 0o600 });
-
-    // Without --no-provision, `cf` makes a new database for a binding that has no ID.
-    const flags = ["--mode", "production", "--prebuilt", "--no-provision"];
-    const names = ["--tag", commit, "--message", commit, "--secrets-file", secrets];
-
-    if (!(await runCf(values, ["deploy", ...flags, ...names], printFor(parts, values), cf))) {
-      throw new Error("cf could not deploy the build. Its own message is above.");
-    }
-  } finally {
-    process.off("SIGINT", removeAndEnd);
-    process.off("SIGTERM", removeAndEnd);
-    await rm(folder, { recursive: true, force: true });
+  if (!isShipped) {
+    throw new Error("cf could not deploy the build. Its own message is above.");
   }
 };
 
