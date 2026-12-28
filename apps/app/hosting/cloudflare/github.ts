@@ -72,7 +72,7 @@ const decodeRepo = Schema.decodeUnknownOption(
 
 // A login inside the address is for Git alone, and no argument of `gh` may hold it.
 const withoutLogin = (address: string): string => {
-  if (!/^https?:/u.test(address) || !URL.canParse(address)) {
+  if (!/^https?:/iu.test(address) || !URL.canParse(address)) {
     return address;
   }
 

@@ -68,21 +68,24 @@ it.each([
   ).toEqual(["--repo github.com/fork-owner/harbor-app", "--repo github.com/fork-owner/harbor-app"]);
 });
 
-it("keeps a login inside the address of origin out of the arguments of gh", async () => {
-  run.product.git(
-    "remote",
-    "set-url",
-    "origin",
-    `https://someone:planted-remote-login@github.com/${REPO}.git`,
-  );
+it.each(["https", "HTTPS"])(
+  "keeps a login inside the %s address of origin out of the arguments of gh",
+  async (scheme) => {
+    run.product.git(
+      "remote",
+      "set-url",
+      "origin",
+      `${scheme}://someone:planted-remote-login@github.com/${REPO}.git`,
+    );
 
-  expect((await run.start()).status).toBe(0);
+    expect((await run.start()).status).toBe(0);
 
-  const args = run.ghCalls().flatMap((call) => call.args);
+    const args = run.ghCalls().flatMap((call) => call.args);
 
-  expect(args).toContain(`https://github.com/${REPO}.git`);
-  expect(args.filter((arg) => arg.includes("planted-remote-login"))).toEqual([]);
-});
+    expect(args).toContain(`https://github.com/${REPO}.git`);
+    expect(args.filter((arg) => arg.includes("planted-remote-login"))).toEqual([]);
+  },
+);
 
 it("gives gh the login of the shell, and no name that changes what it does", async () => {
   await run.start();

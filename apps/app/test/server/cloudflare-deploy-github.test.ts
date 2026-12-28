@@ -204,6 +204,20 @@ it("turns GitHub Actions on when it is off, and says so", async () => {
   ]);
 });
 
+it("turns push protection on when only secret scanning is on", async () => {
+  setUp(run.held);
+  run.held.repo = {
+    ...run.held.repo,
+    security_and_analysis: {
+      secret_scanning: { status: "enabled" },
+      secret_scanning_push_protection: { status: "disabled" },
+    },
+  };
+
+  expect((await run.start()).status).toBe(0);
+  expect(run.writes()).toEqual(["PATCH "]);
+});
+
 it("keeps the reviewers and the timer of an environment", async () => {
   setUp(run.held);
   run.held.environment = {
