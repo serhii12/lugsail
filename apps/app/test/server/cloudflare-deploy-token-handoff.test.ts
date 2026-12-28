@@ -121,9 +121,21 @@ it("deletes the tokens of earlier runs, and only once GitHub has the new one", a
   expect(run.log().slice(DONE.length).toSorted()).toEqual(["delete old-1", "delete old-2"]);
 });
 
-it("names an old token that it could not delete", async () => {
+it("counts an old token as deleted when somebody else was faster", async () => {
   addOld();
-  run.fail("delete", 500);
+  run.fail("delete", 404);
+
+  const { status, stdout, stderr } = await run.start();
+
+  expect({ status, stderr }).toMatchObject({ status: 0 });
+  expect(JSON.parse(stdout)).toMatchObject({ id: MADE.id });
+  expect(stderr).not.toContain("could not be deleted");
+  expect(run.log().slice(DONE.length).toSorted()).toEqual(["delete old-1", "delete old-2"]);
+});
+
+it.each([403, 500])("names an old token that it could not delete after %i", async (code) => {
+  addOld();
+  run.fail("delete", code);
 
   const { status, stdout, stderr } = await run.start();
 
