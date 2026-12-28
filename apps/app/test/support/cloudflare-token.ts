@@ -252,7 +252,9 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
     const wrong = calls.filter(({ env }) => /^(?:GH_DEBUG|GH_TOKEN|CLOUDFLARE_\w+)=/mu.test(env));
 
     if (leaked.length > 0 || wrong.length > 0) {
-      throw new Error(`Leaked: ${JSON.stringify([leaked, wrong])}`);
+      throw new Error(
+        `Leaked: ${leaked.join(", ")}. Starts of gh with a wrong environment: ${wrong.length}.`,
+      );
     }
 
     return answer;
