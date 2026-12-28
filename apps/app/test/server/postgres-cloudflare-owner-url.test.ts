@@ -10,6 +10,8 @@ import { startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, SECRETS } from "../support/cloudflare-product.ts";
 import { type Listener, startPostgresListener } from "../support/postgres-listener.ts";
 
+const HYPERDRIVE_ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
+
 const APP_DIR = join(import.meta.dirname, "../..");
 
 // The scripts load the adapter that package.json picks. These tests are about Postgres, also in a
@@ -96,9 +98,9 @@ describe("a DATABASE_OWNER_URL that would not be safe", () => {
 
 it("does not reach cf, which reads the Hyperdrive config", async () => {
   const api = await startCloudflareApi();
-  const product = createProduct(api.env, "postgres");
+  const product = createProduct(api.env, "postgres", "hyperdrive");
 
-  product.write("database/postgres/cloudflare/made.json", '{ "id": "made-id" }\n');
+  product.write("database/postgres/cloudflare/made.json", `{ "id": "${HYPERDRIVE_ID}" }\n`);
 
   const { output } = await product.run("deploy-check", {
     env: { DATABASE_OWNER_URL: "postgres://owner:Sesame@127.0.0.1:1/app?sslmode=verify-full" },
@@ -109,7 +111,7 @@ it("does not reach cf, which reads the Hyperdrive config", async () => {
   await api.stop();
   product.remove();
 
-  expect(output).toContain("cf could not read Hyperdrive made-id");
+  expect(output).toContain(`cf could not read Hyperdrive ${HYPERDRIVE_ID}`);
   expect(cf).toContain(SECRETS.CLOUDFLARE_API_TOKEN);
   expect(cf).not.toContain("Sesame");
 });

@@ -3,13 +3,17 @@ import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { APP_ROLE, migrate, migrationFiles, newestMigration } from "../migrations.ts";
 import { operatorOn } from "../operator.ts";
 import { roleProblems } from "./deploy-checks.ts";
-import { hyperdriveProblems, missingHyperdrive } from "./hyperdrive-check.ts";
+import { hyperdriveProblems, idProblems, missingHyperdrive } from "./hyperdrive-check.ts";
+import { CA_ID, maker } from "./make.ts";
 import { readOwnerUrl } from "./owner-url.ts";
 
 export const deployOf = (id: string): DatabaseDeploy => ({
   missing: missingHyperdrive(id),
 
-  secrets: ["DATABASE_OWNER_URL"],
+  maker,
+
+  // The second is no secret, but a log is no place for it.
+  secrets: ["DATABASE_OWNER_URL", CA_ID],
 
   check: async (values) => {
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
@@ -23,12 +27,12 @@ export const deployOf = (id: string): DatabaseDeploy => ({
     }
 
     const isMissing = missingHyperdrive(id) !== undefined;
+    const wrongId = isMissing ? [] : idProblems(id);
+    const canRead = !isMissing && wrongId.length === 0 && canAsk(values);
 
     const problems = await Promise.all([
       roleProblems(owner.url, APP_ROLE),
-      isMissing || !canAsk(values)
-        ? []
-        : hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, values),
+      canRead ? hyperdriveProblems({ id, role: APP_ROLE, owner: owner.target }, values) : wrongId,
     ]);
 
     return {

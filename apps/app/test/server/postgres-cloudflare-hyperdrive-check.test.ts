@@ -188,7 +188,7 @@ describe("the Hyperdrive config", () => {
   it.each(["00000000000000000000000000000000"])("has no ID with %j", (id) => {
     expect(missingHyperdrive(id)).toEqual({
       what: "Hyperdrive config",
-      fix: "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/made.json.",
+      fix: "The production Hyperdrive ID is empty. Run `vp run deploy` on your own machine to make the config, then commit database/postgres/cloudflare/made.json.",
     });
   });
 

@@ -2,12 +2,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { askPerson } from "../ask.ts";
-import type { Released, Runner, Step } from "../deploy.ts";
+import { askPerson, askSecret } from "../ask.ts";
+import type { Released, Runner, Step, Values } from "../deploy.ts";
 import { APP_DIR, childEnv, isPipeline, runCf } from "./cf.ts";
 import { questionAfter, questionToMake } from "./deploy-question.ts";
 import { describeRelease, describeStep, LOOK_FIRST, refusalOf } from "./deploy-report.ts";
-import { hasSavedId, hostnames, printWith, target, valuesOf } from "./deploy-target.ts";
+import {
+  hasSavedId,
+  hostnames,
+  printWith,
+  target,
+  typedSecret,
+  valuesOf,
+} from "./deploy-target.ts";
 
 // `vp run deploy`: deploys the commit that is checked out. The pipeline runs it too, and names the commit
 // that it means.
@@ -97,6 +104,19 @@ const commitToRelease = async (): Promise<string | undefined> => {
   return commit;
 };
 
+// The values with what only a person knows, if the make step needs it. Undefined when nobody typed it.
+const withTyped = async (): Promise<Values | undefined> => {
+  if (typedSecret === undefined) {
+    return values;
+  }
+
+  const typed = await askSecret(typedSecret.question, process.stdout);
+
+  return typed === undefined || typed.trim() === ""
+    ? undefined
+    : { ...values, [typedSecret.name]: typed };
+};
+
 // A new database costs money and stays, so --yes does not answer this. False when nobody was there.
 const isMakeAnswered = async (commit: string, missing: Provision): Promise<boolean> => {
   const answer = await askPerson(questionToMake(missing), process.stdout);
@@ -105,13 +125,28 @@ const isMakeAnswered = async (commit: string, missing: Provision): Promise<boole
     console.error("\nNobody answered. --yes is only for a release: a person must say yes to this.");
   }
 
-  if (answer?.trim() === "yes" && isStill(commit)) {
-    console.log(describeRelease(await target.release(commit, values, runner)));
+  if (answer?.trim() !== "yes" || !isStill(commit)) {
+    console.error("Nothing was deployed.");
+
+    return answer !== undefined;
+  }
+
+  const all = await withTyped();
+
+  if (all === undefined) {
+    console.error("\nNothing was typed, so nothing was made. Nothing was deployed.");
+
+    return false;
+  }
+
+  // The second question can wait for long too.
+  if (isStill(commit)) {
+    console.log(describeRelease(await target.release(commit, all, runner)));
   } else {
     console.error("Nothing was deployed.");
   }
 
-  return answer !== undefined;
+  return true;
 };
 
 // 0 when every step went well and the new version answers. 2 when a database is missing and nobody was

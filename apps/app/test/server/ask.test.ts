@@ -34,3 +34,57 @@ it.each([
 ])("does not repeat the answer of %s", (_name, ends) => {
   expect(askWith("whole-id\n", ends)).toEqual({ answer: "whole-id", shown: "ID: " });
 });
+
+// only: cloudflare
+
+// Asks for a secret in the same way. `modes` says what readline told the terminal, and what stood there by
+// then: a terminal that is not in raw mode repeats each key by itself.
+const askSecretWith = (typed: string, isTerminal: boolean, isShownOnTerminal = isTerminal) =>
+  JSON.parse(
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `import { Writable } from "node:stream";
+         import { askSecret } from ${JSON.stringify(ASK)};
+         let shown = "";
+         const modes = [];
+         const output = new Writable({
+           write: (chunk, _encoding, next) => { shown += chunk; next(); },
+         });
+         output.isTTY = ${isShownOnTerminal};
+         process.stdin.isTTY = ${isTerminal};
+         process.stdin.setRawMode = (raw) => { modes.push([raw, shown]); };
+         const answer = await askSecret("Password: ", output);
+         console.log(JSON.stringify({ answer: answer ?? null, shown, modes }));`,
+      ],
+      { input: typed, encoding: "utf8" },
+    ).stdout,
+  );
+
+it.each([
+  ["", true],
+  [", also when the output goes to a file", false],
+])("shows nothing of a secret that a person types%s", (_name, isShownOnTerminal) => {
+  expect(askSecretWith("pw 1\r", true, isShownOnTerminal)).toEqual({
+    answer: "pw 1",
+    shown: "Password: \n",
+    modes: [
+      [true, ""],
+      [false, "Password: "],
+    ],
+  });
+});
+
+it.each([
+  ["a line of a pipe", "pw 1\n", "pw 1"],
+  ["nobody", "", null],
+])("takes a secret from %s", (_name, typed, answer) => {
+  expect(askSecretWith(typed, false)).toEqual({ answer, shown: "Password: \n", modes: [] });
+});
+
+it("takes Ctrl-C for no answer", () => {
+  expect(askSecretWith("pw\u0003", true)).toMatchObject({ answer: null });
+});
+// end

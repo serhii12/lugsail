@@ -1,4 +1,4 @@
-import { createServer, type Socket } from "node:net";
+import { connect, createServer, type Server, type Socket } from "node:net";
 import { createSecureContext, TLSSocket } from "node:tls";
 
 import { Schema } from "effect";
@@ -17,13 +17,17 @@ export interface Listener {
   readonly stop: () => void;
 }
 
-// Speaks only the start of the Postgres protocol, then closes.
-export const startPostgresListener = async (certificate: {
+interface Certificate {
   readonly key: string;
   readonly cert: string;
-}): Promise<Listener> => {
-  let [plain, encrypted, askedForTls] = ["", "", false];
+}
 
+// Hands over each connection that asks for TLS, inside of it, and the first bytes of every other one.
+const listen = async (
+  certificate: Certificate,
+  onTls: (tls: TLSSocket) => void,
+  onPlain: (chunk: Buffer) => void,
+): Promise<{ readonly server: Server; readonly port: number }> => {
   const secure = (socket: Socket) => {
     const tls = new TLSSocket(socket, {
       isServer: true,
@@ -31,21 +35,17 @@ export const startPostgresListener = async (certificate: {
     });
 
     tls.on("error", () => socket.destroy());
-    tls.on("data", (chunk: Buffer) => {
-      encrypted += chunk.toString("latin1");
-      tls.end();
-    });
+    onTls(tls);
   };
 
   const server = createServer((socket) => {
     socket.on("error", () => socket.destroy());
     socket.once("data", (chunk: Buffer) => {
       if (chunk.equals(SSL_REQUEST)) {
-        askedForTls = true;
         socket.write("S");
         secure(socket);
       } else {
-        plain += chunk.toString("latin1");
+        onPlain(chunk);
         socket.end();
       }
     });
@@ -55,11 +55,52 @@ export const startPostgresListener = async (certificate: {
     server.listen(0, "127.0.0.1", resolve);
   });
 
+  return { server, port: Schema.decodeUnknownSync(Port)(server.address()).port };
+};
+
+// Speaks only the start of the Postgres protocol, then closes.
+export const startPostgresListener = async (certificate: Certificate): Promise<Listener> => {
+  let [plain, encrypted, askedForTls] = ["", "", false];
+
+  const { server, port } = await listen(
+    certificate,
+    (tls) => {
+      askedForTls = true;
+      tls.on("data", (chunk: Buffer) => {
+        encrypted += chunk.toString("latin1");
+        tls.end();
+      });
+    },
+    (chunk) => {
+      plain += chunk.toString("latin1");
+    },
+  );
+
   return {
-    port: Schema.decodeUnknownSync(Port)(server.address()).port,
+    port,
     plain: () => plain,
     encrypted: () => encrypted,
     askedForTls: () => askedForTls,
     stop: () => server.close(),
   };
+};
+
+// The local Postgres has no TLS. This stands in front of it and has one, as the server of a host does.
+export const startPostgresTls = async (
+  certificate: Certificate,
+  behind: URL,
+): Promise<Pick<Listener, "port" | "stop">> => {
+  const { server, port } = await listen(
+    certificate,
+    (tls) => {
+      const database = connect(Number(behind.port), behind.hostname);
+
+      database.on("error", () => tls.destroy());
+      tls.on("close", () => database.destroy());
+      tls.pipe(database).pipe(tls);
+    },
+    () => undefined,
+  );
+
+  return { port, stop: () => server.close() };
 };

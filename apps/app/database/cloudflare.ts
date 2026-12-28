@@ -40,6 +40,9 @@ export interface DatabaseState {
 
 // Makes the production database. The name is the one of the Worker.
 interface Maker {
+  // What only a person knows, such as a password. The command asks for it after the yes, shows nothing of
+  // what they type, and gives it to `make` in the values, under this name. No text may show it.
+  readonly secret?: { readonly name: string; readonly question: string };
   // What stands in the way, such as a database that has the name already. Changes nothing.
   readonly look: (
     name: string,

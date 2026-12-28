@@ -15,8 +15,8 @@ const localBinding = (mode: Mode) => {
 export const databaseFor = ((mode: Mode) => ({
   binding: bindings.hyperdrive(
     mode === "production"
-      ? // Turn query caching off on this Hyperdrive config. It is on by default, and serves reads
-        // up to a minute old.
+      ? // `vp run deploy` makes this config with query caching off. Keep it off: with it, reads can be a
+        // minute old.
         { id: made.id }
       : localBinding(mode),
   ),
