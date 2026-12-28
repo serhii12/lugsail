@@ -37,27 +37,25 @@ export type PlanAnswer =
 
 type Plan = (typeof Subscription.Type)["rate_plan"];
 
+const nameOf = (plan: Plan): string =>
+  (plan?.public_name ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+// The IDs are in Cloudflare's list of subscriptions for tenants. It gives no names, and says that it is
+// not complete.
+const isPaid = (plan: Plan): boolean =>
+  plan?.id === "WORKERS_PAID" || nameOf(plan) === "workers paid";
+
+const isFree = (plan: Plan): boolean =>
+  plan?.id === "WORKERS_FREE" || /^workers\b.*\bfree\b/u.test(nameOf(plan));
+
+// A name that only holds the word, such as Analytics for Workers, is another product.
+const isUnknownWorkers = (plan: Plan): boolean =>
+  !isFree(plan) &&
+  (/^(?:PARTNERS_)?WORKERS_/u.test(plan?.id ?? "") || /^workers\b/u.test(nameOf(plan)));
+
 // Workers Paid can hide behind a plan with no name, and behind a contract, which has a name of its own.
 const isUnclear = (plan: Plan): boolean =>
-  (plan?.public_name ?? "").trim() === "" || plan?.is_contract === true;
-
-// One spelling for WORKERS_PAID, "Workers Paid" and "Cloudflare Workers Paid".
-const namesOf = (plan: Plan): ReadonlyArray<string> =>
-  [plan?.id, plan?.public_name].map((name) =>
-    (name ?? "")
-      .toLowerCase()
-      .replaceAll(/[\s_-]+/gu, " ")
-      .trim()
-      .replace(/^cloudflare /u, ""),
-  );
-
-const isPaid = (plan: Plan): boolean => namesOf(plan).includes("workers paid");
-
-const isUnknownWorkers = (plan: Plan): boolean => {
-  const names = namesOf(plan);
-
-  return names.some((name) => /\bworkers\b/u.test(name)) && !names.includes("workers free");
-};
+  (nameOf(plan) === "" && !isFree(plan)) || plan?.is_contract === true;
 
 const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
   plan: "not-checked",

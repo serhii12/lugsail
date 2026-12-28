@@ -260,9 +260,24 @@ describe("what a deploy shows and hands on", () => {
   });
 });
 
+const NO_PLAN = "has no Workers Paid plan";
+
+const onPlans = (...plans: ReadonlyArray<Readonly<Record<string, string>>>) =>
+  api.answer(
+    PLANS,
+    plans.map((plan) => ({ state: "Paid", rate_plan: plan })),
+  );
+
 describe("the plan of the account", () => {
   it.each([
-    ["on Workers Free", () => api.answer(PLANS, []), "has no Workers Paid plan"],
+    ["on Workers Free", () => api.answer(PLANS, []), NO_PLAN],
+    ["with only the ID of the Free plan", () => onPlans({ id: "WORKERS_FREE" }), NO_PLAN],
+    ["on a longer Free name", () => onPlans({ public_name: "Workers Free Plan" }), NO_PLAN],
+    [
+      "on Workers Free with a product for Workers",
+      () => onPlans({ public_name: "Workers Free" }, { public_name: "Analytics for Workers" }),
+      NO_PLAN,
+    ],
     ["while Cloudflare is down", () => api.fail(PLANS, 503), "Try again in a few minutes."],
   ])("lets nothing migrate or ship %s, with the same words in both", async (_name, set, why) => {
     set();

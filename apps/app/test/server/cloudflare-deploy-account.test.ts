@@ -65,8 +65,8 @@ describe("the plan of the account", () => {
   // Cloudflare lists the ID WORKERS_PAID for it.
   it.each([
     ["its ID", { id: "WORKERS_PAID", public_name: "Developer Platform" }],
-    ["its ID in small letters", { id: "workers_paid" }],
-    ["a longer name", { public_name: "Cloudflare Workers Paid" }],
+    ["its ID alone", { id: "WORKERS_PAID" }],
+    ["its name in other letters and spaces", { public_name: " workers  PAID " }],
   ])("passes with Workers Paid under %s", async (_name, ratePlan) => {
     api.answer(PLANS, [{ state: "Paid", rate_plan: ratePlan }]);
 
@@ -74,10 +74,12 @@ describe("the plan of the account", () => {
   });
 
   it.each([
-    ["ID", { id: "PARTNERS_WORKERS_ENT", public_name: "Enterprise" }],
+    ["ID", { id: "WORKERS_NEXT", public_name: "Next" }],
+    ["ID of a partner", { id: "PARTNERS_WORKERS_ENT" }],
     ["name", { public_name: "Workers Unlimited" }],
   ])("is left to a person with a Workers plan of an unknown %s", async (_name, ratePlan) => {
-    api.answer(PLANS, [{ state: "Paid", rate_plan: ratePlan }]);
+    // Also next to a Free one.
+    api.answer(PLANS, [plan("Workers Free"), { state: "Paid", rate_plan: ratePlan }]);
 
     expect([await problems(), await notes("Workers Paid")]).toEqual([
       [],
@@ -88,6 +90,11 @@ describe("the plan of the account", () => {
   it.each([
     ["nothing", []],
     ["the Free plan of Workers", [plan("Workers Free")]],
+    ["another name of it", [plan("Workers Free Plan")]],
+    ["only the ID of it", [{ state: "Paid", rate_plan: { id: "WORKERS_FREE" } }]],
+    ["another free product of Workers", [plan("Workers KV Free")]],
+    ["it next to a product for Workers", [plan("Workers Free"), plan("Analytics for Workers")]],
+    ["a name that nobody at Cloudflare gives", [plan("Cloudflare Workers Paid")]],
     ["an unknown Workers plan that ran out", [plan("Workers Unlimited", "Expired")]],
     ["only another plan", [plan("Business Plan")]],
     ["one that was cancelled", [plan("Workers Paid", "Cancelled")]],
