@@ -124,9 +124,12 @@ const operator = (sql: SqlClient): Pick<SessionStoreContract, "removeSome" | "re
     oneStep(sql, [
       // FOR UPDATE waits for a sign-out or a cleanup at the same moment, and then takes other rows in place
       // of the ones that are gone. Without it, a step could end fewer while sessions are left.
-      sql`WITH picked AS MATERIALIZED (SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE),
-          deleted AS (
-            DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM picked) RETURNING 1)
+      // The picked IDs are an array and not a join, because Postgres can choose a very slow join when its
+      // statistics are old.
+      sql`WITH deleted AS (
+            DELETE FROM sessions
+            WHERE id_hash = ANY(ARRAY(SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE))
+            RETURNING 1)
           SELECT count(*)::int AS n FROM deleted`,
     ]).pipe(
       Effect.flatMap(([rows]) => decodeCount(rows)),
