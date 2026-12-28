@@ -59,7 +59,7 @@ const PROBLEM_CONTENT_TYPE = "application/problem+json; charset=utf-8";
 const typeOf = (origin: string, code: string): string => {
   const path = `/api/actions.md#${code}`;
 
-  return URL.canParse(origin) ? new URL(path, origin).href : path;
+  return URL.canParse(path, origin) ? new URL(path, origin).href : path;
 };
 
 // What a body says of the request that it answers.

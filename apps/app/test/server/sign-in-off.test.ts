@@ -144,6 +144,7 @@ describe("an app where sign-in is on but half set", () => {
     ["APP_ORIGIN", "http://app.test"],
     ["APP_ORIGIN", "https://app.test/"],
     ["APP_ORIGIN", "https://app.test/app"],
+    ["APP_ORIGIN", "app.test:443"],
   ] as const)("is not ready and refuses everyone when %s is %j", async (name, value) => {
     expect(await answersWith({ [name]: value })).toEqual(refusalFor(name));
   });
