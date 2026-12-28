@@ -8,13 +8,21 @@ import type { Mode } from "../hosting/modes.ts";
 import type { OnDatabase } from "../hosting/operator.ts";
 import type { AppServices } from "../src/server/app/services.ts";
 
-// In three files, because the config, the Worker and the scripts must not load each other's code.
+// In four files, because the config, the Worker and the scripts must not load each other's code.
 export interface CloudflareDatabase<Binding> {
   // cloudflare/binding.ts: names the database of a mode, and the Worker settings that this database
   // needs.
   readonly databaseFor: (mode: Mode) => {
     readonly binding: NonNullable<WorkerConfig["env"]>[string];
     readonly worker: Pick<WorkerConfig, "compatibilityFlags" | "placement">;
+  };
+  // cloudflare/secrets.ts: the names of its values that no text may show. A rollback reads them, and must
+  // start while other code is broken. So this file imports no code.
+  readonly SECRETS: {
+    // What a command takes from the shell.
+    readonly shell: ReadonlyArray<string>;
+    // What only a person types.
+    readonly typed: ReadonlyArray<string>;
   };
   // cloudflare/composition.ts: gives one request its stores and its readiness check, all on this database.
   readonly liveServices: (env: { readonly DB: Binding }) => Layer.Layer<AppServices>;
@@ -58,7 +66,7 @@ export interface DatabaseDeploy {
   readonly missing: Missing | undefined;
   // Undefined when only a person can make it.
   readonly maker?: Maker;
-  // The names of the values that no text may show.
+  // The values that it takes from the shell. No text may show one.
   readonly secrets: ReadonlyArray<string>;
   // Changes nothing, and prints nothing.
   readonly check: (values: Values) => Promise<DatabaseState>;

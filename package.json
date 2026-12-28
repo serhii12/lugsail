@@ -11,6 +11,7 @@
     "dev": "vp run @lugsail/app#dev",
     "edge": "vp run @lugsail/app#edge",
     "operator": "vp run @lugsail/app#operator",
+    "rollback": "vp run @lugsail/app#rollback",
     "format": "vp fmt .",
     "init": "node scripts/init.ts",
     "lint:fix": "vp check --fix",

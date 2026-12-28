@@ -1,13 +1,12 @@
-import { Option, Schema } from "effect";
-
 import type { DatabaseDeploy } from "../../../database/cloudflare.ts";
 import type { Values } from "../../deploy.ts";
-import { askCf, canAsk, type Print, runCf } from "../cf.ts";
+import { canAsk, type Print, runCf } from "../cf.ts";
 import { checkAccount } from "../deploy-account.ts";
 import { secretValues } from "../deploy-rules.ts";
 import { hidden } from "../hide.ts";
 import { inPrivateFile } from "../private-file.ts";
-import type { Cloud, Database, Version } from "./cloud.ts";
+import type { Cloud, Database } from "./cloud.ts";
+import { liveVersions } from "./live-versions.ts";
 
 interface Parts {
   readonly worker: {
@@ -24,38 +23,6 @@ interface Parts {
   // The path of the `cf` command.
   readonly cf: string;
 }
-
-const decodeDeployments = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      // First the one that answers visitors.
-      deployments: Schema.Array(
-        Schema.Struct({ versions: Schema.Array(Schema.Struct({ version_id: Schema.String })) }),
-      ),
-    }),
-  ),
-);
-
-const decodeVersions = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        annotations: Schema.optionalKey(
-          Schema.Struct({ "workers/tag": Schema.optionalKey(Schema.String) }),
-        ),
-      }),
-    ),
-  ),
-);
-
-const decodeNotFound = Schema.decodeUnknownOption(
-  Schema.Struct({
-    stderr: Schema.fromJsonString(
-      Schema.Struct({ error: Schema.Struct({ status: Schema.Literal(404) }) }),
-    ),
-  }),
-);
 
 const findDatabase = async ({ worker, database }: Parts, values: Values): Promise<Database> => {
   const { maker } = database;
@@ -118,52 +85,6 @@ const ship = async (parts: Parts, commit: string, values: Values): Promise<void>
   }
 };
 
-const readVersions = async (
-  { worker, cf }: Parts,
-  values: Values,
-): Promise<ReadonlyArray<Version>> => {
-  // Undefined when Cloudflare says that there is no such Worker.
-  const list = async (what: string, ...more: ReadonlyArray<string>) => {
-    try {
-      return await askCf(values, ["workers", what, "list", "--worker", worker.name, ...more], cf);
-    } catch (error) {
-      if (Option.isSome(decodeNotFound(error))) {
-        return undefined;
-      }
-
-      throw error;
-    }
-  };
-
-  const [deployments, versions] = await Promise.all([
-    list("deployments"),
-    list("versions", "--per-page", "100"),
-  ]);
-
-  if (deployments === undefined && versions === undefined) {
-    return [];
-  }
-
-  if (deployments === undefined || versions === undefined) {
-    throw new Error("Only one of the two lists knows the Worker.");
-  }
-
-  const live = new Set(
-    decodeDeployments(deployments).deployments[0]?.versions.map((version) => version.version_id),
-  );
-
-  const listed = decodeVersions(versions).map(({ id, annotations }) => ({
-    id,
-    commit: annotations?.["workers/tag"],
-    live: live.has(id),
-  }));
-
-  // One that is older than the page still answers.
-  const older = [...live].filter((id) => listed.every((version) => version.id !== id));
-
-  return [...listed, ...older.map((id) => ({ id, commit: undefined, live: true }))];
-};
-
 export const liveCloud = (parts: Parts): Cloud => ({
   findDatabase: (values) => findDatabase(parts, values),
 
@@ -181,11 +102,5 @@ export const liveCloud = (parts: Parts): Cloud => ({
 
   ship: (commit, values) => ship(parts, commit, values),
 
-  versions: async (values) => {
-    try {
-      return await readVersions(parts, values);
-    } catch (error) {
-      throw new Error("cf could not list the versions of the Worker.", { cause: error });
-    }
-  },
+  ...liveVersions(parts.worker.name, parts.cf),
 });

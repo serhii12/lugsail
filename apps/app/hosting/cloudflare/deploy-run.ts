@@ -1,5 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 
 import { askPerson, askSecret } from "../ask.ts";
@@ -15,6 +14,7 @@ import {
   typedSecret,
   valuesOf,
 } from "./deploy-target.ts";
+import { isAnswering } from "./verify.ts";
 
 // `vp run deploy`: deploys the commit that is checked out. The pipeline runs it too, and names the commit
 // that it means.
@@ -34,14 +34,6 @@ const {
 
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8", env: childEnv({}) }).trim();
-
-// Prints nothing of its own but the state of the new version.
-const verify = (commit: string): boolean =>
-  spawnSync(process.execPath, [join(import.meta.dirname, "deploy-verify.ts"), commit], {
-    cwd: APP_DIR,
-    env: childEnv({}),
-    stdio: "inherit",
-  }).status === 0;
 
 // The commit that is checked out, or undefined when the files are not exactly that commit.
 const cleanCommit = (): string | undefined =>
@@ -156,7 +148,7 @@ type ExitCode = 0 | 1 | 2;
 const finish = (released: Released, commit: string): ExitCode => {
   if (released.kind === "uncertain") {
     // Only to show which version answers. It says nothing about the step that failed.
-    verify(commit);
+    isAnswering(commit, "inherit");
     console.error(LOOK_FIRST);
 
     return 1;
@@ -166,7 +158,7 @@ const finish = (released: Released, commit: string): ExitCode => {
     return 2;
   }
 
-  return released.kind === "released" && verify(commit) ? 0 : 1;
+  return released.kind === "released" && isAnswering(commit, "inherit") ? 0 : 1;
 };
 
 const deploy = async (): Promise<ExitCode> => {

@@ -116,6 +116,14 @@ it("says that a check of the database broke, and does not say that it is missing
   });
 });
 
+const refusal = (status: number, ...errors: ReadonlyArray<{ code: number; message: string }>) => ({
+  status,
+  raw: JSON.stringify({ success: false, errors, messages: [], result: null }),
+});
+
+const CHANGED = { code: 10_220, message: "The following secrets have changed: A_KEY" };
+const GONE = { code: 10_064, message: "The bucket is gone." };
+
 // The real `cf` command, against a server here in place of Cloudflare.
 describe("the versions of the Worker", () => {
   const cloud = liveCloud(parts);
@@ -180,5 +188,94 @@ describe("the versions of the Worker", () => {
     await expect(
       cloud.versions({ ...api.env, CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4" }),
     ).rejects.toThrow("cf could not list the versions");
+  });
+
+  // What Cloudflare got, and whether it came with the bypass.
+  const heardWith = (answer: () => { status: number; result?: string; raw?: string }) => {
+    const heard: { force: boolean; method: string | undefined; body: unknown }[] = [];
+
+    for (const [path, force] of [
+      [DEPLOYMENTS, false],
+      [`${DEPLOYMENTS}?force=true`, true],
+    ] as const) {
+      api.serve(path, async ({ method, body }) => {
+        heard.push({ force, method, body: JSON.parse(body) });
+
+        return answer();
+      });
+    }
+
+    return heard;
+  };
+
+  it.each([
+    ["checked", false],
+    ["bypassed", true],
+  ] as const)("go in front of every visitor, %s", async (checks, force) => {
+    const heard = heardWith(() => ({ status: 200, result: "done" }));
+
+    expect(await cloud.putLive("a", checks, api.env)).toEqual({ kind: "live" });
+    expect(heard).toEqual([
+      {
+        force,
+        method: "POST",
+        body: { strategy: "percentage", versions: [{ version_id: "a", percentage: 100 }] },
+      },
+    ]);
+  });
+
+  it.each([
+    ["only for a changed secret", [CHANGED], { kind: "secrets-changed", says: CHANGED.message }],
+    ["for another reason", [GONE], { kind: "refused", says: GONE.message }],
+    [
+      "for a changed secret and another reason",
+      [GONE, CHANGED],
+      { kind: "refused", says: `${GONE.message} ${CHANGED.message}` },
+    ],
+  ])("do not go back when Cloudflare refuses %s", async (_name, errors, refused) => {
+    heardWith(() => refusal(400, ...errors));
+
+    expect(await cloud.putLive("a", "checked", api.env)).toEqual(refused);
+  });
+
+  it("are unknown, and not refused, when the write gets no clear answer", async () => {
+    heardWith(() => refusal(503, { code: 10_000, message: "Try later." }));
+
+    await expect(cloud.putLive("a", "checked", api.env)).rejects.toThrow(/^Try later\.$/u);
+    await expect(
+      cloud.putLive("a", "checked", {
+        ...api.env,
+        CLOUDFLARE_API_BASE_URL: "http://127.0.0.1:1/client/v4",
+      }),
+    ).rejects.toThrow(Error);
+  });
+
+  it("come the newest first, in whatever order Cloudflare gives them", async () => {
+    const tag = { annotations: { "workers/tag": "abc123" } };
+
+    api.answer(DEPLOYMENTS, { deployments: [] });
+    api.answer(VERSIONS, [
+      { id: "older", number: 9, ...tag },
+      { id: "newest", number: 10, ...tag },
+    ]);
+
+    expect((await cloud.versions(api.env)).map(({ id }) => id)).toEqual(["newest", "older"]);
+
+    // Without the numbers, only Cloudflare can know.
+    api.answer(VERSIONS, [
+      { id: "b", ...tag },
+      { id: "a", number: 3, ...tag },
+    ]);
+
+    expect((await cloud.versions(api.env)).map(({ id }) => id)).toEqual(["b", "a"]);
+  });
+
+  it("say why Cloudflare does not list them", async () => {
+    api.answer(DEPLOYMENTS, { deployments: [] });
+    api.serve(VERSIONS, async () => ({ status: 403, message: "This token has no right." }));
+
+    await expect(cloud.versions(api.env)).rejects.toThrow(
+      "cf could not list the versions of the Worker. This token has no right.",
+    );
   });
 });

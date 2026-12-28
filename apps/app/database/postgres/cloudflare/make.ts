@@ -9,14 +9,10 @@ import { APP_ROLE } from "../migrations.ts";
 import { HyperdriveId } from "./hyperdrive-check.ts";
 import { isSupabaseDirect, originFor } from "./hyperdrive-origin.ts";
 import { type OwnerTarget, readOwnerUrl } from "./owner-url.ts";
+import { CA_ID, PASSWORD } from "./secrets.ts";
 
 const MADE = "database/postgres/cloudflare/made.json";
 const BY_HAND = "as step 1 of docs/deploy.md says";
-
-// The ID of a root certificate that a person gave to Cloudflare.
-export const CA_ID = "HYPERDRIVE_CA_CERTIFICATE_ID";
-
-const PASSWORD = "APP_ROLE_PASSWORD";
 
 // The most that one page of Cloudflare holds, and the most pages that this reads.
 const PAGE = 100;

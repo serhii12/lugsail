@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { questionAfter } from "../../hosting/cloudflare/deploy-question.ts";
 import { targetOn } from "../../hosting/cloudflare/deploy/release.ts";
@@ -26,6 +26,7 @@ const FAULTS = {
   ship: "ship",
   "half-done": "after-ship",
   "lost-answer": "silence",
+  "roll-back": "put",
   none: undefined,
 } as const;
 
@@ -48,7 +49,7 @@ const rigWith: RigWith = ({ problem, missing = false, leaks = "session-secret" }
     values: { SESSION_SECRET: leaks, OTHER: "" },
     writes: () =>
       cloud.writes.map((write) =>
-        write === "migrate" || write === "ship" ? KINDS[write] : KINDS.make,
+        write === "make" || write === "migrate" || write === "ship" ? KINDS[write] : "roll-back",
       ),
     shipped: () => cloud.shipped,
     breakAt: (fault) => {
@@ -182,11 +183,132 @@ describe("the Cloudflare target", () => {
     expect({ problems, notes }).toEqual({ problems: [], notes: [] });
     expect(questionAfter(notes, [])).not.toContain("Workers Paid");
   });
+});
 
-  it("cannot roll back yet, and says where the steps are", async () => {
-    const cloud = memoryCloud({ database: READY });
+// The newest first. Two deploys had the commit "good".
+const VERSIONS = [
+  { id: "v4", commit: "bad", live: true },
+  { id: "v3", commit: "good", live: false },
+  { id: "v2", commit: undefined, live: false },
+  { id: "v1", commit: "good", live: false },
+];
 
-    expect(await targetOn(cloud, app()).rollBack("abc", {})).toMatchObject({ kind: "failed" });
+const SECRETS_SAY = "Not allowed. The following secrets have changed: AUTH_KEY, MAIL_KEY";
+
+describe("a rollback on Cloudflare", () => {
+  it("puts the newest version of the commit back, in one write", async () => {
+    const cloud = memoryCloud({ database: READY, versions: VERSIONS });
+
+    expect(await targetOn(cloud, app()).rollBack("good", {})).toEqual({
+      kind: "rolled-back",
+      commit: "good",
+    });
+    expect(cloud.writes).toEqual(["checked v3"]);
+  });
+
+  it.each([
+    ["good", "v3"],
+    ["bad", "v4"],
+  ])("replaces a split deployment, though %s has a part of it", async (commit, id) => {
+    const split = VERSIONS.map((version) => ({
+      id: version.id,
+      commit: version.commit,
+      live: ["v4", "v3"].includes(version.id),
+    }));
+
+    const cloud = memoryCloud({ database: READY, versions: split });
+
+    expect((await targetOn(cloud, app()).rollBack(commit, {})).kind).toBe("rolled-back");
+    expect(cloud.writes).toEqual([`checked ${id}`]);
+  });
+
+  it("stops when a secret changed, names it, and bypasses nothing", async () => {
+    const cloud = memoryCloud({ database: READY, versions: VERSIONS, says: SECRETS_SAY });
+
+    cloud.breakAt("secrets");
+
+    expect(await targetOn(cloud, app()).rollBack("good", {})).toEqual({
+      kind: "failed",
+      reason:
+        "These secrets changed since that version: AUTH_KEY, MAIL_KEY. The old version runs with the old values. If they still work, run: vp run rollback good --old-secrets",
+    });
+    expect(cloud.writes).toEqual(["checked v3"]);
+  });
+
+  it("shows the sentence of Cloudflare when it has another shape", async () => {
+    const says = "The following secrets have changed: see the dashboard.";
+    const cloud = memoryCloud({ database: READY, versions: VERSIONS, says });
+
+    cloud.breakAt("secrets");
+
+    expect(await targetOn(cloud, app()).rollBack("good", {})).toMatchObject({
+      reason: expect.stringContaining(says),
+    });
+  });
+
+  it.each<Fault>(["secrets", "put"])(
+    "does not look who answers after the refusal %s, which changed nothing",
+    async (fault) => {
+      const says = `${SECRETS_SAY}, planted-value`;
+      const cloud = memoryCloud({ database: READY, versions: VERSIONS, says });
+
+      // Only the first list comes.
+      const versions = vi
+        .fn<typeof cloud.versions>()
+        .mockResolvedValueOnce(VERSIONS)
+        .mockRejectedValue(new Error("No list."));
+
+      cloud.breakAt(fault);
+
+      const rolledBack = await targetOn({ ...cloud, versions }, app()).rollBack("good", {
+        SESSION_SECRET: "planted-value",
+      });
+
+      expect(rolledBack).toMatchObject({
+        kind: "failed",
+        reason: expect.stringContaining("MAIL_KEY, <SESSION_SECRET>"),
+      });
+      expect(JSON.stringify(rolledBack)).not.toMatch(/Nothing proves|planted-value/u);
+      expect(versions).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("gives the reason of any other refusal", async () => {
+    const cloud = memoryCloud({ database: READY, versions: VERSIONS, says: "The bucket is gone." });
+
+    cloud.breakAt("put");
+
+    expect(await targetOn(cloud, app()).rollBack("good", {})).toEqual({
+      kind: "failed",
+      reason: "The bucket is gone.",
+    });
+  });
+
+  it("looks who answers when no answer came to the write", async () => {
+    const lost = memoryCloud({ database: READY, versions: VERSIONS });
+    const wrong = memoryCloud({ database: READY, versions: VERSIONS, says: "Lost planted-value." });
+
+    lost.breakAt("after-put");
+    wrong.breakAt("wrong-put");
+
+    expect((await targetOn(lost, app()).rollBack("good", {})).kind).toBe("rolled-back");
+    expect(
+      await targetOn(wrong, app()).rollBack("good", { SESSION_SECRET: "planted-value" }),
+    ).toEqual({
+      kind: "failed",
+      reason: "Lost <SESSION_SECRET>. Nothing proves which release answers visitors now.",
+    });
+  });
+
+  it("writes nothing when Cloudflare gives no list", async () => {
+    const cloud = memoryCloud({ database: READY, versions: VERSIONS });
+
+    cloud.breakAt("silence");
+
+    expect(await targetOn(cloud, app()).rollBack("good", {})).toEqual({
+      kind: "failed",
+      reason: "Cloudflare refused. Nothing changed.",
+    });
     expect(cloud.writes).toEqual([]);
   });
 });

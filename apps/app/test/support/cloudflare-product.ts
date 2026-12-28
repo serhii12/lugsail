@@ -66,6 +66,10 @@ export interface Product {
   readonly onCf: (command: string, script: string) => void;
   // The versions that answer visitors now.
   readonly live: (...ids: ReadonlyArray<string>) => void;
+  // What `cf` lists as the versions of the Worker, as JSON.
+  readonly setVersions: (json: string) => void;
+  // The last check does not find the version from now on.
+  readonly notReady: () => void;
   // The database is not made yet.
   readonly withoutDatabase: () => void;
   // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`,
@@ -78,7 +82,13 @@ export interface Product {
   // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
   // there.
   readonly run: (
-    script: "deploy-run" | "deploy-check" | "deploy-github" | "deploy-token" | "operator",
+    script:
+      | "deploy-run"
+      | "deploy-check"
+      | "deploy-github"
+      | "deploy-token"
+      | "operator"
+      | "rollback",
     options?: {
       readonly args?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;
@@ -142,7 +152,7 @@ SECRETS="\${@: -1}"
 env > "$HERE/env-$1"
 cat "$HERE/env-$1" >> "$HERE/envs-cf"
 case "$1 $2" in
-  "workers deployments") cat "$HERE/deployments"; exit 0;;
+  "workers deployments") if [ "$3" = list ]; then cat "$HERE/deployments"; exit 0; fi;;
   "workers versions") cat "$HERE/versions"; exit 0;;
 esac
 if [ "$1" = "${group}" ]; then
@@ -164,10 +174,11 @@ PATH="\${PATH#*:}" exec git "$@"
 `;
 
 const VERIFY = (folder: string) => `
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 
 appendFileSync("${folder}/calls", "verify " + process.argv[2] + "\\n");
 console.log("The stand-in check is ready.");
+process.exitCode = existsSync("${folder}/not-ready") ? 1 : 0;
 `;
 
 // `account` is the environment of a fake Cloudflare.
@@ -221,6 +232,10 @@ export const createProduct = (
   if (database === "standin") {
     write("database/standin/cloudflare/binding.ts", BINDING);
     write("database/standin/cloudflare/deploy.ts", DATABASE(folder));
+    write(
+      "database/standin/cloudflare/secrets.ts",
+      'export const SECRETS = { shell: ["STAND_IN_URL"], typed: [] };\n',
+    );
     // As its binding, which has no ID.
     write("database/standin/cloudflare/made.json", '{ "id": "" }\n');
     write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
@@ -256,6 +271,8 @@ export const createProduct = (
     write,
     live,
     onCf: (command, script) => writeFileSync(join(folder, `on-${command}`), script),
+    setVersions: (json) => writeFileSync(join(folder, "versions"), json),
+    notReady: () => writeFileSync(join(folder, "not-ready"), ""),
     withoutDatabase: () => writeFileSync(join(folder, "no-database"), ""),
     calls: () =>
       existsSync(join(folder, "calls"))
