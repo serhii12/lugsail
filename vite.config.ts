@@ -71,6 +71,14 @@ const TYPES: string[] = [];
 TYPES.push("check:types");
 // end
 
+// What the hook runs before it checks. Only when the file is missing, as in a new project: the hook sees
+// edits that are not staged, and they must not change what a commit is checked against.
+const MISSING_TYPES: string[] = [];
+
+// only: cloudflare
+MISSING_TYPES.push("test -f apps/app/.cloudflare/types/index.d.ts || vp run -r types");
+// end
+
 export default defineConfig({
   lint: {
     ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED],
@@ -238,8 +246,7 @@ export default defineConfig({
       // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
       "check:types": "vp run -r types",
       // end
-      // What the hook runs first, or the first commit of a new project fails on types that nobody made yet.
-      "staged:types": { command: [], dependsOn: TYPES },
+      "staged:types": { command: MISSING_TYPES },
       "check:format": "vp fmt --check .",
       "check:lint": { command: "vp lint", dependsOn: TYPES },
       "check:tsc": { command: "vp run -r typecheck", dependsOn: TYPES },
