@@ -18,6 +18,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 - the rules at the edge, on a real zone
 - `vp run deploy:github`, with a real GitHub repo
 - `vp run deploy:token`, with a real Cloudflare account and a real GitHub repo
+- `vp run rollback`, with a real Cloudflare account. It is also not known whether a deploy that sends the same secrets again counts as a changed secret there
 
 <!-- end -->
 
