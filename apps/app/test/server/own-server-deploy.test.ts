@@ -224,6 +224,11 @@ describe("the check before a deploy", () => {
       { origin: "https://harbor.test/" },
       "must be an https origin with no path",
     ],
+    [
+      "an address with no scheme",
+      { origin: "harbor.test:443" },
+      "must be an https origin with no path",
+    ],
     ["workflows that are off", { callers: { "deploy.yml": null } }, "deploy.yml does not exist"],
     [
       "another address in a workflow",

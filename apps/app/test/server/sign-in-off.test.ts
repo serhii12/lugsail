@@ -230,6 +230,19 @@ it.each(["https://app.test", "http://127.0.0.1:4173", "http://[::1]:5173"])(
   },
 );
 
+// Such an address parses, with its host as the scheme.
+it.each(["app.test:443", "localhost:5173"])(
+  "is not ready, and says why, when the address of the app is %s",
+  async (APP_ORIGIN) => {
+    const events = captureEvents();
+    const app = createApp(testDependencies());
+    const ready = await app.request("/api/health/ready", {}, { ...testEnv(), APP_ORIGIN });
+
+    expect(ready.status).toBe(503);
+    expect(events.last()["settings"]).toMatch(/^APP_ORIGIN must be an https origin/u);
+  },
+);
+
 it("is not ready when the check against bots is on and has no secret", async () => {
   const { spans, tracing } = recordSpans();
   const app = createApp({ ...off, tracing, botCheck: () => Promise.resolve(true) });

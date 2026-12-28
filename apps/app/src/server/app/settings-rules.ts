@@ -108,7 +108,7 @@ export const mcpAddress = (appOrigin: string): string => new URL("/mcp", appOrig
 
 // An ID token has the client ID as its audience, so it would open the door.
 const isMcpAddress = (value: string, appOrigin = ""): boolean =>
-  URL.canParse(appOrigin) && value === mcpAddress(appOrigin);
+  URL.canParse("/mcp", appOrigin) && value === mcpAddress(appOrigin);
 
 type FieldRule = (
   value: string,

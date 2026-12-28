@@ -197,8 +197,8 @@ describe("each provider of the list", () => {
   });
 });
 
-it("says what an origin must look like", () => {
-  expect(settingProblems(withEnv({ APP_ORIGIN: text("not-a-url") }))).toEqual([
+it.each(["not-a-url", "harbor.example:443"])("says what an origin must look like, not %s", (at) => {
+  expect(settingProblems(withEnv({ APP_ORIGIN: text(at) }))).toEqual([
     "The production setting env.APP_ORIGIN must be an https origin with no path, such as https://app.example.com.",
   ]);
 });
