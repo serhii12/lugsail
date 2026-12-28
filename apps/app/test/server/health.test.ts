@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
+import { askDatabase, PROBE_MS } from "../../src/server/app/release.ts";
 import {
   DatabaseProbe,
   type DatabaseProbeContract,
@@ -145,4 +146,25 @@ it("probes again when the first one is lost with its request", async () => {
   await vi.advanceTimersByTimeAsync(3_100);
   expect(await next).toBe(200);
   expect(probes()).toBe(2);
+});
+
+it("answers at its limit, and tells the query that hangs to end without waiting for it", async () => {
+  let isTold = false;
+
+  // A query whose cancel the database never confirms.
+  const probe = Layer.succeed(DatabaseProbe)({
+    check: Effect.never.pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          isTold = true;
+        }).pipe(Effect.andThen(Effect.never)),
+      ),
+    ),
+  });
+
+  const asked = Effect.runPromise(askDatabase.pipe(Effect.provide(probe)));
+
+  await vi.advanceTimersByTimeAsync(PROBE_MS);
+  expect(await asked).toBe("unreachable");
+  expect(isTold).toBe(true);
 });
