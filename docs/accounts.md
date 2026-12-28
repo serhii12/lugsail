@@ -152,6 +152,10 @@ What Clerk gives you: the [export in its dashboard](https://clerk.com/docs/deplo
 
 A ready-made provider with its own sign-in pages, such as Keycloak, Authentik or Ory, fits the same steps and is less to build.
 
+## A project from before scopes
+
+When agents use the app already, read "When agents use the app already" in `docs/agents.md` before you deploy. Without its steps, their tokens get a 403.
+
 ## A project from before our own user IDs
 
 Skip this when nobody had signed in before the table `identities` came. Until then, `user_id` was the ID at the provider. The new release finds nobody by it, so everyone would start with an empty account.

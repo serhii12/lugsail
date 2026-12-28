@@ -141,7 +141,7 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. The 
 ## Telemetry
 
 1. Add fields to the wide event with `c.var.event.set`. Do not add a second log line for a request.
-2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs. The ID of a client can be a URL, so it goes there only as `clientHash`: `test/contracts/tracing.ts` holds this.
+2. Do not put secrets, tokens, emails or names in the wide event. Use IDs. Send route patterns, not URLs. The ID of a client can be a URL, so only its hash goes there, in the field `agent_client`. Make it with `clientHash` from `app/agent.ts`. `test/contracts/tracing.ts` holds this.
 3. Make a span with `Effect.withSpan`, on any host. Give it a fixed name of at most 64 bytes. Start-up holds the length for the name of an action. For any other span: (review only).
 4. Never put input, output, SQL values, an email, a name, a token or a URL on a span. `test/contracts/tracing.ts` holds this for the gate and the stores. For a span of your own: (review only).
 5. Use no tracing of a host in `src/`. The entry of the host hands over its `HostTracing`. Lint holds this for the import.
