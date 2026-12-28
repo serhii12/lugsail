@@ -87,17 +87,12 @@ const definitionsOf = (
   }
 };
 
-const sideOf = (
-  components: Components,
-  action: string,
-  side: "input" | "output",
-  schema: WireSchema,
-): Json => {
-  definitionsOf(components, action, side, schema);
+const outputOf = (components: Components, { name, output }: ListedAction): Json => {
+  definitionsOf(components, name, "output", output);
 
-  const { $defs: _defs, ...root } = schema;
+  const { $defs: _defs, ...root } = output;
 
-  return rewriteRefs(root, `${action}.${side}`);
+  return rewriteRefs(root, `${name}.output`);
 };
 
 const requiredOf = (input: WireSchema): ReadonlyArray<string> => input.required ?? [];
@@ -285,7 +280,7 @@ const successOf = (action: ListedAction, components: Components): JsonObject => 
   return {
     description: isNothing ? "Done. Null, or a 204 with no body." : "The answer of the action.",
     content: {
-      "application/json": { schema: sideOf(components, action.name, "output", action.output) },
+      "application/json": { schema: outputOf(components, action) },
     },
   };
 };

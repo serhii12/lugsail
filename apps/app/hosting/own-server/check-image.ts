@@ -44,7 +44,7 @@ const docker = (...args: ReadonlyArray<string>): string =>
 const get = (url: string): Promise<Response> =>
   fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) });
 
-const psql = (name: string, sql: string): string =>
+const psql = (sql: string): string =>
   docker(
     "exec",
     database,
@@ -52,7 +52,7 @@ const psql = (name: string, sql: string): string =>
     "-U",
     "postgres",
     "-d",
-    name,
+    "postgres",
     "-v",
     "ON_ERROR_STOP=1",
     "-tAc",
@@ -166,14 +166,14 @@ const run = async (): Promise<void> => {
   check("sends a page", (await get(address)).ok);
 
   docker("rm", "--force", app);
-  psql("postgres", "CREATE DATABASE production");
+  psql("CREATE DATABASE production");
 
   const migrate = () => start(["--rm", ...LOCKED], urlOf("postgres", "production"), "migrate");
 
   check("applies the migrations with one command", migrate().startsWith("Applied 0001_"));
   check("finds none the second time", migrate() === "No new migrations.");
 
-  psql("postgres", `ALTER ROLE ${APP_ROLE} PASSWORD '${password}'`);
+  psql(`ALTER ROLE ${APP_ROLE} PASSWORD '${password}'`);
   start(["--detach", `--name=${app}`, ...LOCKED], urlOf(APP_ROLE, "production"));
   await waitFor("is ready as the app role, with a file system that it cannot write", app, isUp);
   docker("stop", "--time=30", app);
