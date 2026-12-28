@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { setup } from "../support/boards-client.ts";
 import { jsonOf } from "../support/http.ts";
-import { ERAS, mcpTo, messageOf, readResult } from "../support/mcp.ts";
+import { ERAS, mcpTo, messageOf, readResult, tokenFor } from "../support/mcp.ts";
 import { codeOf } from "../support/requests.ts";
 import { APP_ORIGIN } from "../support/server.ts";
 
@@ -43,6 +43,15 @@ describe.each(ERAS)("a client of %s", (era) => {
         message: "The server does not have this method.",
       })),
     );
+  });
+
+  // The official client sends it when a person stops a call, or when the call takes too long.
+  it("may say that it cancelled a call, and gets no message back", async () => {
+    const { headers, json } = messageOf("notifications/cancelled", { requestId: 1 }, era);
+    const { id: _id, ...notice } = json;
+    const response = await send("/mcp", { method: "POST", json: notice, headers });
+
+    expect([response.status, await response.text()]).toEqual([202, ""]);
   });
 
   it("finds no tool that is not there, and does not get its own words back", async () => {
@@ -168,6 +177,26 @@ it("takes no query, no other body than JSON, and no body that is too large", asy
   const large = await call("make_result", make("a".repeat(70_000)));
 
   expect([query, form, broken, large].map(({ status }) => status)).toEqual([422, 415, 400, 413]);
+});
+
+it("looks at the token before the message, so a bad one gets a 401 whatever comes with it", async () => {
+  const { headers, json } = messageOf("subscriptions/listen");
+  const type = { "content-type": "application/json" };
+
+  const answersWith = async (token: Readonly<Record<string, string>>) => {
+    const sent = { method: "POST", headers: { ...headers, ...type, ...token } };
+
+    const answers = [
+      await send("/mcp", { ...sent, json: [json, json] }),
+      await send("/mcp", { ...sent, json }),
+      await send("/mcp", { ...sent, form: "{" }),
+    ];
+
+    return answers.map(({ status }) => status);
+  };
+
+  expect(await answersWith({ authorization: "Bearer bad" })).toEqual([401, 401, 401]);
+  expect(await answersWith(await tokenFor("ana", APP_ORIGIN))).toEqual([400, 404, 400]);
 });
 
 it.each(["GET", "DELETE"])(

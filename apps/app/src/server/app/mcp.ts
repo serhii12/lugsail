@@ -35,6 +35,8 @@ import type { SignInMethods } from "./shell.ts";
 const METHODS: ReadonlySet<string> = new Set([
   "initialize",
   "notifications/initialized",
+  // There is nothing to stop, because each request is on its own. The client only needs no error.
+  "notifications/cancelled",
   "ping",
   "server/discover",
   "tools/list",
@@ -257,7 +259,8 @@ const serverOf = (version: string, name: string, tools: ReadonlyArray<Tool>, use
   return server;
 };
 
-const NOTHING: CallToolResult = { content: [] };
+// Stands for an answer that the SDK cannot give. Only an error may come without the output of its tool.
+const NOTHING: CallToolResult = { isError: true, content: [] };
 
 const serveMessage = async (
   c: Context<AppEnv>,
@@ -340,6 +343,8 @@ export const mcpDoor = (
     refuseOtherOrigins,
     // Nothing goes there, and a token least of all.
     validQuery(noInput),
+    // Before the message, so that a stranger with a bad token only costs the check of it, and always
+    // learns that the token is what is wrong.
     readToken(signIn),
     publicLimit,
     validJson(Message),
