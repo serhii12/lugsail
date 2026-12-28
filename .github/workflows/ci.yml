@@ -578,18 +578,30 @@ jobs:
             apps/app/test-results
 
   # only: template
+  # In three parts, as for Postgres, so that no part comes near its time limit.
   template-d1:
+    name: template-d1 (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
       contents: read
       actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: check 1/2
+            args: --only check --shard 1/2
+          - part: check 2/2
+            args: --only check --shard 2/2
+          - part: e2e
+            args: --only e2e
     steps:
       - name: Check queue time
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_NAME: template-d1
+          JOB_NAME: template-d1 (${{ matrix.part }})
           QUEUE_LIMIT_SECONDS: "60"
         run: |
           echo "SETUP_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -631,6 +643,7 @@ jobs:
         timeout-minutes: 2
         run: pnpm install --frozen-lockfile
       - name: Install Chromium
+        if: matrix.part == 'e2e'
         timeout-minutes: 2
         working-directory: apps/app
         run: pnpm exec vp exec playwright install --with-deps --only-shell chromium
@@ -642,9 +655,9 @@ jobs:
           elapsed=$(( $(date +%s) - SETUP_START ))
           echo "Setup time: ${elapsed}s (limit: ${SETUP_LIMIT_SECONDS}s)"
           test "$elapsed" -le "$SETUP_LIMIT_SECONDS"
-      - name: Check copy (d1)
+      - name: Check copy (d1, ${{ matrix.part }})
         timeout-minutes: 4
-        run: node scripts/init/check-copy.ts --db d1
+        run: node scripts/init/check-copy.ts --db d1 ${{ matrix.args }}
 
   template-postgres-check:
     runs-on: ubuntu-latest
