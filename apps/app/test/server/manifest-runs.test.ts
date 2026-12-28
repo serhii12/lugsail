@@ -54,13 +54,13 @@ it("finds the role as the route of the action does, and only for an action that 
     .use("/other/:tenantId/*", membership(findOther))
     .put("/one/:tenantId/board", serveJson(ready.renameBoard, { respond }))
     .post("/other/:tenantId/board", serveJson(ready.deleteBoard, { respond }))
-    .get("/boards", serve(ready.listBoards, { respond }));
+    .get("/one/:tenantId/open", serve(ready.openBoard, { path: { id: "tenantId" }, respond }));
 
   const { runs } = manifestOf(new Hono<AppEnv>().route("/api", api));
 
   expect(runs.get("rename_board")?.findRole).toBe(findOne);
   expect(runs.get("delete_board")?.findRole).toBe(findOther);
-  expect(runs.get("list_boards")?.findRole).toBeNull();
+  expect(runs.get("open_board")?.findRole).toBeNull();
 });
 
 it("leaves out an action that only a page runs", () => {
