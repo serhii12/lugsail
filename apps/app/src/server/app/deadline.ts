@@ -50,7 +50,8 @@ export const withinDeadline = async (
       throw new DeadlineExceeded();
     }
   } finally {
-    await Promise.race([close(), expired.promise]);
+    // A database that did not answer does not confirm a close either, so then the answer does not wait.
+    await Promise.race([close(), c.var.unanswered === true ? Promise.resolve() : expired.promise]);
     timers.forEach(clearTimeout);
   }
 };

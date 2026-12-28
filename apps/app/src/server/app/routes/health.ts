@@ -80,6 +80,7 @@ export const readinessOf = ({ signIn, botCheck, email, payments }: Needs) => {
       ),
     );
 
+    c.set("unanswered", database === "unreachable");
     c.var.event.set("database", database);
     c.var.event.set("settings", settings);
 
