@@ -10,6 +10,9 @@ import type { SignInMethods } from "./shell.ts";
 const nothingHere = middleware(async (c) => problems.notFound(c), "signed-in");
 const nobodyKnown = middleware(async (_c, next) => next(), "public");
 
+// First, per IP: a request with a bad token or cookie still costs a check, so it counts.
+export const addressLimit = rateLimit("ip", (env) => env.IP_LIMITER);
+
 // Counts by IP, or by user after a good token.
 export const publicLimit = rateLimit("public", (env) => env.API_LIMITER);
 
@@ -23,7 +26,6 @@ export const publicArea = (signIn: SignInMethods | null) =>
 // For everything else. With sign-in off there is nothing here.
 export const signedInArea = (signIn: SignInMethods | null) =>
   new Hono<AppEnv>()
-    // First, per IP: a request with a bad token or cookie still costs a check, so it counts.
-    .use(rateLimit("ip", (env) => env.IP_LIMITER))
+    .use(addressLimit)
     .use(signIn === null ? nothingHere : authenticate(signIn.resolveKey))
     .use(rateLimit("api", (env) => env.API_LIMITER));

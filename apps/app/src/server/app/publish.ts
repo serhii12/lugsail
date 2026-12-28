@@ -5,7 +5,7 @@ import type { Hono } from "hono";
 import { actionListOf } from "./actions-md.ts";
 import { publicLimit } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
-import { manifestOf } from "./manifest.ts";
+import type { Manifest } from "./manifest.ts";
 import { type About, openApiOf } from "./openapi.ts";
 
 interface Documents {
@@ -29,10 +29,9 @@ const versionOf = async (published: string): Promise<string> => {
 // Made on the first request, not at start-up: the hash is async, and a start-up has one second.
 // Only the two strings are kept, never a response or a promise.
 const buildDocuments = async (
-  app: Pick<Hono<AppEnv>, "routes">,
+  { actions }: Pick<Manifest, "actions">,
   about: About,
 ): Promise<Documents> => {
-  const { actions } = manifestOf(app);
   const version = await versionOf(JSON.stringify(actions));
 
   return {
@@ -42,12 +41,16 @@ const buildDocuments = async (
 };
 
 // Mounts both documents on the app. Each is built once, the first time a caller asks for it.
-export const publishActions = (app: Hono<AppEnv>, about: About): void => {
+export const publishActions = (
+  app: Hono<AppEnv>,
+  manifest: Pick<Manifest, "actions">,
+  about: About,
+): void => {
   let documents: Documents | undefined;
 
   const documentsOf = async (): Promise<Documents> => {
     if (documents === undefined) {
-      documents = await buildDocuments(app, about);
+      documents = await buildDocuments(manifest, about);
     }
 
     return documents;

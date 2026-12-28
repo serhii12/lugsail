@@ -17,7 +17,7 @@ import { isSafeMethod } from "./browser.ts";
 import { queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
 import { askedIn, paymentProblem } from "./problem.ts";
-import { refusalOf, sendRefusal } from "./refusals.ts";
+import { noteDenied, refusalOf, sendRefusal } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
@@ -187,9 +187,7 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
         PaymentRequired: ({ ask }) => Effect.sync(() => paymentProblem(c, ask)),
         Refused: (refused) =>
           Effect.sync(() => {
-            if (refused.denied) {
-              c.var.event.set("access_denied", refused.code);
-            }
+            noteDenied(c, refused);
 
             if (refused.payFor !== null) {
               c.set("unpaidOrder", refused.payFor);

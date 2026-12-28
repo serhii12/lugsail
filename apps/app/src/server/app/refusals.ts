@@ -106,6 +106,13 @@ const isBadAddress = (issues: ReadonlyArray<Issue>, { ready, path, query }: Addr
 export const refusalOf = (refused: Refused, address: Address, asked: Asked): Refusal =>
   toRefusal(isBadAddress(refused.issues, address) ? plain("not-found") : refused, asked);
 
+// The log needs it, because the caller learns only that a tenant is not there.
+export const noteDenied = (c: Context<AppEnv>, { denied, code }: Refused): void => {
+  if (denied) {
+    c.var.event.set("access_denied", code);
+  }
+};
+
 // A refusal as HTTP says it.
 export const sendRefusal = (
   c: Context<AppEnv>,
