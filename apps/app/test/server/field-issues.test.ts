@@ -11,6 +11,7 @@ const Num = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessT
 const Input = Schema.Struct({
   short: Text,
   long: Text,
+  wide: Schema.String.check(Schema.isMaxCodePoints(2)),
   few: List,
   many: List,
   small: Num,
@@ -26,6 +27,7 @@ it("names every bad field, with the limit that a person can use", () => {
       Schema.decodeUnknownResult(Input, { errors: "all", onExcessProperty: "error" })({
         short: "a",
         long: "abcd",
+        wide: "🦊🦊🦊",
         few: [],
         many: ["ab", "ab", "ab"],
         small: 0,
@@ -51,5 +53,6 @@ it("names every bad field, with the limit that a person can use", () => {
     { field: "many", code: "too-many", params: { max: 2 } },
     { field: "short", code: "too-short", params: { min: 2 } },
     { field: "small", code: "too-small", params: { min: 1 } },
+    { field: "wide", code: "too-long", params: { max: 2 } },
   ]);
 });

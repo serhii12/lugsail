@@ -8,7 +8,7 @@ import { type EmailSettings, emailFrom } from "./internal/service.ts";
 
 // One address and nothing else: no name, no list.
 export const EmailAddress = Schema.String.check(
-  Schema.isMaxLength(254),
+  Schema.isMaxCodePoints(254),
   Schema.isPattern(/^[^\s@,;:<>"()[\]\\]+@[^\s@,;:<>"()[\]\\]+\.[^\s@,;:<>"()[\]\\]+$/u),
 ).pipe(Schema.brand("EmailAddress"));
 

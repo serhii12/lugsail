@@ -119,6 +119,12 @@ describe("what the database itself refuses, as the app role", () => {
     ["a tenant to go", A, `DELETE FROM tenants`, "42501"],
     ["a changed event", A, `UPDATE audit_events SET name = 'x'`, "42501"],
     ["a deleted event", A, `DELETE FROM audit_events`, "42501"],
+    [
+      "a name over 80 characters",
+      A,
+      `UPDATE tenants SET name = repeat('a', 81) WHERE id = '${A}'`,
+      "23514",
+    ],
     ["software with an empty name", A, eventBy("''"), "23514"],
     ["software with a name over 512 characters", A, eventBy("repeat('a', 513)"), "23514"],
   ])("does not allow %s", async (_case, tenantId, statement, code) => {

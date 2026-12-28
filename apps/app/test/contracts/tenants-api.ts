@@ -292,6 +292,28 @@ export const tenantsApiContract = (database: () => Database) => {
       expect((await as(ana, `/${id}/members/a%00b`, { method: "DELETE" })).status).toBe(404);
     });
 
+    // The published schema counts characters, and an emoji is one of them.
+    it("takes a name of 80 emoji, and refuses one more", async () => {
+      const { as, create } = openApp(database());
+      const [longest, tooLong] = ["🦊".repeat(80), "🦊".repeat(81)];
+      const { id } = await create(ana, longest);
+
+      const rename = (name: string) =>
+        as(ana, `/${id}`, { method: "PATCH", json: { name, version: 1 } });
+
+      const renamed = longest.replace("🦊", "🐻");
+
+      const refused = await Promise.all([
+        as(ana, "", { method: "POST", json: { name: tooLong } }, "token"),
+        rename(tooLong),
+      ]);
+
+      expect(refused.map(({ status }) => status)).toEqual([422, 422]);
+      expect(await (await as(ana, `/${id}`)).json()).toMatchObject({ name: longest, version: 1 });
+      expect((await rename(renamed)).status).toBe(200);
+      expect(await (await as(ana, `/${id}`)).json()).toMatchObject({ name: renamed, version: 2 });
+    });
+
     it("gives a list in pages that miss nobody", async () => {
       const { as, create, add, membersOf, tenantsOf } = openApp(database());
       const { id } = await create(ana);

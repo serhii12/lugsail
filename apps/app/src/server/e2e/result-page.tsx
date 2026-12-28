@@ -6,7 +6,7 @@ import { pagesAt, showPage } from "../app/pages.ts";
 import { action, implement, Refused } from "../business/action/action.ts";
 import { PublicId } from "../foundation/ids.ts";
 
-const Text = Schema.String.check(Schema.isMaxLength(100));
+const Text = Schema.String.check(Schema.isMaxCodePoints(100));
 
 const actions = {
   showResult: action({
