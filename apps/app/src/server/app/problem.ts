@@ -62,36 +62,47 @@ const typeOf = (origin: string, code: string): string => {
   return URL.canParse(origin) ? new URL(path, origin).href : path;
 };
 
-const bodyOf = <Status extends ContentfulStatusCode, Code extends string>(
+// What a body says of the request that it answers.
+export interface Asked {
+  readonly origin: string;
+  readonly traceId: string;
+}
+
+export const askedIn = ({ env, var: { requestId } }: Context<AppEnv>): Asked => ({
+  origin: env.APP_ORIGIN,
+  traceId: requestId,
+});
+
+export const problemBody = <Status extends ContentfulStatusCode, Code extends string>(
+  { status, code, errors }: Omit<ProblemInput<Status, Code>, "headers">,
+  { origin, traceId }: Asked,
+) => ({
+  type: typeOf(origin, code),
+  status,
+  code,
+  errors: errors === undefined ? null : [...errors],
+  traceId,
+});
+
+// Only for a body whose code may come from an action. Everything else uses problem.
+export const sendProblem = <Status extends ContentfulStatusCode>(
   c: Context<AppEnv>,
-  { status, code, errors }: ProblemInput<Status, Code>,
+  status: Status,
+  body: ProblemBody,
+  headers: Readonly<Record<string, string>> = {},
 ) => {
-  c.var.event.set("error_type", code);
+  c.var.event.set("error_type", body.code);
 
-  return {
-    type: typeOf(c.env.APP_ORIGIN, code),
-    status,
-    code,
-    errors: errors === undefined ? null : [...errors],
-    traceId: c.var.requestId,
-  };
-};
-
-// Only for a code that may come from an action. Everything else uses problem.
-export const anyProblem = <Status extends ContentfulStatusCode>(
-  c: Context<AppEnv>,
-  input: ProblemInput<Status, string>,
-) => {
-  const body: ProblemBody = bodyOf(c, input);
-
-  return c.json(body, input.status, { ...input.headers, "Content-Type": PROBLEM_CONTENT_TYPE });
+  return c.json(body, status, { ...headers, "Content-Type": PROBLEM_CONTENT_TYPE });
 };
 
 export const paymentProblem = (c: Context<AppEnv>, payment: PaymentAsk) => {
   const body: PaymentProblem = {
-    ...bodyOf(c, { status: 402, code: "payment-required" }),
+    ...problemBody({ status: 402, code: "payment-required" }, askedIn(c)),
     payment,
   };
+
+  c.var.event.set("error_type", body.code);
 
   return c.json(body, 402, { "Content-Type": PROBLEM_CONTENT_TYPE });
 };
@@ -99,14 +110,17 @@ export const paymentProblem = (c: Context<AppEnv>, payment: PaymentAsk) => {
 export const problem = <Status extends ContentfulStatusCode>(
   c: Context<AppEnv>,
   input: ProblemInput<Status>,
-) => anyProblem(c, input);
+) => sendProblem(c, input.status, problemBody(input, askedIn(c)), input.headers);
+
+// Asks a caller of the API for a token.
+export const CHALLENGE = { "WWW-Authenticate": 'Bearer realm="api"' } as const;
 
 export const problems = {
   unauthenticated: (c: Context<AppEnv>) =>
     problem(c, {
       status: 401,
       code: "unauthenticated",
-      headers: { "WWW-Authenticate": 'Bearer realm="api"' },
+      headers: CHALLENGE,
     }),
   forbidden: (c: Context<AppEnv>) => problem(c, { status: 403, code: "forbidden" }),
   notFound: (c: Context<AppEnv>) => problem(c, { status: 404, code: "not-found" }),
