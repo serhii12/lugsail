@@ -16,6 +16,7 @@ const MISSING = {
 const app = (...problems: ReadonlyArray<string>) => ({
   name: "harbor",
   problems: () => problems,
+  notes: [],
   secrets: ["SESSION_SECRET"],
 });
 
@@ -70,6 +71,15 @@ const READY = {
 const NO_RIGHT = { plan: "not-checked", reason: "No right.", tryAgain: false } as const;
 
 describe("the Cloudflare target", () => {
+  it("says what the settings allow and a person should know", async () => {
+    const target = targetOn(memoryCloud({ database: READY }), {
+      ...app(),
+      notes: ["Scopes are off."],
+    });
+
+    expect((await target.plan({})).notes).toEqual(["Scopes are off."]);
+  });
+
   it("does not make what only a person can make by hand, and says how", async () => {
     const cloud = memoryCloud({ database: { ...READY, missing: MISSING } });
     const target = targetOn(cloud, app());

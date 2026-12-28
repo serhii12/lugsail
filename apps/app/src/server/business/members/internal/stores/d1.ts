@@ -55,10 +55,11 @@ const addMember =
           ),
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
+            `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key,
+               agent_client_id)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1`,
           )
-          .bind(by.tenantId, by.userId, rule.records, details, key),
+          .bind(by.tenantId, by.userId, rule.records, details, key, by.agentClientId),
         db
           .prepare(
             `SELECT
@@ -111,8 +112,8 @@ const takeOut =
         // deletes that row only if the event was written.
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, user_id, name, details)
-             SELECT tenant_id, ?2, ?4, json_object('userId', user_id, 'role', role) FROM members
+            `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+             SELECT tenant_id, ?2, ?4, json_object('userId', user_id, 'role', role), ?7 FROM members
              WHERE tenant_id = ?1 AND user_id = ?3
                AND role IN (SELECT value FROM json_each(?5))
                AND EXISTS (SELECT 1 FROM members WHERE tenant_id = ?1 AND user_id = ?2
@@ -128,6 +129,7 @@ const takeOut =
             rule.records,
             JSON.stringify(takes),
             JSON.stringify(rule.allowed),
+            by.agentClientId,
           ),
         db
           .prepare("DELETE FROM members WHERE tenant_id = ?1 AND user_id = ?2 AND changes() = 1")

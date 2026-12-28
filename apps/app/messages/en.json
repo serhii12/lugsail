@@ -49,6 +49,8 @@
   "problem": {
     "unknown": "That did not work. Please try again.",
     "unauthenticated": "Sign in to continue.",
+    "client-required": "The access token does not say which app it belongs to.",
+    "insufficient-scope": "The access token does not allow this.",
     "forbidden": "You are not allowed to do this.",
     "not-found": "We could not find this.",
     "invalid-input": "Some fields are not right. Check them and try again.",

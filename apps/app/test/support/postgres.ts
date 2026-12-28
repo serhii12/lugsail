@@ -9,6 +9,7 @@ import { cloneMigratedTemplate, dropDatabase } from "../../database/postgres/loc
 import { appUrl, ownerUrl, superuserUrl } from "../../database/postgres/local.ts";
 import type { TenantId, TenantScope } from "../../src/server/foundation/ids.ts";
 import type { FindKey } from "../contracts/once.ts";
+import { type Database, decodeAudit } from "./tenants-app.ts";
 
 export const createPostgres = async () => {
   const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
@@ -26,7 +27,7 @@ export const createPostgres = async () => {
 // A transaction with the settings of a tenant scope and no check of its own, to see what the database
 // itself refuses. An empty tenant is what `asUser` sets.
 export const withSettings = <A, E, R>(
-  { tenantId, userId }: Omit<TenantScope, "tenantId"> & { readonly tenantId: TenantId | "" },
+  { tenantId, userId }: Pick<TenantScope, "userId"> & { readonly tenantId: TenantId | "" },
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> =>
   SqlClient.use((sql) =>
@@ -88,6 +89,17 @@ export const duringTransaction = async <A>(
 
   return Promise.all(running);
 };
+
+export const auditIn =
+  (superuser: string): Database["audit"] =>
+  async (tenantId) =>
+    decodeAudit(
+      await withConnection(
+        superuser,
+        (sql) => sql`SELECT name, agent_client_id AS "agentClientId" FROM audit_events
+                     WHERE tenant_id = ${tenantId}::uuid ORDER BY id`,
+      ),
+    );
 
 const decodeKeyTables = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ table: Schema.String, isUnique: Schema.Boolean })),

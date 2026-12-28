@@ -144,7 +144,10 @@ describe("callback", () => {
     const me = await visit("/api/v1/me");
 
     expect(me.status).toBe(200);
-    expect(await me.json()).toEqual({ userId: await idOf("ana") });
+    expect(await me.json()).toEqual({
+      userId: await idOf("ana"),
+      agent: null,
+    });
   });
 
   it("refuses a callback from a browser that did not start the login (login CSRF)", async () => {
@@ -231,7 +234,10 @@ describe("sign-in in two tabs", () => {
 
     expect(await tabs[first]("ana")).toBe(pages[first]);
     expect(await tabs[last]("ana")).toBe(pages[last]);
-    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: await idOf("ana") });
+    expect(await (await visit("/api/v1/me")).json()).toEqual({
+      userId: await idOf("ana"),
+      agent: null,
+    });
   });
 
   it("is not stopped by a callback that this browser never asked for", async () => {
@@ -268,7 +274,10 @@ describe("a second sign-in", () => {
     await signIn("raj");
 
     expect((await visit("/api/v1/me", { headers: { cookie: before } })).status).toBe(401);
-    expect(await (await visit("/api/v1/me")).json()).toEqual({ userId: await idOf("raj") });
+    expect(await (await visit("/api/v1/me")).json()).toEqual({
+      userId: await idOf("raj"),
+      agent: null,
+    });
   });
 });
 

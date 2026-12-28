@@ -145,6 +145,7 @@ node apps/app/scripts/cli.ts describe create_tenant
 | [Database](docs/database.md)                                 | You choose a database or a host, or you need data back                                        |
 | [Jobs, mails, and parts to add](docs/modules.md)             | Work is slow, you send mail, or you need a part that is not here                              |
 | [Call it from a script or an agent](docs/cli.md)             | Something other than the browser calls the app                                                |
+| [Tokens of agents](docs/agents.md)                           | A script or an agent acts for a person: what its token needs, and what it can do              |
 | [Accounts](docs/accounts.md)                                 | A person leaves, or you change the sign-in provider                                           |
 | [First deploy on Cloudflare](docs/deploy.md)                 | You are ready to put it online, or to roll back                                               |
 | [First deploy on your own server](own-server/docs/deploy.md) | The same, for your own server                                                                 |

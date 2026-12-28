@@ -253,7 +253,7 @@ By user ID. Run the whole block. It names the user first, because row-level secu
 BEGIN;
 SELECT set_config('app.user_id', '<user-id>', true);
 SELECT tenants.name, members.role FROM members JOIN tenants ON tenants.id = members.tenant_id WHERE members.user_id = '<user-id>';
-SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id;
+SELECT name, details, agent_client_id, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id;
 SELECT created_at, last_seen_at FROM sessions WHERE user_id = '<user-id>';
 SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>';
 SELECT issuer, subject FROM identities WHERE user_id = '<user-id>';
@@ -276,7 +276,7 @@ By address, and then by user ID. A time is in milliseconds since 1970.
 vp exec cf d1 query <database-id> --sql "SELECT CASE WHEN lower(email) = lower('<address>') THEN 'paid by this address' ELSE 'only names it' END AS why, id, action, status, email, input, created_at, paid_at FROM orders WHERE lower(email) = lower('<address>') OR instr(lower(input), lower('\"<address>\"')) > 0"
 vp exec cf d1 query <database-id> --sql "SELECT CASE WHEN lower(orders.email) = lower('<address>') THEN 'paid by this address' ELSE 'look who it is for' END AS why, jobs.name, jobs.status, jobs.input, job_steps.name AS step, job_steps.output FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id LEFT JOIN orders ON orders.job_id = jobs.id WHERE instr(lower(jobs.input), lower('\"<address>\"')) > 0 OR instr(lower(job_steps.output), lower('\"<address>\"')) > 0"
 vp exec cf d1 query <database-id> --sql "SELECT tenants.name, members.role FROM members JOIN tenants ON tenants.id = members.tenant_id WHERE members.user_id = '<user-id>'"
-vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id"
+vp exec cf d1 query <database-id> --sql "SELECT name, details, agent_client_id, created_at FROM audit_events WHERE user_id = '<user-id>' ORDER BY id"
 vp exec cf d1 query <database-id> --sql "SELECT created_at, last_seen_at FROM sessions WHERE user_id = '<user-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT claimed_at, body FROM idempotency_keys WHERE user_id = '<user-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT issuer, subject FROM identities WHERE user_id = '<user-id>'"

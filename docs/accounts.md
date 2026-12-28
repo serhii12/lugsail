@@ -51,7 +51,8 @@ Each entry of `SIGN_IN` in `settings.ts` is one provider. The API takes tokens o
 3. Add B as the second entry, with `linked`, and deploy. Then tie the pairs, as the role that owns the tables:
    - A second person compares each pair with the two exports: the same email at A and at B. No query can see that two people were swapped.
    - Run the check of the pairs below. It must find nobody. Only then run the statement that ties them.
-   - Call `GET /api/v1/me` and `GET /api/v1/tenants` for a test account, with a token of A and one of B. The answers must be the same.
+   - Set `scopes` of B to the names that B writes into its tokens, in the same deploy. With the names of A, each token of B gets a 403.
+   - Call `GET /api/v1/me` and `GET /api/v1/tenants` for a test account, with a token of A and one of B. The answers must be the same, but for the client in `agent`.
 4. The flip. Keep it short, because nobody new can sign up during it.
    - Set A to `linked` and deploy. Now both are `linked`.
    - Do steps 1 to 3 again for the people who came since.
@@ -59,7 +60,7 @@ Each entry of `SIGN_IN` in `settings.ts` is one provider. The API takes tokens o
    - Put B first, and leave it `linked`. Set `AUTH_CLIENT_SECRET` to the secret of B, and deploy. Sessions from before go on. A sign-in that is under way at that moment fails, and the person starts again.
    - Sign in with the test account in a browser, and compare the same two answers again.
    - Look in the log for `auth_error` with `not-linked`, and tie who is there. Run the check for missing people a last time. Only when it finds nobody, set B to `open` and deploy.
-5. Move the agents to tokens of B. `auth_provider` in the log shows who still uses A: it is the start of the SHA-256 of the issuer, from `printf %s '<issuer>' | shasum -a 256 | cut -c1-8`.
+5. Move the agents to tokens of B. First sign in with the test account in a browser, and compare its `userId` from `GET /api/v1/me` with the one of an agent of that account. If they differ, B gives an agent another `sub`, and each agent would get an account of its own. Each client has a new ID at B, but `agent_client_id` in `audit_events` keeps the old ones, so keep a list of both. `auth_provider` in the log shows who still uses A: it is the start of the SHA-256 of the issuer, from `printf %s '<issuer>' | shasum -a 256 | cut -c1-8`.
 6. Take A out and deploy. Its tokens get a 401 from then on. Its rows stay.
 
 While B is `linked`, someone who was missed only sees that the sign-in failed, and you can still tie them. **Once B is `open`, the same person gets a new and empty account**, and the statement below refuses to tie them. That is why B stays `linked` until nobody is missing.
@@ -145,11 +146,15 @@ What it does not do by itself:
 - **Session tokens that do not pass as access tokens.** Turn off the [token route and the header of the JWT plugin](https://www.better-auth.com/docs/plugins/oauth-provider), as their guide shows.
 - **No sign-up while B is `linked`.** The email OTP plugin makes a new person by itself. Turn that off until the flip.
 
-Its entry in `SIGN_IN`: copy the issuer and the address of the keys from its discovery page, letter by letter. Set `idTokenAlgorithm` to `EdDSA`, which is its default.
+Its entry in `SIGN_IN`: copy the issuer and the address of the keys from its discovery page, letter by letter. Set `idTokenAlgorithm` to `EdDSA`, which is its default, and `scopes` to the names that you give to its scopes.
 
 What Clerk gives you: the [export in its dashboard](https://clerk.com/docs/deployments/exporting-users) has the ID, the email and the password hash of each person. The exports of its API and its command line have no hashes. With codes by mail, there is no password to move.
 
 A ready-made provider with its own sign-in pages, such as Keycloak, Authentik or Ory, fits the same steps and is less to build.
+
+## A project from before scopes
+
+When agents use the app already, read "When agents use the app already" in `docs/agents.md` before you deploy. Without its steps, their tokens get a 403.
 
 ## A project from before our own user IDs
 

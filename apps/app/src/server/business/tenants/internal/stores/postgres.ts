@@ -2,7 +2,12 @@ import { Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { TenantId, type TenantScope, type UserId } from "../../../../foundation/ids.ts";
+import {
+  type ClientId,
+  TenantId,
+  type TenantScope,
+  type UserId,
+} from "../../../../foundation/ids.ts";
 import { asUser, inTenant, inNewTenant, writeInTenant } from "../../../../foundation/postgres.ts";
 import { Refused } from "../../../action/action.ts";
 import { actions, Tenant, TenantStore } from "../../tenants.ts";
@@ -14,8 +19,7 @@ const CREATED = actions.createTenant.records;
 
 // What this user sees. Each query adds which tenants.
 const tenantsOf = (sql: SqlClient, userId: UserId) =>
-  sql`SELECT t.id, t.name, t.version, t.personal_of IS NOT DISTINCT FROM ${userId} AS personal,
-             m.role
+  sql`SELECT t.id, t.name, t.version, t.personal_of AS "personalOf", m.role
       FROM members m JOIN tenants t ON t.id = m.tenant_id
       WHERE m.user_id = ${userId}`;
 
@@ -23,11 +27,12 @@ interface New {
   readonly userId: UserId;
   readonly name: string | null;
   readonly key: string | null;
+  readonly agentClientId: ClientId | null;
 }
 
 // True when it was made. False when the key or the personal workspace exists, and then the
 // transaction is undone.
-const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) =>
+const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key, agentClientId }: New) =>
   inNewTenant(
     { tenantId: id, userId },
     Effect.gen(function* () {
@@ -42,8 +47,9 @@ const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) 
       yield* sql`INSERT INTO members (tenant_id, user_id, role) VALUES (${id}, ${userId}, 'owner')`;
 
       const events = yield* sql`INSERT INTO audit_events
-          (tenant_id, user_id, name, details, request_key)
-        VALUES (${id}, ${userId}, ${CREATED}, ${JSON.stringify({ name })}::text::jsonb, ${key})
+          (tenant_id, user_id, name, details, request_key, agent_client_id)
+        VALUES (${id}, ${userId}, ${CREATED}, ${JSON.stringify({ name })}::text::jsonb, ${key},
+                ${agentClientId})
         ON CONFLICT DO NOTHING RETURNING id`;
 
       return events.length === 1 || (yield* Effect.fail("nothing-written" as const));
@@ -56,11 +62,12 @@ const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key }: New) 
   );
 
 const createTenant = (sql: SqlClient) =>
-  Effect.fnUntraced(function* (userId: UserId, name: string, key: string) {
+  Effect.fnUntraced(function* (made: New & { readonly name: string }) {
+    const { userId, name, key } = made;
     const id = TenantId.make(crypto.randomUUID());
 
-    if (yield* insertTenant(sql, id, { userId, name, key })) {
-      return { id, name, version: 1, personal: false, role: "owner" } as const;
+    if (yield* insertTenant(sql, id, made)) {
+      return { id, name, version: 1, personalOf: null, role: "owner" } as const;
     }
 
     const [earlier] = yield* asUser(
@@ -93,9 +100,10 @@ const renameTenant = (sql: SqlClient) =>
         yield* sql`UPDATE tenants SET name = ${name}, version = version + 1
           WHERE id = ${by.tenantId}`;
 
-        yield* sql`INSERT INTO audit_events (tenant_id, user_id, name, details)
+        yield* sql`INSERT INTO audit_events
+            (tenant_id, user_id, name, details, agent_client_id)
           VALUES (${by.tenantId}, ${by.userId}, ${actions.renameTenant.records},
-                  ${JSON.stringify({ name })}::text::jsonb)`;
+                  ${JSON.stringify({ name })}::text::jsonb, ${by.agentClientId})`;
 
         return { ...found, name, version: version + 1 };
       }),
@@ -136,9 +144,10 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
           ).pipe(Effect.flatMap(decodeTenants)),
         ),
 
-      create: (userId, name, key) => mayRefuse("create", create(userId, name, key)),
+      create: (userId, name, key, agentClientId) =>
+        mayRefuse("create", create({ userId, name, key, agentClientId })),
 
-      openPersonal: (userId) =>
+      openPersonal: (userId, agentClientId) =>
         neverRefuses(
           "openPersonal",
           Effect.suspend(() =>
@@ -146,6 +155,7 @@ export const postgresTenantStore: Layer.Layer<TenantStore, never, SqlClient> = L
               userId,
               name: null,
               key: null,
+              agentClientId,
             }),
           ).pipe(Effect.asVoid),
         ),

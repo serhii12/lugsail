@@ -36,7 +36,10 @@ describe("typed client", () => {
     const ana = await whoIs("ana");
     const raj = await whoIs("raj");
 
-    expectTypeOf(ana).toEqualTypeOf<{ userId: string }>();
+    expectTypeOf(ana).toEqualTypeOf<{
+      userId: string;
+      agent: { clientId: string | null; may: "nothing" | "read" | "write" } | null;
+    }>();
     expect([ana, raj].map(({ userId }) => Schema.is(UserId)(userId))).toEqual([true, true]);
     expect(raj).not.toEqual(ana);
     expect([await whoIs("ana"), await whoIs("raj")]).toEqual([ana, raj]);
@@ -51,7 +54,7 @@ describe("typed client", () => {
     const page = await response.json();
 
     expectTypeOf(page.next).toEqualTypeOf<string | null>();
-    expect(page).toEqual({ tenants: [], next: null });
+    expect(page).toMatchObject({ tenants: [{ name: null, role: "owner" }], next: null });
 
     // @ts-expect-error The list has no filter by name.
     await tenants.$get({ query: { name: "Acme" } });

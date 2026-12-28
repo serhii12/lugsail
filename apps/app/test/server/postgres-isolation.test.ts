@@ -9,6 +9,7 @@ import { withConnection } from "../../database/postgres/connect.ts";
 import {
   newUserId,
   TenantId,
+  type ClientId,
   type TenantScope,
   type UserId,
 } from "../../src/server/foundation/ids.ts";
@@ -97,6 +98,7 @@ describe("tenant isolation, as the app role", () => {
     expectTypeOf<TenantScope>().toEqualTypeOf<{
       readonly tenantId: TenantId;
       readonly userId: UserId;
+      readonly agentClientId: ClientId | null;
     }>();
   });
 

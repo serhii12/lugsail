@@ -61,8 +61,9 @@ const addMember = (sql: SqlClient) =>
         }
 
         const events = yield* sql`INSERT INTO audit_events
-            (tenant_id, user_id, name, details, request_key)
-          VALUES (${by.tenantId}, ${by.userId}, ${rule.records}, ${details}::text::jsonb, ${key})
+            (tenant_id, user_id, name, details, request_key, agent_client_id)
+          VALUES (${by.tenantId}, ${by.userId}, ${rule.records}, ${details}::text::jsonb, ${key},
+                  ${by.agentClientId})
           ON CONFLICT DO NOTHING RETURNING id`;
 
         return events.length === 1 || (yield* Effect.fail("nothing-written" as const));
@@ -119,9 +120,11 @@ const takeOut =
 
         yield* sql`DELETE FROM members WHERE tenant_id = ${by.tenantId} AND user_id = ${userId}`;
 
-        return yield* sql`INSERT INTO audit_events (tenant_id, user_id, name, details)
+        return yield* sql`INSERT INTO audit_events
+            (tenant_id, user_id, name, details, agent_client_id)
           VALUES (${by.tenantId}, ${by.userId}, ${rule.records},
-                  ${JSON.stringify({ userId, role: standing.role })}::text::jsonb)`;
+                  ${JSON.stringify({ userId, role: standing.role })}::text::jsonb,
+                  ${by.agentClientId})`;
       }),
     ).pipe(Effect.asVoid);
 

@@ -78,6 +78,15 @@ describe("who may do what over HTTP", () => {
     expect(await codeOf(response)).toBe("needs-confirmation");
   });
 
+  it("never falls back to the cookie when the token is bad", async () => {
+    const { send, signedIn } = setup();
+    const { cookie = "" } = await signedIn("olga", "session");
+    const headers = { cookie, "sec-fetch-site": "same-origin", authorization: "Bearer nonsense" };
+
+    expect((await send("/api/v1/me", { headers: { cookie } })).status).toBe(200);
+    expect((await send("/api/v1/me", { headers })).status).toBe(401);
+  });
+
   it("gives a stranger's tenant, a missing one and a malformed ID the same 404", async () => {
     const { send, signedIn } = setup();
     const headers = await signedIn("zoe", "token");

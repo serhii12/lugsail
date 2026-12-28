@@ -121,8 +121,8 @@ describe("who gets through the gate", () => {
     ["mcp", "token", "owner", RAN, ASK],
     ["mcp", "token", "admin", RAN, FORBIDDEN],
     ["mcp", "token", "member", FORBIDDEN, FORBIDDEN],
-  ] as const)("%s with a %s as %s", async (door, signedInWith, role, ...[renamed, deleted]) => {
-    const call = callFrom(door, signedInWith, role);
+  ] as const)("%s with a %s as %s", async (door, how, role, ...[renamed, deleted]) => {
+    const call = callFrom(door, how, role);
 
     expect({
       renamed: outcome(await rename(call)),

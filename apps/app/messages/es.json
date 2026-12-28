@@ -49,6 +49,8 @@
   "problem": {
     "unknown": "No funcionó. Inténtalo de nuevo.",
     "unauthenticated": "Inicia sesión para continuar.",
+    "client-required": "El token de acceso no dice a qué aplicación pertenece.",
+    "insufficient-scope": "El token de acceso no permite hacer esto.",
     "forbidden": "No tienes permiso para hacer esto.",
     "not-found": "No pudimos encontrarlo.",
     "invalid-input": "Algunos campos no son correctos. Revísalos e inténtalo de nuevo.",

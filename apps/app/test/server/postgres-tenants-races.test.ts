@@ -22,13 +22,13 @@ import {
   writeInTenant,
 } from "../../src/server/foundation/postgres.ts";
 import { tenantsApiContract } from "../contracts/tenants-api.ts";
-import { asSuperuser, createPostgres } from "../support/postgres.ts";
+import { asSuperuser, auditIn, createPostgres } from "../support/postgres.ts";
 
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })));
 
 const [ana, bob, eve] = [newUserId(), newUserId(), newUserId()];
 
-const by = (tenantId: TenantId) => ({ tenantId, userId: bob });
+const by = (tenantId: TenantId) => ({ tenantId, userId: bob, agentClientId: null });
 
 type Write = (id: TenantId) => Effect.Effect<void, Refused, AppServices | SqlClient>;
 
@@ -86,14 +86,7 @@ describe.each(["repeatable read", "serializable"])("a role whose default is %s",
 
   tenantsApiContract(() => ({
     services,
-    events: async (tenantId) =>
-      decodeNames(
-        await withConnection(
-          database.superuser,
-          (sql) =>
-            sql`SELECT name FROM audit_events WHERE tenant_id = ${tenantId}::uuid ORDER BY id`,
-        ),
-      ).map(({ name }) => name),
+    audit: auditIn(database.superuser),
   }));
 
   const tenantOf = async (role: "owner" | "admin") => {

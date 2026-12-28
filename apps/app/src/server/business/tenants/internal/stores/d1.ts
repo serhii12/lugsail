@@ -5,26 +5,21 @@ import { Refused } from "../../../action/action.ts";
 import { actions, Tenant, TenantStore, type TenantStoreContract } from "../../tenants.ts";
 import { whyNotRenamed } from "../policy.ts";
 
-const Row = Schema.Struct({ ...Tenant.fields, personal: Schema.Literals([0, 1]) });
-
-const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row));
+const decodeTenants = Schema.decodeUnknownEffect(Schema.Array(Tenant));
 
 const toTenants = (result: Pick<D1Result, "results"> | undefined) =>
-  decodeRows(result?.results ?? []).pipe(
-    Effect.map((found) => found.map((row) => ({ ...row, personal: row.personal === 1 }))),
-    Effect.orDie,
-  );
+  Effect.orDie(decodeTenants(result?.results ?? []));
 
 const CREATED = actions.createTenant.records;
 
 // What the user in ?1 sees. Each query adds which tenants.
-const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of IS ?1 AS personal, m.role
+const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of AS personalOf, m.role
   FROM members m JOIN tenants t ON t.id = m.tenant_id
   WHERE m.user_id = ?1`;
 
 const createTenant =
   (db: D1Database): TenantStoreContract["create"] =>
-  (userId, name, key) =>
+  (userId, name, key, agentClientId) =>
     Effect.suspend(() => {
       const id = crypto.randomUUID();
       const details = JSON.stringify({ name });
@@ -45,10 +40,11 @@ const createTenant =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key)
-               SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
+              `INSERT INTO audit_events (tenant_id, user_id, name, details, request_key,
+                 agent_client_id)
+               SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1`,
             )
-            .bind(id, userId, CREATED, details, key),
+            .bind(id, userId, CREATED, details, key, agentClientId),
           // Finds the tenant of the first run with this key, which may be this one.
           db
             .prepare(
@@ -71,7 +67,7 @@ const createTenant =
 
 const openPersonal =
   (db: D1Database): TenantStoreContract["openPersonal"] =>
-  (userId) =>
+  (userId, agentClientId) =>
     Effect.suspend(() => {
       const id = TenantId.make(crypto.randomUUID());
 
@@ -88,10 +84,10 @@ const openPersonal =
             .bind(id, userId),
           db
             .prepare(
-              `INSERT INTO audit_events (tenant_id, user_id, name, details)
-               SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
+              `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+               SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
             )
-            .bind(id, userId, CREATED, JSON.stringify({ name: null })),
+            .bind(id, userId, CREATED, JSON.stringify({ name: null }), agentClientId),
         ]),
       );
     }).pipe(Effect.asVoid, Effect.withSpan("d1.tenants.openPersonal"));
@@ -116,10 +112,16 @@ const renameTenant = (db: D1Database) =>
           ),
         db
           .prepare(
-            `INSERT INTO audit_events (tenant_id, user_id, name, details)
-             SELECT ?1, ?2, ?3, ?4 WHERE changes() = 1`,
+            `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE changes() = 1`,
           )
-          .bind(by.tenantId, by.userId, actions.renameTenant.records, JSON.stringify({ name })),
+          .bind(
+            by.tenantId,
+            by.userId,
+            actions.renameTenant.records,
+            JSON.stringify({ name }),
+            by.agentClientId,
+          ),
         db.prepare(`${TENANTS_OF} AND t.id = ?2`).bind(by.userId, by.tenantId),
       ]),
     );

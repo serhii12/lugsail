@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 
-import type { TenantId, TenantScope, UserId } from "../../../../foundation/ids.ts";
+import type { ClientId, TenantId, TenantScope, UserId } from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
 import { MemberStore, type Role } from "../../members.ts";
 import {
@@ -22,6 +22,7 @@ interface Rows {
     readonly name: string;
     readonly details: string;
     readonly key: string | null;
+    readonly agentClientId: ClientId | null;
   }>;
 }
 
@@ -58,6 +59,7 @@ const takeOut =
         name: rule.records,
         details: JSON.stringify({ userId, role }),
         key: null,
+        agentClientId: by.agentClientId,
       });
 
       return Effect.void;
@@ -78,10 +80,10 @@ export const memoryMemberStore = (rows: Rows): Layer.Layer<MemberStore> => {
           .slice(0, limit),
       ),
 
-    add: ({ tenantId, userId }, member, key) =>
+    add: ({ tenantId, userId, agentClientId }, member, key) =>
       Effect.suspend(() => {
         const rule = ruleToAdd(member.role);
-        const event = { tenantId, userId, name: rule.records, details: JSON.stringify(member) };
+        const details = JSON.stringify(member);
 
         const earlier = events.find((found) => found.userId === userId && found.key === key);
 
@@ -94,7 +96,11 @@ export const memoryMemberStore = (rows: Rows): Layer.Layer<MemberStore> => {
           roleIn(rows, member.userId, tenantId) !== null
         ) {
           const code = whyNotAdded(rule, {
-            isSame: JSON.stringify(earlier) === JSON.stringify({ ...event, key }),
+            // Whichever software asks again: a key belongs to the user.
+            isSame:
+              earlier?.tenantId === tenantId &&
+              earlier.name === rule.records &&
+              earlier.details === details,
             isKeyUsed: earlier !== undefined,
             actor,
           });
@@ -103,7 +109,7 @@ export const memoryMemberStore = (rows: Rows): Layer.Layer<MemberStore> => {
         }
 
         members.get(tenantId)?.set(member.userId, member.role);
-        events.push({ ...event, key });
+        events.push({ tenantId, userId, name: rule.records, details, key, agentClientId });
 
         return Effect.void;
       }),

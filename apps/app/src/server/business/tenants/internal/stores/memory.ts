@@ -1,6 +1,11 @@
 import { Effect, Layer } from "effect";
 
-import { TenantId, type TenantScope, type UserId } from "../../../../foundation/ids.ts";
+import {
+  type ClientId,
+  TenantId,
+  type TenantScope,
+  type UserId,
+} from "../../../../foundation/ids.ts";
 import { Refused } from "../../../action/action.ts";
 import type { Role } from "../../../members/members.ts";
 import { actions, type Tenant, TenantStore } from "../../tenants.ts";
@@ -22,6 +27,7 @@ export interface Rows {
     readonly name: string;
     readonly details: string;
     readonly key: string | null;
+    readonly agentClientId: ClientId | null;
   }>;
 }
 
@@ -29,21 +35,24 @@ const seenBy = ({ tenants, members }: Rows, userId: UserId, id: TenantId): Tenan
   const row = tenants.get(id);
   const role = members.get(id)?.get(userId);
 
-  return row === undefined || role === undefined
-    ? null
-    : { id, name: row.name, version: row.version, personal: row.personalOf === userId, role };
+  return row === undefined || role === undefined ? null : { id, ...row, role };
 };
+
+interface New {
+  readonly userId: UserId;
+  readonly name: string | null;
+  readonly key: string | null;
+  readonly agentClientId: ClientId | null;
+}
 
 const make = (
   { tenants, members, events }: Rows,
-  userId: UserId,
-  name: string | null,
-  key: string | null,
+  { userId, name, key, agentClientId }: New,
 ): Tenant => {
   const id = TenantId.make(crypto.randomUUID());
-  const personal = name === null;
+  const row: Row = { name, version: 1, personalOf: name === null ? userId : null };
 
-  tenants.set(id, { name, version: 1, personalOf: personal ? userId : null });
+  tenants.set(id, row);
   members.set(id, new Map([[userId, "owner"]]));
   events.push({
     tenantId: id,
@@ -51,12 +60,17 @@ const make = (
     name: actions.createTenant.records,
     details: JSON.stringify({ name }),
     key,
+    agentClientId,
   });
 
-  return { id, name, version: 1, personal, role: "owner" };
+  return { id, ...row, role: "owner" };
 };
 
-const rename = ({ tenants, events }: Rows, { tenantId, userId }: TenantScope, name: string) => {
+const rename = (
+  { tenants, events }: Rows,
+  { tenantId, userId, agentClientId }: TenantScope,
+  name: string,
+) => {
   const row = tenants.get(tenantId);
 
   if (row !== undefined) {
@@ -67,6 +81,7 @@ const rename = ({ tenants, events }: Rows, { tenantId, userId }: TenantScope, na
       name: actions.renameTenant.records,
       details: JSON.stringify({ name }),
       key: null,
+      agentClientId,
     });
   }
 };
@@ -84,12 +99,12 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
           .slice(0, limit),
       ),
 
-    create: (userId, name, key) =>
+    create: (userId, name, key, agentClientId) =>
       Effect.suspend(() => {
         const earlier = events.find((event) => event.userId === userId && event.key === key);
 
         if (earlier === undefined) {
-          return Effect.succeed(make(rows, userId, name, key));
+          return Effect.succeed(make(rows, { userId, name, key, agentClientId }));
         }
 
         const isSame =
@@ -103,10 +118,10 @@ export const memoryTenantStore = (rows: Rows): Layer.Layer<TenantStore> => {
           : Effect.succeed(tenant);
       }),
 
-    openPersonal: (userId) =>
+    openPersonal: (userId, agentClientId) =>
       Effect.sync(() => {
         if (![...tenants.values()].some(({ personalOf }) => personalOf === userId)) {
-          make(rows, userId, null, null);
+          make(rows, { userId, name: null, key: null, agentClientId });
         }
       }),
 

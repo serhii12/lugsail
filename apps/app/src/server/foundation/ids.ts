@@ -18,10 +18,21 @@ export type UserId = typeof UserId.Type;
 // The ID of a new user: 122 random bits, so it tells nothing about the person or the time.
 export const newUserId = (): UserId => UserId.make(crypto.randomUUID());
 
+// The software that a token was given to, as the sign-in provider names it. Often a random name, and
+// sometimes an https address. It is compared letter by letter.
+export const ClientId = Schema.String.check(
+  Schema.isPattern(/^[!-~]{1,512}$/u),
+  Schema.isMaxLength(512),
+).pipe(Schema.brand("ClientId"));
+
+export type ClientId = typeof ClientId.Type;
+
 // Who acts, and in which tenant.
 export interface TenantScope {
   readonly tenantId: TenantId;
   readonly userId: UserId;
+  // The software that acts for the user. Null when the person acts, in a browser.
+  readonly agentClientId: ClientId | null;
 }
 
 // Names something that belongs to no account: 256 random bits, so whoever has the ID may read it.

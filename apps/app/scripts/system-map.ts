@@ -74,7 +74,7 @@ This page is generated from the actions in the code. Do not edit it. Change the 
 
 - **Who may**: roles are roles in one tenant. **anyone** needs no account, so read those rows twice in a review.
 - **Needs a person**: only a signed-in person in a browser can do it. An agent, a script or any other software is refused with \`needs-confirmation\`.
-- **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with \`invalid-input\`. One that is not for anyone refuses a caller who is not signed in with \`unauthenticated\`. One with roles refuses someone outside the tenant with \`not-found\`, and another role with \`forbidden\`. A call that brings an idempotency key can also get one of ${KEY_REFUSALS.map(code).join(", ")}, the first when the key is malformed.
+- **Can refuse with**: the reasons this action can say no. Every action also refuses a wrong input with \`invalid-input\`. One that is not for anyone refuses a caller who is not signed in with \`unauthenticated\`, software whose token names no client with \`client-required\`, and software whose token lacks the scope with \`insufficient-scope\`. One with roles refuses someone outside the tenant with \`not-found\`, and another role with \`forbidden\`. A call that brings an idempotency key can also get one of ${KEY_REFUSALS.map(code).join(", ")}, the first when the key is malformed.
 - **Records**: the event that the change leaves in the audit log.
 
 ## The idempotency key
@@ -98,7 +98,7 @@ const whoMay = ({ allowed }: Action): string => {
 // What the page says once for all actions, so that a row shows only what is special about it.
 const isSaidAbove = ({ allowed, once }: Action, refusal: string): boolean =>
   refusal === "invalid-input" ||
-  refusal === "unauthenticated" ||
+  ["unauthenticated", "client-required", "insufficient-scope"].includes(refusal) ||
   (allowed !== "anyone" && ["not-found", "forbidden"].includes(refusal)) ||
   (once !== true && KEY_REFUSALS.includes(refusal));
 

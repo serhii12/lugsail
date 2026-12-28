@@ -145,6 +145,7 @@ describe("migrations", () => {
       "0008_identities.sql",
       "0009_failed_jobs_hold.sql",
       "0010_jobs_run_again.sql",
+      "0011_audit_agent_client.sql",
       "9999_probe.sql",
     ]);
   });

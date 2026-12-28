@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import { jsonOf } from "../support/http.ts";
 import { codeOf } from "../support/requests.ts";
-import { type Database, newPeople, openApp } from "../support/tenants-app.ts";
+import { type Database, eventsOf, newPeople, openApp } from "../support/tenants-app.ts";
 import { tenantsAccessContract } from "./tenants-access.ts";
+import { tenantsSoftwareContract } from "./tenants-software.ts";
 
 // As if every claim had lapsed or expired, so each request runs, also a repeated one.
 const forgetsKeys = Layer.succeed(IdempotencyStore)({
@@ -22,6 +23,7 @@ const statusesOf = (responses: ReadonlyArray<Response>) =>
 // because a real one is opened in beforeAll.
 export const tenantsApiContract = (database: () => Database) => {
   tenantsAccessContract(database);
+  tenantsSoftwareContract(database);
 
   describe("tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
@@ -36,7 +38,7 @@ export const tenantsApiContract = (database: () => Database) => {
       const acme = await create(ana);
       const other = await create(zoe, "Other");
 
-      expect(acme).toMatchObject({ name: "Acme", version: 1, personal: false, role: "owner" });
+      expect(acme).toMatchObject({ name: "Acme", version: 1, personalOf: null, role: "owner" });
       expect((await add(ana, acme.id, bob, "member")).status).toBe(201);
 
       expect(await tenantsOf(bob)).toEqual([{ ...acme, role: "member" }]);
@@ -98,7 +100,7 @@ export const tenantsApiContract = (database: () => Database) => {
       );
 
       expect(await (await as(ana, `/${id}`)).json()).toMatchObject({ name: "New", version: 2 });
-      expect(await database().events(id)).toEqual([
+      expect(await eventsOf(database(), id)).toEqual([
         "tenant.created",
         "tenant.renamed",
         "member.added",
@@ -120,7 +122,7 @@ export const tenantsApiContract = (database: () => Database) => {
 
       expect(statusesOf(responses)).toEqual([200, 409]);
       expect(await (await as(ana, `/${id}`)).json()).toMatchObject({ version: 2 });
-      expect(await database().events(id)).toEqual(["tenant.created", "tenant.renamed"]);
+      expect(await eventsOf(database(), id)).toEqual(["tenant.created", "tenant.renamed"]);
     });
 
     it("keeps an owner when the last two go at once", async () => {
@@ -178,7 +180,7 @@ export const tenantsApiContract = (database: () => Database) => {
         made,
         made,
       ]);
-      expect(await database().events(made?.id ?? "")).toEqual(["tenant.created"]);
+      expect(await eventsOf(database(), made?.id ?? "")).toEqual(["tenant.created"]);
       expect(await codeOf(await make("Other"))).toBe("idempotency-key-reused");
 
       await create(ana, "Second");
@@ -202,7 +204,7 @@ export const tenantsApiContract = (database: () => Database) => {
     });
 
     it("adds someone once for one key, also after they were removed", async () => {
-      const { as, create, membersOf } = openApp(database(), forgetsKeys);
+      const { as, asClient, create, membersOf } = openApp(database(), forgetsKeys);
       const [acme, other] = [await create(ana), await create(ana, "Other")];
       const headers = { "idempotency-key": crypto.randomUUID() };
 
@@ -215,6 +217,15 @@ export const tenantsApiContract = (database: () => Database) => {
         );
 
       expect(statusesOf(await Promise.all([add(acme.id), add(acme.id)]))).toEqual([201, 201]);
+
+      // The key belongs to the user, so other software of theirs gets the first answer too.
+      const byAnother = await asClient("quay-cli", ana, `/${acme.id}/members`, {
+        method: "POST",
+        json: { userId: bob, role: "member" },
+        headers,
+      });
+
+      expect(byAnother.status).toBe(201);
       expect(await codeOf(await add(acme.id, "admin"))).toBe("idempotency-key-reused");
       expect(await codeOf(await add(other.id))).toBe("idempotency-key-reused");
 
@@ -222,7 +233,7 @@ export const tenantsApiContract = (database: () => Database) => {
 
       expect(await (await add(acme.id)).json()).toEqual({ userId: bob, role: "member" });
       expect(await membersOf(ana, acme.id)).toEqual([{ userId: ana, role: "owner" }]);
-      expect(await database().events(acme.id)).toEqual([
+      expect(await eventsOf(database(), acme.id)).toEqual([
         "tenant.created",
         "member.added",
         "member.removed",
@@ -237,8 +248,10 @@ export const tenantsApiContract = (database: () => Database) => {
       const mine = await tenantsOf(ana);
       const id = mine[0]?.id ?? "";
 
-      expect(mine).toEqual([{ id, name: null, version: 1, personal: true, role: "owner" }]);
-      expect(await database().events(id)).toEqual(["tenant.created"]);
+      expect(mine).toEqual([{ id, name: null, version: 1, personalOf: ana, role: "owner" }]);
+      expect(await database().audit(id)).toEqual([
+        expect.objectContaining({ name: "tenant.created", agentClientId: null }),
+      ]);
 
       await add(ana, id, bob, "owner");
 
@@ -251,7 +264,7 @@ export const tenantsApiContract = (database: () => Database) => {
         "personal-workspace",
         "personal-workspace",
       ]);
-      expect(await tenantsOf(bob)).toContainEqual(expect.objectContaining({ id, personal: false }));
+      expect(await tenantsOf(bob)).toContainEqual(expect.objectContaining({ id, personalOf: ana }));
     });
 
     it("refuses a wrong value before the database sees it", async () => {

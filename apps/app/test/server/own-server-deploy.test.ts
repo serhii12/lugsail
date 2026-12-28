@@ -189,6 +189,7 @@ describe("the check before a deploy", () => {
     clientId: "harbor",
     idTokenAlgorithm: "RS256",
     registration: "open",
+    scopes: { read: "read", write: "write" },
   };
 
   const SECOND: SignInProvider = {
@@ -260,6 +261,11 @@ describe("the check before a deploy", () => {
       { jwksUrl: "https://idp.e2e/jwks" },
       "jwksUrl, from settings.ts, must be a real https address",
     ],
+    [
+      "one name for both scopes",
+      { scopes: { read: "api", write: "api" } },
+      "scopes, from settings.ts, must be null, or a read and a write that differ",
+    ],
   ])("fails with %s, at any provider", (_case, change, message) => {
     const first = { ...PROVIDER, ...change };
 
@@ -281,10 +287,10 @@ describe("the check before a deploy", () => {
   });
 
   it("names a field that it does not know", () => {
-    const signIn = [PROVIDER, { ...SECOND, scopes: "all" }] as const;
+    const signIn = [PROVIDER, { ...SECOND, extra: "all" }] as const;
 
     expect(deployProblems({ ...FINISHED, signIn })).toEqual([
-      "AUTH_PROVIDERS[1].scopes, from settings.ts, is not a field.",
+      "AUTH_PROVIDERS[1].extra, from settings.ts, is not a field.",
     ]);
   });
 

@@ -157,10 +157,10 @@ export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider)
 
       const userId = user.value;
 
-      // Before the session, so nobody is signed in without a workspace.
+      // Before the session, so nobody is signed in without a workspace. No software acts here.
       await runEffect(
         c,
-        TenantStore.use((store) => store.openPersonal(userId)),
+        TenantStore.use((store) => store.openPersonal(userId, null)),
       );
 
       const token = await withAuth(c, (auth) => auth.startSession({ userId }, browser));

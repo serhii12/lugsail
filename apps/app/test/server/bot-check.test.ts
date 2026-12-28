@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { turnstile } from "../../src/server/app/bot-check.ts";
 import type { FetchInit } from "../../src/server/app/oidc.ts";
 import { boardsApp } from "../support/boards.ts";
+import { SESSION } from "../support/cookies.ts";
 import { captureEvents } from "../support/logs.ts";
-import { testDependencies, testEnv } from "../support/server.ts";
+import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
 const KEY = crypto.randomUUID();
 
@@ -20,11 +21,12 @@ const setup = (answer: (init: FetchInit) => Promise<Response>) => {
 
   const { app, runs } = boardsApp({ ...testDependencies(), botCheck });
 
-  const make = async (token: string | null) => {
+  const make = async (token: string | null, more: Readonly<Record<string, string>> = {}) => {
     const headers = new Headers({
       "content-type": "application/json",
       "idempotency-key": KEY,
       "x-test-address": "192.0.2.7",
+      ...more,
     });
 
     if (token !== null) {
@@ -55,6 +57,8 @@ const PASSED = {
   hostname: "localhost",
   action: "make_result",
 };
+
+const newKey = () => ({ "idempotency-key": crypto.randomUUID() });
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -156,6 +160,25 @@ describe("the check against bots", () => {
     expect((await make("a-token")).status).toBe(403);
     expect(runs.make).toBe(0);
     expect(events.last()).toMatchObject({ bot_check: "unreachable" });
+  });
+
+  // Pages of the site send no token. Software has a user behind it, who can be stopped.
+  it("spares software with a good token, and nobody else", async () => {
+    const { make, asked } = setup(says({ ...PASSED, success: false }));
+    const software = { ...newKey(), authorization: `Bearer ${await signToken("ana")}` };
+    const badToken = { ...newKey(), authorization: "Bearer nonsense" };
+    const browser = { ...newKey(), cookie: `${SESSION}=any` };
+
+    expect((await make("a-token", software)).status).toBe(201);
+    expect(asked).toEqual([]);
+
+    const others = [
+      await make("a-token"),
+      await make("a-token", badToken),
+      await make("a-token", browser),
+    ];
+
+    expect(others.map(({ status }) => status)).toEqual([403, 403, 403]);
   });
 
   it("is not asked for an action that costs nothing", async () => {

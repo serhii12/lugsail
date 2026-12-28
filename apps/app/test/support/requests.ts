@@ -3,12 +3,14 @@ import type { Hono } from "hono";
 
 import type { HostEnv } from "../../hosting/host.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
-import type { SignIn } from "../../src/server/business/action/action.ts";
 import { Principal } from "../../src/server/business/auth/auth.ts";
 import type { UserId } from "../../src/server/foundation/ids.ts";
 import { cookieJar } from "./cookies.ts";
 import { assertStatus, jsonOf, redirectOf } from "./http.ts";
 import { APP_ORIGIN, signToken, type testApp, testEnv } from "./server.ts";
+
+// A session is a person in a browser. A token is software, whoever owns it.
+export type SignIn = "session" | "token";
 
 export interface Sent {
   readonly method?: string;

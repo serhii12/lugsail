@@ -1,4 +1,5 @@
-// app: who the client is signed in as. The client calls this to decide what to show.
+// app: who the client is signed in as. A page calls this to decide what to show, and software to see
+// which client it is and what it may do. `agent` is null for a browser.
 import { Hono } from "hono";
 
 import type { AppEnv } from "../env.ts";
@@ -11,5 +12,17 @@ export const meRoutes = new Hono<AppEnv>().get("/", (c) => {
     return problems.unauthenticated(c);
   }
 
-  return c.json({ userId: String(principal.userId) }, 200);
+  const { userId, agent } = principal;
+  const clientId = agent?.clientId ?? null;
+
+  return c.json(
+    {
+      userId: String(userId),
+      agent:
+        agent === null
+          ? null
+          : { clientId: clientId === null ? null : String(clientId), may: agent.may },
+    },
+    200,
+  );
 });

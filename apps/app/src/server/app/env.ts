@@ -2,6 +2,7 @@
 import type { ManagedRuntime } from "effect";
 
 import type { HostEnv } from "../../../hosting/host.ts";
+import type { SignInProvider } from "../../../settings.ts";
 import type { DataPage } from "../../site/site.ts";
 import type { Membership, User } from "../business/action/action.ts";
 import type { PublicId } from "../foundation/ids.ts";
@@ -17,6 +18,8 @@ export interface AppEnv {
     // Where the request came from, as the host saw it.
     callerAddress: string | undefined;
     principal?: User;
+    // What the provider of the token calls its scopes. Unset for a session.
+    tokenScopes?: SignInProvider["scopes"];
     // The caller's place in the tenant of the URL. Unset when there is none.
     membership?: Membership;
     // Null when the check is off.

@@ -15,6 +15,7 @@ const quay = await fakeIssuer({
   clientId: "quay-web",
   idTokenAlgorithm: "EdDSA",
   registration: "open",
+  scopes: { read: "read", write: "write" },
 });
 
 // Has a good key at the address of quay, for another algorithm than the settings say.

@@ -27,7 +27,7 @@ export const signInContract = (name: string, given: SignInProvider) =>
       const me = await send("/api/v1/me", { headers: { cookie: jar.header() } });
 
       expect(answer.headers.get("location")).toBe("/");
-      expect(await jsonOf(me)).toEqual({ userId: await idOf("person|ana") });
+      expect(await jsonOf(me)).toEqual({ userId: await idOf("person|ana"), agent: null });
     });
 
     it("refuses an ID token as an access token", async () => {

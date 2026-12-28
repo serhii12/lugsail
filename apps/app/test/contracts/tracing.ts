@@ -73,7 +73,10 @@ const startSignedIn = async (services: ServicesFactory) => {
     return status === 200 ? names : [`status ${status}`];
   };
 
-  return { spans, subject, events, jar, lookupsOf };
+  const listTenants = async (headers: Readonly<Record<string, string>>) =>
+    (await send("/api/v1/tenants", { headers })).status;
+
+  return { spans, subject, events, jar, lookupsOf, listTenants };
 };
 
 export interface TracedDatabase {
@@ -94,9 +97,25 @@ export const tracingContract = (database: () => TracedDatabase) => {
       expect(await lookupsOf({ cookie: jar.header() })).toEqual([]);
     });
 
-    it("say nothing of the person or the provider, and neither does the log", async () => {
-      const { spans, subject, events, jar, lookupsOf } = await startSignedIn(database().services);
-      const claims = { email: `${crypto.randomUUID()}@mail.example` };
+    it("say who acts, a person or software, when an action runs", async () => {
+      const { spans, subject, jar, listTenants } = await startSignedIn(database().services);
+
+      expect(await listTenants({ cookie: jar.header() })).toBe(200);
+      expect(await listTenants({ authorization: `Bearer ${await signToken(subject)}` })).toBe(200);
+      expect(
+        spans.flatMap(({ name, attributes }) =>
+          name === "list_tenants" ? [attributes.get("action.by")] : [],
+        ),
+      ).toEqual(["person", "software"]);
+    });
+
+    it("say nothing of the person, the software or the provider, and neither does the log", async () => {
+      const { spans, subject, events, jar, lookupsOf, listTenants } = await startSignedIn(
+        database().services,
+      );
+
+      const client = `https://agents.example/${crypto.randomUUID()}`;
+      const claims = { email: `${crypto.randomUUID()}@mail.example`, client_id: client };
       const good = await signToken(subject, { claims });
       const refused = await signToken(subject, { claims, audience: "other-api" });
 
@@ -104,9 +123,14 @@ export const tracingContract = (database: () => TracedDatabase) => {
       expect(events.last()["auth_provider"]).toBe(
         createHash("sha256").update(PROVIDER.issuer).digest("hex").slice(0, 8),
       );
+      expect(events.last()["agent_client"]).toBe(
+        createHash("sha256").update(client).digest("hex").slice(0, 32),
+      );
+      expect(await listTenants({ authorization: `Bearer ${good}` })).toBe(200);
       expect(await lookupsOf({ authorization: `Bearer ${refused}` })).toEqual(["status 401"]);
       expect(events.last()["auth_error"]).toBe("ERR_JWT_CLAIM_VALIDATION_FAILED");
       expect(await lookupsOf({ cookie: jar.header() })).toEqual([]);
+      expect(events.last()).not.toHaveProperty("agent_client");
       expect(spans.map(({ name }) => name)).toContain("auth.userOf");
 
       const seen = `${events.text()} ${inspect(
@@ -122,7 +146,9 @@ export const tracingContract = (database: () => TracedDatabase) => {
 
       expect(session).toHaveLength(43);
       expect(
-        [subject, host, claims.email, session, ...secrets].filter((text) => seen.includes(text)),
+        [subject, host, client, claims.email, session, ...secrets].filter((text) =>
+          seen.includes(text),
+        ),
       ).toEqual([]);
     });
   });

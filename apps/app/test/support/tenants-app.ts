@@ -1,20 +1,33 @@
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 
 import { createApp } from "../../src/server/app/app.ts";
 import type { AppServices, ServicesFactory } from "../../src/server/app/services.ts";
-import type { SignIn } from "../../src/server/business/action/action.ts";
 import type { IdempotencyStore } from "../../src/server/business/idempotency/idempotency.ts";
 import type { Member, MemberStore } from "../../src/server/business/members/members.ts";
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
 import { jsonOf } from "./http.ts";
-import { requestsTo, type Sent } from "./requests.ts";
-import { testApp } from "./server.ts";
+import { requestsTo, type Sent, type SignIn } from "./requests.ts";
+import { signToken, testApp } from "./server.ts";
+
+const AuditRow = Schema.Struct({
+  name: Schema.String,
+  agentClientId: Schema.NullOr(Schema.String),
+});
+
+type AuditRow = typeof AuditRow.Type;
+
+export const decodeAudit = Schema.decodeUnknownSync(Schema.Array(AuditRow));
 
 export interface Database {
   readonly services: ServicesFactory;
-  // The names of the audit events of a tenant, oldest first.
-  readonly events: (tenantId: string) => Promise<ReadonlyArray<string>>;
+  // The audit events of a tenant, oldest first.
+  readonly audit: (tenantId: string) => Promise<ReadonlyArray<AuditRow>>;
 }
+
+export const eventsOf = async (
+  { audit }: Database,
+  tenantId: string,
+): Promise<ReadonlyArray<string>> => (await audit(tenantId)).map(({ name }) => name);
 
 // Takes the place of a service of the database, and may use the real one.
 type More =
@@ -83,14 +96,19 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   // A new sign-in, also of someone who has one already.
   const signInAs = (user: string) => signedIn(subjectOf(user), "session");
 
-  const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
+  const request = (path: string, sent: Sent, signedInAs: Readonly<Record<string, string>>) =>
     send(`/api/v1/tenants${path}`, {
       ...sent,
-      headers: {
-        "idempotency-key": crypto.randomUUID(),
-        ...sent.headers,
-        ...(await credentials(user, how)),
-      },
+      headers: { "idempotency-key": crypto.randomUUID(), ...sent.headers, ...signedInAs },
+    });
+
+  const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
+    request(path, sent, await credentials(user, how));
+
+  // The same with a token of this client.
+  const asClient = async (client: string, user: string, path: string, sent: Sent = {}) =>
+    request(path, sent, {
+      authorization: `Bearer ${await signToken(subjectOf(user), { claims: { client_id: client } })}`,
     });
 
   const create = async (user: string, name = "Acme"): Promise<Tenant> =>
@@ -107,5 +125,5 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const tenantsOf = async (user: string) =>
     (await jsonOf<{ tenants: ReadonlyArray<Tenant> }>(await as(user, "", {}, "token"))).tenants;
 
-  return { app, as, create, add, credentials, membersOf, tenantsOf, signInAs };
+  return { app, as, asClient, create, add, credentials, membersOf, tenantsOf, signInAs };
 };

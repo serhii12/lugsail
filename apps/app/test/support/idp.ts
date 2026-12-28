@@ -1,5 +1,5 @@
 // Fake issuers for in-process tests. Same implementation as the e2e mode uses.
-import { Redacted } from "effect";
+import { Redacted, type Schema } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import type { SignInProvider } from "../../settings.ts";
@@ -16,14 +16,18 @@ export const PROVIDER: SignInProvider = {
   clientId: "lugsail",
   idTokenAlgorithm: "ES256",
   registration: "open",
+  scopes: { read: "read", write: "write" },
 };
+
+export const CLIENT = "harbor-cli";
 
 interface TokenChanges {
   readonly issuer?: string;
   readonly audience?: string | string[];
   // Null for a token that never ends.
   readonly expiresIn?: string | null;
-  readonly claims?: Readonly<Record<string, string>>;
+  // Over the client and the scopes that a token has here. With undefined, the token lacks the claim.
+  readonly claims?: Readonly<Record<string, Schema.Json | undefined>>;
 }
 
 // Its keys stay the same, so that its tokens work in every app of a test file.
@@ -35,12 +39,14 @@ export const fakeIssuer = async (provider: SignInProvider) => {
   return {
     provider,
     jwks,
-    // An access token for the API.
+    // An access token for the API, of software that may read and write.
     signToken: (
       subject: string,
       { issuer, audience, expiresIn = "5m", claims = {} }: TokenChanges = {},
     ) => {
-      const token = new SignJWT(claims)
+      const scope = provider.scopes === null ? undefined : Object.values(provider.scopes).join(" ");
+
+      const token = new SignJWT({ client_id: CLIENT, scope, ...claims })
         .setProtectedHeader({ alg })
         .setSubject(subject)
         .setIssuer(issuer ?? provider.issuer)

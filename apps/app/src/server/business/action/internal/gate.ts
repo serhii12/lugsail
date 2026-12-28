@@ -1,7 +1,16 @@
 import { Effect, Predicate, Schema, Struct } from "effect";
 
 import { fieldIssues } from "../../../foundation/field-issues.ts";
-import type { Action, Allowed, Call, Caller, GateCode, Membership, User } from "../action.ts";
+import type {
+  Action,
+  Agent,
+  Allowed,
+  Call,
+  Caller,
+  GateCode,
+  Membership,
+  User,
+} from "../action.ts";
 import { Refused } from "./refused.ts";
 import { STRICT } from "./wire-schema.ts";
 
@@ -20,11 +29,35 @@ export type CallerFor<A extends Allowed> = A extends "anyone"
 
 const deny = (code: GateCode) => Effect.fail(new Refused(code, { denied: true }));
 
-// Passes on only what `allowed` needs, so a public action cannot even see that someone signed in.
+export const alwaysWrites = ({ records, once, costs, price, confirm }: Action): boolean =>
+  [records, once, costs, price, confirm].some((mark) => mark !== undefined);
+
+// A person has no agent, and needs no scope.
+const checkAgent = (
+  agent: Agent | null,
+  needs: "read" | "write",
+): Effect.Effect<void, Refused<GateCode>> => {
+  if (agent === null) {
+    return Effect.void;
+  }
+
+  if (agent.clientId === null) {
+    return deny("client-required");
+  }
+
+  return agent.may === "write" || agent.may === needs
+    ? Effect.void
+    : Effect.fail(new Refused("insufficient-scope", { denied: true, needs }));
+};
+
+// Passes on only what `allowed` needs, so a public action cannot even see that someone signed in. The
+// software before the membership, so that a token with no right learns nothing about a tenant.
 const identify = (
-  allowed: Allowed,
-  { door, user, membership }: Caller,
+  action: Action,
+  { caller: { door, user, membership }, readOnly }: Call,
 ): Effect.Effect<CallerFor<Allowed>, Refused<GateCode>> => {
+  const { allowed } = action;
+
   if (allowed === "anyone") {
     return Effect.succeed({ door });
   }
@@ -33,18 +66,20 @@ const identify = (
     return deny("unauthenticated");
   }
 
-  if (allowed === "signed-in") {
-    return Effect.succeed({ door, user });
-  }
+  const asMember = () =>
+    membership === null ? deny("not-found") : Effect.succeed({ door, user, membership });
 
-  return membership === null ? deny("not-found") : Effect.succeed({ door, user, membership });
+  return Effect.andThen(
+    checkAgent(user.agent, readOnly && !alwaysWrites(action) ? "read" : "write"),
+    allowed === "signed-in" ? Effect.succeed({ door, user }) : Effect.suspend(asMember),
+  );
 };
 
 const hasRole = (allowed: Allowed, { membership }: Caller): boolean =>
   Predicate.isString(allowed) || (membership !== null && allowed.includes(membership.role));
 
 const isPerson = ({ door, user }: Caller): boolean =>
-  door === "http" && user?.signedInWith === "session";
+  door === "http" && user !== null && user.agent === null;
 
 // Decoding recurses, so this holds even if a schema that nests without end gets past the rules.
 const MAX_DEPTH = 32;
@@ -83,12 +118,13 @@ export interface Admitted {
 
 export const admit = (
   action: Action,
-  { caller }: Call,
+  call: Call,
   input: Schema.Json,
 ): Effect.Effect<Admitted, Refused<GateCode>> =>
   Effect.gen(function* () {
     // First, so an outsider learns nothing about the tenant or the input.
-    const known = yield* identify(action.allowed, caller);
+    const { caller } = call;
+    const known = yield* identify(action, call);
     const decoded = yield* decode(action, input);
 
     if (!hasRole(action.allowed, caller)) {
@@ -106,13 +142,15 @@ export const checkBots = (
   { allowed, costs }: Action,
   { caller, passesBotCheck }: Call,
 ): Effect.Effect<void, Refused<GateCode>> =>
-  allowed === "anyone" && costs === true && caller.user?.signedInWith !== "token"
+  allowed === "anyone" && costs === true && (caller.user?.agent ?? null) === null
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;
 
 // When the gate can answer with each code. The key codes come with every action whose door takes a key.
 const COMES_WITH: Readonly<Record<GateCode, (action: Action, takesKey: boolean) => boolean>> = {
   unauthenticated: ({ allowed }) => allowed !== "anyone",
+  "client-required": ({ allowed }) => allowed !== "anyone",
+  "insufficient-scope": ({ allowed }) => allowed !== "anyone",
   "not-found": ({ allowed }) => !Predicate.isString(allowed),
   "invalid-input": () => true,
   forbidden: ({ allowed }) => !Predicate.isString(allowed),

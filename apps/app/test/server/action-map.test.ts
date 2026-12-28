@@ -268,16 +268,18 @@ describe("the system map", () => {
 
 const KEYS = ["idempotency-key-required", "idempotency-key-in-use", "idempotency-key-reused"];
 
+const SIGNED_IN = ["unauthenticated", "client-required", "insufficient-scope"];
+
 const { price: PRICE } = forSale("buy_it", 1, "usd");
 
 describe("the codes that the gate can answer with", () => {
   it.each<[string, Partial<Action>, ReadonlyArray<string>]>([
     ["for anyone", {}, ["invalid-input"]],
-    ["for anyone signed in", { allowed: "signed-in" }, ["unauthenticated", "invalid-input"]],
+    ["for anyone signed in", { allowed: "signed-in" }, [...SIGNED_IN, "invalid-input"]],
     [
       "for a role, by a person",
       { allowed: ["owner"], confirm: true },
-      ["unauthenticated", "not-found", "invalid-input", "forbidden", "needs-confirmation"],
+      [...SIGNED_IN, "not-found", "invalid-input", "forbidden", "needs-confirmation"],
     ],
     ["at our cost", { costs: true }, ["invalid-input", "bot-check-failed"]],
     [

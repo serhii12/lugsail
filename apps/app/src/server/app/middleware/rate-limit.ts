@@ -1,9 +1,11 @@
-// app: per-caller limits, keyed by user, or by the network of the caller when anonymous. A host counts
+// app: per-caller limits, keyed by user and their software, or by the network of the caller when anonymous. A host counts
 // in each of its places apart, so this stops bursts. A hard cap per account needs one count, for
 // example in the database.
 import type { MiddlewareHandler } from "hono";
 
 import type { HostEnv, RateLimiter } from "../../../../hosting/host.ts";
+import type { User } from "../../business/action/action.ts";
+import { clientHash } from "../agent.ts";
 import type { AppEnv } from "../env.ts";
 import { problem } from "../problem.ts";
 import { middleware } from "./known.ts";
@@ -41,14 +43,36 @@ const networkOf = (address: string): string => {
     : groups.slice(0, 4).join(":");
 };
 
+// Whom a limit counts. Each client of a user counts apart, and never on the bucket of the person, so one
+// busy agent stops neither them nor their other software. A new token of the client is the same caller.
+const limitKeyOf = async (
+  scope: string,
+  user: User | undefined,
+  network: string,
+): Promise<string> => {
+  if (user === undefined) {
+    return `${scope}:${network}`;
+  }
+
+  if (user.agent === null) {
+    return `${scope}:${user.userId}`;
+  }
+
+  const { clientId } = user.agent;
+
+  return clientId === null
+    ? `agent:${user.userId}`
+    : `agent:${user.userId}:${await clientHash(clientId)}`;
+};
+
 export const rateLimit = (
   scope: string,
   limiter: (env: HostEnv) => RateLimiter,
 ): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const caller = c.var.principal?.userId ?? networkOf(c.var.callerAddress ?? "anonymous");
-
-    const outcome = await limiter(c.env).limit({ key: `${scope}:${caller}` });
+    const network = networkOf(c.var.callerAddress ?? "anonymous");
+    const key = await limitKeyOf(scope, c.var.principal, network);
+    const outcome = await limiter(c.env).limit({ key });
 
     if (!outcome.success) {
       c.var.event.set("rate_limited", scope);
