@@ -100,7 +100,7 @@ it("takes other sessions in place of those that a cleanup removes at the same mo
 });
 
 it("ends sessions within the time limit while Postgres still thinks that there are none", async () => {
-  const many = 100_000;
+  const many = 20_000;
 
   const add = (count: number) =>
     withConnection(
@@ -118,7 +118,7 @@ it("ends sessions within the time limit while Postgres still thinks that there a
   await add(many);
 
   try {
-    expect(await removeSome(1_000)).toBe(1_000);
+    expect(await removeSome(many)).toBe(many);
   } finally {
     await clear();
   }
