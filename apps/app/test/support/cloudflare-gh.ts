@@ -65,6 +65,8 @@ export interface Gh {
   // What is wrong after a run: a login of `gh` in `shown` or in an argument, or a start of `gh` with a wrong
   // environment. `secrets` are the ones that `gh` must not get, and that `shown` must not have.
   readonly leaks: (shown: string, secrets: ReadonlyArray<string>) => ReadonlyArray<string>;
+  // Clears recorded calls, hooks and logs so the next test starts fresh.
+  readonly reset: () => void;
   readonly remove: () => void;
 }
 
@@ -124,6 +126,15 @@ export const createGh = (): Gh => {
     remove: () => {
       rmSync(folder, { recursive: true, force: true });
       rmSync(notes, { recursive: true, force: true });
+    },
+    reset: () => {
+      for (const entry of readdirSync(folder)) {
+        if (entry !== "gh" && entry !== "git") {
+          rmSync(join(folder, entry), { recursive: true, force: true });
+        }
+      }
+
+      rmSync(log, { force: true });
     },
   };
 };

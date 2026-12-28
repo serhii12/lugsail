@@ -1,13 +1,13 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
 // Each one starts a real program.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const PLANS = "/subscriptions?per_page=50";
 const DOMAINS = "/workers/domains?hostname=app.harbor.invalid";
@@ -15,15 +15,20 @@ const DOMAINS = "/workers/domains?hostname=app.harbor.invalid";
 let api: CloudflareApi;
 let product: Product;
 
-// An account that says "not found" to each question that a test does not answer.
-beforeEach(async () => {
+beforeAll(async () => {
   api = await startCloudflareApi();
   product = createProduct(api.env);
+
+  return async () => {
+    await api.stop();
+    product.remove();
+  };
 });
 
-afterEach(async () => {
-  await api.stop();
-  product.remove();
+// An account that says "not found" to each question that a test does not answer.
+beforeEach(() => {
+  api.reset();
+  product.reset();
 });
 
 const names = () => product.calls().map((call) => call.split(" ")[0]);
@@ -155,7 +160,10 @@ describe("a deploy that does not end well", () => {
   it.each(["INT", "TERM"])("leaves no secret on the disk after the signal %s", async (signal) => {
     const temporary = mkdtempSync(join(product.app, "node_modules/tmp-"));
 
-    product.onCf("deploy", `ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; sleep 1`);
+    product.onCf(
+      "deploy",
+      `ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done`,
+    );
 
     const { status } = await product.run("deploy-run", {
       args: ["--yes"],

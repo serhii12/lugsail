@@ -103,6 +103,8 @@ export interface TokenRun {
   };
   // Another zone of the account.
   readonly addZone: (name: string) => void;
+  // Resets the fake account, product, git remotes and gh state for the next test.
+  readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -132,7 +134,18 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
     deleted: undefined,
   };
 
-  product.git("remote", "add", "origin", `https://github.com/${REPO}.git`);
+  const resetRemotes = () => {
+    const remotes = product
+      .git("remote")
+      .split("\n")
+      .filter((name) => name !== "");
+
+    for (const remote of remotes) {
+      product.git("remote", "remove", remote);
+    }
+
+    product.git("remote", "add", "origin", `https://github.com/${REPO}.git`);
+  };
 
   const serve: typeof api.serve = (path, answer) => {
     api.serve(path, (asked) => {
@@ -164,49 +177,69 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
     });
   };
 
-  serve("/tokens/permission_groups", async () => orFailure("groups", () => [...groups]));
-
-  for (let page = 1; page <= PAGES; page += 1) {
-    serve(`/tokens?page=${page}&per_page=${PAGE}`, async () => {
-      tokens.forEach(({ id }) => serveDelete(id));
-
-      return orFailure("list", () => tokens.slice((page - 1) * PAGE, page * PAGE));
-    });
-  }
-
-  serve("/tokens", async ({ body }) => {
-    gh.note("create");
-    created.push(decodeBody(body));
-
-    return orFailure("create", () => answers.made);
-  });
-
-  serve("/tokens/verify", async ({ authorization }) => {
-    const isAgain = gh.log().includes("gh secret set");
-
-    gh.note("verify");
-
-    if (authorization !== `Bearer ${MADE.value}`) {
-      return { status: 401 };
-    }
-
-    return isAgain
-      ? orFailure("verify again", () => answers.verifiedAgain)
-      : orFailure("verify", () => answers.verified);
-  });
-
-  serveDelete(MADE.id);
-
-  // An account answers with an empty list for a zone that it does not have.
-  api.answer(`&account.id=${account}`, []);
-
   const addZone = (name: string, id = `id-${name}`) => {
     api.answer(`/zones?name=${name}&account.id=${account}`, [
       { id, name, account: { id: account, name: "Harbor" } },
     ]);
   };
 
-  addZone(ZONE.name, ZONE.id);
+  const setupRoutes = () => {
+    serve("/tokens/permission_groups", async () => orFailure("groups", () => [...groups]));
+
+    for (let page = 1; page <= PAGES; page += 1) {
+      serve(`/tokens?page=${page}&per_page=${PAGE}`, async () => {
+        tokens.forEach(({ id }) => serveDelete(id));
+
+        return orFailure("list", () => tokens.slice((page - 1) * PAGE, page * PAGE));
+      });
+    }
+
+    serve("/tokens", async ({ body }) => {
+      gh.note("create");
+      created.push(decodeBody(body));
+
+      return orFailure("create", () => answers.made);
+    });
+
+    serve("/tokens/verify", async ({ authorization }) => {
+      const isAgain = gh.log().includes("gh secret set");
+
+      gh.note("verify");
+
+      if (authorization !== `Bearer ${MADE.value}`) {
+        return { status: 401 };
+      }
+
+      return isAgain
+        ? orFailure("verify again", () => answers.verifiedAgain)
+        : orFailure("verify", () => answers.verified);
+    });
+
+    serveDelete(MADE.id);
+
+    // An account answers with an empty list for a zone that it does not have.
+    api.answer(`&account.id=${account}`, []);
+    addZone(ZONE.name, ZONE.id);
+  };
+
+  const reset = () => {
+    api.reset();
+    product.reset();
+    gh.reset();
+    resetRemotes();
+    failures.clear();
+    groups.splice(0, groups.length, ...GROUPS);
+    tokens.length = 0;
+    created.length = 0;
+    heard.length = 0;
+    answers.made = { ...MADE, status: "active" };
+    answers.verified = { id: MADE.id, status: "active" };
+    answers.verifiedAgain = { id: MADE.id, status: "active" };
+    answers.deleted = undefined;
+    setupRoutes();
+  };
+
+  reset();
 
   const start = async (options: Options = { args: ["--yes"] }) => {
     const answer = await product.run("deploy-token", {
@@ -247,6 +280,7 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
     },
     answers,
     addZone,
+    reset,
     stop: async () => {
       await api.stop();
       product.remove();

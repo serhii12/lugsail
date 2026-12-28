@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { REPO } from "../support/cloudflare-gh.ts";
 import { asGithubShows, setUp, WANTED, withRule } from "../support/cloudflare-github-state.ts";
 import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
 
 // Each one starts a real program. What it writes, and what it leaves alone.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const ALL = [
   "the ruleset main",
@@ -29,13 +29,13 @@ const EVERY_WRITE = [
 
 let run: GithubRun;
 
-beforeEach(async () => {
+beforeAll(async () => {
   run = await startGithubRun();
+
+  return () => run.stop();
 });
 
-afterEach(async () => {
-  await run.stop();
-});
+beforeEach(() => run.reset());
 
 const bodyOf = (request: string) =>
   run.asked().flatMap((asked) => (asked.request === request ? [JSON.parse(asked.body)] : []));

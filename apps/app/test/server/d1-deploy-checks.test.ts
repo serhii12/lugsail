@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { databaseFor } from "../../database/d1/cloudflare/binding.ts";
 import {
@@ -18,11 +18,14 @@ import { CF } from "../../hosting/cloudflare/cf.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
+import { askFastCf, runFastCf } from "../support/cloudflare-cf.ts";
 
 // Each one starts the real `cf`, some of them many times.
 vi.setConfig({ testTimeout: 30_000 });
 
 const ID = "5b0c6a1e-7d3f-4c52-9a86-0f1e2d3c4b5a";
+
+const fast = () => deployOf(ID, { ask: askFastCf, run: runFastCf });
 
 describe("the production D1 ID", () => {
   it("is missing while it is all zeros, which is no problem to repair", async () => {
@@ -89,15 +92,21 @@ it("names a file that never ran on a local database, as the check of a copy asks
   }
 }, 30_000);
 
-// The real `cf` command, against a server here in place of Cloudflare.
+// The real `cf` command for wiring, and an in-process stand-in for the rest, against a fake Cloudflare API.
 describe("a deploy to D1", () => {
   let api: CloudflareApi;
   let printed: string[];
   // How many requests Cloudflare had when each line was printed.
   let askedBefore: number[];
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     api = await startCloudflareApi();
+
+    return () => api.stop();
+  });
+
+  beforeEach(() => {
+    api.reset();
     printed = [];
     askedBefore = [];
     vi.spyOn(console, "log").mockImplementation((line: string) => {
@@ -105,9 +114,8 @@ describe("a deploy to D1", () => {
     });
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.restoreAllMocks();
-    await api.stop();
   });
 
   const print = (line: string) => {
@@ -168,14 +176,14 @@ describe("a deploy to D1", () => {
   ])("refuses an answer about something else: %j", async (answer) => {
     api.answer(`/d1/database/${ID}`, answer);
 
-    const { problems } = await deployOf(ID).check(api.env);
+    const { problems } = await fast().check(api.env);
 
     expect(problems).toHaveLength(1);
     expect([...problems, ...printed].join("\n")).not.toContain("marked");
   });
 
   it("says that it did not look when it has no token", async () => {
-    expect(await deployOf(ID).check({})).toEqual({
+    expect(await fast().check({})).toEqual({
       problems: [],
       notes: [expect.stringMatching(/^Not checked: /u)],
       migrateTo: migrationFiles().at(-1)?.name,
@@ -206,7 +214,7 @@ describe("a deploy to D1", () => {
   it("migrates without a bookmark too, and prints the time in its place", async () => {
     answerMigrations(migrationFiles());
 
-    await deployOf(ID).migrate(api.env, print);
+    await fast().migrate(api.env, print);
 
     expect(printed.join("\n")).toMatch(/--timestamp \d{4}-\d\d-\d\dT/u);
     expect(queries().length).toBeGreaterThanOrEqual(migrationFiles().length);
@@ -218,7 +226,7 @@ describe("a deploy to D1", () => {
       api.answer(`/d1/database/${ID}/time_travel/bookmark`, { bookmark });
       answerMigrations(migrationFiles());
 
-      await deployOf(ID).migrate(api.env, print);
+      await fast().migrate(api.env, print);
 
       expect(printed.join("\n")).toMatch(/restore [\w-]+ --timestamp \d{4}-\d\d-\d\dT[\d:.]+Z$/mu);
     },
@@ -255,12 +263,10 @@ describe("a deploy to D1", () => {
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
     set();
 
-    expect((await deployOf(ID).check(api.env)).problems).toEqual([
+    expect((await fast().check(api.env)).problems).toEqual([
       expect.stringContaining("cf could not read the list"),
     ]);
-    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
-      "cf could not read the list",
-    );
+    await expect(fast().migrate(api.env, print)).rejects.toThrow("cf could not read the list");
     expect(queries()).toEqual([]);
   });
 
@@ -268,10 +274,10 @@ describe("a deploy to D1", () => {
     exists();
     answerMigrations([...migrationFiles(), { name: "9999_later.sql" }]);
 
-    expect((await deployOf(ID).check(api.env)).problems).toEqual([
+    expect((await fast().check(api.env)).problems).toEqual([
       expect.stringContaining("9999_later.sql was applied, but the file is gone."),
     ]);
-    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow("9999_later.sql");
+    await expect(fast().migrate(api.env, print)).rejects.toThrow("9999_later.sql");
     expect(queries()).toEqual([]);
   });
 
@@ -281,20 +287,20 @@ describe("a deploy to D1", () => {
 
     exists();
     answerNew();
-    expect(await deployOf(ID).check(api.env)).toEqual(newest);
+    expect(await fast().check(api.env)).toEqual(newest);
 
     answerMigrations(files.slice(0, -1));
-    expect(await deployOf(ID).check(api.env)).toEqual(newest);
+    expect(await fast().check(api.env)).toEqual(newest);
 
     answerMigrations(files);
-    expect(await deployOf(ID).check(api.env)).toEqual({ ...newest, migrateTo: undefined });
+    expect(await fast().check(api.env)).toEqual({ ...newest, migrateTo: undefined });
     expect(queries()).toEqual([]);
   });
 
   it("says how far it came when a migration fails", async () => {
     answerNew();
 
-    await expect(deployOf(ID).migrate(api.env, print)).rejects.toThrow(
+    await expect(fast().migrate(api.env, print)).rejects.toThrow(
       `cf could not apply the D1 migrations. The database does not have these migrations: ${migrationFiles()[0]?.name}, `,
     );
   });

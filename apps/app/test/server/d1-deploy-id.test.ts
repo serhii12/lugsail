@@ -1,31 +1,33 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { SECRETS } from "../support/cloudflare-product.ts";
 import {
   CREATE,
+  createD1Deploy,
+  type D1Deploy,
   ID,
   MADE,
   madeText,
   OTHER_ID,
   ZEROS,
-  type D1Deploy,
-  startD1Deploy,
 } from "../support/d1-deploy.ts";
 
 // Each one starts real programs, some of them many times.
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let rig: D1Deploy;
 
-beforeEach(async () => {
-  rig = await startD1Deploy();
+beforeAll(async () => {
+  rig = await createD1Deploy();
+
+  return () => rig.stop();
 });
 
-afterEach(() => rig.stop());
+beforeEach(() => rig.start());
 
 // Whatever broke, the next run finds the database by its name.
 const expectNoSecond = async () => {
@@ -142,18 +144,25 @@ describe("a make step that breaks off", () => {
   });
 
   it("leaves the old file whole and the ID on the screen when it is killed in the save", async () => {
+    const fifo = join(rig.product.app, `${MADE}.new`);
+
     // A pipe that nobody reads holds the save between its two parts.
-    execFileSync("mkfifo", [join(rig.product.app, `${MADE}.new`)]);
+    execFileSync("mkfifo", [fifo]);
 
-    const { status, output } = await rig.product.run("deploy-run", { typed: "yes", killAt: ID });
+    try {
+      const { status, output } = await rig.product.run("deploy-run", { typed: "yes", killAt: ID });
 
-    expect(status).toBeNull();
-    expect(output).toContain(`The new D1 database ${rig.product.worker} has the ID ${ID}.`);
-    expect(rig.saved()).toBe(madeText(ZEROS));
-    await expectNoSecond();
+      expect(status).toBeNull();
+      expect(output).toContain(`The new D1 database ${rig.product.worker} has the ID ${ID}.`);
+      expect(rig.saved()).toBe(madeText(ZEROS));
+      await expectNoSecond();
+    } finally {
+      rmSync(fifo, { force: true });
+    }
   });
 
   it("shows why Cloudflare refused, and no secret", async () => {
+    rig.realCf();
     rig.api.fail(CREATE, 403);
     // Nothing was made.
     rig.api.when(CREATE, () => rig.api.answer(rig.list, []));
@@ -173,6 +182,7 @@ describe("a make step that breaks off", () => {
   });
 
   it("knows that nothing was made when Cloudflare gives a reason and no code", async () => {
+    rig.realCf();
     rig.api.serve(CREATE, () =>
       Promise.resolve({
         status: 400,

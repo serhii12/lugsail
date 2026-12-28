@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { REPO } from "../support/cloudflare-gh.ts";
@@ -18,65 +18,68 @@ import {
 } from "../support/cloudflare-token.ts";
 
 // Each one starts a real program.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const [{ database, right } = { database: "", right: "" }] = DATABASES;
 
 let run: TokenRun;
 
-afterEach(async () => {
-  await run.stop();
-});
-
 it.each(DATABASES)("makes the token for $database and hands it to GitHub", async (kind) => {
-  run = await startTokenRun(kind.database);
+  const single = await startTokenRun(kind.database);
 
-  const { status, output, stdout, stderr } = await run.start();
+  try {
+    const { status, output, stdout, stderr } = await single.start();
 
-  expect({ status, output }).toMatchObject({ status: 0 });
-  expect(run.created).toEqual([
-    {
-      name: NAME,
-      policies: [
-        {
-          effect: "allow",
-          resources: { [`com.cloudflare.api.account.${run.account}`]: "*" },
-          permission_groups: [{ id: "id-scripts" }, { id: kind.group }],
-        },
-        {
-          effect: "allow",
-          resources: { [`com.cloudflare.api.account.zone.${ZONE.id}`]: "*" },
-          permission_groups: [{ id: "id-routes" }],
-        },
+    expect({ status, output }).toMatchObject({ status: 0 });
+    expect(single.created).toEqual([
+      {
+        name: NAME,
+        policies: [
+          {
+            effect: "allow",
+            resources: { [`com.cloudflare.api.account.${single.account}`]: "*" },
+            permission_groups: [{ id: "id-scripts" }, { id: kind.group }],
+          },
+          {
+            effect: "allow",
+            resources: { [`com.cloudflare.api.account.zone.${ZONE.id}`]: "*" },
+            permission_groups: [{ id: "id-routes" }],
+          },
+        ],
+      },
+    ]);
+    expect(single.log()).toEqual(DONE);
+    expect(single.ghCalls().map(({ args, stdin }) => [args.join(" "), stdin])).toEqual([
+      ["--version", ""],
+      ["auth status --hostname github.com", ""],
+      [`repo view https://github.com/${REPO}.git --json nameWithOwner,isPrivate,url`, ""],
+      [`api --hostname github.com repos/${REPO}/environments/production`, ""],
+      [
+        `variable set CLOUDFLARE_ACCOUNT_ID --env production --repo github.com/${REPO}`,
+        single.account,
       ],
-    },
-  ]);
-  expect(run.log()).toEqual(DONE);
-  expect(run.ghCalls().map(({ args, stdin }) => [args.join(" "), stdin])).toEqual([
-    ["--version", ""],
-    ["auth status --hostname github.com", ""],
-    [`repo view https://github.com/${REPO}.git --json nameWithOwner,isPrivate,url`, ""],
-    [`api --hostname github.com repos/${REPO}/environments/production`, ""],
-    [`variable set CLOUDFLARE_ACCOUNT_ID --env production --repo github.com/${REPO}`, run.account],
-    [`secret set CLOUDFLARE_API_TOKEN --env production --repo github.com/${REPO}`, MADE.value],
-  ]);
+      [`secret set CLOUDFLARE_API_TOKEN --env production --repo github.com/${REPO}`, MADE.value],
+    ]);
 
-  const rights = ["Workers Scripts Write", "Workers Routes Write", kind.right];
+    const rights = ["Workers Scripts Write", "Workers Routes Write", kind.right];
 
-  expect(JSON.parse(stdout)).toEqual({ id: MADE.id, name: NAME, rights });
+    expect(JSON.parse(stdout)).toEqual({ id: MADE.id, name: NAME, rights });
 
-  for (const text of [NAME, run.account, ZONE.name, REPO, ...rights]) {
-    expect(stderr).toContain(text);
+    for (const text of [NAME, single.account, ZONE.name, REPO, ...rights]) {
+      expect(stderr).toContain(text);
+    }
+
+    // The value is in no file of the project. The search itself has to work.
+    const search = (text: string) =>
+      spawnSync("grep", ["-rlF", "--exclude-dir=node_modules", text, single.product.app], {
+        encoding: "utf8",
+      }).stdout;
+
+    expect(search(MADE.value)).toBe("");
+    expect(search("runDeployToken")).toContain("deploy-token.ts");
+  } finally {
+    await single.stop();
   }
-
-  // The value is in no file of the project. The search itself has to work.
-  const search = (text: string) =>
-    spawnSync("grep", ["-rlF", "--exclude-dir=node_modules", text, run.product.app], {
-      encoding: "utf8",
-    }).stdout;
-
-  expect(search(MADE.value)).toBe("");
-  expect(search("runDeployToken")).toContain("deploy-token.ts");
 });
 
 const editDomains = (domains: string) => {
@@ -87,9 +90,13 @@ const editDomains = (domains: string) => {
 };
 
 describe("a run", () => {
-  beforeEach(async () => {
+  beforeAll(async () => {
     run = await startTokenRun(database);
+
+    return () => run.stop();
   });
+
+  beforeEach(() => run.reset());
 
   it.each([
     ["a typed yes", { typed: "yes" }, 0, 1],

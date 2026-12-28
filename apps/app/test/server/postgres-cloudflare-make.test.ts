@@ -44,6 +44,8 @@ const found = () =>
 
 describe("the first deploy with Hyperdrive", () => {
   it("shows the address, asks, makes one config with caching off, saves its ID and ends", async () => {
+    rig.realCf();
+
     const { worker } = rig.product;
     const { status, output, stdout } = await rig.deploy();
 
@@ -75,6 +77,7 @@ describe("the first deploy with Hyperdrive", () => {
   });
 
   it("goes out in the second run, once the ID is committed", async () => {
+    rig.realCf();
     rig.commitId(ID);
     rig.api().answer(`${CREATE}/${ID}`, {
       id: ID,
@@ -123,7 +126,7 @@ describe("the first deploy with Hyperdrive", () => {
     async (signal) => {
       rig.product.onCf(
         "hyperdrive",
-        `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; sleep 1; fi`,
+        `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; fi`,
       );
 
       const { status, output } = await rig.deploy();
@@ -256,6 +259,7 @@ describe("a first deploy that does not make a config", () => {
   });
 
   it("shows what Cloudflare said without the password, and that nothing was made", async () => {
+    rig.realCf();
     rig.api().serve(CREATE, () =>
       Promise.resolve({
         status: 400,

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   CHECKED,
@@ -11,17 +11,17 @@ import {
 } from "../support/cloudflare-token.ts";
 
 // Each one starts a real program. What can go wrong from the moment that the token is made.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let run: TokenRun;
 
-beforeEach(async () => {
+beforeAll(async () => {
   run = await startTokenRun(DATABASES[0]?.database ?? "");
+
+  return () => run.stop();
 });
 
-afterEach(async () => {
-  await run.stop();
-});
+beforeEach(() => run.reset());
 
 const addOld = () => {
   run.tokens.push(
