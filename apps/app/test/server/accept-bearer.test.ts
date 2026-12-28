@@ -47,9 +47,13 @@ const doorAt = (door: Door) => {
   const events = captureEvents();
   const { send } = requestsTo(createShell(dependencies, api), idp);
 
-  const ask = async (headers: Readonly<Record<string, string>>, provider = PROVIDER) => {
+  const ask = async (
+    headers: Readonly<Record<string, string>>,
+    provider = PROVIDER,
+    origin = APP_ORIGIN,
+  ) => {
     const env = { AUTH_PROVIDERS: JSON.stringify([provider]) };
-    const response = await send("/api/door", { headers, env });
+    const response = await send(`${origin}/api/door`, { headers, env });
 
     return { ...(await jsonOf<object>(response)), reason: events.last()["auth_error"] ?? null };
   };
@@ -107,6 +111,18 @@ it.each(["http", "mcp"] as const)(
     expect(await ask(await bearer({ audience: MCP }), provider)).toEqual(ACCEPTED);
   },
 );
+
+it("takes the audience of the MCP door from the settings, never from the request", async () => {
+  const { ask } = doorAt("mcp");
+  const other = "https://quay.example";
+  const names = { host: "quay.example", origin: other, "x-forwarded-host": "quay.example" };
+
+  const askThere = async (audience: string) =>
+    ask({ ...names, ...(await bearer({ audience })) }, PROVIDER, other);
+
+  expect(await askThere(`${other}/mcp`)).toEqual(refusedFor(WRONG_AUDIENCE));
+  expect(await askThere(MCP)).toEqual(ACCEPTED);
+});
 
 it("refuses an ID token at the MCP door, also one that names the door", async () => {
   const { ask } = doorAt("mcp");
