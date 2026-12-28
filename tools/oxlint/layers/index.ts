@@ -17,14 +17,15 @@ const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
 // The entries of the server hand the platform's tracing to its one adapter.
 const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
 
-// The packages of one host, and starting a program, which not every host can.
+// The packages of one host, and what not every host can: start a program, or load a file by its path.
 const HOST_PACKAGE =
-  /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?child_process$)/u;
+  /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?(?:child_process|module)$)/u;
 
 const HOST_CODE = /\/hosting\/[^/]+\//u;
 
-// Not only /src/, because a person can keep all their projects in a folder with that name.
-const APP_CODE = /\/apps\/[^/]+\/src\//u;
+// Scripts and tests may load a file that they find. The folder of the app is in it, because a person can
+// keep all their projects in a folder called test.
+const MAY_COMPUTE = /\/apps\/[^/]+\/(?:scripts|test)\/|\/scripts\/init(?:\/|\.ts$)/u;
 
 interface Import {
   readonly importer: string;
@@ -135,11 +136,14 @@ const imports = defineRule({
       tracing: "Only the server entry takes Cloudflare's tracing. Fix: use Effect.withSpan.",
       backticks: "No import rule can read a path in backticks. Fix: write it as a plain string.",
       computed: "No import rule can read a path that is computed. Fix: write it as a plain string.",
+      glob: "No import rule can read what import.meta.glob finds. Fix: import each file by its path.",
       private:
         "Only the composition file and tests may use internal/. Fix: use the feature's interface.",
     },
   },
   createOnce(context) {
+    const mayCompute = () => MAY_COMPUTE.test(context.filename.replaceAll("\\", "/"));
+
     const check = (node: ESTree.Node, source: string) => {
       const found = resolve(context.filename, source);
       const messageId = CHECKS.find(([, isViolation]) => isViolation(found))?.[0];
@@ -176,8 +180,17 @@ const imports = defineRule({
           check(source, String(source.value));
         } else if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
           context.report({ node: source, messageId: "backticks" });
-        } else if (APP_CODE.test(context.filename.replaceAll("\\", "/"))) {
+        } else if (!mayCompute()) {
           context.report({ node: source, messageId: "computed" });
+        }
+      },
+      MemberExpression: (node) => {
+        if (
+          node.object.type === "MetaProperty" &&
+          /\bglob\b/u.test(context.sourceCode.getText(node.property)) &&
+          !mayCompute()
+        ) {
+          context.report({ node, messageId: "glob" });
         }
       },
     };

@@ -21,8 +21,8 @@ To build a product, start with `docs/build-an-app.md`. For the database, read `d
 3. Give each feature one interface file, `business/<feature>/<feature>.ts`: its data types, what it offers and its store contract. Put logic and stores in `internal/`.
 4. Import `internal/` only from the same feature, a `composition.ts` in `database/<adapter>/` and tests. Lint holds this.
 5. `foundation/` imports nothing from the project. Lint holds this.
-6. Write the path of an `import()` as a plain string, not in backticks. In `src/`, do not compute it either. Lint holds this.
-7. Code in `src/` runs on every host. It asks for what a host must give through `hosting/host.ts`, and never imports a package of a host, code from `hosting/<host>/` or `node:child_process`. Lint holds this.
+6. Write the path of an `import()` as a plain string, not in backticks. Outside `scripts/` and `test/`, do not compute it either, and do not use `import.meta.glob`. Lint holds this.
+7. Code in `src/` runs on every host. It asks for what a host must give through `hosting/host.ts`, and never imports a package of a host, code from `hosting/<host>/`, `node:child_process` or `node:module`. Lint holds this.
 8. Do not import from `src/server/e2e/` in production code. Only the entry of the dev and e2e modes does. A test of the production build in `test/server/` holds this.
 
 ## Actions
