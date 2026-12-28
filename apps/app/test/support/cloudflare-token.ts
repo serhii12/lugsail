@@ -35,8 +35,8 @@ export const CHECKED = [
 
 export const DONE = [...CHECKED, "create", "verify", "gh secret set", "gh variable set"];
 
-// The database of this project. The template has both.
 export const DATABASES = [
+  // The folder of the database, its right, and the ID of that right.
   // only: d1
   { database: "d1", right: "D1 Write", group: "id-d1" },
   // end

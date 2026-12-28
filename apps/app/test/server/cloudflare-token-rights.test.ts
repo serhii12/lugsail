@@ -7,6 +7,7 @@ const ZONE = "com.cloudflare.api.account.zone";
 
 // The token can replace the app, so each right in it is a decision.
 it.each([
+  // The type of the database binding, and what that database adds.
   // only: d1
   ["d1", { name: "D1 Write", scope: ACCOUNT }],
   // end
