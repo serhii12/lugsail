@@ -21,6 +21,12 @@ These parts have tests against a fake, and nobody has run them against the real 
 
 <!-- end -->
 
+<!-- only: cloudflare, postgres -->
+
+- the first `vp run deploy`, which makes the Hyperdrive config, with a real account and a real database
+
+<!-- end -->
+
 <!-- only: own-server -->
 
 - a real deploy with Kamal to your own server. The image is built and started in CI. The rest of the way is not: the server, the proxy, the secrets and the backups. Slipway's own README also says that its whole chain has not run on a real server yet

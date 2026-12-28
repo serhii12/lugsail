@@ -3,17 +3,8 @@ import { Schema } from "effect";
 import { askCf } from "../../../hosting/cloudflare/cf.ts";
 import type { Values } from "../../../hosting/deploy.ts";
 import type { Missing } from "../../cloudflare.ts";
+import { canonicalHost, isSupabasePair, NO_SUFFIX, userAt } from "./hyperdrive-origin.ts";
 import type { OwnerTarget } from "./owner-url.ts";
-
-// These hosts serve many databases and find yours by a suffix on the user name:
-// https://planetscale.com/docs/postgres/connecting/roles and
-// https://supabase.com/docs/guides/database/connecting-to-postgres
-const SUPABASE_POOLER = /\.pooler\.supabase\.com$/u;
-const SUFFIX_HOSTS = [/\.psdb\.cloud$/u, SUPABASE_POOLER];
-
-// Captures the project reference.
-const SUPABASE_DIRECT = /^db\.([a-z0-9]+)\.supabase\.co$/u;
-const SESSION_PORT = 5432;
 
 const decodeConfig = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -38,26 +29,6 @@ interface Expected {
   readonly owner: OwnerTarget;
 }
 
-// One spelling for each address. An IPv6 address comes with or without brackets.
-const canonicalHost = (host: string): string => {
-  const bare = host.replaceAll(/^\[|\]$/gu, "").toLowerCase();
-
-  return URL.canParse(`http://[${bare}]`) ? new URL(`http://[${bare}]`).hostname : bare;
-};
-
-// GitHub's runners have no IPv6, so they need the session pooler. Hyperdrive must use the direct
-// host. The project reference is in the user name of the first and the host name of the second.
-const isSupabasePair = (host: string, owner: OwnerTarget): boolean => {
-  const project = SUPABASE_DIRECT.exec(host)?.[1];
-
-  return (
-    project !== undefined &&
-    SUPABASE_POOLER.test(owner.host) &&
-    owner.port === SESSION_PORT &&
-    owner.user.endsWith(`.${project}`)
-  );
-};
-
 const targetProblems = (id: string, origin: Origin, owner: OwnerTarget): ReadonlyArray<string> => {
   const host = canonicalHost(origin.host ?? "");
 
@@ -80,30 +51,44 @@ const userProblems = (
   { id, role, owner }: Expected,
   { host = "", user }: Origin,
 ): ReadonlyArray<string> => {
-  const needsSuffix = SUFFIX_HOSTS.some((suffixHost) => suffixHost.test(canonicalHost(host)));
-  const suffix = /\.[^.|]+$/u.exec(owner.user)?.[0];
+  const expected = userAt(host, role, owner);
 
-  if (needsSuffix && suffix === undefined) {
-    return [
-      "This database host needs a user name that ends in a dot and the branch or project ID. DATABASE_OWNER_URL has none.",
-    ];
+  if (expected === undefined) {
+    return [NO_SUFFIX];
   }
-
-  const expected = needsSuffix ? `${role}${suffix ?? ""}` : role;
 
   return user === expected
     ? []
     : [`Hyperdrive ${id} connects as ${user}. It must connect as ${expected}.`];
 };
 
-// All zeros is the value before a config exists.
+// The value before a config exists.
+const PLACEHOLDER = "0".repeat(32);
+
+// Any other value is a mistake: a release that took it for "none yet" would make a second config.
 export const missingHyperdrive = (id: string): Missing | undefined =>
-  /^[0\s]*$/u.test(id)
+  id === PLACEHOLDER
     ? {
         what: "Hyperdrive config",
-        fix: "The production Hyperdrive ID is empty. Create the config, then put its ID in database/postgres/cloudflare/made.json.",
+        fix: "The production Hyperdrive ID is empty. Run `vp run deploy` on your own machine to make the config, then commit database/postgres/cloudflare/made.json.",
       }
     : undefined;
+
+// Of a config that exists.
+export const HyperdriveId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u),
+  Schema.makeFilter((id) => id !== PLACEHOLDER),
+);
+
+const isHyperdriveId = Schema.is(HyperdriveId);
+
+// The file can hold any JSON, whatever the type says.
+export const idProblems = (id: string): ReadonlyArray<string> =>
+  isHyperdriveId(id)
+    ? []
+    : [
+        "The production Hyperdrive ID is not a real one. It has 32 characters, each 0 to 9 or a to f. Put the ID of the config in database/postgres/cloudflare/made.json.",
+      ];
 
 export const hyperdriveProblems = async (
   expected: Expected,

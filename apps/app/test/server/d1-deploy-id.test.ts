@@ -172,6 +172,29 @@ describe("a make step that breaks off", () => {
     expect(rig.saved()).toBe(madeText(ZEROS));
   });
 
+  it("knows that nothing was made when Cloudflare gives a reason and no code", async () => {
+    rig.api.serve(CREATE, () =>
+      Promise.resolve({
+        status: 400,
+        raw: JSON.stringify({
+          success: false,
+          errors: [{ message: "Marked reason" }],
+          messages: [],
+          result: null,
+        }),
+      }),
+    );
+    // Nothing was made.
+    rig.api.when(CREATE, () => rig.api.answer(rig.list, []));
+
+    const { status, output } = await rig.deploy();
+
+    expect(status).toBe(1);
+    expect(output).toContain("Marked reason");
+    expect(output).toContain(`cf did not make the D1 database ${rig.product.worker}.`);
+    expect(rig.saved()).toBe(madeText(ZEROS));
+  });
+
   it("gives cf nothing else of the shell", async () => {
     await rig.product.run("deploy-run", { typed: "yes", env: { UNRELATED_SHELL_KEY: "marked" } });
 

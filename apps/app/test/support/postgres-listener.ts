@@ -17,11 +17,12 @@ export interface Listener {
   readonly stop: () => void;
 }
 
-// Speaks only the start of the Postgres protocol, then closes.
-export const startPostgresListener = async (certificate: {
-  readonly key: string;
-  readonly cert: string;
-}): Promise<Listener> => {
+// Speaks only the start of the Postgres protocol, then closes. With `serve`, that one gets the connection
+// inside TLS, and nothing of it is kept.
+export const startPostgresListener = async (
+  certificate: { readonly key: string; readonly cert: string },
+  serve?: (tls: TLSSocket) => void,
+): Promise<Listener> => {
   let [plain, encrypted, askedForTls] = ["", "", false];
 
   const secure = (socket: Socket) => {
@@ -31,6 +32,13 @@ export const startPostgresListener = async (certificate: {
     });
 
     tls.on("error", () => socket.destroy());
+
+    if (serve !== undefined) {
+      serve(tls);
+
+      return;
+    }
+
     tls.on("data", (chunk: Buffer) => {
       encrypted += chunk.toString("latin1");
       tls.end();

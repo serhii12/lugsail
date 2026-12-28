@@ -45,7 +45,7 @@ These five things hold for every host. `docs/deploy.md` has the commands, and th
 
 1. **An owner role.** It runs the migrations and owns the tables. Only the deploy pipeline has its password.
 2. **An app role**, `lugsail_app`. It owns nothing and has `NOBYPASSRLS`, so row-level security always holds for it. Make both roles with SQL, never in the console of the host. `deploy:check` refuses an app role that can do too much.
-3. **Hyperdrive connects as the app role**, to the direct address. Never to a pooler, because Hyperdrive is one.
+3. **Hyperdrive connects as the app role**, to the direct address. Never to a pooler, because Hyperdrive is one. The first `vp run deploy` makes the config, as step 4 of `docs/deploy.md` says.
 4. **Query caching off.** It is [on by default](https://developers.cloudflare.com/hyperdrive/concepts/query-caching/) and can serve a read that is a minute old. `deploy:check` refuses it.
 5. **Placement near the database.** A request makes several trips to it. Set the region in `database/postgres/cloudflare/binding.ts`, in the form [`aws:us-east-1`](https://developers.cloudflare.com/workers/configuration/placement/). It holds for requests only. The run that the schedule starts, for jobs, can be anywhere.
 
@@ -79,7 +79,7 @@ WHERE table_schema = 'public' AND grantee IN ('PUBLIC', 'anon', 'authenticated',
 
 By default, Hyperdrive encrypts and [checks that a public authority signed the certificate](https://developers.cloudflare.com/hyperdrive/configuration/tls-ssl-certificates-for-hyperdrive/) of the database. Its page names a check of the host name only for `verify-full`, so do not count on that check in the default mode, which this app accepts.
 
-The part "Hyperdrive, with caching off" in `docs/deploy.md` says when a host needs more.
+The part "A root certificate of your own" in `docs/deploy.md` says when a host needs more.
 
 ## Backups and restore
 

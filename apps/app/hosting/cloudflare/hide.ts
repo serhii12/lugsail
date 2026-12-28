@@ -1,6 +1,9 @@
 import type { Values } from "../deploy.ts";
 
-// A tool can print a value in JSON, in a URL, or line by line, and a password without its URL.
+const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+// A tool can print a value in JSON, in a URL, or line by line, and a password without its URL. `cf` puts
+// the answer of Cloudflare in JSON once more.
 const formsOf = (value: string): ReadonlyArray<string> => {
   const lines = value.split(/\r?\n/u).map((line) => line.trim());
   const { password } = URL.canParse(value) ? new URL(value) : { password: "" };
@@ -11,7 +14,7 @@ const formsOf = (value: string): ReadonlyArray<string> => {
       return [];
     }
 
-    return [text, JSON.stringify(text).slice(1, -1), encodeURIComponent(text), decoded(text)];
+    return [text, inJson(text), inJson(inJson(text)), encodeURIComponent(text), decoded(text)];
   });
 };
 

@@ -84,7 +84,10 @@ export interface Product {
       readonly env?: Readonly<Record<string, string>>;
       readonly first?: string;
       readonly typed?: string;
+      // The answer to the question after it, for a secret. With none, the input ends before it.
+      readonly secret?: string;
       readonly atQuestion?: () => void;
+      readonly atSecret?: () => void;
       // Kills the command as soon as it prints this.
       readonly killAt?: string;
     },
@@ -133,7 +136,7 @@ import { bindings } from "cf/config";
 export const databaseFor = () => ({ binding: bindings.text("stand-in"), worker: {} });
 `;
 
-const CF = (folder: string, database: string) => `#!/bin/bash
+const CF = (folder: string, group: string) => `#!/bin/bash
 HERE="${folder}"
 SECRETS="\${@: -1}"
 env > "$HERE/env-$1"
@@ -142,7 +145,7 @@ case "$1 $2" in
   "workers deployments") cat "$HERE/deployments"; exit 0;;
   "workers versions") cat "$HERE/versions"; exit 0;;
 esac
-if [ "$1" = "${database}" ]; then
+if [ "$1" = "${group}" ]; then
   case "$2" in create|migrations) echo "$*" >> "$HERE/calls";; esac
   "${REAL_CF}" "$@" > "$HERE/answer"
   STATUS=$?
@@ -170,10 +173,11 @@ console.log("The stand-in check is ready.");
 // `account` is the environment of a fake Cloudflare.
 // The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
 // check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the
-// real `cf` runs the commands that have its name, against the fake Cloudflare.
+// real `cf` runs the commands of this group, against the fake Cloudflare.
 export const createProduct = (
   account: Readonly<Record<string, string>>,
   database = "standin",
+  group = database,
 ): Product => {
   const folder = mkdtempSync(join(tmpdir(), "product-"));
   const app = join(folder, "app");
@@ -200,7 +204,7 @@ export const createProduct = (
     }
   }
 
-  writeFileSync(join(programs, "cf"), CF(folder, database));
+  writeFileSync(join(programs, "cf"), CF(folder, group));
   chmodSync(join(programs, "cf"), 0o755);
 
   mkdirSync(join(folder, "path"));
@@ -259,7 +263,10 @@ export const createProduct = (
         : [],
     envOf: (command) => readFileSync(join(folder, `env-${command}`), "utf8"),
     envsOf: (program) => readFileSync(join(folder, `envs-${program}`), "utf8"),
-    run: (script, { args = [], env = {}, first = "", typed, atQuestion, killAt } = {}) =>
+    run: (
+      script,
+      { args = [], env = {}, first = "", typed, secret, atQuestion, atSecret, killAt } = {},
+    ) =>
       new Promise((resolve) => {
         const command = spawn(process.execPath, [`hosting/cloudflare/${script}.ts`, ...args], {
           cwd: app,
@@ -274,7 +281,12 @@ export const createProduct = (
 
         let output = "";
         const apart = { stdout: "", stderr: "" };
-        let isAsked = false;
+
+        // Each question that this answers, in order.
+        const questions = [
+          { at: "Type yes", answer: typed, before: atQuestion },
+          { at: "does not show: ", answer: secret, before: atSecret },
+        ].filter(({ answer }) => answer !== undefined);
 
         const read = (from: "stdout" | "stderr") => (chunk: Buffer) => {
           output += chunk.toString();
@@ -284,10 +296,16 @@ export const createProduct = (
             command.kill("SIGKILL");
           }
 
-          if (typed !== undefined && !isAsked && output.includes("Type yes")) {
-            isAsked = true;
-            atQuestion?.();
-            command.stdin.end(`${typed}\n`);
+          const [question] = questions;
+
+          if (question !== undefined && output.includes(question.at)) {
+            questions.shift();
+            question.before?.();
+            command.stdin.write(`${question.answer}\n`);
+
+            if (questions.length === 0) {
+              command.stdin.end();
+            }
           }
         };
 

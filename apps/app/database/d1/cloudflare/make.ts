@@ -1,10 +1,8 @@
-import { rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import { Option, Schema } from "effect";
 
 import { askCf, type Print } from "../../../hosting/cloudflare/cf.ts";
 import type { Values } from "../../../hosting/deploy.ts";
+import { saveMade, tryCf } from "../../cloudflare-make.ts";
 import type { DatabaseDeploy } from "../../cloudflare.ts";
 import { DatabaseId } from "./deploy-checks.ts";
 
@@ -21,21 +19,6 @@ const Database = Schema.Struct({ uuid: DatabaseId, name: Schema.String });
 const decodeList = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Database)));
 
 const decodeCreated = Schema.decodeUnknownOption(Schema.fromJsonString(Database));
-
-// Cloudflare said no, so it made nothing. After any other failure it can have made one.
-const decodeRefusal = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      error: Schema.Struct({
-        status: Schema.Number.check(
-          Schema.makeFilter((status) => status >= 400 && status < 500 && status !== 408),
-        ),
-      }),
-    }),
-  ),
-);
-
-const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ stderr: Schema.String }));
 
 // The IDs of the databases with exactly this name. Cloudflare does not say whether its search is exact.
 const idsOf = async (name: string, values: Values): Promise<ReadonlyArray<string>> => {
@@ -66,28 +49,17 @@ type Created =
   | { readonly kind: "unknown" };
 
 const create = async (name: string, values: Values, print: Print): Promise<Created> => {
-  try {
-    const made = decodeCreated(await askCf(values, ["d1", "create", "--name", name]));
+  const tried = await tryCf(askCf(values, ["d1", "create", "--name", name]), print);
 
-    return Option.isSome(made) && made.value.name === name
-      ? { kind: "made", id: made.value.uuid }
-      : { kind: "unknown" };
-  } catch (error) {
-    const says = Option.match(decodeFailure(error), {
-      onNone: () => "",
-      onSome: ({ stderr }) => stderr,
-    });
-
-    const lines = says.split("\n").filter((line) => line.trim() !== "");
-
-    for (const line of lines) {
-      print(line);
-    }
-
-    return lines.some((line) => Option.isSome(decodeRefusal(line)))
-      ? { kind: "refused" }
-      : { kind: "unknown" };
+  if (!tried.ok) {
+    return { kind: tried.isRefusal ? "refused" : "unknown" };
   }
+
+  const made = decodeCreated(tried.answer);
+
+  return Option.isSome(made) && made.value.name === name
+    ? { kind: "made", id: made.value.uuid }
+    : { kind: "unknown" };
 };
 
 const afterNoId = async (
@@ -104,19 +76,6 @@ const afterNoId = async (
   return kind === "refused"
     ? `cf did not make the D1 database ${name}. Give the API token D1 Write, and run the command again.`
     : `The D1 database ${name} may be made, and nobody can tell. Before you run the command again, look at the account: in apps/app, vp exec cf d1 list.`;
-};
-
-// In one move, so that a run that is killed leaves the old file or the new one.
-const save = async (id: string): Promise<void> => {
-  const path = join(import.meta.dirname, "made.json");
-  const next = `${path}.new`;
-
-  try {
-    await writeFile(next, `${JSON.stringify({ id }, null, 2)}\n`);
-    await rename(next, path);
-  } finally {
-    await rm(next, { force: true });
-  }
 };
 
 export const maker: NonNullable<DatabaseDeploy["maker"]> = {
@@ -148,7 +107,7 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
     print(`The new D1 database ${name} has the ID ${id}.`);
 
     try {
-      await save(id);
+      await saveMade(import.meta.dirname, id);
     } catch (error) {
       throw new Error(
         `The D1 database ${name} is made, with the ID ${id}, but ${MADE} could not be written. Put the ID in that file and commit it. Then run the command again.`,

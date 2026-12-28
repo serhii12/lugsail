@@ -50,7 +50,8 @@ export const valuesFrom = (env: Values, names: ReadonlyArray<string>): Values =>
 const cfEnv = (values: Values): NodeJS.ProcessEnv => childEnv(valuesFrom(values, []));
 
 // Whether nobody is there to answer.
-export const isPipeline = (env: Values): boolean => !["", "0", "false"].includes(env["CI"] ?? "");
+export const isPipeline = (env: Values): boolean =>
+  env["GITHUB_ACTIONS"] === "true" || !["", "0", "false"].includes(env["CI"] ?? "");
 
 // Empty in GitHub for a secret that nobody set. `deploy:check` names the missing one.
 export const canAsk = (values: Values): boolean =>
