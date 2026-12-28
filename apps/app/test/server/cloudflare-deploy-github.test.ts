@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { REPO } from "../support/cloudflare-gh.ts";
-import { asGithubShows, setUp, WANTED } from "../support/cloudflare-github-state.ts";
+import { asGithubShows, setUp, WANTED, withRule } from "../support/cloudflare-github-state.ts";
 import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
 
 // Each one starts a real program. What it writes, and what it leaves alone.
@@ -138,33 +138,70 @@ it("puts a ruleset back that drifted, and names what goes", async () => {
   expect(run.held.rulesets.find(({ id }) => id === 7)).toEqual(asGithubShows(WANTED));
 });
 
+const CHECKS = "required_status_checks";
+
 it.each([
-  ["a check that is not enforced", { do_not_enforce_on_create: true }],
-  ["another check", { required_status_checks: [{ context: "other" }] }],
-  ["a check that need not be up to date", { strict_required_status_checks_policy: false }],
-])("sees %s as a change of the ruleset", async (_name, change) => {
+  ["a check that is not enforced", CHECKS, { do_not_enforce_on_create: true }],
+  ["another check", CHECKS, { required_status_checks: [{ context: "other" }] }],
+  ["a late check", CHECKS, { strict_required_status_checks_policy: false }],
+  ["another number of reviews", "pull_request", { required_approving_review_count: 1 }],
+])("sees %s as a change of the ruleset", async (_name, type, change) => {
   setUp(run.held);
-  run.held.rulesets = [
-    asGithubShows({
-      ...WANTED,
-      rules: [
-        {
-          type: "required_status_checks",
-          parameters: {
-            strict_required_status_checks_policy: true,
-            required_status_checks: [{ context: "checks-passed" }],
-            ...change,
-          },
-        },
-      ],
-    }),
-  ];
+  run.held.rulesets = [withRule(type, change)];
 
   const { status, stderr } = await run.start();
 
   expect(status).toBe(0);
-  expect(stderr).toContain("the rule required_status_checks will be as in .github/rulesets");
+  expect(stderr).toContain(`- the ruleset main:\n  - the rule ${type} will be as in .github`);
   expect(run.writes()).toEqual(["PUT /rulesets/7"]);
+  expect(run.held.rulesets).toEqual([asGithubShows(WANTED)]);
+});
+
+const refs = (include: ReadonlyArray<string>, exclude: ReadonlyArray<string>) => ({
+  conditions: { ref_name: { include, exclude } },
+});
+
+it.each([
+  [
+    "leaves main out",
+    refs(["~DEFAULT_BRANCH"], ["refs/heads/main"]),
+    "the exception for refs/heads/main will be removed",
+  ],
+  ["is for no branch", refs([], []), "the branch ~DEFAULT_BRANCH will be added"],
+  ["is for tags", { target: "tag" }, "the target tag becomes branch"],
+])("puts a ruleset back that %s", async (_name, change, sentence) => {
+  setUp(run.held);
+  run.held.rulesets = [asGithubShows({ ...WANTED, ...change })];
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain(sentence);
+  expect(run.writes()).toEqual(["PUT /rulesets/7"]);
+  expect(run.held.rulesets).toEqual([asGithubShows(WANTED)]);
+});
+
+it("asks for the rulesets of the repo alone", async () => {
+  await run.start();
+
+  const lists = run.gh.calls().flatMap(({ args }) => args.filter((arg) => /rulesets\?/u.test(arg)));
+
+  expect(lists).not.toEqual([]);
+  expect(lists.filter((path) => !path.includes("?includes_parents=false&"))).toEqual([]);
+});
+
+it("turns GitHub Actions on when it is off, and says so", async () => {
+  setUp(run.held);
+  run.held.actions = { enabled: false, sha_pinning_required: true };
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("GitHub Actions is off, and will be on");
+  expect(run.writes()).toEqual(["PUT /actions/permissions"]);
+  expect(bodyOf("PUT /actions/permissions")).toEqual([
+    { enabled: true, sha_pinning_required: true },
+  ]);
 });
 
 it("keeps the reviewers and the timer of an environment", async () => {

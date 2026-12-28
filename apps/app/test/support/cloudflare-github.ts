@@ -62,6 +62,7 @@ interface Asked {
 interface Refusal {
   readonly status: number;
   readonly message: string;
+  readonly errors?: ReadonlyArray<Schema.Json>;
   // What changes at GitHub at that moment.
   readonly first?: () => void;
 }
@@ -100,7 +101,10 @@ export const startGithubRun = async (): Promise<GithubRun> => {
     if (refusal !== undefined) {
       refusal.first?.();
 
-      return { status: refusal.status, body: { message: refusal.message } };
+      return {
+        status: refusal.status,
+        body: { message: refusal.message, errors: refusal.errors ?? [] },
+      };
     }
 
     if (forgotten.has(request)) {

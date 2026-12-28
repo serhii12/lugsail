@@ -36,16 +36,37 @@ export interface Held {
   actions: Fields;
 }
 
+const decodeRules = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      type: Schema.String,
+      parameters: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+    }),
+  ),
+);
+
+const decodeChecks = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      context: Schema.String,
+      integration_id: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+    }),
+  ),
+);
+
+// A check that any app may report has no ID of an app.
+const checksIn = (parameters: Fields): Fields =>
+  parameters["required_status_checks"] === undefined
+    ? {}
+    : {
+        required_status_checks: decodeChecks(parameters["required_status_checks"]).map(
+          ({ context, integration_id: id = null }) => ({ context, integration_id: id }),
+        ),
+      };
+
 // As the docs show a ruleset that was made with less: with an ID, defaults and another order.
 export const asGithubShows = (body: Fields, id = 7): Fields & { readonly id: number } => {
-  const rules = Schema.decodeUnknownSync(
-    Schema.Array(
-      Schema.Struct({
-        type: Schema.String,
-        parameters: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-      }),
-    ),
-  )(body["rules"]);
+  const rules = decodeRules(body["rules"]);
 
   const added = new Map<string, Fields>([
     [
@@ -74,11 +95,20 @@ export const asGithubShows = (body: Fields, id = 7): Fields & { readonly id: num
       .map(({ type, parameters }) =>
         parameters === undefined
           ? { type }
-          : { type, parameters: { ...added.get(type), ...parameters } },
+          : { type, parameters: { ...added.get(type), ...parameters, ...checksIn(parameters) } },
       )
       .toReversed(),
   };
 };
+
+// The ruleset of the project, with other parameters in one of its rules.
+export const withRule = (type: string, change: Fields) =>
+  asGithubShows({
+    ...WANTED,
+    rules: decodeRules(WANTED["rules"]).map((rule) =>
+      rule.type === type ? { type, parameters: { ...rule.parameters, ...change } } : rule,
+    ),
+  });
 
 const RIGHTS = { default_workflow_permissions: "write", can_approve_pull_request_reviews: true };
 
@@ -280,5 +310,10 @@ export const newRepo = (): Held => ({
   environment: undefined,
   policies: [],
   workflow: RIGHTS,
-  actions: { enabled: true, allowed_actions: "selected", sha_pinning_required: false },
+  actions: {
+    enabled: true,
+    allowed_actions: "selected",
+    selected_actions_url: "https://api.github.com/x/selected-actions",
+    sha_pinning_required: false,
+  },
 });

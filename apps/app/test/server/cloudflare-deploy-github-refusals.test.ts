@@ -209,6 +209,69 @@ it.each([
   expect(stderr).toContain(`this is still not right: ${name}. Run it again`);
 });
 
+const GONE = {
+  protection_rules: [{ type: "wait_timer", wait_timer: 30 }],
+  deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+};
+
+it.each([
+  ["drops", () => {}, "shows the reviewer User 41, the reviewer Team 42. Look"],
+  [
+    "does not show",
+    refuseRead("/environments/production", 502, "Bad"),
+    "shows the wait timer of 30 minutes, the reviewer User 41, the reviewer Team 42. Look",
+  ],
+])("names what a person added that GitHub %s after the PUT", async (_name, then, sentence) => {
+  setUp(run.held);
+  run.held.environment = {
+    protection_rules: [
+      ...GONE.protection_rules,
+      {
+        type: "required_reviewers",
+        prevent_self_review: false,
+        reviewers: [
+          { type: "User", reviewer: { id: 41 } },
+          { type: "Team", reviewer: { id: 42 } },
+        ],
+      },
+    ],
+    deployment_branch_policy: null,
+  };
+  // It says yes, and keeps only the timer.
+  run.refuse("PUT /environments/production", {
+    status: 200,
+    message: "",
+    first: () => {
+      run.held.environment = GONE;
+      then();
+    },
+  });
+
+  const { status, stdout, stderr } = await run.start();
+
+  expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+  expect(stderr).toContain("the environment production is still not right: GitHub no longer");
+  expect(stderr).toContain(sentence);
+});
+
+it("shows every problem that GitHub names, in each of its shapes", async () => {
+  run.refuse("POST /rulesets", {
+    status: 422,
+    message: "Validation Failed",
+    errors: [
+      "Plain words",
+      { resource: "Ruleset", field: "rules", code: "invalid" },
+      { resource: "Ruleset", code: "custom", message: "A full sentence" },
+      { resource: "Ruleset" },
+    ],
+  });
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(1);
+  expect(stderr).toContain("(HTTP 422) Plain words rules invalid A full sentence\n");
+});
+
 it("says so when nobody can check the writes", async () => {
   run.refuse(PINNING, {
     status: 409,

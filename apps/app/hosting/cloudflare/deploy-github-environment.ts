@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { askGitHub, inOrder, readPages, readReply } from "./deploy-github-api.ts";
 import { BRANCH, checkMaySee, orStop, SET, type Setting } from "./deploy-github-setting.ts";
 import { ENVIRONMENT } from "./github.ts";
+import { Stop } from "./stop.ts";
 
 const NAME = `the environment ${ENVIRONMENT}`;
 
@@ -113,6 +114,30 @@ const readEnvironment = async (at: string): Promise<Environment | undefined> => 
   return reply.status === 404 ? undefined : readReply(reply, decodeEnvironment, NAME);
 };
 
+const describeKept = (kept: Kept): ReadonlyArray<string> => [
+  ...((kept.wait_timer ?? 0) === 0 ? [] : [`the wait timer of ${kept.wait_timer} minutes`]),
+  ...(kept.prevent_self_review === true ? ["the ban on approving your own deploy"] : []),
+  ...(kept.reviewers ?? []).map(({ type, id }) => `the reviewer ${type} ${id}`),
+];
+
+// Right after the PUT, because no later run can know what was there before.
+const checkKept = async (at: string, before: Kept): Promise<void> => {
+  const wanted = describeKept(before);
+
+  if (wanted.length === 0) {
+    return;
+  }
+
+  const live = describeKept(keptOf(await readEnvironment(at).catch(() => undefined)));
+  const lost = wanted.filter((each) => !live.includes(each));
+
+  if (lost.length > 0) {
+    throw new Stop(
+      `${NAME} is still not right: GitHub no longer shows ${lost.join(", ")}. Look at it on GitHub, under Settings > Environments, and add there what is gone. Another run cannot do that.`,
+    );
+  }
+};
+
 // The environment of the deploy job, for no branch but `main`.
 export const environmentSetting = async (path: string): Promise<Setting> => {
   const at = `${path}/environments/${ENVIRONMENT}`;
@@ -132,12 +157,15 @@ export const environmentSetting = async (path: string): Promise<Setting> => {
     ],
     write: async () => {
       if (!isByName) {
+        const kept = keptOf(live);
+
         const body = {
-          ...keptOf(live),
+          ...kept,
           deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
         };
 
         orStop(await askGitHub("PUT", at, body), NAME);
+        await checkKept(at, kept);
       }
 
       // Before the others go, so that `main` can always deploy.

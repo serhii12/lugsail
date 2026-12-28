@@ -21,22 +21,35 @@ export interface Reply {
 }
 
 const decodeErrors = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      errors: Schema.Array(
-        Schema.Union([Schema.String, Schema.Struct({ message: Schema.String })]),
-      ),
-    }),
-  ),
+  Schema.fromJsonString(Schema.Struct({ errors: Schema.Array(Schema.Json) })),
 );
 
-const isText = Schema.is(Schema.String);
+const decodeText = Schema.decodeUnknownOption(Schema.String);
+
+const decodeMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
+
+const decodeField = Schema.decodeUnknownOption(
+  Schema.Struct({
+    field: Schema.optionalKey(Schema.String),
+    code: Schema.optionalKey(Schema.String),
+  }),
+);
+
+// GitHub has three shapes for what is wrong. Empty for one that is none of them.
+const describeProblem = (error: Schema.Json): string =>
+  decodeText(error).pipe(
+    Option.orElse(() => Option.map(decodeMessage(error), ({ message }) => message)),
+    Option.orElse(() =>
+      Option.map(decodeField(error), ({ field = "", code = "" }) => `${field} ${code}`.trim()),
+    ),
+    Option.getOrElse(() => ""),
+  );
 
 // `gh` itself prints only the message, and not what is wrong in the body.
 const detailsIn = (body: string): ReadonlyArray<string> =>
   Option.match(decodeErrors(body), {
     onNone: () => [],
-    onSome: ({ errors }) => errors.map((error) => (isText(error) ? error : error.message)),
+    onSome: ({ errors }) => errors.map(describeProblem).filter((text) => text !== ""),
   });
 
 // One call to the API of github.com, with the login of the person.
