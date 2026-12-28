@@ -224,6 +224,11 @@ describe("the check before a deploy", () => {
       { origin: "https://harbor.test/" },
       "must be an https origin with no path",
     ],
+    [
+      "an address with no scheme",
+      { origin: "harbor.test:443" },
+      "must be an https origin with no path",
+    ],
     ["workflows that are off", { callers: { "deploy.yml": null } }, "deploy.yml does not exist"],
     [
       "another address in a workflow",
@@ -236,6 +241,12 @@ describe("the check before a deploy", () => {
     expect(deployProblems({ ...FINISHED, ...change }).join("\n")).toContain(message);
   });
 
+  it("passes with the address of the MCP door as audience", () => {
+    const provider = { ...PROVIDER, audience: "https://harbor.test/mcp" };
+
+    expect(deployProblems({ ...FINISHED, signIn: [provider] })).toEqual([]);
+  });
+
   it("passes with only one provider", () => {
     expect(deployProblems({ ...FINISHED, signIn: [PROVIDER] })).toEqual([]);
   });
@@ -245,6 +256,11 @@ describe("the check before a deploy", () => {
       "the client ID as audience",
       { audience: "harbor" },
       "audience, from settings.ts, must differ",
+    ],
+    [
+      "the address of the MCP door as client ID",
+      { clientId: "https://harbor.test/mcp" },
+      "clientId, from settings.ts, must differ from /mcp",
     ],
     [
       "no https",

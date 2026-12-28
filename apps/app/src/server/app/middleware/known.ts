@@ -4,10 +4,11 @@ import { findTargetHandler } from "hono/utils/handler";
 
 import type { AppEnv } from "../env.ts";
 import type { ProblemBody } from "../problem.ts";
+import type { FindRole } from "./membership.ts";
 
 // What a middleware finds out about the caller, for the actions behind it: nothing that an action may
-// rely on, who is signed in, or the place in the tenant of the address.
-export type Area = "public" | "signed-in" | "tenant";
+// rely on, who is signed in, or the place in the tenant of the address, which `tenant` looks up.
+export type Area = "public" | "signed-in" | { readonly tenant: FindRole };
 
 const known = new WeakMap<object, Area | null>();
 

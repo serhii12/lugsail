@@ -159,6 +159,7 @@ describe("an app where sign-in is on but half set", () => {
     ["audience", { audience: PROVIDER.clientId }],
     ["audience", { audience: undefined }],
     ["clientId", { clientId: undefined }],
+    ["clientId", { clientId: `${testEnv().APP_ORIGIN}/mcp` }],
     ["idTokenAlgorithm", { idTokenAlgorithm: "none" }],
     ["idTokenAlgorithm", { idTokenAlgorithm: undefined }],
     ["registration", { registration: "closed" }],
@@ -184,6 +185,13 @@ describe("an app where sign-in is on but half set", () => {
     );
 
     expect(answers).toEqual(lists.map(([, at]) => refusalFor(`AUTH_PROVIDERS[${at}].${field}`)));
+  });
+
+  it("is ready when the audience of the API is the address of the MCP door", async () => {
+    const provider = { ...PROVIDER, audience: `${testEnv().APP_ORIGIN}/mcp` };
+    const { ready } = await answersWith({ AUTH_PROVIDERS: JSON.stringify([provider]) });
+
+    expect(ready).toContain('"status":"ready"');
   });
 
   it("is not ready with one issuer two times, also with no last slash", async () => {
@@ -219,6 +227,19 @@ it.each(["https://app.test", "http://127.0.0.1:4173", "http://[::1]:5173"])(
     expect((await app.request("/api/health/ready", {}, { ...testEnv(), APP_ORIGIN })).status).toBe(
       200,
     );
+  },
+);
+
+// Such an address parses, with its host as the scheme.
+it.each(["app.test:443", "localhost:5173"])(
+  "is not ready, and says why, when the address of the app is %s",
+  async (APP_ORIGIN) => {
+    const events = captureEvents();
+    const app = createApp(testDependencies());
+    const ready = await app.request("/api/health/ready", {}, { ...testEnv(), APP_ORIGIN });
+
+    expect(ready.status).toBe(503);
+    expect(events.last()["settings"]).toMatch(/^APP_ORIGIN must be an https origin/u);
   },
 );
 

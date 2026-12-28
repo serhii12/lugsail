@@ -1,8 +1,23 @@
 import type { Context } from "hono";
 
-import type { GateCode, Refused } from "../business/action/action.ts";
+import {
+  type Action,
+  type GateCode,
+  holdsPublicId,
+  type Issue,
+  type Refused,
+} from "../business/action/action.ts";
+import type { Served } from "./door.ts";
 import type { AppEnv } from "./env.ts";
-import { anyProblem, type ProblemCode, problems } from "./problem.ts";
+import {
+  type Asked,
+  askedIn,
+  CHALLENGE,
+  problemBody,
+  type ProblemBody,
+  type ProblemCode,
+  sendProblem,
+} from "./problem.ts";
 
 // The status of each code that the API can answer with. Every ProblemCode has one.
 export const STATUS = {
@@ -26,13 +41,16 @@ export const STATUS = {
   unauthenticated: 401,
 } as const satisfies Record<ProblemCode, number> & Record<GateCode, number>;
 
-const statuses: ReadonlyMap<string, (typeof STATUS)[keyof typeof STATUS]> = new Map(
-  Object.entries(STATUS),
-);
+type Status = (typeof STATUS)[keyof typeof STATUS];
 
-// The status of a code. A code that no entry names is a 409, as refuse gives it.
-export const statusOf = (code: string): (typeof STATUS)[keyof typeof STATUS] =>
-  statuses.get(code) ?? 409;
+const statuses: ReadonlyMap<string, Status> = new Map(Object.entries(STATUS));
+
+// The status of a code. One that an action declares itself is a 409, because the input was good and the
+// state of the thing said no.
+export const statusOf = (code: string): Status => statuses.get(code) ?? 409;
+
+// Which input fields the address of a route gives.
+type Address = Pick<Served, "ready" | "path" | "query">;
 
 // RFC 6750 says how to tell software which scope it needs. Each provider has its own name for it.
 const scopeHeader = (
@@ -45,31 +63,59 @@ const scopeHeader = (
         "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${tokenScopes[needs]}"`,
       };
 
-// The one place that turns a code into a response. A code that an action declares itself is a 409,
-// because the input was good and the state of the thing said no.
-export const refuse = (
-  c: Context<AppEnv>,
-  code: string,
-  {
-    issues = [],
-    retryAfterSeconds = null,
-    needs = null,
-  }: Partial<Pick<Refused, "issues" | "retryAfterSeconds" | "needs">> = {},
-) => {
-  if (code === "unauthenticated") {
-    return problems.unauthenticated(c);
-  }
+type Reason = Pick<Refused, "code" | "issues" | "retryAfterSeconds" | "needs">;
 
-  if (code === "invalid-input") {
-    return problems.invalid(c, issues);
-  }
+// An answer that says no, before a door words it.
+interface Refusal extends Pick<Refused, "retryAfterSeconds" | "needs"> {
+  readonly status: Status;
+  readonly body: ProblemBody;
+}
 
-  return anyProblem(c, {
-    status: statusOf(code),
-    code,
-    headers: {
-      ...(retryAfterSeconds !== null && { "Retry-After": String(retryAfterSeconds) }),
-      ...scopeHeader(c, needs),
-    },
-  });
+const plain = (code: string): Reason => ({
+  code,
+  issues: [],
+  retryAfterSeconds: null,
+  needs: null,
+});
+
+const toRefusal = ({ code, issues, retryAfterSeconds, needs }: Reason, asked: Asked): Refusal => {
+  const status = statusOf(code);
+  const errors = code === "invalid-input" ? { errors: issues } : {};
+
+  return {
+    status,
+    body: problemBody({ status, code, ...errors }, asked),
+    retryAfterSeconds,
+    needs,
+  };
 };
+
+const namesThing = (action: Action, field: string): boolean =>
+  /^id$|Id$/u.test(field) || holdsPublicId(action, field);
+
+// A bad value in the path, or a bad ID in the query string, is an address that does not exist, the
+// same as one that nobody uses: not-found. Any other field there, such as `limit` or `after`, says
+// how to answer, so the caller learns what is wrong with it: invalid-input.
+const isBadAddress = (issues: ReadonlyArray<Issue>, { ready, path, query }: Address): boolean =>
+  issues.some(
+    ({ field }) =>
+      path.has(field) || (Object.hasOwn(query, field) && namesThing(ready.action, field)),
+  );
+
+// The one place that turns a no of the gate or of an action into a status and a body, for every door.
+export const refusalOf = (refused: Refused, address: Address, asked: Asked): Refusal =>
+  toRefusal(isBadAddress(refused.issues, address) ? plain("not-found") : refused, asked);
+
+// A refusal as HTTP says it.
+export const sendRefusal = (
+  c: Context<AppEnv>,
+  { status, body, retryAfterSeconds, needs }: Refusal,
+) =>
+  sendProblem(c, status, body, {
+    ...(status === STATUS.unauthenticated && CHALLENGE),
+    ...(retryAfterSeconds !== null && { "Retry-After": String(retryAfterSeconds) }),
+    ...scopeHeader(c, needs),
+  });
+
+export const refuse = (c: Context<AppEnv>, code: ProblemCode) =>
+  sendRefusal(c, toRefusal(plain(code), askedIn(c)));

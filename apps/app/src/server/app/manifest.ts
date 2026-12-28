@@ -1,7 +1,6 @@
 // The contract of the actions: each one joined to the one route that serves it. Start-up runs this,
 // so a broken join fails there. The map script and the public documents read the same result.
 import type { Hono } from "hono";
-import { TrieRouter } from "hono/router/trie-router";
 import type { RouterRoute } from "hono/types";
 
 import {
@@ -14,7 +13,9 @@ import {
 } from "../business/action/action.ts";
 import { type Served, servedBy } from "./door.ts";
 import type { AppEnv } from "./env.ts";
-import { type Area, areaOf, isMiddleware } from "./middleware/known.ts";
+import { type Guard, guardsOf, isRole } from "./guards.ts";
+import { isMiddleware } from "./middleware/known.ts";
+import type { FindRole } from "./middleware/membership.ts";
 import { statusOf } from "./refusals.ts";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -56,9 +57,19 @@ export interface ListedAction {
   readonly route: Route;
 }
 
+// What another door needs to run an action as its route does.
+interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
+  // Finds the role of a user in a tenant. Null when the action asks for no role.
+  readonly findRole: FindRole | null;
+  // True for a GET. It takes no idempotency key.
+  readonly readOnly: boolean;
+}
+
 export interface Manifest {
   // Sorted by name. An action with no route is not here.
   readonly actions: ReadonlyArray<ListedAction>;
+  // How to run each of these actions, by name. It is never published.
+  readonly runs: ReadonlyMap<string, Runnable>;
   // The actions that a page outside of /api runs. They are not in the contract.
   readonly pages: ReadonlyArray<
     Pick<ListedAction, "name" | "allowed"> & { readonly route: string }
@@ -72,8 +83,7 @@ interface Found {
   readonly route: RouterRoute;
   readonly action: Action;
   readonly served: Served;
-  // What the middleware in front of it finds out about the caller, in order.
-  readonly areas: ReadonlyArray<Area>;
+  readonly guard: Guard;
 }
 
 type Readers = Served["query"];
@@ -89,8 +99,6 @@ const readsAs = (
 
   return reader === Number ? type === "number" || type === "integer" : type === "string";
 };
-
-const isRole = (action: Action): boolean => Array.isArray(action.allowed);
 
 // A query field is read as its type says, and each one is named once.
 const queryProblems = (
@@ -151,7 +159,7 @@ const placesOf = (method: Method, found: Found, input: WireSchema) => {
   return { fields, problems: [...problems, ...methodProblems(method, found, input)] };
 };
 
-// The tenant comes from the address, and a GET has no body and no key.
+// The tenant and the key are not fields of the input, and a GET has no body and no key.
 const methodProblems = (
   method: Method,
   { label, action, served }: Found,
@@ -164,6 +172,10 @@ const methodProblems = (
     [
       !(isRole(action) && Object.hasOwn(properties, "tenantId")),
       "tenantId is the tenant of the address, so no input may take it.",
+    ],
+    [
+      isGet || !Object.hasOwn(properties, "idempotencyKey"),
+      "idempotencyKey is what a door calls the key of the call, so no input may take it.",
     ],
     [!(isGet && served.body), "a GET reads no body, so it may not use serveJson."],
     [!(isGet && action.once === true), "a GET takes no idempotency key, so it may not be once."],
@@ -204,26 +216,6 @@ const readProblems = ({ label, route, action }: Found): ReadonlyArray<string> =>
         `${label}: a GET only reads, so it may not run ${action.name}, which has records, once, costs, price or confirm.`,
       ]
     : [];
-
-// An action works only behind the middleware that finds out what `allowed` asks for.
-const areaProblems = ({ label, action, areas }: Found): ReadonlyArray<string> => {
-  const isPublic = areas.includes("public");
-  const signedIn = areas.indexOf("signed-in");
-
-  if (action.allowed === "anyone") {
-    return isPublic && signedIn === -1
-      ? []
-      : [`${label}: anyone may call ${action.name}, so mount it in publicArea or pagesAt.`];
-  }
-
-  if (isPublic || signedIn === -1) {
-    return [`${label}: ${action.name} needs someone signed in, so mount it in signedInArea.`];
-  }
-
-  return isRole(action) && areas.lastIndexOf("tenant") < signedIn
-    ? [`${label}: ${action.name} asks for a role, so put membership() before it in signedInArea.`]
-    : [];
-};
 
 const methodOf = (method: string): Method | null =>
   METHODS.find((known) => known === method) ?? null;
@@ -303,26 +295,8 @@ const unansweredOf = (routes: ReadonlyArray<RouterRoute>): ReadonlyArray<string>
   );
 };
 
-// Asks the router of Hono which middleware a request passes on the way to a route.
-const areasBefore = (routes: ReadonlyArray<RouterRoute>) => {
-  const router = new TrieRouter<{ readonly index: number; readonly area: Area }>();
-
-  for (const [index, route] of routes.entries()) {
-    const area = areaOf(route);
-
-    if (area !== null) {
-      router.add(route.method, route.path, { index, area });
-    }
-  }
-
-  return (route: RouterRoute): ReadonlyArray<Area> =>
-    router
-      .match(route.method, route.path)[0]
-      .flatMap(([{ index, area }]) => (index < routes.indexOf(route) ? [area] : []));
-};
-
 const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
-  const areasOf = areasBefore(routes);
+  const guardOf = guardsOf(routes);
   const plain: Array<string> = [];
   const found: Array<Found> = [];
 
@@ -333,7 +307,9 @@ const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
     if (served === undefined) {
       plain.push(label);
     } else {
-      found.push({ label, route, action: served.action, served, areas: areasOf(route) });
+      const { action } = served.ready;
+
+      found.push({ label, route, action, served, guard: guardOf(label, route, action) });
     }
   }
 
@@ -341,7 +317,7 @@ const sortRoutes = (routes: ReadonlyArray<RouterRoute>) => {
 };
 
 const listOf = (one: Found) => {
-  const { label, route, action, served } = one;
+  const { label, route, action, served, guard } = one;
   const method = methodOf(route.method);
 
   if (method === null) {
@@ -355,6 +331,13 @@ const listOf = (one: Found) => {
   return {
     problems: [...addressProblems(one), ...problems],
     listed: toListed(action, { method, path, fields, body: served.body }, input),
+    run: {
+      ready: served.ready,
+      path: served.path,
+      query: served.query,
+      findRole: guard.findRole,
+      readOnly: method === "GET",
+    },
   };
 };
 
@@ -372,7 +355,7 @@ export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
       .map((route) => `${labelOf(route)} answers every method. Give it one method.`),
     ...unansweredOf(app.routes),
     ...duplicatesOf(api, contract),
-    ...found.flatMap(areaProblems),
+    ...found.flatMap(({ guard }) => guard.problems),
     ...found.flatMap(readProblems),
     ...joined.flatMap((one) => one.problems),
   ];
@@ -387,6 +370,11 @@ export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
     actions: joined
       .flatMap(({ listed }) => (listed === undefined ? [] : [listed]))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
+    runs: new Map(
+      joined.flatMap(({ run }) =>
+        run === undefined ? [] : [[run.ready.action.name, run] as const],
+      ),
+    ),
     pages: found.flatMap(({ label, route, action: { name, allowed } }) =>
       isApi(route) ? [] : [{ name, allowed, route: label }],
     ),

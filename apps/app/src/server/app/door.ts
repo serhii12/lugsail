@@ -8,7 +8,6 @@ import {
   type Call,
   execute,
   holdsPublicId,
-  type Issue,
   type Ready,
   type Refused,
 } from "../business/action/action.ts";
@@ -17,14 +16,14 @@ import type { PaymentRequired } from "../business/payments/payments.ts";
 import { isSafeMethod } from "./browser.ts";
 import { queryValues, validJson } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
-import { paymentProblem } from "./problem.ts";
-import { refuse } from "./refusals.ts";
+import { askedIn, paymentProblem } from "./problem.ts";
+import { refusalOf, sendRefusal } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
 // What a route runs, and where its address and query string give each input field.
 export interface Served {
-  readonly action: Action;
+  readonly ready: Ready<Action, Services>;
   // Each input field that the address gives, with the name it has there.
   readonly path: ReadonlyMap<string, string>;
   // How the door reads each input field from the query string.
@@ -143,14 +142,11 @@ const refusePublicIdInPath = (action: Action, fields: Iterable<string>): void =>
   }
 };
 
-const namesThing = (action: Action, field: string): boolean =>
-  /^id$|Id$/u.test(field) || holdsPublicId(action, field);
-
 type Handler = Parameters<typeof served.set>[0];
 
-const register = (handler: Handler, action: Action, places: Omit<Served, "action">): void => {
-  refusePublicIdInPath(action, places.path.keys());
-  served.set(handler, { action, ...places });
+const register = (handler: Handler, route: Served): void => {
+  refusePublicIdInPath(route.ready.action, route.path.keys());
+  served.set(handler, route);
 };
 
 const answer = <A extends Action, R extends Services, P extends Path<A>, B extends Answer>(
@@ -173,16 +169,6 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
     query === undefined
       ? Object.fromEntries(given)
       : inputOf(action, given, query, readQuery(c, query));
-
-  // A bad value in the path, or a bad ID in the query string, is an address that does not exist, the
-  // same as one that nobody uses: not-found. Any other field there, such as `limit` or `after`, says
-  // how to answer, so the caller learns what is wrong with it: invalid-input.
-  const isBadAddress = (issues: ReadonlyArray<Issue>): boolean =>
-    issues.some(
-      ({ field }) =>
-        fromPath.has(field) ||
-        (query !== undefined && Object.hasOwn(query, field) && namesThing(action, field)),
-    );
 
   c.set("holdsKey", call.idempotencyKey !== null);
   c.var.event.set("action", ready.action.name);
@@ -209,9 +195,9 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
               c.set("unpaidOrder", refused.payFor);
             }
 
-            return isBadAddress(refused.issues)
-              ? refuse(c, "not-found")
-              : refuse(c, refused.code, refused);
+            const from = { ready, path: fromPath, query: query ?? {} };
+
+            return sendRefusal(c, refusalOf(refused, from, askedIn(c)));
           }),
       }),
     ),
@@ -237,7 +223,8 @@ export const serve = <
   const handler = async (c: Context<AppEnv, string, { in: QueryInput<A, Rest<A, P>> }>) =>
     answer(c, ready, use, NO_BODY);
 
-  register(handler, ready.action, {
+  register(handler, {
+    ready,
     path: namesIn(use.path),
     query: use.query ?? {},
     body: false,
@@ -274,7 +261,8 @@ export const serveJson = <
     return refused === undefined ? answer(c, ready, use, c.req.valid("json")) : refused;
   };
 
-  register(handler, ready.action, {
+  register(handler, {
+    ready,
     path: namesIn(use.path),
     query: use.query ?? {},
     body: true,

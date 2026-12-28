@@ -18,7 +18,7 @@ import {
 } from "jose";
 
 import type { SignInProvider } from "../../../../settings.ts";
-import type { Agent } from "../../business/action/action.ts";
+import type { Agent, Door } from "../../business/action/action.ts";
 import { Auth, Identity, type Principal } from "../../business/auth/auth.ts";
 import { agentOf, clientHash } from "../agent.ts";
 import { isPageOf, isSafeMethod, isSameOriginRequest, SESSION_COOKIE } from "../browser.ts";
@@ -26,6 +26,7 @@ import type { AppEnv } from "../env.ts";
 import { problems } from "../problem.ts";
 import { refuse } from "../refusals.ts";
 import { runEffect } from "../run-effect.ts";
+import { mcpAddress } from "../settings-rules.ts";
 import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
 import { userOf } from "../user-of.ts";
 import { middleware } from "./known.ts";
@@ -72,15 +73,20 @@ const providerOf = (token: string, { providers }: SignInEnv): SignInProvider | u
   }
 };
 
+// Each door has its own audience, unless the settings give the API the address of the MCP door.
+const audienceAt = (door: Door, { audience }: SignInProvider, { appOrigin }: SignInEnv): string =>
+  door === "mcp" ? mcpAddress(appOrigin) : audience;
+
 const verify = (
   token: string,
   provider: SignInProvider,
+  audience: string,
   resolveKey: KeyResolver,
 ): Promise<Verification> =>
   jwtVerify(token, resolveKey(provider), {
     algorithms: [provider.idTokenAlgorithm],
     issuer: provider.issuer,
-    audience: provider.audience,
+    audience,
     requiredClaims: ["sub", "exp"],
     clockTolerance: 30,
   }).then(
@@ -89,16 +95,18 @@ const verify = (
   );
 
 // An ID token's audience is the client ID. It proves a sign-in to this app, not access to
-// the API, so it is refused even when its signature is valid.
+// the API or the MCP door, so it is refused even when its signature is valid.
 const isIdTokenAudience = (payload: JWTPayload, clientId: string): boolean =>
   [payload.aud ?? []].flat().includes(clientId);
 
 const fromBearer = async (
   c: Context<AppEnv>,
-  env: SignInEnv,
   header: string,
   resolveKey: KeyResolver,
+  door: Door,
 ) => {
+  const env = signInEnv(c.env);
+
   if (!header.startsWith("Bearer ")) {
     return { ok: false, reason: "scheme" } as const;
   }
@@ -110,7 +118,7 @@ const fromBearer = async (
     return { ok: false, reason: "issuer" } as const;
   }
 
-  const verified = await verify(token, provider, resolveKey);
+  const verified = await verify(token, provider, audienceAt(door, provider, env), resolveKey);
 
   if (!verified.ok) {
     return verified;
@@ -157,43 +165,54 @@ const signIn = async (
   }
 };
 
+// Signs in the caller by the token in the Authorization header, for either door. It reads nothing else of
+// the request, so a cookie never counts. The reason for a refusal goes to the log only.
+export const acceptBearer = async (
+  c: Context<AppEnv>,
+  resolveKey: KeyResolver,
+  door: Door,
+): Promise<"none" | "accepted" | "refused"> => {
+  const header = c.req.header("authorization");
+
+  if (header === undefined) {
+    return "none";
+  }
+
+  const result = await fromBearer(c, header, resolveKey, door);
+
+  if (!result.ok) {
+    c.var.event.set("auth_error", result.reason);
+
+    return "refused";
+  }
+
+  await signIn(c, result.principal, result.agent);
+
+  return "accepted";
+};
+
 // For a public action, where a good token only spares the caller the check against bots.
 export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const header = c.req.header("authorization");
-
-    if (header !== undefined) {
-      const result = await fromBearer(c, signInEnv(c.env), header, resolveKey);
-
-      if (result.ok) {
-        await signIn(c, result.principal, result.agent);
-      } else {
-        c.var.event.set("auth_error", result.reason);
-      }
-    }
+    await acceptBearer(c, resolveKey, "http");
 
     return next();
   }, "public");
 
 export const authenticate = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
-    const env = signInEnv(c.env);
-    const header = c.req.header("authorization");
+    const bearer = await acceptBearer(c, resolveKey, "http");
 
-    if (header !== undefined) {
-      const result = await fromBearer(c, env, header, resolveKey);
+    if (bearer === "refused") {
+      return problems.unauthenticated(c);
+    }
 
-      if (!result.ok) {
-        // The reason goes to the log only. The client always gets the same 401.
-        c.var.event.set("auth_error", result.reason);
-
-        return problems.unauthenticated(c);
-      }
-
-      await signIn(c, result.principal, result.agent);
-
+    if (bearer === "accepted") {
       return next();
     }
+
+    // Half of the settings lets nobody in, also not with a session of before.
+    signInEnv(c.env);
 
     const token = getCookie(c, SESSION_COOKIE, "host");
 
