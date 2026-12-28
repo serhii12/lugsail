@@ -128,3 +128,26 @@ it("counts each message to the MCP door by address, before it reads the token", 
   // The same count as for the API.
   expect(address.keys()).toEqual(["ip:192.0.2.7"]);
 });
+
+// On purpose, and docs/agents.md says it: over HTTP, a public action looks at the limit before the token.
+it("counts a public action by network over HTTP, and by client at the MCP door", async () => {
+  const api = limiterOf();
+  const more = { env: { API_LIMITER: api.limiter } };
+  const address = { "x-test-address": "192.0.2.7" };
+  const id = "a".repeat(43);
+  const token = { ...address, ...(await tokenOf("busy")) };
+  const doorToken = { ...address, ...(await tokenFor("ana", APP_ORIGIN, { client_id: "busy" })) };
+
+  const overHttp = async (headers: Readonly<Record<string, string>>) =>
+    (await send(`/api/public/result?id=${id}`, { headers, ...more })).status;
+
+  const asTool = async (headers: Readonly<Record<string, string>>) =>
+    (await mcpTo(send).call("read_result", { id }, { headers, ...more })).status;
+
+  // With a token or without one, over HTTP it is one count, and the door adds to it only without one.
+  expect([await overHttp(token), await overHttp(address)]).toEqual([404, 404]);
+  expect([await overHttp(token), await asTool(address)]).toEqual([429, 429]);
+  expect([await asTool(doorToken), await asTool(doorToken)]).toEqual([200, 200]);
+  expect(await asTool(doorToken)).toBe(429);
+  expect(api.keys()).toEqual(["public:192.0.2.7", expect.stringMatching(HASH)]);
+});

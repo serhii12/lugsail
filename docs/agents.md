@@ -31,7 +31,7 @@ A scope never gives more than the role of the user. Some things take write also 
 
 **What only a person can do.** Software always gets a 403 for an action that needs a person. A token that may only read is told `insufficient-scope`, because the action takes write. A token that may write is told `needs-confirmation`: it needs a person. `docs/system.md` marks these actions.
 
-**How much.** Each client of a user has its own count, of as many calls a minute as the person in the browser. The numbers are in `apps/app/hosting/limits.ts`. One busy agent stops neither the person nor another agent.
+**How much.** Behind sign-in, each client of a user has its own count, of as many calls a minute as the person in the browser. The numbers are in `apps/app/hosting/limits.ts`. One busy agent stops neither the person nor another agent.
 
 **What stays on record.** Each audit event has the client in `agent_client_id`. It is null for a person in a browser, and for each event from before that column. The log has only `agent_client`, the start of the SHA-256 of the client ID, from `printf %s '<client ID>' | shasum -a 256 | cut -c1-32`.
 
@@ -41,10 +41,12 @@ A scope never gives more than the role of the user. Some things take write also 
 
 An agent that speaks the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) needs only one address: `https://<your domain>/mcp`. It finds the rest itself. The door is on in every app. `docs/modules.md` says how to take it out.
 
-**Tools.** Each action of `docs/system.md` that has a route under `/api` is one tool with the same name. A call goes through the same checks as over HTTP, counts on the same limits and leaves the same records. The door adds two arguments:
+**Tools.** Each action of `docs/system.md` that has a route under `/api` is one tool with the same name. A call goes through the same checks as over HTTP and leaves the same records. The door adds two arguments:
 
 - `tenantId`, for an action that asks for a role. Over HTTP it is in the address.
 - `idempotencyKey`, for an action that is no GET. Over HTTP it is a header. A key works on both doors: the same call with it does the work once. The server never makes one.
+
+**Limits.** With a token, each client of a user has one count for all its calls to the door and to the API behind sign-in, `/api/v1`. A public action over HTTP, under `/api/public`, counts by network, with or without a token. At the door, it counts by network only without one.
 
 **The token of the door is another one.** Its `aud` must be the address of the door, `<APP_ORIGIN>/mcp`. The API wants the `audience` of the entry in `SIGN_IN`. So a token for one does not open the other. To use one token for both, set `audience` to the address of the door. The door reads no cookie.
 
