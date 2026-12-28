@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 
 import { createCertificate } from "./certificate.ts";
 import { type CloudflareApi, startCloudflareApi } from "./cloudflare-api.ts";
 import { createProduct, type Product } from "./cloudflare-product.ts";
-import { startPostgresTls } from "./postgres-listener.ts";
+import { startPostgresListener } from "./postgres-listener.ts";
 import { createPostgres } from "./postgres.ts";
 
 export const ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
@@ -75,7 +76,17 @@ if (problems.length === 0) {
 export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
   const certificate = createCertificate("localhost");
   const postgres = await createPostgres();
-  const front = await startPostgresTls(certificate, new URL(postgres.owner));
+
+  // The local Postgres has no TLS, and the server of a host does. So this stands in front of it.
+  const front = await startPostgresListener(certificate, (tls) => {
+    const { hostname, port } = new URL(postgres.owner);
+    const behind = connect(Number(port), hostname);
+
+    behind.on("error", () => tls.destroy());
+    tls.on("close", () => behind.destroy());
+    tls.pipe(behind).pipe(tls);
+  });
+
   const product = createProduct({}, "postgres", "hyperdrive");
   const database = new URL(postgres.owner).pathname.slice(1);
 
