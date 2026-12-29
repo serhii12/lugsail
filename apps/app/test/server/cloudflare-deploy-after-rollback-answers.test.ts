@@ -111,6 +111,8 @@ describe("what GitHub answers a deploy", () => {
     const { status, stdout } = await github.runGuard(FAST_CLOCK);
 
     expect({ status, stdout }).toEqual({ status: 1, stdout: UNREADABLE });
+    // Page 4 ends after 45 seconds, so a fifth page would mean a longer limit.
+    expect(github.asked).not.toContain(pageOf(5));
     expect(github.asked).not.toContain(pageOf(7));
   });
 
@@ -168,6 +170,7 @@ describe("what GitHub answers a deploy", () => {
     { event: 12 },
     { event: {} },
     { event: null },
+    { event: "" },
   ])("stops when a run has %j", async (changes) => {
     github.answers.set(pageOf(1), listOf(rollback(changes)));
 

@@ -154,6 +154,18 @@ describe("a deploy after a rollback", () => {
     });
   });
 
+  it("stops when one run is missing, after a full page", async () => {
+    github.answers.set(pageOf(1), partOf(102, ...HUNDRED));
+    github.answers.set(pageOf(2), partOf(102, rollback()));
+
+    expect(await github.runGuard()).toEqual({
+      status: 1,
+      stdout:
+        "::error::Nothing was deployed. GitHub gave 101 of 102 runs of rollback.yml. Run this job again.\n",
+      stderr: "",
+    });
+  });
+
   it("reads ten pages at most", async () => {
     const pages = Array.from({ length: 10 }, (_, index) => pageOf(index + 1));
 
