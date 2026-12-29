@@ -66,6 +66,9 @@ export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<
   logs: null,
 };
 
+// The share of requests with a trace, from 0 to 1. Logs and Issues always get every request.
+export const TRACE_SAMPLE_RATE: number = 0.1;
+
 export interface EdgeSettings {
   // Codes of two letters, such as DE.
   readonly challengeCountries: ReadonlyArray<string>;

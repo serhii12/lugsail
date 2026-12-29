@@ -7,7 +7,7 @@ import { deployOf } from "#database/cloudflare/deploy";
 
 import { featureProblems } from "../../scripts/feature-problems.ts";
 import { checkMigrations } from "../../scripts/migration-check.ts";
-import { EDGE, SIGN_IN } from "../../settings.ts";
+import { EDGE, SIGN_IN, TRACE_SAMPLE_RATE } from "../../settings.ts";
 import type { DeployTarget, Values } from "../deploy.ts";
 import { CF, type Print, valuesFrom } from "./cf.ts";
 import { missingValues, settingNotes, settingProblems, stripeKeyProblems } from "./deploy-rules.ts";
@@ -66,7 +66,7 @@ export const target: DeployTarget = targetOn(
       ...stripeKeyProblems(worker.env, values),
       ...missingValues(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", ...appSecrets], values),
     ],
-    notes: settingNotes(SIGN_IN),
+    notes: settingNotes(SIGN_IN, TRACE_SAMPLE_RATE),
     secrets,
   },
 );

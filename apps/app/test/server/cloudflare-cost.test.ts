@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
+import { settingNotes, settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { TELEMETRY_EXPORT } from "../../settings.ts";
+
+const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
+
+const rateProblems = (rate: number) =>
+  settingProblems({ ...worker, observability: observabilityWith(TELEMETRY_EXPORT, rate) }).filter(
+    (problem) => problem.includes("headSamplingRate"),
+  );
+
+describe("what the Worker may cost by default", () => {
+  it("keeps one trace of ten at most, and every log and issue", () => {
+    const { traces, logs, issues } = worker.observability;
+
+    expect(traces.headSamplingRate).toBeLessThanOrEqual(0.1);
+    expect(logs).toMatchObject({ enabled: true, invocationLogs: true });
+    expect(logs).not.toHaveProperty("headSamplingRate");
+    expect(issues).toEqual({ enabled: true });
+  });
+
+  it("has a limit on the CPU time of a run, and on the calls of a visitor", () => {
+    expect(worker.limits.cpuMs).toBeLessThanOrEqual(30_000);
+    expect(worker.env).toMatchObject({
+      API_LIMITER: { type: "rate-limit" },
+      IP_LIMITER: { type: "rate-limit" },
+      AUTH_LIMITER: { type: "rate-limit" },
+    });
+  });
+});
+
+describe("the share of requests with a trace", () => {
+  it.each([-0.1, 1.1, 10, Number.NaN, Number.POSITIVE_INFINITY])("may not be %s", (rate) => {
+    expect(rateProblems(rate)).toEqual([
+      "The production setting observability.traces.headSamplingRate must be a number from 0 to 1.",
+    ]);
+  });
+
+  it("may be all of them, which the deploy says", () => {
+    expect([0, 0.1, 1].flatMap(rateProblems)).toEqual([]);
+    expect(settingNotes(null, 0.1)).toEqual([]);
+    expect(settingNotes(null, 1)).toEqual([expect.stringContaining("TRACE_SAMPLE_RATE is 1,")]);
+  });
+});
