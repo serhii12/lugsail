@@ -88,8 +88,7 @@ const noStore = middleware(async (c, next) => {
   }
 });
 
-// Cloudflare gives a 404 the same cache header as the file, and a browser would keep a missing file
-// for a year. So this sets it, and only on a file that is there.
+// Only on a file that is there, or a browser would keep a missing one for a year.
 const assetOr404 = async (c: Context<AppEnv>) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw);
 

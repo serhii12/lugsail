@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
+import { matcherOf } from "../../hosting/addresses.ts";
+import { withAssetCache } from "../../hosting/cloudflare/asset-cache-plugin.ts";
 import { settingNotes, settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
 import { TELEMETRY_EXPORT } from "../../settings.ts";
 
@@ -37,6 +39,24 @@ describe("what the Worker may cost by default", () => {
       IP_LIMITER: { type: "rate-limit" },
       AUTH_LIMITER: { type: "rate-limit" },
     });
+  });
+});
+
+describe("the files of the build", () => {
+  it.each(["production", "e2e"])("never start the Worker in the %s mode", (mode) => {
+    const { runWorkerFirst } = cloudflareConfig({ mode, isPreview: false }).worker.assets;
+    const startsWorker = matcherOf(runWorkerFirst);
+
+    expect(startsWorker("/assets/index-abcd1234.js")).toBe(false);
+    expect(startsWorker("/api/v1/me")).toBe(true);
+  });
+
+  it("have a cache rule each, up to the 100 rules that Cloudflare reads", () => {
+    const files = Array.from({ length: 150 }, (_, index) => `assets/x-${10_000_000 + index}.js`);
+    const text = withAssetCache("/*\n  X-A: b\n", ["assets/plain.js", "index.html", ...files]);
+    const rules = text.split("\n").filter((line) => line.startsWith("/"));
+
+    expect(rules).toEqual(["/*", ...files.slice(0, 99).map((name) => `/${name}`)]);
   });
 });
 
