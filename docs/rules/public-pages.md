@@ -86,7 +86,7 @@ Do not make many pages to catch searches. Google calls it [scaled content abuse]
 
 For each page: HTML, a Markdown copy at the same address with `.md`, a canonical address, links between its languages and tags for link previews. For the site: `sitemap.xml`, `robots.txt`, `llms.txt` for agents, a 404 page for each language, and a feed for each language with posts.
 
-`hosting/host.ts` says what a host has to do with these files. `hosting/headers.ts` has their headers.
+`hosting/host.ts` says what a host has to do with these files. `hosting/headers.ts` has their headers. A browser keeps a file with a hash in its name for a year, so a file of your own in the `public` folder of the app may not have a name in `site/` or `assets/` that ends in a dash and eight letters or digits: `test/server/public-files.test.ts` holds this.
 
 <!-- only: cloudflare -->
 

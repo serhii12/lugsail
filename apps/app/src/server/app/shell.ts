@@ -88,7 +88,7 @@ const noStore = middleware(async (c, next) => {
   }
 });
 
-// Only on a file that is there, or a browser would keep a missing one for a year.
+// The host says how long a browser may keep a file, by its name.
 const assetOr404 = async (c: Context<AppEnv>) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw);
 
@@ -96,13 +96,7 @@ const assetOr404 = async (c: Context<AppEnv>) => {
     return problems.notFound(c);
   }
 
-  const response = new Response(asset.body, asset);
-
-  if (isFine(asset)) {
-    response.headers.set("Cache-Control", "public, max-age=31536000, immutable");
-  }
-
-  return response;
+  return new Response(asset.body, asset);
 };
 
 const limitBody = middleware(

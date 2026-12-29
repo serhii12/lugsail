@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { HostEnv } from "../../hosting/host.ts";
 import { staticFiles } from "../../hosting/own-server/static-files.ts";
 import { SERVING } from "../../hosting/serving.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
 
 const outer = mkdtempSync(join(tmpdir(), "files-"));
 
@@ -21,7 +23,10 @@ const BUILD = {
   "blog/café.html": "coffee",
   "site/view.js": "view",
   "site/view-10000001.js": "hashed view",
+  "site/deep/view-10000001.js": "nested view",
+  "site/view-1000001.js": "seven characters",
   "assets/x.js": "x",
+  "assets/x-10000001.js": "hashed x",
   ".vite/manifest.json": "private",
 };
 
@@ -110,6 +115,10 @@ describe("the files of the build", () => {
 
   it.each([
     ["/site/view-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/site/deep/view-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-1000001.js", 200, "public, max-age=0, must-revalidate"],
     ["/site/view.js", 200, "public, max-age=0, must-revalidate"],
     ["/site/view-missing1.js", 404, "public, max-age=0, must-revalidate"],
   ])("at %s answer %i with the cache rule %j", async (address, status, cache) => {
@@ -121,6 +130,18 @@ describe("the files of the build", () => {
       [status, cache],
       [status, cache],
     ]);
+  });
+
+  it.each([
+    ["/assets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/%61ssets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x.js", 200, "public, max-age=0, must-revalidate"],
+    ["/assets/x-missing1.js", 404, "no-store"],
+  ])("through the server at %s answer %i with %j", async (address, status, cache) => {
+    const app = createApp(testDependencies());
+    const response = await app.request(address, {}, { ...testEnv(), ASSETS: files });
+
+    expect([response.status, response.headers.get("cache-control")]).toEqual([status, cache]);
   });
 
   it("keep the long cache of a file that the browser has already", async () => {
