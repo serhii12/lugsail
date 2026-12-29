@@ -16,6 +16,11 @@ const PAGE_POLICY = [
   "upgrade-insecure-requests",
 ].join("; ");
 
+// A new version of such a file has a new name.
+export const HASHED_FILE = /^(?:assets|site)\/.+-[\w-]{8}\.\w+$/u;
+
+export const IMMUTABLE = "public, max-age=31536000, immutable";
+
 // Only for files. An answer of the server sets its own headers, in src/server/app.
 export const FILE_HEADERS: ServingRules["headers"] = new Map([
   [
@@ -31,8 +36,6 @@ export const FILE_HEADERS: ServingRules["headers"] = new Map([
       "Cross-Origin-Resource-Policy": "same-origin",
     },
   ],
-  // Only a day, because Cloudflare gives a 404 the same header.
-  ["/site/*", { "Cache-Control": "public, max-age=86400" }],
   // The Markdown of a page is for agents. Search engines get the page itself.
   ["/*.md", { "X-Robots-Tag": "noindex" }],
 ]);

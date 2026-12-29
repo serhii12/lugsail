@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { HostEnv } from "../../hosting/host.ts";
 import { staticFiles } from "../../hosting/own-server/static-files.ts";
 import { SERVING } from "../../hosting/serving.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import { testDependencies, testEnv } from "../support/server.ts";
 
 const outer = mkdtempSync(join(tmpdir(), "files-"));
 
@@ -20,7 +22,12 @@ const BUILD = {
   "blog/ink.md": "# Ink",
   "blog/café.html": "coffee",
   "site/view.js": "view",
+  "site/view-10000001.js": "hashed view",
+  "site/deep/view-10000001.js": "nested view",
+  "site/view-1000001.js": "seven characters",
+  "site/view-10000001": "no extension",
   "assets/x.js": "x",
+  "assets/x-10000001.js": "hashed x",
   ".vite/manifest.json": "private",
 };
 
@@ -87,6 +94,7 @@ describe("the files of the build", () => {
   it.each([
     ["/blog/ink.%6dd", "/blog/ink.md"],
     ["/%73ite/view.js", "/site/view.js"],
+    ["/%73ite/view-10000001.js", "/site/view-10000001.js"],
     ["/%62log/ink", "/blog/ink"],
   ])("are the same file with the same headers at %s and %s", async (coded, plain) => {
     const [first, second] = [await ask(coded), await ask(plain)];
@@ -97,15 +105,56 @@ describe("the files of the build", () => {
 
   it("have the headers of every rule that fits, and a type", async () => {
     const markdown = (await ask("/blog/ink.md")).response.headers;
-    const script = (await ask("/site/view.js")).response.headers;
     const page = (await ask("/blog/ink")).response.headers;
 
     expect(markdown.get("x-robots-tag")).toBe("noindex");
     expect(markdown.get("content-type")).toMatch(/^text\/markdown/u);
-    expect(script.get("cache-control")).toBe("public, max-age=86400");
     expect(page.get("x-robots-tag")).toBeNull();
     expect(page.get("content-type")).toBe("text/html; charset=utf-8");
     expect(page.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+  });
+
+  it.each([
+    ["/site/view-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/site/deep/view-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-1000001.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-10000001", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-missing1.js", 404, "public, max-age=0, must-revalidate"],
+  ])("at %s answer %i with the cache rule %j", async (address, status, cache) => {
+    const answers = await Promise.all(["GET", "HEAD"].map((method) => ask(address, { method })));
+
+    expect(
+      answers.map(({ response }) => [response.status, response.headers.get("cache-control")]),
+    ).toEqual([
+      [status, cache],
+      [status, cache],
+    ]);
+  });
+
+  it.each([
+    ["/assets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/%61ssets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/assets/x.js", 200, "public, max-age=0, must-revalidate"],
+    ["/assets/x-missing1.js", 404, "no-store"],
+  ])("through the server at %s answer %i with %j", async (address, status, cache) => {
+    const app = createApp(testDependencies());
+    const response = await app.request(address, {}, { ...testEnv(), ASSETS: files });
+
+    expect([response.status, response.headers.get("cache-control")]).toEqual([status, cache]);
+  });
+
+  it("keep the long cache of a file that the browser has already", async () => {
+    const address = "/site/view-10000001.js";
+    const etag = (await ask(address)).response.headers.get("etag") ?? "";
+    const { response } = await ask(address, { headers: { "if-none-match": etag } });
+
+    expect([response.status, response.headers.get("cache-control")]).toEqual([
+      304,
+      "public, max-age=31536000, immutable",
+    ]);
   });
 
   it("are not sent again when the browser has them, and take no other method", async () => {

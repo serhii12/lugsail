@@ -130,6 +130,8 @@ export interface Budget {
   readonly atOnce: number;
   readonly atMost: number;
   readonly maxRunning: number;
+  // When the schedule meant this run to start. It says only which period the run counts for.
+  readonly plannedAt?: number | undefined;
   // Once it ends, no other step starts, and those that run go on.
   readonly closing?: AbortSignal | undefined;
   readonly tell: (end: StepEnd) => void;

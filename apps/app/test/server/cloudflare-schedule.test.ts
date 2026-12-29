@@ -28,7 +28,7 @@ import {
   type DatabaseProbeContract,
 } from "../../src/server/foundation/database-probe.ts";
 import { newPublicId, PublicId } from "../../src/server/foundation/ids.ts";
-import { runOnce } from "../support/jobs.ts";
+import { runOnce, withEnv } from "../support/jobs.ts";
 import { captureEvents } from "../support/logs.ts";
 import { Ai, makeReport, memoryReports, reportJob } from "../support/reports.ts";
 import { memoryServices, testEnv } from "../support/server.ts";
@@ -106,20 +106,12 @@ const start = (
     isReady: releaseCheck(host.services, OFF),
   });
 
-  const cron = { cron: "* * * * *", scheduledTime: 0, noRetry: () => {} };
-
-  const api = new Hono<AppEnv>()
-    .route(
-      "/public",
-      publicArea(null)
-        .route("/jobs", jobRoutes)
-        .post("/reports", serveJson(startReport, { respond: (c, made) => c.json(made, 201) })),
-    )
-    .post("/cron", async (c) => {
-      await jobs.scheduled(cron, c.env);
-
-      return c.body(null, 204);
-    });
+  const api = new Hono<AppEnv>().route(
+    "/public",
+    publicArea(null)
+      .route("/jobs", jobRoutes)
+      .post("/reports", serveJson(startReport, { respond: (c, made) => c.json(made, 201) })),
+  );
 
   const app = createShell(
     { ...host, signIn: null, botCheck: null, wakeJobs: jobs.wake, callerAddress: () => undefined },
@@ -150,8 +142,11 @@ const start = (
     see: async (jobId: string) =>
       (await app.request(`/api/public/jobs?id=${jobId}`, {}, testEnv())).json(),
     kicked: () => Promise.all(background),
-    tick: (extra: Partial<HostEnv> = {}) =>
-      app.request("/api/cron", { method: "POST" }, { ...testEnv(), ...extra }),
+    tick: (extra: Partial<HostEnv> = {}, scheduledTime = Date.now()) =>
+      withEnv(
+        (env) => jobs.scheduled({ cron: "* * * * *", scheduledTime, noRetry: () => {} }, env),
+        extra,
+      ),
   };
 };
 
@@ -314,7 +309,7 @@ describe("jobs that wake up each hour", () => {
 
     const tickAt = Effect.fn(function* (hour: number) {
       vi.setSystemTime(hourlyTick(hour) + (hour % 2 === 0 ? 1 : -1) * 10 * MINUTE);
-      yield* Effect.promise(() => Promise.resolve(tick()));
+      yield* Effect.promise(() => tick({}, hourlyTick(hour)));
     });
 
     await Effect.runPromise(Effect.forEach(Array.from({ length: 48 }).keys(), tickAt));

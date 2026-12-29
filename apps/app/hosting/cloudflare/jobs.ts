@@ -26,14 +26,15 @@ export const cloudflareJobs = <E extends HostEnv>({
   run,
   isReady,
 }: Parts<E>): CloudflareJobs<E> => {
-  const runIfReady = async (env: E, budget: typeof TICK): Promise<void> => {
+  const runIfReady = async (env: E, budget: Parameters<RunJobs<E>>[1]): Promise<void> => {
     if (await isReady(env)) {
       await run(env, budget);
     }
   };
 
   return {
-    scheduled: (_controller, env) => runIfReady(env, TICK),
+    // A run may start a moment before or after its time.
+    scheduled: ({ scheduledTime }, env) => runIfReady(env, { ...TICK, plannedAt: scheduledTime }),
     wake: (env, { executionCtx }) => {
       executionCtx.waitUntil(runIfReady(env, KICK));
     },
