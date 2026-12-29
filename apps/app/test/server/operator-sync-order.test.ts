@@ -86,13 +86,17 @@ it.each([
   expect(syncs()).toEqual([]);
 });
 
-it.each([[[]], [[""]], [["  "]]])("ends with 2 when stdin gives %j", async (typed) => {
+it.each([
+  [[], "\n"],
+  [[""], ""],
+  [["  "], ""],
+])("ends with 2 when stdin gives %j", async (typed, lineBreak) => {
   const { run, syncs } = await setup(() => typed);
 
   expect(await run([COMMAND, "--yes"])).toEqual({
     exitCode: 2,
     stdout: "",
-    stderr: expect.stringContaining("No order ID came on stdin"),
+    stderr: `${lineBreak}No order ID came on stdin, so nothing changed.\n`,
   });
   expect(syncs()).toEqual([]);
 });

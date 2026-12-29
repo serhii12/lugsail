@@ -182,7 +182,9 @@ const syncOrder: Command = {
     const id = await ask("The whole ID of the order: ");
 
     if (id === undefined || id.trim() === "") {
-      return stopped(2, "\nNo order ID came on stdin, so nothing changed.");
+      const lineBreak = id === undefined ? "\n" : "";
+
+      return stopped(2, `${lineBreak}No order ID came on stdin, so nothing changed.`);
     }
 
     const found = await run(findOrderForSync(id.trim()));

@@ -46,6 +46,12 @@ const orderWithSession = async () => {
 const syncOrder = (id: string) =>
   operate({ args: ["sync-order", "--yes"], ask: async () => id }, operatorOn(ID, api.env));
 
+const STILL_THERE = {
+  exitCode: 1,
+  stdout: "",
+  stderr: expect.stringContaining("still waits or runs"),
+};
+
 const ADD = "INSERT INTO jobs";
 const COMPLETE = "INSERT INTO job_steps";
 
@@ -53,7 +59,7 @@ const jobsOf = async (id: string) => {
   const { results } = await database.db
     .prepare(
       `SELECT status, (SELECT count(*) FROM job_steps WHERE job_id = jobs.id) AS steps
-       FROM jobs WHERE name = 'sync_stripe' AND instr(cause, ?1) > 0`,
+       FROM jobs WHERE name = 'sync_stripe' AND instr(cause, ?1) > 0 ORDER BY status`,
     )
     .bind(id)
     .all();
@@ -68,6 +74,20 @@ const claimSync = () =>
     Effect.runPromise,
   );
 
+const halfAdded = async () => {
+  const id = await orderWithSession();
+
+  rest.before(COMPLETE, async () => ({ status: 503 }));
+  expect(await syncOrder(id)).toEqual({
+    exitCode: 1,
+    stdout: "",
+    stderr: expect.stringMatching(/^It did not finish\..*\n$/u),
+  });
+  expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 0 }]);
+
+  return id;
+};
+
 describe("the two requests that add the job of an order", () => {
   beforeEach(async () => {
     await database.db.prepare("DELETE FROM jobs WHERE name = 'sync_stripe'").run();
@@ -81,31 +101,60 @@ describe("the two requests that add the job of an order", () => {
       { sql: expect.stringContaining(ADD) },
       { sql: expect.stringContaining(COMPLETE) },
     ]);
-    expect(await syncOrder(id)).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(await syncOrder(id)).toEqual(STILL_THERE);
     expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 1 }]);
     expect(await claimSync()).toMatchObject({
       step: "ask_stripe",
       input: JSON.stringify({ kind: "checkout-session", id: `cs_${id}` }),
     });
-    expect(await syncOrder(id)).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(await syncOrder(id)).toEqual(STILL_THERE);
     expect(await jobsOf(id)).toEqual([{ status: "running", steps: 1 }]);
   });
 
   it("leave a job that nobody takes when the second never arrives, and the next run ends it", async () => {
-    const id = await orderWithSession();
+    const id = await halfAdded();
 
-    rest.before(COMPLETE, async () => ({ status: 503 }));
-    expect(await syncOrder(id)).toEqual({
-      exitCode: 1,
-      stdout: "",
-      stderr: expect.stringMatching(/^It did not finish\..*\n$/u),
-    });
-    expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 0 }]);
     expect(await claimSync()).toBeNull();
 
     expect(await syncOrder(id)).toMatchObject({ exitCode: 0 });
     expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 1 }]);
     expect(await claimSync()).not.toBeNull();
+  });
+
+  it("leave the half-added job of another order as it was", async () => {
+    const half = await halfAdded();
+    const id = await orderWithSession();
+
+    expect(await syncOrder(id)).toMatchObject({ exitCode: 0 });
+    expect(await jobsOf(half)).toEqual([{ status: "waiting", steps: 0 }]);
+    expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 1 }]);
+    expect(await claimSync()).toMatchObject({
+      input: JSON.stringify({ kind: "checkout-session", id: `cs_${id}` }),
+    });
+    expect(await claimSync()).toBeNull();
+  });
+
+  it("give no step to a half-added job that a person ended by hand", async () => {
+    const id = await halfAdded();
+    const where = "WHERE name = 'sync_stripe' AND instr(cause, ?1) > 0";
+
+    await database.db.batch([
+      database.db
+        .prepare(`UPDATE jobs SET status = 'running', runner = 'x', lease_until = 1 ${where}`)
+        .bind(id),
+      database.db
+        .prepare(
+          `UPDATE jobs SET status = 'failed', runner = NULL, lease_until = NULL,
+             failure = 'by-hand', finished_at = 1 ${where}`,
+        )
+        .bind(id),
+    ]);
+
+    expect(await syncOrder(id)).toMatchObject({ exitCode: 0 });
+    expect(await jobsOf(id)).toEqual([
+      { status: "failed", steps: 0 },
+      { status: "waiting", steps: 1 },
+    ]);
   });
 
   it("add one job when another command comes between them", async () => {

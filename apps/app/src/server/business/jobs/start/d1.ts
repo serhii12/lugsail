@@ -49,6 +49,7 @@ export const startJobAlone = (
          SELECT jobs.id, step.key, step.value ->> 'name', step.value ->> 'timeoutMs'
          FROM jobs, json_each(?4) AS step
          WHERE jobs.name = ?1 AND jobs.cause >= ?2 AND jobs.cause < ?3 AND jobs.status = 'waiting'
+           AND NOT EXISTS (SELECT 1 FROM job_steps WHERE job_id = jobs.id)
          ON CONFLICT DO NOTHING RETURNING 1`,
       )
       .bind(job.name, from, to, JSON.stringify(job.steps)),

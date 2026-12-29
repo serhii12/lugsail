@@ -374,7 +374,7 @@ export const orderStoreContract = (
       expect(left.map(Option.isSome)).toEqual([false, true, true]);
     });
 
-    orderSeriesContract(run, started);
+    orderSeriesContract(run, started, inJobs);
 
     orderRulesContract(
       services,
