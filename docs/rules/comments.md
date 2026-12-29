@@ -4,7 +4,7 @@ People read interfaces. Agents read implementations. Comments follow from that.
 
 ## Interface files
 
-Interface files are `business/<feature>/<feature>.ts`, `foundation/*.ts` and `database/adapter.ts`.
+Interface files are `business/<feature>/<feature>.ts`, `foundation/*.ts`, `database/adapter.ts` and `hosting/host.ts`.
 
 - Open with one plain sentence that says what the file is for. Leave a blank line after it. Without the blank line, sorting the imports can move it.
 - Add one short sentence to an export or a contract method when its name and type do not say enough. Say what it promises, not how it works.

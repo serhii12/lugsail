@@ -118,6 +118,17 @@ On D1, write a step as one `batch`. It is the only transaction that D1 has. The 
 5. Import from `src/site/internal/` only inside `src/site/`. Lint holds this.
 6. Put what a host has to be told about the built files in `hosting/`. Page code knows no host (review only).
 
+## Comments
+
+Write as few as possible. `docs/rules/comments.md` says when one helps.
+
+1. By default, write no comment. Write one only for a why that the code cannot show, a hazard, a link between two places that must change together, or a required marker (review only).
+2. Open an interface file with one plain sentence and a blank line. No other file has a header. Lint holds this.
+3. Outside interface files, keep a comment to two lines of text. Lint holds this.
+4. Write no section title, no separator line, no JSDoc without a tag, no steps told as a story, and no comment that is only the name on the next line. Lint holds this.
+5. Do not name a ticket, a finding or a review. Lint holds this.
+6. Do not repeat the code in other words. Follow these rules in `.sql`, `.sh` and `.yml` files too (review only).
+
 ## Input and output
 
 1. An action checks its own input. The gate refuses a text with half of a character pair before that, in every field: `test/server/action.test.ts` holds this. Limit a text with `Schema.isMaxCodePoints`, which counts as the published schema does. Lint holds this. In a route with no action, decode every body and query with `validJson` or `validQuery` from `app/decode.ts`.
