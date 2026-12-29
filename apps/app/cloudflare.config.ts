@@ -82,7 +82,8 @@ const paymentBindings = (on: boolean, target: Mode) => {
 const exportTo = (names: ReadonlyArray<string> | null) =>
   names === null ? {} : { destinations: [...names] };
 
-// Not on the hour: a period of a job starts there, so a run that comes a moment early would miss it.
+// Any minute works, because a run counts for the time that it was planned for. A new one would move
+// the runs of a live app.
 export const CRON: Readonly<Record<typeof JOB_SCHEDULE, string>> = {
   "every-minute": "* * * * *",
   hourly: "30 * * * *",

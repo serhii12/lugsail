@@ -90,7 +90,7 @@ The order saves the input, so put no personal data in it. The job starts in the 
 
 ## How jobs start
 
-One runner takes the jobs that are due from the `jobs` table. A schedule starts it, by default every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step. A step may take 10 minutes at most. Give a job that starts itself an `everyMinutes` of 2 or more: with 1, a run that comes a moment early counts for the minute before, and a minute is skipped.
+One runner takes the jobs that are due from the `jobs` table. A schedule starts it, by default every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step. A step may take 10 minutes at most.
 
 <!-- only: cloudflare -->
 
@@ -114,7 +114,7 @@ Not used, and why:
 
 <!-- only: own-server -->
 
-On your own server, the runner is in the process of the server: `hosting/own-server/jobs.ts`. A timer starts it, and it needs no other container. During a deploy the old and the new container both take jobs. When a container is stopped, it takes no new step, and those that run have 18 seconds to end. A longer one is cut off and given back with the code `host-stopped`, which uses up one of its tries. So a step that costs money can be paid for twice when a deploy cuts it off.
+On your own server, the runner is in the process of the server: `hosting/own-server/jobs.ts`. A timer starts it, and it needs no other container. During a deploy the old and the new container both take jobs. When a container is stopped, it takes no new step, and those that run have 18 seconds to end. A longer one is cut off and given back with the code `host-stopped`, which uses up one of its tries. So a step that costs money can be paid for twice when a deploy cuts it off. Give a job that starts itself an `everyMinutes` of 2 or more: with 1, a run that comes a moment early counts for the minute before, and a minute is skipped.
 
 <!-- end -->
 
