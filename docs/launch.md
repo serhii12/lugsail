@@ -274,7 +274,7 @@ Skip this part when the app sends none.
 <!-- end -->
 
 - [ ] **One alert for jobs that failed.** They have `job_failed: true` in the log. No person sees an error when a mail does not go out. **You do this.**
-- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/live` each minute. **You do this.** `/api/health/live` says that the app answers, and asks no database. `/api/health/ready` also asks the database and looks at the settings: use it after a deploy, not each minute, or the check itself keeps the database awake. A database that is down does not show here. It shows in the alert on errors, once something asks for it.
+- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/live` each minute. **You do this.** `/api/health/live` says that the app answers, and asks no database. `/api/health/ready` also asks the database and looks at the settings: use it after a deploy, not each minute, or, on a database that sleeps, the check itself keeps it awake. A database that is down does not show here. It shows in the alert on errors, once something asks for it.
 - [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
 - [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
 

@@ -58,7 +58,7 @@ D1 [bills for rows, not for hours](https://developers.cloudflare.com/d1/platform
 - **Neon:** Launch is [$0.106 for each CU-hour](https://neon.com/pricing), and $0.35 for each GB stored, which is not in the table. It [sleeps after 5 minutes](https://neon.com/docs/introduction/scale-to-zero) with no query. Assumption: 0.25 CU, and a month of 720 hours. The hourly row also assumes that each run keeps it awake for 5 minutes. That is 15 CU-hours, and the free plan has 100 for each project.
 - **It is not proved yet that a sleeping host really sleeps behind Hyperdrive,** which keeps connections open. Look at the hours in the bill of the host after the first days. If it does not sleep, the last row is what you pay.
 
-`JOB_SCHEDULE` in `apps/app/settings.ts` says how often the jobs look at the database: `"every-minute"` or `"hourly"`. With `"hourly"`, a retry on an idle app can wait up to an hour. A job that a request starts still runs at once, if its steps have limits of 25 seconds or less.
+`JOB_SCHEDULE` in `apps/app/settings.ts` says how often the jobs look at the database: `"every-minute"` or `"hourly"`. With `"hourly"`, a retry on an idle app runs at the first hourly run after its wait ends, so up to an hour late. A job from a request still runs at once, while its steps fit in the 25 seconds after that request. `docs/modules.md` has the rest, under "How jobs start".
 
 <!-- end -->
 
