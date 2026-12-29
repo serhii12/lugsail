@@ -19,7 +19,7 @@ import {
   SIGN_IN,
   type SignInProvider,
 } from "../../settings.ts";
-import { kitFile } from "../support/own-server-files.ts";
+import { isKitFile, kitFile, rootFile } from "../support/own-server-files.ts";
 import { createPostgres } from "../support/postgres.ts";
 
 const kamal = parse(kitFile("config/deploy.yml"));
@@ -27,11 +27,9 @@ const kamal = parse(kitFile("config/deploy.yml"));
 const CALLERS = ["deploy", "rollback", "restore-drill"] as const;
 
 const callerText = (name: string): string => {
-  const active = join(import.meta.dirname, "../../../../.github/workflows", `${name}.yml`);
+  const off = `deploy-workflows/${name}.yml`;
 
-  return existsSync(active)
-    ? readFileSync(active, "utf8")
-    : kitFile(`deploy-workflows/${name}.yml`);
+  return isKitFile(off) ? kitFile(off) : rootFile(`.github/workflows/${name}.yml`);
 };
 
 describe("the files of the deploy kit", () => {

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -19,6 +20,7 @@ const Step = Schema.Struct({
   uses: Schema.optionalKey(Schema.String),
   run: Schema.optionalKey(Schema.String),
   if: Schema.optionalKey(Schema.String),
+  "working-directory": Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Texts),
   with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 });
@@ -140,6 +142,81 @@ echo "$SECRETS" > "${product.app}/path"; exit ${exitCode}`,
       expect(existsSync(read("path"))).toBe(false);
     },
   );
+});
+
+const readWorkflow = (name: string) =>
+  parse(
+    readFileSync(join(import.meta.dirname, `../../../../.github/workflows/${name}.yml`), "utf8"),
+  );
+
+describe("the rollback workflow", () => {
+  const workflow = readWorkflow("rollback");
+  const job = Schema.decodeUnknownSync(Job)(workflow.jobs.rollback);
+  const command = job.steps.find(({ name }) => name === "Roll back");
+
+  it("shares one queue with the deploy job, and neither cancels the other", () => {
+    const queue = { group: "deploy-production", "cancel-in-progress": false, queue: "max" };
+
+    expect(readWorkflow("ci").jobs.deploy.concurrency).toEqual(queue);
+    expect(workflow.jobs.rollback.concurrency).toEqual(queue);
+    expect(workflow.concurrency).toBeUndefined();
+  });
+
+  it("starts only by hand, in production, and may only read the repo", () => {
+    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
+    expect(Object.keys(workflow.jobs)).toEqual(["rollback"]);
+    expect(workflow.jobs.rollback.environment).toBe("production");
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(workflow.jobs.rollback.permissions).toBeUndefined();
+  });
+
+  it("runs only from main, with no function that skips the condition", () => {
+    expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    expect(job.if).not.toMatch(/\b(?:always|failure|cancelled|success)\s*\(/u);
+  });
+
+  it("pins every action to a full commit SHA", () => {
+    const used = job.steps.flatMap(({ uses }) => uses ?? []);
+
+    expect(used).toHaveLength(3);
+    expect(used.filter((uses) => !/^[^@]+@[0-9a-f]{40}$/u.test(uses))).toEqual([]);
+  });
+
+  it("puts no expression in a script, and checks out no commit of an input", () => {
+    expect(job.steps.filter(({ run }) => run?.includes("${{"))).toEqual([]);
+    expect(job.steps[0]?.uses).toMatch(/^actions\/checkout@/u);
+    expect(job.steps[0]?.with).toEqual({ "persist-credentials": false, "fetch-depth": 0 });
+  });
+
+  it("runs in the app, and gives the token to the rollback alone", () => {
+    const others = job.steps.filter((step) => step !== command);
+
+    expect(command?.["working-directory"]).toBe("apps/app");
+    expect(command?.env).toEqual({
+      COMMIT: "${{ inputs.commit }}",
+      OLD_SECRETS: "${{ inputs.old_secrets && '--old-secrets' || '' }}",
+      CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+      CLOUDFLARE_ACCOUNT_ID: "${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
+    });
+    expect(JSON.stringify([workflow.env, job.env, others])).not.toMatch(/\bsecrets\b/iu);
+  });
+
+  it.each([
+    ["", []],
+    ["--old-secrets", ["--old-secrets"]],
+  ])("passes the commit as one argument, with the choice '%s'", (choice, flags) => {
+    const commit = `a"; echo b; $(echo c) 'd' *`;
+
+    const { stdout } = spawnSync(
+      "bash",
+      ["-ec", `pnpm() { printf '%s\\n' "$@"; }\n${command?.run ?? ""}`],
+      { encoding: "utf8", env: { COMMIT: commit, OLD_SECRETS: choice, PATH: process.env["PATH"] } },
+    );
+
+    const args = ["exec", "vp", "run", "rollback", commit, "--yes", ...flags];
+
+    expect(stdout.trimEnd().split("\n")).toEqual(args);
+  });
 });
 
 describe("the deploy job", () => {

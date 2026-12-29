@@ -121,7 +121,9 @@ export const runRollback = (io: Io, on: Rollback): Promise<Ended> => {
     {
       name: `vp run rollback <commit> [${OLD_SECRETS}]`,
       secrets: on.secrets,
-      notInPipeline: "A pipeline cannot decide which release is the good one.",
+      notInPipeline:
+        "A pipeline cannot decide which release is the good one. On GitHub, start the workflow rollback by hand.",
+      runsWhenDispatched: true,
     },
     (safe) => act(safe, on, { commit, acceptsOldSecrets: io.args.includes(OLD_SECRETS) }),
   );
