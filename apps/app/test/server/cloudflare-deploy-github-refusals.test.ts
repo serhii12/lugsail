@@ -104,9 +104,13 @@ it.each([
   expect(run.writes()).toHaveLength(writes);
 });
 
-it("starts no gh in a pipeline", async () => {
-  const { stderr } = await run.start({ args: ["--yes"], env: { CI: "1" } });
+it.each([
+  { CI: "1" },
+  { CI: "true", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch" },
+])("starts no gh in a pipeline with %j", async (env) => {
+  const { status, stderr } = await run.start({ args: ["--yes"], env });
 
+  expect(status).toBe(1);
   expect(stderr).toContain("Only a person runs this");
   expect(run.gh.calls()).toEqual([]);
 });

@@ -30,6 +30,7 @@ const decodeWorkflow = Schema.decodeUnknownSync(
       Schema.String,
       Schema.Struct({
         permissions: Schema.optionalKey(Schema.Unknown),
+        environment: Schema.optionalKey(Schema.Unknown),
         strategy: Schema.optionalKey(Schema.Unknown),
         steps: Schema.optionalKey(Schema.Array(Step)),
       }),
@@ -49,7 +50,11 @@ const ci = fileOf("ci.yml").workflow;
 const { text: auditText, workflow: audit } = fileOf("audit.yml");
 
 const jobs = files.flatMap(({ name, workflow }) =>
-  Object.entries(workflow.jobs).map(([job, { steps = [] }]) => ({ job: `${name} ${job}`, steps })),
+  Object.entries(workflow.jobs).map(([job, { environment, steps = [] }]) => ({
+    job: `${name} ${job}`,
+    hasSecrets: environment !== undefined,
+    steps,
+  })),
 );
 
 const allSteps = jobs.flatMap(({ steps }) => steps);
@@ -113,10 +118,22 @@ describe("the cache of pnpm", () => {
     }
   });
 
-  it("is restored before each install but the one of the deploy, and holds nothing else", () => {
+  it("is used by no job with the secrets of an environment, because jobs without them write it", () => {
+    const taking = jobs.flatMap(({ job, hasSecrets, steps }) =>
+      hasSecrets &&
+      steps.some(
+        ({ uses = "", with: input = {} }) => uses.startsWith("actions/cache") || "cache" in input,
+      )
+        ? [job]
+        : [],
+    );
+
+    expect(taking).toEqual([]);
+  });
+
+  it("is restored before each install of the other jobs, and holds nothing else", () => {
     const installing = jobs.filter(
-      ({ job, steps }) =>
-        job !== "ci.yml deploy" && steps.some(({ run = "" }) => INSTALLS.test(run)),
+      ({ hasSecrets, steps }) => !hasSecrets && steps.some(({ run = "" }) => INSTALLS.test(run)),
     );
 
     expect(installing).not.toEqual([]);
