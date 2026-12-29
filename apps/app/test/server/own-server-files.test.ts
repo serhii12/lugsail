@@ -20,6 +20,7 @@ const BUILD = {
   "blog/ink.md": "# Ink",
   "blog/café.html": "coffee",
   "site/view.js": "view",
+  "site/view-10000001.js": "hashed view",
   "assets/x.js": "x",
   ".vite/manifest.json": "private",
 };
@@ -87,6 +88,7 @@ describe("the files of the build", () => {
   it.each([
     ["/blog/ink.%6dd", "/blog/ink.md"],
     ["/%73ite/view.js", "/site/view.js"],
+    ["/%73ite/view-10000001.js", "/site/view-10000001.js"],
     ["/%62log/ink", "/blog/ink"],
   ])("are the same file with the same headers at %s and %s", async (coded, plain) => {
     const [first, second] = [await ask(coded), await ask(plain)];
@@ -97,15 +99,39 @@ describe("the files of the build", () => {
 
   it("have the headers of every rule that fits, and a type", async () => {
     const markdown = (await ask("/blog/ink.md")).response.headers;
-    const script = (await ask("/site/view.js")).response.headers;
     const page = (await ask("/blog/ink")).response.headers;
 
     expect(markdown.get("x-robots-tag")).toBe("noindex");
     expect(markdown.get("content-type")).toMatch(/^text\/markdown/u);
-    expect(script.get("cache-control")).toBe("public, max-age=86400");
     expect(page.get("x-robots-tag")).toBeNull();
     expect(page.get("content-type")).toBe("text/html; charset=utf-8");
     expect(page.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+  });
+
+  it.each([
+    ["/site/view-10000001.js", 200, "public, max-age=31536000, immutable"],
+    ["/site/view.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-missing1.js", 404, "public, max-age=0, must-revalidate"],
+  ])("at %s answer %i with the cache rule %j", async (address, status, cache) => {
+    const answers = await Promise.all(["GET", "HEAD"].map((method) => ask(address, { method })));
+
+    expect(
+      answers.map(({ response }) => [response.status, response.headers.get("cache-control")]),
+    ).toEqual([
+      [status, cache],
+      [status, cache],
+    ]);
+  });
+
+  it("keep the long cache of a file that the browser has already", async () => {
+    const address = "/site/view-10000001.js";
+    const etag = (await ask(address)).response.headers.get("etag") ?? "";
+    const { response } = await ask(address, { headers: { "if-none-match": etag } });
+
+    expect([response.status, response.headers.get("cache-control")]).toEqual([
+      304,
+      "public, max-age=31536000, immutable",
+    ]);
   });
 
   it("are not sent again when the browser has them, and take no other method", async () => {

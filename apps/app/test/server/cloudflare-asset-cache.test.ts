@@ -5,9 +5,16 @@ import { assetCachePlugin } from "../../hosting/cloudflare/asset-cache-plugin.ts
 
 const ENTRY = "virtual:entry";
 
+// Emitted last, so only the order of the rules can keep them inside the limit.
+const SITE = ["site/y-10000001.css", "site/y-10000002.js"];
+
 const buildWith = async (count: number) => {
   const warnings: string[] = [];
-  const files = Array.from({ length: count }, (_, index) => `assets/x-${10_000_000 + index}.js`);
+
+  const files = [
+    ...Array.from({ length: count }, (_, index) => `assets/x-${10_000_000 + index}.js`),
+    ...SITE,
+  ];
 
   const built = await build({
     configFile: false,
@@ -22,7 +29,12 @@ const buildWith = async (count: number) => {
 
           this.emitFile({ type: "asset", fileName: "_headers", source });
 
-          for (const fileName of ["assets/plain.js", "top-10000000.js", ...files]) {
+          for (const fileName of [
+            "assets/plain.js",
+            "site/plain.css",
+            "top-10000000.js",
+            ...files,
+          ]) {
             this.emitFile({ type: "asset", fileName, source: "" });
           }
         },
@@ -59,7 +71,7 @@ const OWN = ["/*", "https://app.example.com/*"];
 
 describe("the cache rules of the build files", () => {
   it("are one for each file while there is room, with no warning", async () => {
-    const { files, warnings, rules } = await buildWith(98);
+    const { files, warnings, rules } = await buildWith(96);
 
     expect(rules.toSorted()).toEqual([...OWN, ...files.map((name) => `/${name}`)].toSorted());
     expect(warnings).toEqual([]);
@@ -69,7 +81,8 @@ describe("the cache rules of the build files", () => {
     const { warnings, rules } = await buildWith(150);
 
     expect(rules).toHaveLength(100);
-    expect(warnings).toEqual([expect.stringContaining("no long cache: 52.")]);
+    expect(rules).toEqual(expect.arrayContaining(SITE.map((name) => `/${name}`)));
+    expect(warnings).toEqual([expect.stringContaining("no long cache: 54.")]);
     expect(warnings).toEqual([expect.stringContaining("at most 100 rules")]);
   });
 });

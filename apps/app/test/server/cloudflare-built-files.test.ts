@@ -81,11 +81,14 @@ const serveFiles = () => {
   });
 };
 
+const namesIn = (part: string) =>
+  readdirSync(join(copy, OUTPUT, "assets", part)).map((name) => `/${part}/${name}`);
+
 describe("the files of a production build on Cloudflare", () => {
   it(
     "come without the Worker, and only one that is there stays for a year",
     async () => {
-      const hashed = readdirSync(join(copy, OUTPUT, "assets/assets"));
+      const [app, site] = [namesIn("assets"), namesIn("site")];
       const miniflare = serveFiles();
 
       try {
@@ -98,7 +101,7 @@ describe("the files of a production build on Cloudflare", () => {
           return { status, headers: Object.fromEntries(headers), text: await response.text() };
         };
 
-        const files = await Promise.all(hashed.map((name) => ask(`/assets/${name}`)));
+        const files = await Promise.all([...app, ...site].map(ask));
 
         const safe = {
           "x-content-type-options": "nosniff",
@@ -107,7 +110,8 @@ describe("the files of a production build on Cloudflare", () => {
           "content-security-policy": expect.stringContaining("default-src 'self'"),
         };
 
-        expect(files.length).toBeGreaterThan(5);
+        expect(app.length).toBeGreaterThan(5);
+        expect(site.length).toBeGreaterThan(1);
 
         for (const file of files) {
           expect(file).toMatchObject({
@@ -122,7 +126,12 @@ describe("the files of a production build on Cloudflare", () => {
           expect(file.text).not.toBe("the Worker ran");
         }
 
-        const none = ["/assets/index-missing1.js", "/assets/api/v1/me"];
+        const none = [
+          "/assets/index-missing1.js",
+          "/assets/api/v1/me",
+          "/site/site-missing1.css",
+          "/site/none",
+        ];
 
         for (const missing of await Promise.all(none.map(ask))) {
           expect(missing).toMatchObject({

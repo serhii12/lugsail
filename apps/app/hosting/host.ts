@@ -7,7 +7,7 @@ import type { Mode } from "./modes.ts";
 export interface ServingRules {
   readonly shell: string;
   readonly appAddresses: ReadonlyArray<string>;
-  // A * stands for anything, such as /site/*. Every match counts.
+  // A * stands for anything, such as /*.md. Every match counts.
   readonly headers: ReadonlyMap<string, Readonly<Record<string, string>>>;
 }
 

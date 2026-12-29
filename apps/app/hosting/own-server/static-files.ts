@@ -5,6 +5,7 @@ import { join, relative, sep } from "node:path";
 import { getMimeType } from "hono/utils/mime";
 
 import { fileAt, matcherOf, missingAt, type Place } from "../addresses.ts";
+import { HASHED_FILE, IMMUTABLE } from "../headers.ts";
 import type { HostEnv, ServingRules } from "../host.ts";
 import { addressIn } from "./address-in.ts";
 
@@ -36,6 +37,9 @@ const listFiles = async (folder: string): Promise<ReadonlyMap<string, string>> =
     ),
   );
 };
+
+const cacheOf = ({ status, name }: { readonly status: number; readonly name: string }): string =>
+  status === 200 && HASHED_FILE.test(name) ? IMMUTABLE : REVALIDATE;
 
 const headersFor = (rules: ServingRules) => {
   const matchers = [...rules.headers].map(
@@ -92,6 +96,7 @@ export const staticFiles = async (
 
       headers.set("Content-Type", typeOf(place.name));
       headers.set("ETag", etag);
+      headers.set("Cache-Control", cacheOf(place));
 
       if (place.status === 200 && asked.get("if-none-match")?.includes(etag) === true) {
         return new Response(null, { status: 304, headers });
