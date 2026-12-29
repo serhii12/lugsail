@@ -6,9 +6,12 @@ import { SessionStore, type SessionStoreContract } from "../../src/server/busine
 import { d1SessionStore } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
 import { JobStore, type JobStoreContract } from "../../src/server/business/jobs/store.ts";
+import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
+import { OrderStore, type OrderStoreContract } from "../../src/server/business/orders/store.ts";
 import type { D1OneByOne } from "../../src/server/foundation/d1.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { claimOf, job } from "../contracts/job-store.ts";
+import { moveTo, newOrder } from "../contracts/order-database.ts";
 import { userNamed } from "../support/people.ts";
 
 const sent: string[] = [];
@@ -76,11 +79,31 @@ describe("every other method of a store", () => {
     purge: (store) => store.purge(1),
   };
 
-  type Use = Effect.Effect<unknown, never, SessionStore | JobStore>;
+  const read = { id, version: 1 };
+
+  const ofOrders: Others<OrderStoreContract, "find" | "startAlone"> = {
+    open: (store) => Effect.orDie(store.open(newOrder(), 1)),
+    findBySession: (store) => store.findBySession("x"),
+    findByPayment: (store) => store.findByPayment("x"),
+    attach: (store) => store.attach(id, "x"),
+    takeTurn: (store) => store.takeTurn(id, 1),
+    move: (store) => store.move(read, moveTo("paid"), 1),
+    confirm: (store) => store.confirm(read),
+    noteSecondPayment: (store) => store.noteSecondPayment(id, "x"),
+    savedAddresses: (store) => store.savedAddresses("x"),
+    paidPages: (store) => store.paidPages("x"),
+    startMail: (store) => store.startMail("x", job("x")),
+    startJobs: (store) => store.startJobs([job("x")]),
+    takeUnsettled: (store) => store.takeUnsettled(1, 1),
+    purge: (store) => store.purge(1),
+  };
+
+  type Use = Effect.Effect<unknown, never, SessionStore | JobStore | OrderStore>;
 
   const methods: ReadonlyArray<readonly [string, Use]> = [
     ...Object.entries(ofSessions).map(([name, use]) => [name, SessionStore.use(use)] as const),
     ...Object.entries(ofJobs).map(([name, use]) => [name, JobStore.use(use)] as const),
+    ...Object.entries(ofOrders).map(([name, use]) => [name, OrderStore.use(use)] as const),
   ];
 
   it.each(methods)("sends nothing over REST: %s", async (_name, use) => {
@@ -99,5 +122,7 @@ describe("every other method of a store", () => {
     expect(d1JobStore(db())).toBeDefined();
     // @ts-expect-error REST has no batch.
     expect(d1SessionStore(db())).toBeDefined();
+    // @ts-expect-error REST has no batch.
+    expect(d1OrderStore(db())).toBeDefined();
   });
 });

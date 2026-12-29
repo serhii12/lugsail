@@ -53,6 +53,7 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("src/server/app/jobs.ts", 'import { a } from "../business/jobs/store.ts";'),
     from("hosting/operator.ts", 'import { a } from "../src/server/business/auth/operator.ts";'),
     from("hosting/operator.ts", 'import { a } from "../src/server/business/jobs/operator.ts";'),
+    from("hosting/operator.ts", 'import { a } from "../src/server/business/orders/operator.ts";'),
     from(
       "hosting/operator.ts",
       'import type { JobStore } from "../src/server/business/jobs/store.ts";',
@@ -116,6 +117,7 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     ...[
       ["src/server/app/jobs.ts", "../business/jobs/operator.ts"],
       ["src/server/app/routes/jobs.ts", "../../business/jobs/operator.ts"],
+      ["src/server/app/routes/orders.ts", "../../business/orders/operator.ts"],
       ["src/server/business/jobs/internal/ready.ts", "../operator.ts"],
       ["src/server/business/orders/internal/ready.ts", "../../jobs/operator.ts"],
       ["src/server/e2e/x.ts", "../business/jobs/operator.ts"],

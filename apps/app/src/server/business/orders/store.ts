@@ -86,6 +86,8 @@ export interface OrderStoreContract {
   readonly startMail: (savedAddress: string, job: NewJob) => Effect.Effect<void>;
   // Only those whose cause is new.
   readonly startJobs: (jobs: ReadonlyArray<Ask>) => Effect.Effect<void>;
+  // False, and adds nothing, while another job of the series waits or runs.
+  readonly startAlone: (job: NewJob, series: string) => Effect.Effect<boolean>;
   // The sessions of open orders from before this time, those that wait longest for an answer first. At
   // most a hundred, and the next call gives others.
   readonly takeUnsettled: (

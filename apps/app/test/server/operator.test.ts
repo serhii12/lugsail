@@ -4,18 +4,20 @@ import { expect, it, vi } from "vite-plus/test";
 import { type Io, type OnDatabase, operate, Repairable } from "../../hosting/operator.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
-import { memoryJobStore } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import type { JobStore } from "../../src/server/business/jobs/store.ts";
+import type { OrderStore } from "../../src/server/business/orders/store.ts";
+import { memoryShop } from "../support/memory-shop.ts";
 import { userNamed } from "../support/people.ts";
 
 const COMMAND = "sign-out-everyone";
 
 const setup = async (answer?: string) => {
-  const store = Layer.merge(memorySessionStore(), memoryJobStore());
+  const store = Layer.merge(memorySessionStore(), memoryShop());
   const session = { idHash: "one", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
 
-  const inStore = <A>(program: Effect.Effect<A, never, SessionStore | JobStore>): Promise<A> =>
-    Effect.runPromise(Effect.provide(program, store));
+  const inStore = <A>(
+    program: Effect.Effect<A, never, SessionStore | JobStore | OrderStore>,
+  ): Promise<A> => Effect.runPromise(Effect.provide(program, store));
 
   await inStore(
     SessionStore.use(({ insert }) => insert(session, { sessionHash: null, idHashes: [] })),
@@ -73,7 +75,7 @@ it("lets no waiting sign-in end in a session behind the last step", async () => 
     { args: [COMMAND, "--yes"], ask: async () => undefined },
     {
       ok: true,
-      run: (program) => Effect.runPromise(Effect.provide(program, [racing, memoryJobStore()])),
+      run: (program) => Effect.runPromise(Effect.provide(program, [racing, memoryShop()])),
     },
   );
 

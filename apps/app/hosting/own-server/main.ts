@@ -129,11 +129,11 @@ export const main = async (program: Program, folder: string): Promise<void> => {
       await serve(program, folder);
     } else if (command === "migrate") {
       await applyMigrations(folder);
-    } else if (command === "sign-out-everyone" || command === "run-job-again") {
+    } else if (["sign-out-everyone", "run-job-again", "sync-order"].includes(command)) {
       await act(args);
     } else {
       throw new Error(
-        `Unknown command "${command}". Use serve, migrate, sign-out-everyone or run-job-again.`,
+        `Unknown command "${command}". Use serve, migrate, sign-out-everyone, run-job-again or sync-order.`,
       );
     }
   } catch (error) {

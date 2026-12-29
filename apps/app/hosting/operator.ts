@@ -9,6 +9,13 @@ import {
   runJobAgain,
 } from "../src/server/business/jobs/operator.ts";
 import type { JobStore } from "../src/server/business/jobs/store.ts";
+import {
+  findOrderForSync,
+  type NotSynced,
+  type OrderForSync,
+  queueOrderSync,
+} from "../src/server/business/orders/operator.ts";
+import type { OrderStore } from "../src/server/business/orders/store.ts";
 
 export interface Io {
   readonly args: ReadonlyArray<string>;
@@ -23,7 +30,9 @@ export interface Ended {
   readonly stderr: string;
 }
 
-type Run = <A>(program: Effect.Effect<A, never, SessionStore | JobStore>) => Promise<A>;
+type Run = <A>(
+  program: Effect.Effect<A, never, SessionStore | JobStore | OrderStore>,
+) => Promise<A>;
 
 export type OnDatabase =
   | { readonly ok: true; readonly run: Run }
@@ -150,9 +159,68 @@ const runFailedJobAgain: Command = {
   },
 };
 
+const WHY_NO_SYNC: Readonly<Record<NotSynced["outcome"], string>> = {
+  "not-found": "No order has this ID. Give the whole ID, and not only its start.",
+  "no-session":
+    "This order is open and has no Checkout session, so there is nothing to ask Stripe about.",
+};
+
+const aboutOrder = ({ ref, status }: OrderForSync): string =>
+  [
+    `Order ${ref}. The app has it as ${status}. It has a Checkout session.`,
+    "The app then asks Stripe about it, and saves what Stripe says now.",
+    "That can open or close the order, and start or hold its job.",
+    "Shall it happen in production?",
+  ].join("\n");
+
+const syncOrder: Command = {
+  usage: "sync-order [--yes], with the order ID on stdin and never in an argument",
+
+  failed: `It did not finish. The database refused, or did not answer. The order can be in line for Stripe already. Run the command again: it adds no second job while one waits or runs. ${NOT_SHOWN}`,
+
+  act: async ({ run, ask, refusal }) => {
+    const id = await ask("The whole ID of the order: ");
+
+    if (id === undefined || id.trim() === "") {
+      return stopped(2, "\nNo order ID came on stdin, so nothing changed.");
+    }
+
+    const found = await run(findOrderForSync(id.trim()));
+
+    if (found.outcome !== "found") {
+      return stopped(1, `Nothing changed. ${WHY_NO_SYNC[found.outcome]}`);
+    }
+
+    const refused = await refusal(aboutOrder(found));
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    const ended = await run(queueOrderSync(found));
+
+    if (ended.outcome === "queued") {
+      return done(
+        { ref: ended.ref, was: found.status },
+        "The job waits now, and the app asks Stripe with its next run of jobs.",
+      );
+    }
+
+    return stopped(
+      1,
+      `Nothing changed. ${
+        ended.outcome === "already-queued"
+          ? "A job of an earlier command still waits or runs for this order."
+          : WHY_NO_SYNC[ended.outcome]
+      }`,
+    );
+  },
+};
+
 const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["sign-out-everyone", signOutEveryone],
   ["run-job-again", runFailedJobAgain],
+  ["sync-order", syncOrder],
 ]);
 
 const usageOf = (command: Command | undefined): string =>

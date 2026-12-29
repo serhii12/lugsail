@@ -9,6 +9,7 @@ import { captureEvents } from "../support/logs.ts";
 import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
 import type { ShopParts } from "../support/shop.ts";
+import { orderSyncContract } from "./order-sync.ts";
 
 const allTries = (start: number) =>
   [0, 1, 3, 9, 43, 179, 579, 1374].map((minutes) => start + minutes);
@@ -33,12 +34,22 @@ export const repairContract = (
       const reads = { count: 0 };
       let isDown = false;
       let isListDown = false;
+      let beforeAnswer: (() => Promise<void>) | undefined;
 
       const shop = open({
         ...parts,
         between: (fetcher) => async (url, init) => {
           if (!url.includes("/v1/checkout/sessions/")) {
-            return isListDown ? broken() : fetcher(url, init);
+            const answer = isListDown ? broken() : await fetcher(url, init);
+
+            if (url.includes("/v1/disputes") && url.includes("payment_intent=")) {
+              const run = beforeAnswer;
+
+              beforeAnswer = undefined;
+              await run?.();
+            }
+
+            return answer;
           }
 
           reads.count += 1;
@@ -82,12 +93,19 @@ export const repairContract = (
         setDown: (value: boolean) => {
           isDown = value;
         },
+        beforeNextAnswer: (run: () => Promise<void>) => {
+          beforeAnswer = run;
+        },
         asked: () => [asks(), reads.count],
         forget: () => {
           reads.count = 0;
         },
       };
     };
+
+    describe("the command that syncs one order", () => {
+      orderSyncContract(() => watched(), stores);
+    });
 
     const change = (
       { stripe }: ReturnType<typeof watched>,

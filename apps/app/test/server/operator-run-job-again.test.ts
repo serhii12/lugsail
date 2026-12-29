@@ -3,14 +3,12 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { type Io, type OnDatabase, operate } from "../../hosting/operator.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
-import {
-  type JobRows,
-  memoryJobStore,
-} from "../../src/server/business/jobs/internal/stores/memory.ts";
+import type { JobRows } from "../../src/server/business/jobs/internal/stores/memory.ts";
 import { holdJob } from "../../src/server/business/jobs/start/memory.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { claimOf, held, job } from "../contracts/job-store.ts";
+import { memoryShop } from "../support/memory-shop.ts";
 
 const COMMAND = "run-job-again";
 const HOUR = 60 * 60_000;
@@ -18,7 +16,7 @@ const WARNING = /A mail of it can go out twice/u;
 
 const setup = async (typed: (id: string) => ReadonlyArray<string>, { hoursAgo = 1 } = {}) => {
   const rows: JobRows = new Map();
-  const services = Layer.merge(memorySessionStore(), memoryJobStore(rows));
+  const services = Layer.merge(memorySessionStore(), memoryShop(new Map(), rows));
   const now = Date.now() - hoursAgo * HOUR;
   const added = job("send_probe", { now, input: '{"to":"ana@b.example"}' });
 

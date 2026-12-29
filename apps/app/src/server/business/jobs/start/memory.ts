@@ -21,6 +21,25 @@ export const startJobAgain = (rows: JobRows, job: NewJob, { series, atMost }: Se
   }
 };
 
+// False while another one of the series waits or runs.
+export const startJobAlone = (rows: JobRows, job: NewJob, series: string): boolean => {
+  const [from, to] = causesOf(series);
+
+  const isActive = [...rows.values()].some(
+    ({ name, cause, status }) =>
+      name === job.name &&
+      cause >= from &&
+      cause < to &&
+      (status === "waiting" || status === "running"),
+  );
+
+  if (!isActive) {
+    insertJob(rows, job);
+  }
+
+  return !isActive;
+};
+
 // One that failed keeps the hold. One that is done stays as it is.
 export const holdJob = (rows: JobRows, id: PublicId, now: number): void => putOnHold(rows, id, now);
 

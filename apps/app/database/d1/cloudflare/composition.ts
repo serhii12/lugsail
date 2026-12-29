@@ -9,13 +9,16 @@ import {
 import { d1IdempotencyStore } from "../../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobOperator, d1JobStore } from "../../../src/server/business/jobs/internal/stores/d1.ts";
 import { d1MemberStore } from "../../../src/server/business/members/internal/stores/d1.ts";
-import { d1OrderStore } from "../../../src/server/business/orders/internal/stores/d1.ts";
+import {
+  d1OrderOperator,
+  d1OrderStore,
+} from "../../../src/server/business/orders/internal/stores/d1.ts";
 import { d1TenantStore } from "../../../src/server/business/tenants/internal/stores/d1.ts";
 import { type D1OneByOne, d1Probe } from "../../../src/server/foundation/d1.ts";
 import type { CloudflareDatabase } from "../../cloudflare.ts";
 
 export const operatorStores = (db: D1OneByOne) =>
-  Layer.merge(d1SessionOperator(db), d1JobOperator(db));
+  Layer.mergeAll(d1SessionOperator(db), d1JobOperator(db), d1OrderOperator(db));
 
 export const liveServices: CloudflareDatabase<D1Database>["liveServices"] = (env) =>
   Layer.mergeAll(

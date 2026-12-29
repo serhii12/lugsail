@@ -75,9 +75,7 @@ failedJobsHoldContract(stores, {
     "the one role": () => ({
       ok: true,
       run: (program) =>
-        Effect.runPromise(
-          Effect.provide(program, [d1SessionStore(database.db), d1JobStore(database.db)]),
-        ),
+        Effect.runPromise(Effect.provide(program, [d1SessionStore(database.db), stores()])),
     }),
   },
 });
