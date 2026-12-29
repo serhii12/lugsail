@@ -257,11 +257,11 @@ const operator = (db: D1OneByOne): Pick<OrderStoreContract, "find" | "startAlone
   startAlone: (job, series) => {
     const [add, complete] = startJobAlone(db, job, series);
 
-    return Effect.promise(async () => {
-      await add.all();
-
-      return (await complete.all()).results.length > 0;
-    }).pipe(Effect.withSpan("d1.orders.startAlone"));
+    return Effect.promise(() => add.all()).pipe(
+      Effect.andThen(Effect.promise(() => complete.all())),
+      Effect.map(({ results }) => results.length > 0),
+      Effect.withSpan("d1.orders.startAlone"),
+    );
   },
 });
 
