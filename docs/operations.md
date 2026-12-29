@@ -306,7 +306,7 @@ Go in order, and stop where it breaks. Do not refund first, because a full refun
 ```sql
 SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>';
 SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id;
-SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
+SELECT status, failure, run_after, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
 SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5;
 SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position;
 SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND strpos(lower(input), lower('"<address>"')) > 0 ORDER BY created_at;
@@ -319,7 +319,7 @@ SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_ord
 ```sh
 vp exec cf d1 query <database-id> --sql "SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id"
-vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
+vp exec cf d1 query <database-id> --sql "SELECT status, failure, run_after, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
 vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5"
 vp exec cf d1 query <database-id> --sql "SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position"
 vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND instr(lower(input), lower('\"<address>\"')) > 0 ORDER BY created_at"
@@ -403,7 +403,7 @@ Do not run the command while a deploy is going on. A release from before the hol
 When Stripe and the app do not agree on an order, and the hourly repair does not see it. The repair looks at the refunds and disputes that were made in the last three days. So when a webhook was missed, it does not see an older dispute that is won, or an older refund that goes through. Payments must be on.
 
 1. **Find the whole ID of the order**, as in step 1 of "I paid and got nothing". Keep it to yourself, because whoever has it can open the order.
-2. **Run the command.** It asks for the ID, shows the first 8 characters and the status of the order, and asks for a typed `yes`. It never takes the ID as an argument.
+2. **Run the command.** It asks for the ID, shows the first 8 characters and the status of the order, and asks for a typed `yes`. It never takes the ID as an argument. An ID that you type shows on the screen. So when that is shared or recorded, send the ID from a file and add `--yes`, as the script below does. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
 
 <!-- only: cloudflare -->
 
@@ -434,8 +434,20 @@ The exit code is 0 when the job was added. It is 1 when the command was refused 
 
 - **No order has this ID.** It is unknown, or not a whole ID. Nothing changed.
 - **This order is open and has no Checkout session.** Nobody could pay for it, so there is nothing to ask. Nothing changed.
-- **A job of an earlier command still waits or runs.** Nothing changed. After a failed try it can wait for hours, so look at `failure` and the log first.
+- **A job of an earlier command still waits or runs.** Nothing changed. After a failed try it can wait for hours. The third command shows when it tries again, in `run_after`. The log says why the try failed, in `job_code` of the line with `job_name` `sync_stripe`. `failure` stays empty until the job has failed for good.
 - **It did not finish.** Run the command again. It never adds a second job while one waits or runs.
+
+<!-- only: d1 -->
+
+After `It did not finish`, a job can be half written: it waits, but has no step, so it never runs. It is not a retry that waits for its time, because that one has a step and a `run_after` that is still to come. `read_job` and `run-job-again` do not find a half-written job. This shows each one:
+
+```sh
+vp exec cf d1 query <database-id> --sql "SELECT name, cause, run_after, created_at FROM jobs WHERE status = 'waiting' AND NOT EXISTS (SELECT 1 FROM job_steps WHERE job_id = jobs.id)"
+```
+
+The `cause` has the ID of the Checkout session. Run `sync-order` again for that order, and it repairs the job.
+
+<!-- end -->
 
 It does no harm to run it again later. What was paid for is made once, however often Stripe is asked.
 
