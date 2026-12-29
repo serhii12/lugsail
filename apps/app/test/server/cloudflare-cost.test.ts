@@ -12,10 +12,15 @@ const rateProblems = (rate: number) =>
   );
 
 describe("what the Worker may cost by default", () => {
-  it("keeps one trace of ten at most, and every log and issue", () => {
-    const { traces, logs, issues } = worker.observability;
+  // only: template
+  it("keeps one trace of ten at most", () => {
+    expect(worker.observability.traces.headSamplingRate).toBeLessThanOrEqual(0.1);
+  });
+  // end
 
-    expect(traces.headSamplingRate).toBeLessThanOrEqual(0.1);
+  it("keeps every log and issue", () => {
+    const { logs, issues } = worker.observability;
+
     expect(logs).toMatchObject({ enabled: true, invocationLogs: true });
     expect(logs).not.toHaveProperty("headSamplingRate");
     expect(issues).toEqual({ enabled: true });
