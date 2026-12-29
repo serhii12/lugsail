@@ -98,34 +98,40 @@ describe("with a config that may be broken", () => {
   const rollback = (...args: ReadonlyArray<string>) =>
     product.run("rollback", { args: [older, "--yes", ...args], env: api.env });
 
+  const holdVersions = (worker: string): ReadonlyArray<string> => {
+    const bodies: string[] = [];
+
+    api.answer(`/workers/workers/${worker}/versions?per_page=100`, [
+      { id: "v1", number: 2 },
+      { id: "v0", number: 1, annotations: { "workers/tag": older } },
+    ]);
+    api.serve(`/workers/scripts/${worker}/deployments`, async ({ method, body }) => {
+      if (method === "POST") {
+        bodies.push(body);
+      }
+
+      return { status: 200, result: { deployments: [{ versions: [{ version_id: "v1" }] }] } };
+    });
+
+    return bodies;
+  };
+
   it.each(["cloudflare.config.ts", "settings.ts"])(
     "needs the two flags when %s throws, and then checks the release too",
     async (file) => {
       const certificate = createCertificate("localhost");
       const whole = readFileSync(join(product.app, file), "utf8");
-      const bodies: string[] = [];
+      const bodies = holdVersions("other-name");
 
       try {
         const origin = await serve([{ version: older }], { certificate });
-        const deployments = "/workers/scripts/other-name/deployments";
 
-        api.answer("/workers/workers/other-name/versions?per_page=100", [
-          { id: "v1", number: 2 },
-          { id: "v0", number: 1, annotations: { "workers/tag": older } },
-        ]);
-        api.serve(deployments, async ({ method, body }) => {
-          if (method === "POST") {
-            bodies.push(body);
-          }
-
-          return { status: 200, result: { deployments: [{ versions: [{ version_id: "v1" }] }] } };
-        });
         product.write(file, `${whole}\nthrow new Error("planted-fault");\n`);
 
         const without = await rollback();
 
         expect(without).toMatchObject({ status: 2, stdout: "" });
-        expect(without.stderr).toMatch(/^cloudflare\.config\.ts or settings\.ts does not load\./u);
+        expect(without.stderr).toMatch(/^cloudflare\.config\.ts or settings\.ts does not load/u);
         expect(without.stderr).toContain("--worker <name> --origin <https://...>");
         expect(without.stderr).not.toContain("planted-fault");
         expect(api.asked()).toEqual([]);
@@ -150,17 +156,41 @@ describe("with a config that may be broken", () => {
     60_000,
   );
 
+  it.each([
+    ["no name", "cloudflare.config.ts", /(?<=production: \{\s+name: )"[^"]+"/u, "undefined"],
+    ["an origin that is no text", "settings.ts", /(?<=PRODUCTION_ORIGIN = )"[^"]+"/u, "{}"],
+  ])("asks Cloudflare nothing when the config holds %s", async (_name, file, value, wrong) => {
+    const whole = readFileSync(join(product.app, file), "utf8");
+
+    holdVersions(product.worker);
+    holdVersions("undefined");
+
+    try {
+      product.write(file, whole.replace(value, wrong));
+
+      const { status, stderr } = await rollback();
+
+      expect({ status, asked: api.asked() }).toEqual({ status: 2, asked: [] });
+      expect(stderr).toContain("--worker <name> --origin <https://...>");
+    } finally {
+      product.write(file, whole);
+    }
+  });
+
   const WORKER = ["--worker", "harbor"];
   const ORIGIN = ["--origin", "https://app.example"];
 
   it.each([
     ["no worker", ORIGIN],
+    ["a worker with no value, at the end", [...ORIGIN, "--worker"]],
+    ["a worker with no value, before the origin", ["--worker", ...ORIGIN]],
     ["an empty worker", ["--worker", "", ...ORIGIN]],
     ["a worker that is a flag", ["--worker=--help", ...ORIGIN]],
     ["a worker with a command in it", ["--worker", "harbor;id", ...ORIGIN]],
     ["a worker with a capital", ["--worker", "Harbor", ...ORIGIN]],
     ["no origin", WORKER],
-    ["an origin with no value", [...WORKER, "--origin"]],
+    ["an origin with no value, at the end", [...WORKER, "--origin"]],
+    ["an origin with no value, before the worker", ["--origin", ...WORKER]],
     ["an origin with no scheme", [...WORKER, "--origin", "app.example"]],
     ["an origin of plain http", [...WORKER, "--origin", "http://app.example"]],
     ["an origin with a path", [...WORKER, "--origin", "https://app.example/path"]],
