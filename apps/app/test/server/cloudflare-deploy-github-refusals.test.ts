@@ -195,6 +195,18 @@ it("deletes no branch when main could not be added", async () => {
   expect(run.held.policies).toHaveLength(1);
 });
 
+it("says why when GitHub refuses to turn the Dependabot alerts on", async () => {
+  setUp(run.held);
+  run.held.alerts = false;
+  run.refuse("PUT /vulnerability-alerts", { status: 403, message: "Must have admin rights" });
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(1);
+  expect(stderr).toContain("Must have admin rights");
+  expect(run.held.alerts).toBe(false);
+});
+
 it.each([
   ["PUT /rulesets/7", "the ruleset main"],
   [`DELETE ${POLICIES}/11`, "the environment production"],
