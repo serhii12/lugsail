@@ -38,6 +38,8 @@ const ENV = {
   AUTH_CLIENT_SECRET: { type: "secret" },
 };
 
+const traces = { headSamplingRate: 0.1 };
+
 const FINISHED = {
   name: "harbor",
   domains: ["harbor.example"],
@@ -45,7 +47,7 @@ const FINISHED = {
   workersDev: false,
   previewUrls: false,
   env: ENV,
-  observability: { enabled: true, issues: { enabled: true }, redactQueryString: true },
+  observability: { enabled: true, issues: { enabled: true }, redactQueryString: true, traces },
 };
 
 const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: string }>>) => ({
@@ -179,10 +181,10 @@ describe("each provider of the list", () => {
     const off = { ...PROVIDER, scopes: null };
 
     expect([named, off].map((change) => settingProblems(withProviders(change)))).toEqual([[], []]);
-    expect(settingNotes([named, off])).toEqual([
+    expect(settingNotes([named, off], 0.1)).toEqual([
       "Scopes are off for https://login.harbor.example/: each of its tokens may write.",
     ]);
-    expect(settingNotes(null)).toEqual([]);
+    expect(settingNotes(null, 0.1)).toEqual([]);
   });
 
   it("lets new people in at the only one", () => {
@@ -252,13 +254,13 @@ describe("the sign-in provider", () => {
   });
 });
 
-const exporting = (traces?: ReadonlyArray<string>, logs?: ReadonlyArray<string>) =>
+const exporting = (tracesTo?: ReadonlyArray<string>, logsTo?: ReadonlyArray<string>) =>
   settingProblems({
     ...FINISHED,
     observability: {
       ...FINISHED.observability,
-      traces: { destinations: traces },
-      logs: { destinations: logs },
+      traces: { ...traces, destinations: tracesTo },
+      logs: { destinations: logsTo },
     },
   });
 
@@ -288,7 +290,7 @@ describe("where the traces and logs go", () => {
   it("may not be nowhere, and may not be one destination two times", () => {
     const observability = {
       ...FINISHED.observability,
-      traces: { persist: false },
+      traces: { ...traces, persist: false },
       logs: { destinations: ["a", " a"] },
     };
 

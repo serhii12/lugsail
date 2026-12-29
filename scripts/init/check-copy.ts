@@ -74,9 +74,12 @@ const runChecks = (): void => {
 };
 
 try {
+  // The template itself runs each minute. Only this copy runs the hourly schedule that Neon gets.
+  const host = on === "cloudflare" && db === "postgres" ? ["--host", "neon"] : [];
+
   runWith(
     "node",
-    ["scripts/init.ts", name, "--on", on, "--db", db, "--to", project, "--yes"],
+    ["scripts/init.ts", name, "--on", on, "--db", db, ...host, "--to", project, "--yes"],
     TEMPLATE,
   );
 
