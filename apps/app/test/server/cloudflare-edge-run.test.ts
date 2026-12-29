@@ -98,6 +98,36 @@ it("shows no token, whatever Cloudflare says", async () => {
   expect(output).not.toContain(EDGE_TOKEN);
 });
 
+it("says that the rules do not fit, with and without --put, and writes nothing", async () => {
+  await api.stop();
+  api = await startZoneApi({ name: "harbor.example", theirs: ["a", "b", "c"] });
+
+  const [preview, put] = await Promise.all([run([]), run(["--put"])]);
+  const noRoom = put.output.split("Stopped. ")[1] ?? "";
+
+  expect(noRoom).toContain("would need 6 custom rules, and its plan has room for 5.");
+  expect(noRoom).toContain("Remove rules on the zone that you do not need");
+  expect(put.status).toBe(1);
+  expect(put.output).toContain("No change is confirmed.");
+  expect(preview.status).toBe(0);
+  expect(preview.output).toContain(`"vp run edge --put" would write nothing. ${noRoom}`);
+  expect(preview.output).toContain("- Add: edge_scanners_harbor, ");
+  expect(preview.output).not.toContain("would do this");
+  expect(api.writes()).toBe(0);
+});
+
+it("says why Cloudflare refused a rule, also when the zone is full by then", async () => {
+  api.breakAt("fills-up-and-refuses");
+
+  const { status, output } = await run(["--put"]);
+
+  expect(status).toBe(1);
+  expect(output).toContain("Cloudflare refused the rule edge_scanners_harbor.");
+  expect(output).toContain("not valid");
+  expect(output).toContain("and its plan has room for 5.");
+  expect(output).not.toContain(EDGE_TOKEN);
+});
+
 it("stops in an outage, and says to try again", async () => {
   api.breakAt("outage");
 

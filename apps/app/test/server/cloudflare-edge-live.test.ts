@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vite-plus/test";
 
 import { edgeRules, liveZone } from "../../hosting/cloudflare/edge.ts";
-import { edgeZoneContract } from "../contracts/cloudflare-edge-zone.ts";
+import { edgeRoomContract } from "../contracts/cloudflare-edge-room.ts";
+import { edgeZoneContract, type RigWith } from "../contracts/cloudflare-edge-zone.ts";
 import { startZoneApi, type ZoneApi } from "../support/cloudflare-zone-api.ts";
 
 const APP = { name: "harbor", domains: ["app.example.com"] };
@@ -22,11 +23,15 @@ const start = async (...from: Parameters<typeof startZoneApi>): Promise<ZoneApi>
   return api;
 };
 
-edgeZoneContract("the API of Cloudflare", async (from) => {
+const rigWith: RigWith = async (from) => {
   const api = await start(from);
 
   return { ...api, zoneOf: (app) => liveZone(app, api.env) };
-});
+};
+
+edgeZoneContract("the API of Cloudflare", rigWith);
+
+edgeRoomContract("the API of Cloudflare", rigWith);
 
 const writesOf = (api: ZoneApi) => api.asked().filter((request) => !request.startsWith("GET"));
 
