@@ -111,6 +111,7 @@ it("says that the rules do not fit, with and without --put, and writes nothing",
   expect(put.output).toContain("No change is confirmed.");
   expect(preview.status).toBe(0);
   expect(preview.output).toContain(`"vp run edge --put" would write nothing. ${noRoom}`);
+  expect(preview.output).toContain("- Add: edge_scanners_harbor, ");
   expect(preview.output).not.toContain("would do this");
   expect(api.writes()).toBe(0);
 });
