@@ -6,7 +6,6 @@ import { CRON } from "../../cloudflare.config.ts";
 import { cloudflareJobs } from "../../hosting/cloudflare/jobs.ts";
 import { releaseCheck } from "../../hosting/cloudflare/release-check.ts";
 import type { HostEnv } from "../../hosting/host.ts";
-import { JOB_SCHEDULE } from "../../settings.ts";
 import { publicArea } from "../../src/server/app/areas.ts";
 import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
@@ -360,11 +359,5 @@ describe("jobs that wake up each hour", () => {
     vi.setSystemTime(hourlyTick(10));
     await tick();
     expect(await see(jobId)).toMatchObject({ status: "done" });
-  });
-
-  it("are never too rare for a job that starts itself", () => {
-    const minutes = JOB_SCHEDULE === "hourly" ? 60 : 1;
-
-    expect(periodic.filter(({ everyMinutes }) => everyMinutes < minutes)).toEqual([]);
   });
 });

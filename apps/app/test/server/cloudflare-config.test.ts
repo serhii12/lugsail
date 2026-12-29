@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import cloudflareConfig, { CRON, rateLimitNamespace } from "../../cloudflare.config.ts";
 import { settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
 import { JOB_SCHEDULE } from "../../settings.ts";
+import { readyJobs } from "../../src/server/app/jobs.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -17,6 +18,23 @@ it("gives a run 30 seconds of CPU time", () => {
 it("wakes the jobs up as often as settings.ts says, each minute or each hour", () => {
   expect(CRON).toEqual({ "every-minute": "* * * * *", hourly: "30 * * * *" });
   expect(worker.triggers).toEqual([expect.objectContaining({ schedule: CRON[JOB_SCHEDULE] })]);
+});
+
+const oftenerThan = (minutes: number) =>
+  readyJobs.flatMap(({ job: { name, everyMinutes = Infinity } }) =>
+    everyMinutes < minutes ? [name] : [],
+  );
+
+describe("the schedule", () => {
+  it("is never too rare for a job that starts itself", () => {
+    expect(oftenerThan(JOB_SCHEDULE === "hourly" ? 60 : 1)).toEqual([]);
+  });
+
+  // only: template
+  it("may be hourly for each job of the template, because a new project can start that way", () => {
+    expect(oftenerThan(60)).toEqual([]);
+  });
+  // end
 });
 
 describe("the namespaces of the rate limits", () => {
