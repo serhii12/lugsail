@@ -86,7 +86,7 @@ describe("shipping with cf", () => {
     expect(JSON.parse(read("uploaded"))).toEqual({ SESSION_SECRET: `value "of" $it` });
   });
 
-  it.each([3])("keeps the secrets private and removes them, with exit code %i", async (code) => {
+  it.each([0, 3])("keeps the secrets private and removes them, with exit code %i", async (code) => {
     const temporary = mkdtempSync(join(folder, "tmp-"));
 
     vi.stubEnv("TMPDIR", temporary);
