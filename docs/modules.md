@@ -100,7 +100,7 @@ On Cloudflare, the schedule is a cron trigger, and work after a request ends aft
 
 - A retry runs at the first run of the schedule after its wait ends. A wait that ends just after one run lasts until the next, an hour later.
 - A job from a request runs at once only while each step fits in what is left of the 25 seconds. A step that does not fit, the first or a later one, waits up to an hour.
-- With no other request that starts a job, these wait up to an hour too: a job started with `run-job-again`, and one taken over after its runner died.
+- With no other request that starts a job, these wait up to an hour too: a job started with `run-job-again` or `sync-order`, and one taken over after its runner died.
 - A step that keeps failing gets about 7 tries before the stop at 23 hours, not 8.
 - One run does at most 100 steps. When more are due, the rest waits for another run.
 - Do not give a job an `everyMinutes` below 60 then. A test holds this.
