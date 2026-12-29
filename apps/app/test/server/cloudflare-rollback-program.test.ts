@@ -70,6 +70,12 @@ it("runs one deployment with cf, then the check, and builds and migrates nothing
   }
 }, 30_000);
 
+const envOf = (event: string) => ({
+  CI: "true",
+  GITHUB_ACTIONS: "true",
+  GITHUB_EVENT_NAME: event,
+});
+
 it("runs on GitHub only when a person started the workflow, and needs --yes there", async () => {
   const product = createProduct({ CLOUDFLARE_ACCOUNT_ID: "account" });
 
@@ -80,21 +86,30 @@ it("runs on GitHub only when a person started the workflow, and needs --yes ther
     product.live("v1");
     product.setVersions(`[{"id":"v1"},{"id":"v0","annotations":${tag}}]`);
 
-    const start = (env: Readonly<Record<string, string>>, ...args: ReadonlyArray<string>) =>
-      product.run("rollback", { args: [older, ...args], env: { CI: "true", ...env } });
+    const byHand = envOf("workflow_dispatch");
 
-    const byHand = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch" };
+    const others = [
+      envOf("push"),
+      envOf("schedule"),
+      envOf("Workflow_Dispatch"),
+      envOf(" workflow_dispatch"),
+      envOf("workflow_dispatch_x"),
+      { ...byHand, GITHUB_ACTIONS: "" },
+    ];
 
-    const refused = await Promise.all([
-      start({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push" }, "--yes"),
-      start({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule" }, "--yes"),
-      start({ GITHUB_EVENT_NAME: "workflow_dispatch" }, "--yes"),
-      start(byHand),
-    ]);
+    const refused = await Promise.all(
+      others.map((env) => product.run("rollback", { args: [older, "--yes"], env })),
+    );
 
-    expect(refused.map(({ status }) => status)).toEqual([1, 1, 1, 2]);
+    const typed = await product.run("rollback", { args: [older], env: byHand, typed: "yes" });
+
+    expect(refused.map(({ status }) => status)).toEqual(others.map(() => 1));
+    expect(typed).toMatchObject({ status: 2, stdout: "" });
     expect(product.calls()).toEqual([]);
-    expect(await start(byHand, "--yes")).toMatchObject({ status: 0 });
+
+    const done = await product.run("rollback", { args: [older, "--yes"], env: byHand });
+
+    expect(done).toMatchObject({ status: 0 });
     expect(product.calls()).toHaveLength(2);
   } finally {
     product.remove();

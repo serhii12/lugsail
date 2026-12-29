@@ -77,6 +77,12 @@ export const runForPerson = async (
     return ended(1);
   }
 
+  if (isPipeline(io.env) && !io.args.includes("--yes")) {
+    tell("Nobody can answer here, so nothing changed. Add --yes to run without a question.");
+
+    return ended(2);
+  }
+
   return act({ ...io, tell }).catch((error: Error) => {
     tell(
       error instanceof Stop
