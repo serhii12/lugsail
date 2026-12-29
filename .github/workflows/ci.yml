@@ -959,12 +959,66 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
+    permissions:
+      contents: read
+      actions: read
     # The same group as the job in rollback.yml, so that the two never cross.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
       queue: max
     steps:
+      # A deploy that waited behind a rollback would put the bad release back.
+      - name: Stop after a rollback
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module -e '
+            const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN } = process.env;
+            const actions = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions`;
+            const stop = (reason) => {
+              console.log(`::error::Nothing was deployed. ${reason}`);
+              process.exit(1);
+            };
+            const ask = async (url) => {
+              const res = await fetch(url, {
+                headers: {
+                  Authorization: `Bearer ${GH_TOKEN}`,
+                  Accept: "application/vnd.github+json",
+                },
+              });
+              if (!res.ok) stop(`GitHub answered ${res.status}. Run this job again.`);
+              return { body: await res.json(), link: res.headers.get("link") ?? "" };
+            };
+            const timeOf = (text) => {
+              const time = /^\d{4}-\d\d-\d\dT/.test(text) ? Date.parse(text) : NaN;
+              if (Number.isNaN(time)) throw new Error("No time");
+              return time;
+            };
+            try {
+              const created = timeOf((await ask(`${actions}/runs/${GITHUB_RUN_ID}`)).body.created_at);
+              let url = `${actions}/workflows/rollback.yml/runs?per_page=100`;
+              while (url) {
+                const { body, link } = await ask(url);
+                for (const run of body.workflow_runs) {
+                  if (run.head_branch === undefined || !run.event) throw new Error("No branch or event");
+                  if (run.head_branch !== "main" || run.event !== "workflow_dispatch") continue;
+                  if (run.status !== "completed") {
+                    stop(`A rollback is not finished: ${run.html_url} After it, push a new commit.`);
+                  }
+                  if (timeOf(run.updated_at) >= created) {
+                    stop(`A rollback ended after this run began: ${run.html_url} Push a new commit.`);
+                  }
+                }
+                url = /<([^>]+)>;\s*rel="next"/.exec(link)?.[1];
+              }
+            } catch {
+              // The error can hold the token, so it is not shown.
+              stop("GitHub gave no answer that this step can read. Run this job again.");
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
