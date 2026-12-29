@@ -1,3 +1,4 @@
+import type { D1OneByOne, D1Sent } from "../../../foundation/d1.ts";
 import { causesOf } from "../internal/moves.ts";
 import { type Change, insertJob } from "../internal/stores/d1.ts";
 import type { NewJob, Series } from "../store.ts";
@@ -23,6 +24,37 @@ export const startJobAgain = (
            WHERE made < ? AND others = 0`,
     values: [job.name, ...causesOf(series), atMost],
   });
+
+// Safe without one transaction: no runner takes a job with no step, so the first alone starts nothing. The
+// second also ends what an earlier call left half done, and gives a row when a job is whole by it.
+export const startJobAlone = (
+  db: D1OneByOne,
+  job: NewJob,
+  series: string,
+): readonly [add: D1Sent, complete: D1Sent] => {
+  const [from, to] = causesOf(series);
+
+  const [add] = insertJob(db, job, {
+    find: `SELECT 1 WHERE NOT EXISTS (
+             SELECT 1 FROM jobs WHERE name = ? AND cause >= ? AND cause < ?
+               AND status IN ('waiting', 'running'))`,
+    values: [job.name, from, to],
+  });
+
+  return [
+    add,
+    db
+      .prepare(
+        `INSERT INTO job_steps (job_id, position, name, timeout_ms)
+         SELECT jobs.id, step.key, step.value ->> 'name', step.value ->> 'timeoutMs'
+         FROM jobs, json_each(?4) AS step
+         WHERE jobs.name = ?1 AND jobs.cause >= ?2 AND jobs.cause < ?3 AND jobs.status = 'waiting'
+           AND NOT EXISTS (SELECT 1 FROM job_steps WHERE job_id = jobs.id)
+         ON CONFLICT DO NOTHING RETURNING 1`,
+      )
+      .bind(job.name, from, to, JSON.stringify(job.steps)),
+  ];
+};
 
 // A step that runs already ends, and the next one waits. One that failed keeps the hold. One that
 // is done stays as it is. `change` finds the ID of the job.

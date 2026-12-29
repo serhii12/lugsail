@@ -53,17 +53,23 @@ export interface Change {
   readonly values: ReadonlyArray<string | number>;
 }
 
+interface Prepares<Sent> {
+  readonly prepare: (sql: string) => {
+    readonly bind: (...values: ReadonlyArray<string | number>) => Sent;
+  };
+}
+
 const ALWAYS: Change = { find: "SELECT 1", values: [] };
 
-export const insertJob = (
-  db: D1Database,
+export const insertJob = <Sent>(
+  db: Prepares<Sent>,
   { id, name, cause, input, steps, now }: NewJob,
   { find, values }: Change,
-): ReadonlyArray<D1PreparedStatement> => [
+): readonly [job: Sent, steps: Sent] => [
   db
     .prepare(
       `INSERT INTO jobs (id, name, cause, input, run_after, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?5 WHERE EXISTS (${find})
+       SELECT ?1, ?2, ?3, ?4, CAST(?5 AS INTEGER), CAST(?5 AS INTEGER) WHERE EXISTS (${find})
        ON CONFLICT DO NOTHING`,
     )
     .bind(id, name, cause, input, now, ...values),

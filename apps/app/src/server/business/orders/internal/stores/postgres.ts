@@ -4,7 +4,13 @@ import type { Statement } from "effect/sql/Statement";
 
 import type { PublicId } from "../../../../foundation/ids.ts";
 import { oneStep, timestamp } from "../../../../foundation/postgres.ts";
-import { holdJob, releaseJob, startJob, startJobAgain } from "../../../jobs/start/postgres.ts";
+import {
+  holdJob,
+  releaseJob,
+  startJob,
+  startJobAgain,
+  startJobAlone,
+} from "../../../jobs/start/postgres.ts";
 import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
 import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
@@ -227,6 +233,10 @@ export const postgresOrderStore: Layer.Layer<OrderStore, never, SqlClient> = Lay
             : startJobAgain(sql, job, again),
         ),
       ).pipe(Effect.asVoid),
+    startAlone: (job, series) =>
+      step(sql, "startAlone", startJobAlone(sql, job, series)).pipe(
+        Effect.map((rows) => rows.length > 0),
+      ),
     takeUnsettled: takeUnsettled(sql),
     purge: (openedBefore) =>
       step(sql, "purge", [

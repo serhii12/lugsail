@@ -292,6 +292,37 @@ describe("the program of the own server", () => {
     expect(twice.output()).toContain("Only a failed job can run again");
   });
 
+  it("syncs an order with one command, and the ID comes on stdin", async () => {
+    const env = { DATABASE_URL: database().app };
+    const id = newPublicId();
+
+    await withConnection(env.DATABASE_URL, (sql) =>
+      Effect.andThen(
+        sql`INSERT INTO orders (id, request_key, action, input, title, page, back_to, amount,
+              currency, created_at, makes)
+            VALUES (${id}, ${id}, 'buy', 'null', 'Ticket', '/r', '/', 1200, 'usd', now(), '{}')`,
+        sql`UPDATE orders SET checkout_session_id = ${`cs_${id}`} WHERE id = ${id}`,
+      ),
+    );
+
+    const none = startWith("", "sync-order", env, "--yes");
+
+    expect(await none.ended).toBe(2);
+    expect(none.output()).toContain("No order ID came on stdin");
+
+    const agreed = startWith(id, "sync-order", env, "--yes");
+
+    expect(await agreed.ended).toBe(0);
+    expect(JSON.parse(agreed.stdout())).toEqual({ ref: id.slice(0, 8), was: "open" });
+    expect(agreed.output()).not.toContain(id);
+
+    const twice = startWith(id, "sync-order", env, "--yes");
+
+    expect(await twice.ended).toBe(1);
+    expect(twice.stdout()).toBe("");
+    expect(twice.output()).toContain("still waits or runs for this order");
+  });
+
   it("looks at the arguments of the command before the setting of the database", async () => {
     const wrong = start("sign-out-everyone", {}, "--wrong");
 

@@ -34,6 +34,27 @@ export const startJobAgain = (
   return [sql`SELECT pg_advisory_xact_lock(${SERIES_LOCK})`, add];
 };
 
+// The last statement gives a row when it added the job. It adds none while another one of the series
+// waits or runs.
+export const startJobAlone = (
+  sql: SqlClient,
+  job: NewJob,
+  series: string,
+): ReadonlyArray<Statement<object>> => {
+  const [from, to] = causesOf(series);
+
+  const add = insertJob(
+    sql,
+    job,
+    sql`SELECT 1 WHERE NOT EXISTS (
+          SELECT 1 FROM jobs WHERE name = ${job.name} AND cause >= ${from} AND cause < ${to}
+            AND status IN ('waiting', 'running'))`,
+  );
+
+  // Without it, two calls would both find no other job.
+  return [sql`SELECT pg_advisory_xact_lock(${SERIES_LOCK})`, sql`${add} RETURNING 1 AS added`];
+};
+
 // A step that runs already ends, and the next one waits. One that failed keeps the hold. One that
 // is done stays as it is. `change` finds the ID of the job.
 export const holdJob = (

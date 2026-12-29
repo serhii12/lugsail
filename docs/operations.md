@@ -306,7 +306,7 @@ Go in order, and stop where it breaks. Do not refund first, because a full refun
 ```sql
 SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>';
 SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id;
-SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
+SELECT status, failure, run_after, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND strpos(cause, '<event-or-session-id>') > 0 ORDER BY created_at;
 SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5;
 SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position;
 SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND strpos(lower(input), lower('"<address>"')) > 0 ORDER BY created_at;
@@ -319,7 +319,7 @@ SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_ord
 ```sh
 vp exec cf d1 query <database-id> --sql "SELECT id, action, status, email, page, checkout_session_id, payment_id, job_id, created_at, paid_at FROM orders WHERE id = '<order-id>' OR checkout_session_id = '<checkout-session-id>'"
 vp exec cf d1 query <database-id> --sql "SELECT name, details, created_at FROM order_events WHERE order_id = '<order-id>' ORDER BY id"
-vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
+vp exec cf d1 query <database-id> --sql "SELECT status, failure, run_after, created_at, finished_at FROM jobs WHERE name = 'sync_stripe' AND instr(cause, '<event-or-session-id>') > 0 ORDER BY created_at"
 vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'repair_orders' ORDER BY created_at DESC LIMIT 5"
 vp exec cf d1 query <database-id> --sql "SELECT jobs.name, jobs.status, jobs.failure, jobs.held, jobs.run_after, job_steps.name AS step, job_steps.tries FROM jobs JOIN job_steps ON job_steps.job_id = jobs.id WHERE jobs.id = (SELECT job_id FROM orders WHERE id = '<order-id>') ORDER BY job_steps.position"
 vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, finished_at FROM jobs WHERE name = 'send_order_links' AND instr(lower(input), lower('\"<address>\"')) > 0 ORDER BY created_at"
@@ -336,7 +336,7 @@ vp exec cf d1 query <database-id> --sql "SELECT status, failure, created_at, fin
    - The event `order.second_payment`: they paid twice. Refund the payment that it names, in Stripe.
 3. **Look at the session in Stripe.** A bank debit can take days. If Stripe says paid and the app says `open`, open the buyer's link, because the page asks Stripe again. Still `open`? Check:
    - The deliveries of the webhook. A 400 means that `STRIPE_WEBHOOK_SECRET` is wrong. Fix it, then **Resend** the event.
-   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour. It starts at most three jobs for one status of a refund or a dispute, each with eight tries. When all three have failed, it stops, and command three with the ID of the refund or the dispute shows them. Fix the cause, and run one of them again, as the next part says.
+   - The `sync_stripe` and `repair_orders` jobs, commands three and four. The second one runs each hour. It starts at most three jobs for one status of a refund or a dispute, each with eight tries. When all three have failed, it stops, and command three with the ID of the refund or the dispute shows them. Fix the cause, and run one of them again, as the next part says. For an older refund or dispute, see "Ask Stripe about one order again" below.
    - `error_name` in the log. `StripeRefused/401/...` is a wrong key, `StripeRefused/403/...` a missing right. `PaymentMismatch` means that Stripe took another amount than the price in the code, such as with tax on top.
 4. **Look at the job that makes the thing**, with command five. No row means that it ended more than 30 days ago.
    - `waiting` or `running`: it still works, or tries again at `run_after`.
@@ -397,6 +397,59 @@ What it can say:
 `sync_stripe` and `repair_orders` may run again too. They only ask Stripe and save what it says, so one more run does no harm, also next to a newer one. A job that runs again does not count as a new one, so the repair still starts at most three.
 
 Do not run the command while a deploy is going on. A release from before the hold was kept can still take it off a failed job.
+
+## Ask Stripe about one order again
+
+When Stripe and the app do not agree on an order, and the hourly repair does not see it. The repair looks at the refunds and disputes that were made in the last three days. So when a webhook was missed, it does not see an older dispute that is won, or an older refund that goes through. Payments must be on.
+
+1. **Find the whole ID of the order**, as in step 1 of "I paid and got nothing". Keep it to yourself, because whoever has it can open the order.
+2. **Run the command.** It asks for the ID, shows the first 8 characters and the status of the order, and asks for a typed `yes`. It never takes the ID as an argument. An ID that you type shows on the screen. So when that is shared or recorded, send the ID from a file and add `--yes`, as the script below does. A pipe with both the ID and a `yes` in it does not work without `--yes`: it ends with `Nobody answered` and changes nothing.
+
+<!-- only: cloudflare -->
+
+Check out the commit that is live. In your shell, set the same values as for "Sign out everyone" above:
+
+```sh
+vp run operator sync-order
+```
+
+In a script: `node apps/app/hosting/cloudflare/operator.ts sync-order --yes < <file-with-the-id>`.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+On the server, find the container of the app with `docker ps`. The second line is for a script:
+
+```sh
+docker exec -it <container> node main.js sync-order
+docker exec -i <container> node main.js sync-order --yes < <file-with-the-id>
+```
+
+<!-- end -->
+
+3. **See how it ends.** The command only adds a `sync_stripe` job. The next run of jobs asks Stripe, and saves what Stripe says. Then read the status again, with the first command of "I paid and got nothing". Still wrong? Look at the job, with the third command and the ID of the Checkout session.
+
+The exit code is 0 when the job was added. It is 1 when the command was refused or failed, and 2 for a wrong argument, no ID, or nobody there to say yes. What it can say:
+
+- **No order has this ID.** It is unknown, or not a whole ID. Nothing changed.
+- **This order is open and has no Checkout session.** Nobody could pay for it, so there is nothing to ask. Nothing changed.
+- **A job of an earlier command still waits or runs.** Nothing changed. After a failed try it can wait for hours. The third command shows when it tries again, in `run_after`. The log says why the try failed, in `job_code` of the line with `job_name` `sync_stripe`. `failure` stays empty until the job has failed for good.
+- **It did not finish.** Run the command again. It never adds a second job while one waits or runs.
+
+<!-- only: d1 -->
+
+After `It did not finish`, a job can be half written: it waits, but has no step, so it never runs. It is not a retry that waits for its time, because that one has a step and a `run_after` that is still to come. `read_job` and `run-job-again` do not find a half-written job. This shows each one:
+
+```sh
+vp exec cf d1 query <database-id> --sql "SELECT name, cause, run_after, created_at FROM jobs WHERE status = 'waiting' AND NOT EXISTS (SELECT 1 FROM job_steps WHERE job_id = jobs.id)"
+```
+
+The `cause` has the ID of the Checkout session. Run `sync-order` again for that order, and it repairs the job.
+
+<!-- end -->
+
+It does no harm to run it again later. What was paid for is made once, however often Stripe is asked.
 
 ## Restore drill record
 

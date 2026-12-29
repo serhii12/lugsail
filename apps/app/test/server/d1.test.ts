@@ -17,6 +17,7 @@ import {
 } from "../../src/server/business/auth/internal/stores/d1.ts";
 import { d1IdempotencyStore } from "../../src/server/business/idempotency/internal/stores/d1.ts";
 import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts";
+import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
 import { idempotencyStoreContract } from "../contracts/idempotency-store.ts";
 import { identityDatabaseContract } from "../contracts/identity-database.ts";
 import { identityStoreContract } from "../contracts/identity-store.ts";
@@ -67,7 +68,11 @@ signOutEveryoneContract(() => ({
     ok: true,
     run: (program) =>
       Effect.runPromise(
-        Effect.provide(program, [d1SessionStore(database.db), d1JobStore(database.db)]),
+        Effect.provide(program, [
+          d1SessionStore(database.db),
+          d1JobStore(database.db),
+          d1OrderStore(database.db),
+        ]),
       ),
   },
 }));

@@ -125,7 +125,7 @@ it.each([
   product.write(MADE, madeText(made));
 
   const ended = await Promise.all(
-    ["sign-out-everyone", "run-job-again"].map((command) =>
+    ["sign-out-everyone", "run-job-again", "sync-order"].map((command) =>
       product.run("operator", { args: [command], env, first: "an-id\n", typed: "yes" }),
     ),
   );

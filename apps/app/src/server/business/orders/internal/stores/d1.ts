@@ -1,16 +1,24 @@
 import { Effect, Layer, Option, Schema } from "effect";
 
+import type { D1OneByOne } from "../../../../foundation/d1.ts";
 import type { PublicId } from "../../../../foundation/ids.ts";
-import { holdJob, releaseJob, startJob, startJobAgain } from "../../../jobs/start/d1.ts";
+import {
+  holdJob,
+  releaseJob,
+  startJob,
+  startJobAgain,
+  startJobAlone,
+} from "../../../jobs/start/d1.ts";
 import { ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, SavedOrder } from "../../store.ts";
-import { MAX_ADDRESSES, MAX_LINKS, MAX_UNSETTLED, TURN_MS } from "../kept.ts";
+import { MAX_UNSETTLED, TURN_MS } from "../kept.ts";
 import { sameOrder, sessionOf } from "../kept.ts";
+import { paidPages, savedAddresses } from "./d1-paid-by.ts";
 
 const decodeOrders = Schema.decodeUnknownEffect(Schema.Array(SavedOrder));
 
-const orderBy = (
-  db: D1Database,
+const orderBy = <Bound>(
+  db: { readonly prepare: (sql: string) => Bound },
   column: "id" | "request_key" | "checkout_session_id" | "payment_id",
 ) =>
   db.prepare(
@@ -19,7 +27,7 @@ const orderBy = (
      FROM orders WHERE ${column} = ?1`,
   );
 
-const orderIn = (result: D1Result | undefined) =>
+const orderIn = (result: { readonly results: ReadonlyArray<unknown> } | undefined) =>
   decodeOrders(result?.results).pipe(
     Effect.map(([order]) => Option.fromNullishOr(order)),
     Effect.orDie,
@@ -214,50 +222,6 @@ const startMail =
       ]),
     ).pipe(Effect.asVoid, Effect.withSpan("d1.orders.startMail"));
 
-const decodeAddresses = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ email: Schema.String })),
-);
-
-const savedAddresses =
-  (db: D1Database): OrderStoreContract["savedAddresses"] =>
-  (address) =>
-    Effect.promise(() =>
-      db
-        .prepare(
-          `SELECT DISTINCT email FROM orders WHERE status = 'paid' AND lower(email) = ?1
-           ORDER BY email LIMIT ?2`,
-        )
-        .bind(address, MAX_ADDRESSES)
-        .all(),
-    ).pipe(
-      Effect.flatMap(({ results }) => decodeAddresses(results)),
-      Effect.map((rows) => rows.map(({ email }) => email)),
-      Effect.orDie,
-      Effect.withSpan("d1.orders.savedAddresses"),
-    );
-
-const decodePages = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ page: Schema.String })),
-);
-
-const paidPages =
-  (db: D1Database): OrderStoreContract["paidPages"] =>
-  (address) =>
-    Effect.promise(() =>
-      db
-        .prepare(
-          `SELECT page FROM orders WHERE status = 'paid' AND lower(email) = lower(?1) AND email = ?1
-           ORDER BY paid_at DESC LIMIT ?2`,
-        )
-        .bind(address, MAX_LINKS)
-        .all(),
-    ).pipe(
-      Effect.flatMap(({ results }) => decodePages(results)),
-      Effect.map((rows) => rows.map(({ page }) => page)),
-      Effect.orDie,
-      Effect.withSpan("d1.orders.paidPages"),
-    );
-
 const decodeSessions = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: Schema.String })),
 );
@@ -283,14 +247,32 @@ const takeUnsettled =
       Effect.withSpan("d1.orders.takeUnsettled"),
     );
 
+const operator = (db: D1OneByOne): Pick<OrderStoreContract, "find" | "startAlone"> => ({
+  find: (id) =>
+    Effect.promise(() => orderBy(db, "id").bind(id).all()).pipe(
+      Effect.flatMap(orderIn),
+      Effect.withSpan("d1.orders.find"),
+    ),
+
+  startAlone: (job, series) => {
+    const [add, complete] = startJobAlone(db, job, series);
+
+    return Effect.promise(() => add.all()).pipe(
+      Effect.andThen(Effect.promise(() => complete.all())),
+      Effect.map(({ results }) => results.length > 0),
+      Effect.withSpan("d1.orders.startAlone"),
+    );
+  },
+});
+
+// For a person in a terminal. Every other method of the store dies, and sends nothing.
+export const d1OrderOperator = (db: D1OneByOne): Layer.Layer<OrderStore> =>
+  Layer.mock(OrderStore)(operator(db));
+
 export const d1OrderStore = (db: D1Database): Layer.Layer<OrderStore> =>
   Layer.succeed(OrderStore)({
     open: open(db),
-    find: (id) =>
-      Effect.promise(() => orderBy(db, "id").bind(id).all()).pipe(
-        Effect.flatMap(orderIn),
-        Effect.withSpan("d1.orders.find"),
-      ),
+    ...operator(db),
     findBySession: (sessionId) =>
       Effect.promise(() => orderBy(db, "checkout_session_id").bind(sessionId).all()).pipe(
         Effect.flatMap(orderIn),

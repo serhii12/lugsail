@@ -7,6 +7,7 @@ import {
   releaseJob,
   startJob,
   startJobAgain,
+  startJobAlone,
 } from "../../../jobs/start/memory.ts";
 import { ORDER_MOVES, ORDER_RULES } from "../../orders.ts";
 import { type Move, OrderStore, type OrderStoreContract, type SavedOrder } from "../../store.ts";
@@ -311,6 +312,7 @@ export const memoryOrderStore = (rows: Rows, jobs: JobRows): Layer.Layer<OrderSt
           }
         }
       }),
+    startAlone: (job, series) => Effect.sync(() => startJobAlone(jobs, job, series)),
     takeUnsettled: takeUnsettled(rows),
     purge: purge(rows),
   });

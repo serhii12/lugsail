@@ -52,6 +52,26 @@ it.each([
   expect(output).not.toContain("whole-id");
 });
 
+const SYNC = "sync-order";
+
+it.each([
+  ["a typed yes", { args: [SYNC], first: "whole-id\n", typed: "yes" }, 0, 2],
+  ["--yes", { args: [SYNC, "--yes"], first: "whole-id\n" }, 0, 2],
+  ["another answer", { args: [SYNC], first: "whole-id\n", typed: "no" }, 1, 1],
+  ["nobody there", { args: [SYNC], first: "whole-id\n" }, 2, 1],
+  ["no ID", { args: [SYNC, "--yes"] }, 2, 0],
+  ["the ID in an argument", { args: [SYNC, "whole-id", "--yes"], first: "whole-id\n" }, 2, 0],
+])("syncs an order, or not, after %s", async (_name, options, code, programs) => {
+  const { status, output, stdout } = await product.run("operator", options);
+
+  expect({ status, output }).toMatchObject({ status: code });
+  expect(stdout === "" ? null : JSON.parse(stdout)).toEqual(
+    code === 0 ? { ref: "shortref", was: "disputed" } : null,
+  );
+  expect(product.calls()).toEqual(Array.from({ length: programs }, () => "operate"));
+  expect(output).not.toContain("whole-id");
+});
+
 it("says what is missing before it asks", async () => {
   const env = { STAND_IN_URL: "" };
 

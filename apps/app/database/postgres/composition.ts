@@ -15,7 +15,11 @@ import { postgresOrderStore } from "../../src/server/business/orders/internal/st
 import { postgresTenantStore } from "../../src/server/business/tenants/internal/stores/postgres.ts";
 import { postgresProbe } from "../../src/server/foundation/postgres-probe.ts";
 
-export const operatorStores = Layer.merge(postgresSessionStore, postgresJobStore);
+export const operatorStores = Layer.mergeAll(
+  postgresSessionStore,
+  postgresJobStore,
+  postgresOrderStore,
+);
 
 export const servicesOn = (client: Layer.Layer<SqlClient, SqlError>): Layer.Layer<AppServices> =>
   Layer.mergeAll(

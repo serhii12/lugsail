@@ -75,9 +75,7 @@ failedJobsHoldContract(stores, {
     "the one role": () => ({
       ok: true,
       run: (program) =>
-        Effect.runPromise(
-          Effect.provide(program, [d1SessionStore(database.db), d1JobStore(database.db)]),
-        ),
+        Effect.runPromise(Effect.provide(program, [d1SessionStore(database.db), stores()])),
     }),
   },
 });
@@ -99,7 +97,7 @@ const inBatch = async (statements: ReadonlyArray<string>) =>
 
 operationsContract({
   inGuide: /^vp exec cf d1 query <database-id> --sql "(.*)"$/gmu,
-  commands: 14,
+  commands: 15,
   open: (parts) =>
     openPurchases({ stores: stores(), keys: d1IdempotencyStore(database.db), events, ...parts }),
   roles: { "the one role": inBatch },

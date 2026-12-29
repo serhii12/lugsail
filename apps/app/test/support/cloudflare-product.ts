@@ -98,12 +98,13 @@ export interface Product {
 const DATABASE = (folder: string) => `
 import { appendFileSync, existsSync } from "node:fs";
 
-const job = { id: "whole-id", ref: "shortref", name: "send_probe", step: "send_it", window: "new" };
+const ofId = { id: "whole-id", ref: "shortref", name: "send_probe", step: "send_it", window: "new", status: "disputed" };
+const [found, ended] = process.argv.includes("sync-order") ? ["found", "queued"] : ["failed", "started"];
 
 // What each program of a command gives, one after the other.
-const answers = process.argv.includes("run-job-again")
-  ? [{ ...job, outcome: "failed", failedAt: 0, firstTriedAt: 0 }, { ...job, outcome: "started" }]
-  : [{ sessions: 3, signIns: 1 }];
+const answers = process.argv.includes("sign-out-everyone")
+  ? [{ sessions: 3, signIns: 1 }]
+  : [{ ...ofId, outcome: found, failedAt: 0, firstTriedAt: 0 }, { ...ofId, outcome: ended }];
 
 export const deployOf = () => ({
   missing: existsSync("${folder}/no-database")
