@@ -82,6 +82,7 @@ describe("the plan of the account", () => {
   });
 
   it.each([
+    ["the Free plan of Workers", [plan("Workers Free")]],
     ["another free product of Workers", [plan("Workers KV Free")]],
     ["a name that nobody at Cloudflare gives", [plan("Cloudflare Workers Paid")]],
     ["an unknown Workers plan that ran out", [plan("Workers Unlimited", "Expired")]],

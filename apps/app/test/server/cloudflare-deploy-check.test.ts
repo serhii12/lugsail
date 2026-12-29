@@ -89,6 +89,17 @@ it("passes an account with Workers Paid", async () => {
   expect(await check()).toEqual({ status: 0, output: "Ready to deploy.\n" });
 });
 
+it("prints what a person has to look at, and stops nothing", async () => {
+  api.fail(PLANS, 403);
+  api.answer(HTTPS, { value: "off" });
+
+  const { status, output } = await check();
+
+  expect(status).toBe(0);
+  expect(output).toContain("Not checked: whether the account has the Workers Paid plan.");
+  expect(output).toContain('Warning: "Always Use HTTPS" is off');
+});
+
 it("refuses a setting that no rule at the edge can hold", async () => {
   const settings = join(app, "settings.ts");
 

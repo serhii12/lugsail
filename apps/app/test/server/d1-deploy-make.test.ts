@@ -87,23 +87,23 @@ describe("the first deploy to D1", () => {
     expect(rig.saved()).toBe(madeText(ZEROS));
   });
 
-  it.each([["yes through a pipe", { typed: "yes" }]] as const)(
-    "makes nothing in a pipeline, with %s",
-    async (_name, options) => {
-      const { status, output } = await rig.product.run("deploy-run", {
-        ...options,
-        env: { CI: "true" },
-      });
+  it.each([
+    ["--yes", { args: ["--yes"] }],
+    ["yes through a pipe", { typed: "yes" }],
+  ] as const)("makes nothing in a pipeline, with %s", async (_name, options) => {
+    const { status, output } = await rig.product.run("deploy-run", {
+      ...options,
+      env: { CI: "true" },
+    });
 
-      // The same code as for a person who is not there.
-      expect(status).toBe(2);
-      expect(output).toContain(
-        "is not made yet, so run `vp run deploy` on your own machine, which makes it. Then commit its ID and push.",
-      );
-      expect(rig.creates()).toEqual([]);
-      expect(rig.saved()).toBe(madeText(ZEROS));
-    },
-  );
+    // The same code as for a person who is not there.
+    expect(status).toBe(2);
+    expect(output).toContain(
+      "is not made yet, so run `vp run deploy` on your own machine, which makes it. Then commit its ID and push.",
+    );
+    expect(rig.creates()).toEqual([]);
+    expect(rig.saved()).toBe(madeText(ZEROS));
+  });
 
   it("does not call it a step for a person while a setting is wrong too", async () => {
     const { status, output } = await rig.product.run("deploy-run", {
@@ -145,7 +145,7 @@ describe("the first deploy to D1", () => {
 });
 
 describe("no second database", () => {
-  it.each(["deploy-run"] as const)(
+  it.each(["deploy-run", "deploy-check"] as const)(
     "%s names one that has the name, and does not take it over",
     async (script) => {
       rig.exists();

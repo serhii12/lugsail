@@ -99,15 +99,18 @@ it.each(HANDOFFS)("deletes only the new token when %s", async (_name, breakIt, s
   expect(run.log()).toEqual([...DONE.slice(0, steps), `delete ${MADE.id}`]);
 });
 
-it.each(HANDOFFS.slice(0, 1))("names the token when %s and it stays", async (_name, breakIt) => {
-  breakIt();
-  run.fail("delete", 500);
+it.each(HANDOFFS.filter(([name]) => !["the value is null", "it is another one"].includes(name)))(
+  "names the token when %s and it stays",
+  async (_name, breakIt) => {
+    breakIt();
+    run.fail("delete", 500);
 
-  const { status, stderr } = await run.start();
+    const { status, stderr } = await run.start();
 
-  expect(status).toBe(1);
-  expect(stderr).toContain(`Its ID is ${MADE.id}, and its name is "${NAME}". Delete it`);
-});
+    expect(status).toBe(1);
+    expect(stderr).toContain(`Its ID is ${MADE.id}, and its name is "${NAME}". Delete it`);
+  },
+);
 
 it("deletes the tokens of earlier runs, and only once GitHub has the new one", async () => {
   addOld();

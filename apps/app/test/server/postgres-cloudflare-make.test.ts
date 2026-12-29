@@ -120,7 +120,7 @@ describe("the first deploy with Hyperdrive", () => {
     expect(rig.product.envsOf("cf")).not.toContain("DATABASE_OWNER_URL");
   });
 
-  // Such as Ctrl-C.
+  // Such as a terminal window that is closed.
   it.each(["HUP"])("leaves no password on the disk after the signal %s", async (signal) => {
     rig.product.onCf(
       "hyperdrive",
@@ -207,7 +207,7 @@ describe("the first deploy with Hyperdrive", () => {
     expectNothing();
   });
 
-  it.each([`${ID}0`, ID.toUpperCase(), "", "0"])(
+  it.each(["harbor", `${ID}0`, ID.toUpperCase(), "", "0"])(
     "makes nothing with the wrong ID %j",
     async (id) => {
       rig.commitId(id);
