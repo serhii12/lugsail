@@ -20,6 +20,8 @@ const Step = Schema.Struct({
   uses: Schema.optionalKey(Schema.String),
   run: Schema.optionalKey(Schema.String),
   if: Schema.optionalKey(Schema.String),
+  "timeout-minutes": Schema.optionalKey(Schema.Unknown),
+  "continue-on-error": Schema.optionalKey(Schema.Unknown),
   "working-directory": Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Texts),
   with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -29,6 +31,7 @@ const Job = Schema.Struct({
   if: Schema.optionalKey(Schema.String),
   needs: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
   env: Schema.optionalKey(Texts),
+  permissions: Schema.optionalKey(Texts),
   steps: Schema.Array(Step),
 });
 
@@ -42,6 +45,7 @@ const gate = jobs["checks-passed"]!;
 const COMMAND = 'pnpm exec vp run deploy --yes "${GITHUB_SHA}"';
 
 const deployStep = deploy.steps.find(({ run }) => run === COMMAND);
+const guard = deploy.steps.find(({ name }) => name === "Stop after a rollback");
 
 const declared = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
 
@@ -220,8 +224,24 @@ describe("the rollback workflow", () => {
 });
 
 describe("the deploy job", () => {
-  it("runs only the one command to deploy, after the install", () => {
+  it("looks for a rollback before any other step, for a minute at most", () => {
+    expect(guard).toBeDefined();
+    expect(deploy.steps[0]).toBe(guard);
+    expect(guard?.["timeout-minutes"]).toBe(1);
+    expect(guard).not.toHaveProperty("if");
+    expect(guard).not.toHaveProperty("continue-on-error");
+  });
+
+  it("may only read the repo and its runs, and gives the guard no other token", () => {
+    expect(deploy.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(guard?.env).toEqual({ GH_TOKEN: "${{ github.token }}" });
+    expect(guard?.run).not.toContain("${{");
+    expect(JSON.stringify(guard)).not.toMatch(/\bsecrets\b/iu);
+  });
+
+  it("runs only the one command to deploy, after the guard and the install", () => {
     expect(deploy.steps.flatMap(({ run }) => (run === undefined ? [] : [run]))).toEqual([
+      guard?.run,
       "pnpm install --frozen-lockfile",
       COMMAND,
     ]);

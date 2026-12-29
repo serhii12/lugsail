@@ -21,7 +21,7 @@ These parts have tests against a fake, and nobody has run them against the real 
 - `vp run deploy:token`, with a real Cloudflare account and a real GitHub repo
 - the commands for an alert on errors, with a real Cloudflare account. Nobody saw yet whether Issues puts all failed jobs into one issue, or whether a mail arrives
 - `vp run rollback`, with a real Cloudflare account. It is also not known whether a deploy that sends the same secrets again counts as a changed secret there, or which 100 versions Cloudflare lists for a Worker that has more
-- the workflow `rollback`, on a real GitHub repo. Nobody saw yet that it waits for a deploy that runs, and a deploy for it
+- the workflow `rollback`, on a real GitHub repo. Nobody saw yet that it waits for a deploy that runs, and a deploy for it, or that a deploy from before it stops
 
 <!-- end -->
 

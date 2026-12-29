@@ -37,6 +37,8 @@ gh run rerun --job <job-id>
 
 Take the newest run. If the third command prints nothing, that run did not deploy, so take the one before it.
 
+After a rollback with the workflow, a deploy from before it stops. Then push a new commit to `main` instead, such as the revert of the bad one.
+
 <!-- end -->
 
 <!-- only: own-server -->
@@ -151,6 +153,9 @@ SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename IN ('lugsai
 
 3. **Deploy once, with the new secrets.** Merge nothing during this step. A ruleset on `main` with [**Restrict updates**](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) holds everyone to that. Turn deploys on, put the new secrets in place as in "Rotate a secret", and turn deploys off when it has passed. Then lift the rule. This deploys the commit that was live, so nothing new gets in, and CI does not have to pass.
 4. **Make CI pass again**, if the secret was in Git. `gitleaks` reads the whole history, so each run fails now, also after you take the secret out. When the secret is dead, find its fingerprint, and add it as a line to `.gitleaksignore` at the root. Make the file if there is none. Merge that. With no deploy from the last 30 days, step 3 has nothing to run again. Then set the new secrets, turn deploys on, and this merge is the deploy.
+   <!-- only: cloudflare -->
+   The same holds after a rollback with the workflow: a deploy from before it is blocked, also when you run it again. Only a new commit deploys.
+   <!-- end -->
 
 ```sh
 docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose

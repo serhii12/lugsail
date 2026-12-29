@@ -959,12 +959,95 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
+    permissions:
+      contents: read
+      actions: read
     # The same group as the job in rollback.yml, so that the two never cross.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
       queue: max
     steps:
+      # A deploy that waited behind a rollback would put the bad release back.
+      - name: Stop after a rollback
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module -e '
+            const stop = (reason) => {
+              console.log(`::error::Nothing was deployed. ${reason}`);
+              process.exit(1);
+            };
+            const settings = {
+              GH_TOKEN: /\S/,
+              GITHUB_API_URL: /\S/,
+              GITHUB_REPOSITORY: /^[\w.-]+\/[\w.-]+$/,
+              GITHUB_RUN_ID: /^\d+$/,
+            };
+            for (const [name, form] of Object.entries(settings)) {
+              if (!form.test(process.env[name] ?? "")) stop(`${name} is missing or not right.`);
+            }
+            const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN } = process.env;
+            const unreadable = "GitHub gave no answer that this step can read. Run this job again.";
+            // With one last pause, 47 seconds at most, so the minute of this step never cuts it off.
+            const end = Date.now() + 45_000;
+            const ask = async (path, isSecondTry = false) => {
+              let problem = unreadable;
+              try {
+                const res = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions${path}`, {
+                  headers: {
+                    Authorization: `Bearer ${GH_TOKEN}`,
+                    Accept: "application/vnd.github+json",
+                  },
+                  signal: AbortSignal.timeout(Math.max(0, Math.min(10_000, end - Date.now()))),
+                });
+                if (res.ok) return await res.json();
+                problem = `GitHub answered ${res.status}. Run this job again.`;
+                if (res.status < 500) stop(problem);
+              } catch {
+                // The error can hold the token, so it is not shown.
+              }
+              if (isSecondTry) stop(problem);
+              await new Promise((resolve) => setTimeout(resolve, 2_000));
+              return ask(path, true);
+            };
+            const timeOf = (text) => {
+              const isTime = typeof text === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(text);
+              const time = isTime ? Date.parse(text) : NaN;
+              if (Number.isNaN(time)) throw new Error("No time");
+              return time;
+            };
+            try {
+              const created = timeOf((await ask(`/runs/${GITHUB_RUN_ID}`)).created_at);
+              let read = 0;
+              for (let page = 1, isFull = true; isFull; page += 1) {
+                if (page > 10) stop("rollback.yml has 1000 runs or more, and this step reads 10 pages of 100. Delete old runs.");
+                const body = await ask(`/workflows/rollback.yml/runs?per_page=100&page=${page}`);
+                const { workflow_runs: runs, total_count: total } = body;
+                if (!Array.isArray(runs) || !Number.isInteger(total)) throw new Error("No list");
+                for (const { head_branch: branch, event, status, updated_at, html_url } of runs) {
+                  if (branch !== null && typeof branch !== "string") throw new Error("No branch");
+                  if (!event || typeof event !== "string") throw new Error("No event");
+                  if (branch !== "main" || event !== "workflow_dispatch") continue;
+                  if (status !== "completed") {
+                    stop(`A rollback is not finished: ${html_url} After it, push a new commit.`);
+                  }
+                  if (timeOf(updated_at) >= created) {
+                    stop(`A rollback ended after this run began: ${html_url} Push a new commit.`);
+                  }
+                }
+                read += runs.length;
+                isFull = runs.length >= 100;
+                if (!isFull && read < total) {
+                  stop(`GitHub gave ${read} of ${total} runs of rollback.yml. Run this job again.`);
+                }
+              }
+            } catch {
+              stop(unreadable);
+            }
+          '
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
