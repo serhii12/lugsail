@@ -30,7 +30,7 @@ export const describeStop = (why: Stop, hostnames: ReadonlyArray<string>): strin
     case "unknown":
       return `Nobody can tell what is on the zone. ${why.reason}${why.tryAgain ? " Try again in a few minutes." : ""}`;
     case "no-room":
-      return `The plan of the zone has no room for ${why.ref}. Remove a rule of your own, or turn off a setting of EDGE.`;
+      return `The zone would need ${why.needed} custom rules, and its plan has room for ${why.room}. Remove rules on the zone that you do not need, turn off a setting of EDGE, or take a bigger plan for the zone. Then run this again.`;
     case "refused":
       return `Cloudflare refused the rule ${why.ref}. ${why.reason}`;
     case "not-kept":

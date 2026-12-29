@@ -44,7 +44,8 @@ export type Stop =
   // It says nothing about what is there.
   | { readonly kind: "denied" }
   | { readonly kind: "unknown"; readonly reason: string; readonly tryAgain: boolean }
-  | { readonly kind: "no-room"; readonly ref: string }
+  // `needed` counts every rule that the zone would hold, also the ones of other people.
+  | { readonly kind: "no-room"; readonly needed: number; readonly room: number }
   | { readonly kind: "refused"; readonly ref: string; readonly reason: string }
   // Cloudflare said yes, and the zone does not hold these as they were asked for.
   | { readonly kind: "not-kept"; readonly refs: ReadonlyArray<string> }

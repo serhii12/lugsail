@@ -132,7 +132,19 @@ export const startZoneApi = async ({
       : undefined;
   };
 
+  const letOthersIn = () => {
+    if (fault !== "fills-up") {
+      return;
+    }
+
+    const late = Array.from({ length: FREE_ROOM - rules.length }, (_, at) => `late-${at + 1}`);
+
+    rules = [...rules, ...late.map(ofPerson)];
+  };
+
   const write = (request: string, body: Raw, response: ServerResponse) => {
+    letOthersIn();
+
     const wanted = listAfter(request, body);
 
     if (wanted === undefined) {

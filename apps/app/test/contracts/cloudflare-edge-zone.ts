@@ -19,7 +19,8 @@ export type Fault =
   | "refuses"
   | "drops-ref"
   | "moves-others"
-  | "undoes-first";
+  | "undoes-first"
+  | "fills-up";
 
 export interface Start {
   readonly name?: string;
@@ -50,11 +51,15 @@ const RULES = edgeRules(APP, OFF);
 
 const WITH_COUNTRIES = edgeRules(APP, { ...OFF, challengeCountries: ["SG"] });
 
+const WITH_NETWORKS = edgeRules(APP, { ...OFF, challengeNetworks: [64_496] });
+
 const REFS = RULES.map(({ ref }) => ref);
 
 const [SCANNERS = "", EMPTY_USER_AGENT = "", MACHINES = ""] = REFS;
 
 const COUNTRIES = WITH_COUNTRIES[3]?.ref ?? "";
+
+const NETWORKS = WITH_NETWORKS[3]?.ref ?? "";
 
 const refsIn = (rules: ReadonlyArray<EdgeRule>) => rules.map(({ ref }) => ref);
 
@@ -131,16 +136,59 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
       expect(names()).toEqual(["mine", ...REFS]);
     });
 
-    it("stop when the plan is full, and take no place of a person", async () => {
-      const theirs = ["a", "b", "c"];
-      const { zone, names } = await rigFor({ theirs });
+    it("stop before the first write when the plan has no room for all of them", async () => {
+      const { zone, texts, writes } = await rigFor({ theirs: ["a", "b", "c"] });
+      const before = texts();
 
       expect(await zone.put(RULES)).toEqual({
         kind: "stopped",
-        why: { kind: "no-room", ref: MACHINES },
-        done: { ...NOTHING, added: [SCANNERS, EMPTY_USER_AGENT] },
+        why: { kind: "no-room", needed: 6, room: 5 },
+        done: NOTHING,
       });
-      expect(names()).toEqual([...theirs, SCANNERS, EMPTY_USER_AGENT]);
+      expect(writes()).toBe(0);
+      expect(texts()).toEqual(before);
+    });
+
+    it("take the place of one that goes, on a full zone", async () => {
+      const { zone, names } = await rigFor({ theirs: ["mine"] });
+
+      await zone.put(WITH_COUNTRIES);
+
+      expect(names()).toHaveLength(5);
+      expect(await zone.put(WITH_NETWORKS)).toEqual({
+        kind: "put",
+        done: { ...NOTHING, added: [NETWORKS], removed: [COUNTRIES] },
+      });
+      expect(names()).toEqual(["mine", ...REFS, NETWORKS]);
+    });
+
+    it("can change and go on a zone that holds more than its plan has room for", async () => {
+      const theirs = ["a", "b", "c", "d", "e"];
+      const { zone, names } = await rigFor({ theirs: [...theirs, like(SCANNERS, {})] });
+
+      expect(await zone.put(RULES.slice(0, 1))).toEqual({
+        kind: "put",
+        done: { ...NOTHING, changed: [SCANNERS] },
+      });
+      expect(await zone.put([])).toEqual({
+        kind: "put",
+        done: { ...NOTHING, removed: [SCANNERS] },
+      });
+      expect(names()).toEqual(theirs);
+    });
+
+    it("stop when someone else fills the zone between the look and the write", async () => {
+      const { zone, names, writes, breakAt } = await rigFor({ theirs: ["mine"] });
+
+      breakAt("fills-up");
+
+      expect(await zone.put(RULES)).toEqual({
+        kind: "stopped",
+        why: { kind: "no-room", needed: 8, room: 5 },
+        done: NOTHING,
+      });
+      expect(names()).toEqual(["mine", "late-1", "late-2", "late-3", "late-4"]);
+      expect(writes()).toBe(0);
     });
   });
 

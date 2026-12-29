@@ -98,6 +98,19 @@ it("shows no token, whatever Cloudflare says", async () => {
   expect(output).not.toContain(EDGE_TOKEN);
 });
 
+it("says how many rules are needed and how many fit, and writes nothing", async () => {
+  await api.stop();
+  api = await startZoneApi({ name: "harbor.example", theirs: ["a", "b", "c"] });
+
+  const { status, output } = await run(["--put"]);
+
+  expect(status).toBe(1);
+  expect(output).toContain("No change is confirmed.");
+  expect(output).toContain("would need 6 custom rules, and its plan has room for 5.");
+  expect(output).toContain("Remove rules on the zone that you do not need");
+  expect(api.writes()).toBe(0);
+});
+
 it("stops in an outage, and says to try again", async () => {
   api.breakAt("outage");
 
