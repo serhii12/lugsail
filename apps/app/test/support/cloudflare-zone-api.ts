@@ -4,7 +4,7 @@ import { text } from "node:stream/consumers";
 import { Predicate, Schema } from "effect";
 
 import type { EdgeRule } from "../../hosting/cloudflare/edge.ts";
-import type { Bench, Fault, Start } from "../../hosting/cloudflare/edge/internal/memory.ts";
+import type { Bench, Fault, Start } from "../contracts/cloudflare-edge-zone.ts";
 
 const ZONE_ID = "0123456789abcdef0123456789abcdef";
 export const EDGE_TOKEN = "edge-token-of-a-person";

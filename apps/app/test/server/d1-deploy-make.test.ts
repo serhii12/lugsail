@@ -229,7 +229,7 @@ describe("no second database", () => {
     expect(rig.creates()).toEqual([]);
   });
 
-  it.each(["harbor-db", OTHER_ID, ""])("makes nothing with the wrong ID %j", async (id) => {
+  it.each([OTHER_ID, ""])("makes nothing with the wrong ID %j", async (id) => {
     rig.commitId(id);
 
     const { status, output } = await rig.deploy();

@@ -259,10 +259,7 @@ const purge =
       }
     });
 
-export const memoryOrderStore = (
-  rows: Rows = new Map(),
-  jobs: JobRows = new Map(),
-): Layer.Layer<OrderStore> =>
+export const memoryOrderStore = (rows: Rows, jobs: JobRows): Layer.Layer<OrderStore> =>
   Layer.succeed(OrderStore)({
     open: open(rows),
     find: (id) => Effect.sync(() => Option.fromNullishOr(rows.get(id)?.order)),

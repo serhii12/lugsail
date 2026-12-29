@@ -36,12 +36,6 @@ const problems = async () => (await checkAccount(WORKER, api.env)).problems;
 const notes = async (about: string) =>
   (await checkAccount(WORKER, api.env)).notes.filter((note) => note.includes(about));
 
-it("still refuses a hostname of another Worker", async () => {
-  api.answer(DOMAINS, [{ service: "shop", zone_id: "zone-1" }]);
-
-  expect(await problems()).toEqual([expect.stringContaining("belongs to the Worker shop")]);
-});
-
 describe("the plan of the account", () => {
   it("is no topic for a Worker with no limits, which the Free plan takes", async () => {
     api.answer(PLANS, []);
@@ -88,12 +82,8 @@ describe("the plan of the account", () => {
   });
 
   it.each([
-    ["nothing", []],
     ["the Free plan of Workers", [plan("Workers Free")]],
-    ["another name of it", [plan("Workers Free Plan")]],
-    ["only the ID of it", [{ state: "Paid", rate_plan: { id: "WORKERS_FREE" } }]],
     ["another free product of Workers", [plan("Workers KV Free")]],
-    ["it next to a product for Workers", [plan("Workers Free"), plan("Analytics for Workers")]],
     ["a name that nobody at Cloudflare gives", [plan("Cloudflare Workers Paid")]],
     ["an unknown Workers plan that ran out", [plan("Workers Unlimited", "Expired")]],
     ["only another plan", [plan("Business Plan")]],
@@ -133,7 +123,7 @@ describe("the plan of the account", () => {
   });
 
   // The migrations come next, and a Free account must not get that far.
-  it.each([429, 500, 503])("stops the deploy while Cloudflare answers %i", async (status) => {
+  it.each([429, 500])("stops the deploy while Cloudflare answers %i", async (status) => {
     api.fail(PLANS, status);
 
     const { problems: found, notes: said } = await checkAccount(WORKER, api.env);

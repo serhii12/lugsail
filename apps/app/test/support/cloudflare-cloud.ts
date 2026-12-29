@@ -1,6 +1,4 @@
-import { judgePlan } from "../../hosting/cloudflare/deploy-account.ts";
 import type { Verdict } from "../../hosting/cloudflare/deploy-api.ts";
-import type { PlanAnswer } from "../../hosting/cloudflare/deploy-plan.ts";
 import type { Cloud, Database, Version } from "../../hosting/cloudflare/deploy/cloud.ts";
 
 export type Fault =
@@ -43,7 +41,6 @@ export interface MemoryCloud extends Cloud {
 interface Start {
   readonly database: Database;
   readonly address?: Verdict;
-  readonly plan?: PlanAnswer;
   readonly versions?: ReadonlyArray<Version>;
   // What an Error of Cloudflare says, for a test of what comes back.
   readonly says?: string;
@@ -53,7 +50,6 @@ interface Start {
 export const memoryCloud = ({
   database,
   address = { problems: [], notes: [] },
-  plan = { plan: "paid" },
   versions: first = [{ id: "v0", commit: "older", live: true }],
   says = "Cloudflare refused.",
 }: Start): MemoryCloud => {
@@ -86,14 +82,7 @@ export const memoryCloud = ({
         problems: [...database.problems, ...(isMade ? [`It is there already. ${says}`] : [])],
         migrateTo,
       }),
-    findAccount: () => {
-      const { problems, notes } = judgePlan(plan);
-
-      return Promise.resolve({
-        problems: [...problems, ...address.problems],
-        notes: [...notes, ...address.notes],
-      });
-    },
+    findAccount: () => Promise.resolve(address),
     make: async () => {
       writes.push("make");
       failAt("make");

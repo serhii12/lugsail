@@ -33,7 +33,7 @@ const decodeCreated = Schema.decodeUnknownOption(
 
 type AskCf = typeof askCf;
 
-const readPage = async (page: number, values: Values, ask: AskCf = askCf) => {
+const readPage = async (page: number, values: Values, ask: AskCf) => {
   const list = ["hyperdrive", "list", "--page", String(page), "--per-page", String(PAGE)];
 
   try {
@@ -48,7 +48,7 @@ const readPage = async (page: number, values: Values, ask: AskCf = askCf) => {
 const idsOf = async (
   name: string,
   values: Values,
-  ask: AskCf = askCf,
+  ask: AskCf,
   page = 1,
 ): Promise<ReadonlyArray<string>> => {
   if (page > PAGES) {
@@ -159,7 +159,7 @@ const create = async (
   request: ReturnType<typeof requestFor>,
   values: Values,
   print: Print,
-  ask: AskCf = askCf,
+  ask: AskCf,
 ): Promise<Created> => {
   const tried = await inPrivateFile("hyperdrive.json", JSON.stringify(request), (path) =>
     tryCf(ask(values, ["hyperdrive", "create", "--body:file", path]), print),
@@ -182,7 +182,7 @@ const afterNoId = async (
   name: string,
   values: Values,
   created: Extract<Created, { kind: "refused" | "unknown" }>,
-  ask: AskCf = askCf,
+  ask: AskCf,
 ): Promise<string> => {
   const ids = await idsOf(name, values, ask).catch(() => []);
 

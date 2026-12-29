@@ -2,6 +2,7 @@
 // read no cookie and no token, so every caller gets the same bytes, and a cache may keep them.
 import type { Hono } from "hono";
 
+import { sha256Hex } from "../foundation/crypto.ts";
 import { actionListOf } from "./actions-md.ts";
 import { publicLimit } from "./areas.ts";
 import type { AppEnv } from "./env.ts";
@@ -15,24 +16,13 @@ interface Documents {
 
 const CACHE = "public, max-age=300";
 
-// The first 12 hex characters of the SHA-256 of the published actions.
-const versionOf = async (published: string): Promise<string> => {
-  const bytes = new TextEncoder().encode(published);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-
-  return [...new Uint8Array(digest)]
-    .slice(0, 6)
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-};
-
 // Made on the first request, not at start-up: the hash is async, and a start-up has one second.
 // Only the two strings are kept, never a response or a promise.
 const buildDocuments = async (
   { actions }: Pick<Manifest, "actions">,
   about: About,
 ): Promise<Documents> => {
-  const version = await versionOf(JSON.stringify(actions));
+  const version = (await sha256Hex(JSON.stringify(actions))).slice(0, 12);
 
   return {
     openapi: openApiOf(actions, about, version),

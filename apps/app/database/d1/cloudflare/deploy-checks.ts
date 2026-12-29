@@ -28,7 +28,7 @@ const decodeRows = Schema.decodeUnknownSync(
 
 type AskCf = typeof askCf;
 
-const ask = (values: Values, args: ReadonlyArray<string>, run: AskCf = askCf): Promise<string> =>
+const ask = (values: Values, args: ReadonlyArray<string>, run: AskCf): Promise<string> =>
   run(values, ["d1", ...args]);
 
 // The value before a database exists.
@@ -62,7 +62,7 @@ export const idProblems = (id: string): ReadonlyArray<string> =>
 export const databaseProblems = async (
   id: string,
   env: Values,
-  run: AskCf = askCf,
+  run: AskCf,
 ): Promise<ReadonlyArray<string>> => {
   const found = await ask(env, ["get", id], run)
     .then((answer) => decodeDatabase(answer).uuid === id)
@@ -81,7 +81,7 @@ const UNREADABLE = "cf could not read the list of migrations that the database h
 export const appliedMigrations = async (
   id: string,
   values: Values,
-  where: ReadonlyArray<string> = [],
+  where: ReadonlyArray<string>,
   run: AskCf = askCf,
 ): Promise<ReadonlyArray<string>> => {
   const read = async (query: string): Promise<ReadonlyArray<string>> => {
@@ -105,7 +105,7 @@ export const appliedMigrations = async (
 export const missingMigrations = async (
   id: string,
   expected: ReadonlyArray<string>,
-  where: ReadonlyArray<string> = [],
+  where: ReadonlyArray<string>,
   options: { readonly values?: Values; readonly ask?: AskCf } = {},
 ): Promise<ReadonlyArray<string>> => {
   const applied = new Set(await appliedMigrations(id, options.values ?? {}, where, options.ask));
@@ -114,11 +114,7 @@ export const missingMigrations = async (
 };
 
 // The options of `cf d1 time-travel restore` that bring back the database of this moment.
-export const restorePoint = async (
-  id: string,
-  env: Values,
-  run: AskCf = askCf,
-): Promise<string> => {
+export const restorePoint = async (id: string, env: Values, run: AskCf): Promise<string> => {
   const now = new Date().toISOString();
 
   try {

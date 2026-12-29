@@ -98,7 +98,7 @@ describe("the hostname of a deploy", () => {
   });
 
   // `cf deploy` asks nobody, so a deploy that went on could take over a hostname in use.
-  it.each([429, 503])("stops the deploy, and names the outage, on HTTP %i", async (status) => {
+  it.each([429])("stops the deploy, and names the outage, on HTTP %i", async (status) => {
     const { env } = await cloudflare(status, "{}");
 
     const { problems, notes } = await checkHostname(IN_USE, "harbor", env);

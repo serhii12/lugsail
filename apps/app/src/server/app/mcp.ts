@@ -17,7 +17,7 @@ import type { IdempotencyStore } from "../business/idempotency/idempotency.ts";
 import type { PaymentRequired } from "../business/payments/payments.ts";
 import { classifyFailure } from "../foundation/failure.ts";
 import { addressLimit, publicLimit } from "./areas.ts";
-import { validJson, validQuery } from "./decode.ts";
+import { AnyJson, JsonObject, validJson, validQuery } from "./decode.ts";
 import type { AppEnv } from "./env.ts";
 import type { Manifest } from "./manifest.ts";
 import { askForScope, askForToken, readToken, serveMetadata } from "./mcp-token.ts";
@@ -49,12 +49,6 @@ const INSTRUCTIONS = [
   "Make a new random UUID as idempotencyKey for each new call. Send the same key again only to retry that call.",
   "An error is JSON with a code. The address in its type says what the code means.",
 ].join("\n");
-
-const AnyJson = Schema.declare((_value): _value is Schema.Json => true);
-
-const JsonObject = Schema.Record(Schema.String, AnyJson);
-
-type JsonObject = typeof JsonObject.Type;
 
 const Message = Schema.Union([JsonObject, Schema.Array(AnyJson)]);
 

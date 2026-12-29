@@ -25,8 +25,8 @@ interface Zone {
   readonly room: number | undefined;
 }
 
-// What an edge zone asks of Cloudflare. Private to it: live.ts talks to Cloudflare, and memory.ts holds
-// a zone for tests. Throws only a CloudflareFailure. A write touches one rule, never the whole list.
+// What an edge zone asks of Cloudflare. Private to it: live.ts talks to Cloudflare. Throws only a
+// CloudflareFailure. A write touches one rule, never the whole list.
 export interface Phase {
   // Undefined when Cloudflare knows no such zone.
   readonly zone: () => Promise<Zone | undefined>;

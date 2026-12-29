@@ -15,7 +15,7 @@ export const PLAN_NOT_CHECKED = "Not checked: whether the account has the Worker
 
 // The one place that says what the plan means for a deploy. Cloudflare takes no CPU limit on the Free
 // plan, and says so only when it gets the Worker. By then the migrations ran.
-export const judgePlan = (answer: PlanAnswer): Verdict => {
+const judgePlan = (answer: PlanAnswer): Verdict => {
   if (answer.plan === "paid") {
     return PASS;
   }

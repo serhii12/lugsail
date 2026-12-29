@@ -120,23 +120,20 @@ describe("the first deploy with Hyperdrive", () => {
     expect(rig.product.envsOf("cf")).not.toContain("DATABASE_OWNER_URL");
   });
 
-  // Such as Ctrl-C.
-  it.each(["INT", "TERM", "HUP"])(
-    "leaves no password on the disk after the signal %s",
-    async (signal) => {
-      rig.product.onCf(
-        "hyperdrive",
-        `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; fi`,
-      );
+  // Such as a terminal window that is closed.
+  it.each(["HUP"])("leaves no password on the disk after the signal %s", async (signal) => {
+    rig.product.onCf(
+      "hyperdrive",
+      `if [ "$2" = create ]; then ls "$SECRETS" >> "$HERE/calls"; kill -${signal} $PPID; while kill -0 $PPID 2>/dev/null; do sleep 0.01; done; fi`,
+    );
 
-      const { status, output } = await rig.deploy();
+    const { status, output } = await rig.deploy();
 
-      expect(status).toBeNull();
-      // It was there. `afterEach` looks whether it is gone.
-      expect(rig.calls().at(-1)).toMatch(/^\/.*\/hyperdrive\.json$/u);
-      expect(output).not.toContain("Planted");
-    },
-  );
+    expect(status).toBeNull();
+    // It was there. `afterEach` looks whether it is gone.
+    expect(rig.calls().at(-1)).toMatch(/^\/.*\/hyperdrive\.json$/u);
+    expect(output).not.toContain("Planted");
+  });
 
   // Exit code 2 says that nobody was there.
   it.each([

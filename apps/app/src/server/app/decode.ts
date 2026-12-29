@@ -31,6 +31,13 @@ type Decoded<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly response: Invalid };
 
+// Does not look inside: the gate checks every field, and its depth first.
+export const AnyJson = Schema.declare((_value): _value is Schema.Json => true);
+
+export const JsonObject = Schema.Record(Schema.String, AnyJson);
+
+export type JsonObject = typeof JsonObject.Type;
+
 const JSON_MEDIA_TYPE = /^application\/([\w.-]+\+)?json$/iu;
 
 const MALFORMED = Symbol("malformed");
