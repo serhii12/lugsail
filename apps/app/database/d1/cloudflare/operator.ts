@@ -22,8 +22,8 @@ const decodeAnswer = Schema.decodeUnknownSync(
   ),
 );
 
-// Each statement is a request of its own. The SQL and its values go in the body, because `cf d1 query`
-// takes them as arguments, and other programs on the machine can read those.
+// The SQL goes in the body, because `cf d1 query` takes it as an argument, and other programs on
+// the machine can read those.
 export const overRest = (id: string, values: Values): D1OneByOne => ({
   prepare: (sql) => {
     const withParams = (params: ReadonlyArray<string>) => ({

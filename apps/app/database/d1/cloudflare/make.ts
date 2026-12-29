@@ -8,7 +8,6 @@ import { DatabaseId } from "./deploy-checks.ts";
 
 const MADE = "database/d1/cloudflare/made.json";
 
-// The most that one answer of Cloudflare holds.
 const MOST = 10_000;
 
 const LOCATION =
@@ -20,7 +19,7 @@ const decodeList = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(D
 
 const decodeCreated = Schema.decodeUnknownOption(Schema.fromJsonString(Database));
 
-// The IDs of the databases with exactly this name. Cloudflare does not say whether its search is exact.
+// Cloudflare does not say whether its search is exact.
 const idsOf = async (name: string, values: Values): Promise<ReadonlyArray<string>> => {
   const search = ["d1", "list", "--name", name, "--per-page", String(MOST)];
 
@@ -45,7 +44,6 @@ const alreadyThere = (name: string, ids: ReadonlyArray<string>): string =>
 type Created =
   | { readonly kind: "made"; readonly id: string }
   | { readonly kind: "refused" }
-  // The database can be there.
   | { readonly kind: "unknown" };
 
 const create = async (name: string, values: Values, print: Print): Promise<Created> => {
@@ -88,7 +86,7 @@ export const maker: NonNullable<DatabaseDeploy["maker"]> = {
   },
 
   make: async (name, values, print) => {
-    // Again, right before: the checks after the first look take a while.
+    // The checks after the first look take a while.
     const ids = await idsOf(name, values);
 
     if (ids.length > 0) {

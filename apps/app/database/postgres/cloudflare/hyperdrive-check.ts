@@ -62,7 +62,6 @@ const userProblems = (
     : [`Hyperdrive ${id} connects as ${user}. It must connect as ${expected}.`];
 };
 
-// The value before a config exists.
 const PLACEHOLDER = "0".repeat(32);
 
 // Any other value is a mistake: a release that took it for "none yet" would make a second config.
@@ -74,7 +73,6 @@ export const missingHyperdrive = (id: string): Missing | undefined =>
       }
     : undefined;
 
-// Of a config that exists.
 export const HyperdriveId = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{32}$/u),
   Schema.makeFilter((id) => id !== PLACEHOLDER),
@@ -82,7 +80,6 @@ export const HyperdriveId = Schema.String.check(
 
 const isHyperdriveId = Schema.is(HyperdriveId);
 
-// The file can hold any JSON, whatever the type says.
 export const idProblems = (id: string): ReadonlyArray<string> =>
   isHyperdriveId(id)
     ? []

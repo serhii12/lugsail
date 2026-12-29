@@ -14,7 +14,6 @@ import { CA_ID, PASSWORD } from "./secrets.ts";
 const MADE = "database/postgres/cloudflare/made.json";
 const BY_HAND = "as step 1 of docs/deploy.md says";
 
-// The most that one page of Cloudflare holds, and the most pages that this reads.
 const PAGE = 100;
 const PAGES = 20;
 
@@ -44,7 +43,6 @@ const readPage = async (page: number, values: Values, ask: AskCf) => {
   }
 };
 
-// The IDs of the configs with exactly this name, from this page on. Cloudflare cannot search for a name.
 const idsOf = async (
   name: string,
   values: Values,
@@ -67,7 +65,6 @@ const idsOf = async (
 
   const ids = configs.flatMap((config) => (config.name === name ? [config.id] : []));
 
-  // Only a page that is not full is the last one.
   return configs.length < PAGE ? ids : [...ids, ...(await idsOf(name, values, ask, page + 1))];
 };
 
@@ -106,7 +103,6 @@ const describe = (name: string, { origin, caId }: Extract<Planned, { ok: true }>
     ...(caId === undefined ? [] : [`- root certificate: the one of ${CA_ID}`]),
   ].join("\n");
 
-// The codes are in https://developers.cloudflare.com/hyperdrive/observability/troubleshooting/
 const hintFor = ({ status, errors }: CfFailure): string => {
   const has = (...codes: ReadonlyArray<number>) =>
     errors.some(({ code }) => code !== undefined && codes.includes(code));
@@ -136,10 +132,8 @@ const hintFor = ({ status, errors }: CfFailure): string => {
 
 type Created =
   | { readonly kind: "made"; readonly id: string }
-  // It is there, and it can serve old answers.
   | { readonly kind: "caches"; readonly id: string }
   | { readonly kind: "refused"; readonly hint: string }
-  // The config can be there.
   | { readonly kind: "unknown" };
 
 const requestFor = (
@@ -151,7 +145,6 @@ const requestFor = (
   // In this one call, because a config with caching on would serve old answers until a second one.
   caching: { disabled: true },
   origin: { scheme: "postgres", ...origin, password },
-  // JSON leaves it out when it is undefined.
   mtls: caId === undefined ? undefined : { ca_certificate_id: caId, sslmode: "verify-full" },
 });
 
@@ -214,8 +207,7 @@ const lookWith =
     const taken = ids.length === 0 ? [] : [alreadyThere(name, ids)];
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
 
-    // The check of the database says what is wrong with the address. The pipeline makes nothing, and its
-    // log is no place for the address.
+    // The log of a pipeline is no place for the address.
     if (!owner.ok || isPipeline(env)) {
       return { problems: taken, notes: [] };
     }
@@ -242,7 +234,7 @@ const makeWith =
       throw new Error(`Nobody typed the password of ${APP_ROLE}, so nothing was made.`);
     }
 
-    // Again, right before: the checks after the first look take a while.
+    // The checks after the first look take a while.
     const ids = await idsOf(name, values, ask);
 
     if (ids.length > 0) {

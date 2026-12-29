@@ -22,7 +22,6 @@ type AskCf = typeof askCf;
 
 type RunCf = typeof runCf;
 
-// Fails when nobody can tell what ran, and has a problem when it was not what this commit holds.
 const readHistory = async (id: string, values: Values, ask: AskCf) => {
   const files = fileNames();
   const applied = await appliedMigrations(id, values, [], ask);
@@ -58,7 +57,6 @@ const stateOf = async (id: string, values: Values, ask: AskCf): Promise<Database
   }
 };
 
-// After a failure, a person has to know how far it came.
 const whatIsMissing = async (id: string, values: Values, ask: AskCf): Promise<string> => {
   try {
     const missing = await missingMigrations(id, fileNames(), [], { values, ask });

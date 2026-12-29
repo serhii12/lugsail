@@ -17,7 +17,7 @@ export const tooling: DatabaseTooling = {
       rmSync(state, { recursive: true, force: true });
     }
 
-    // The Cloudflare Vite plugin adds "v3" to the path it is given.
+    // The Cloudflare Vite plugin adds "v3" to the path that it gets.
     const { id = "" } = databaseFor(mode).binding;
     const { db, dispose } = await openLocalD1(id, join(state, "v3"));
 

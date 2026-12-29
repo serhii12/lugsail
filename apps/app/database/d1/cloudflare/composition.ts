@@ -14,7 +14,6 @@ import { d1TenantStore } from "../../../src/server/business/tenants/internal/sto
 import { type D1OneByOne, d1Probe } from "../../../src/server/foundation/d1.ts";
 import type { CloudflareDatabase } from "../../cloudflare.ts";
 
-// What a command of a person needs of the stores, and no more.
 export const operatorStores = (db: D1OneByOne) =>
   Layer.merge(d1SessionOperator(db), d1JobOperator(db));
 

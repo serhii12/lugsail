@@ -28,8 +28,7 @@ export const migratedDatabase = async (name: string): Promise<void> => {
   await migrate(ownerUrl(name), migrationFiles());
 };
 
-// The template is built once for each set of migrations. The lock keeps test files that start
-// together from building it twice, or cloning it half-built.
+// The lock keeps test files that start together from building it twice, or cloning it half-built.
 export const cloneMigratedTemplate = (clone: string): Promise<void> => {
   const files = migrationFiles();
   const hash = createHash("sha256").update(JSON.stringify(files)).digest("hex").slice(0, 12);

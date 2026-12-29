@@ -1,4 +1,3 @@
-// What the make step of each database does in the same way.
 import { rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -29,14 +28,12 @@ const decodeError = Schema.decodeUnknownOption(
 
 export interface CfFailure {
   readonly ok: false;
-  // What Cloudflare answered. Undefined when no answer came.
   readonly status: number | undefined;
   readonly errors: ReadonlyArray<{ readonly code?: number; readonly message?: string }>;
-  // Cloudflare said no, so it made nothing. After any other failure it can have made something.
+  // After any other failure, Cloudflare can have made something.
   readonly isRefusal: boolean;
 }
 
-// The answer of a `cf` command that makes something. When it fails, what `cf` says goes to `print`.
 export const tryCf = async (
   running: Promise<string>,
   print: Print,
@@ -67,8 +64,7 @@ export const tryCf = async (
   }
 };
 
-// Writes the ID to made.json in this folder. In one move, so that a run that is killed leaves the old file
-// or the new one.
+// In one move, so that a run that is killed leaves the old file or the new one.
 export const saveMade = async (folder: string, id: string): Promise<void> => {
   const path = join(folder, "made.json");
   const next = `${path}.new`;

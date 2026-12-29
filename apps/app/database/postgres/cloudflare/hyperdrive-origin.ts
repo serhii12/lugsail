@@ -1,12 +1,9 @@
 import type { OwnerTarget } from "./owner-url.ts";
 
-// These hosts serve many databases and find yours by a suffix on the user name:
-// https://planetscale.com/docs/postgres/connecting/roles and
-// https://supabase.com/docs/guides/database/connecting-to-postgres
+// These hosts serve many databases and find yours by a suffix on the user name.
 const SUPABASE_POOLER = /\.pooler\.supabase\.com$/u;
 const SUFFIX_HOSTS = [/\.psdb\.cloud$/u, SUPABASE_POOLER];
 
-// Captures the project reference.
 const SUPABASE_DIRECT = /^db\.([a-z0-9]+)\.supabase\.co$/u;
 const SESSION_PORT = 5432;
 
@@ -15,7 +12,6 @@ export const NO_SUFFIX =
 
 const withoutBrackets = (host: string): string => host.replaceAll(/^\[|\]$/gu, "");
 
-// One spelling for each address. An IPv6 address comes with or without brackets.
 export const canonicalHost = (host: string): string => {
   const bare = withoutBrackets(host).toLowerCase();
 
@@ -24,11 +20,10 @@ export const canonicalHost = (host: string): string => {
 
 const suffixOf = (user: string): string | undefined => /\.[^.|]+$/u.exec(user)?.[0];
 
-// Supabase signs the certificate of this address itself.
 export const isSupabaseDirect = (host: string): boolean => SUPABASE_DIRECT.test(host);
 
 // GitHub's runners have no IPv6, so they need the session pooler. Hyperdrive must use the direct
-// host. The project reference is in the user name of the first and the host name of the second.
+// host.
 export const isSupabasePair = (host: string, owner: OwnerTarget): boolean => {
   const project = SUPABASE_DIRECT.exec(host)?.[1];
 
@@ -40,7 +35,7 @@ export const isSupabasePair = (host: string, owner: OwnerTarget): boolean => {
   );
 };
 
-// The user name of this role at this host. Undefined when the host needs a suffix and the owner has none.
+// Undefined when the host needs a suffix and the owner has none.
 export const userAt = (host: string, role: string, owner: OwnerTarget): string | undefined => {
   if (!SUFFIX_HOSTS.some((suffixHost) => suffixHost.test(canonicalHost(host)))) {
     return role;
@@ -55,7 +50,6 @@ type Found =
   | { readonly ok: true; readonly origin: OwnerTarget }
   | { readonly ok: false; readonly problem: string };
 
-// Where Hyperdrive has to connect, and as whom, when the migrations go to the database of the owner.
 export const originFor = (role: string, owner: OwnerTarget): Found => {
   const isPooler = SUPABASE_POOLER.test(owner.host);
 

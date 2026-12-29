@@ -18,8 +18,8 @@ export const deployOf = (id: string): DatabaseDeploy => ({
   check: async (values) => {
     const owner = readOwnerUrl(values["DATABASE_OWNER_URL"]);
 
-    // Always, because each run also checks the files that ran before, and takes back what the app role
-    // may do with their list. With nothing new, it applies nothing.
+    // Always: each run also checks the files that ran before, and takes back what the app role may
+    // do with their list.
     const migrateTo = newestMigration();
 
     if (!owner.ok) {

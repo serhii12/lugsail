@@ -1,4 +1,4 @@
-// Ports and passwords must match compose.yaml and local-roles.sql. They are public.
+// Must match compose.yaml and local-roles.sql.
 const SERVER = "127.0.0.1:15432";
 const POOLER = "127.0.0.1:16432";
 
