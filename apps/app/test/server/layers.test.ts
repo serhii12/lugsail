@@ -1,5 +1,5 @@
 import plugin from "../../../../tools/oxlint/layers/index.ts";
-import { CHECKOUTS, ruleTester } from "../lint/rule-tester.ts";
+import { CHECKOUTS, OTHER_APP, ruleTester } from "../lint/rule-tester.ts";
 
 const from = (path: string, code: string) => ({
   code,
@@ -55,7 +55,7 @@ ruleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("test/server/x.test.ts", "const a = import(path);"),
     from("scripts/x.ts", 'import.meta.glob("../src/*.ts");'),
     from("src/client/x.ts", "const a = import.meta.env;"),
-    ...CHECKOUTS.flatMap((place) => [
+    ...[...CHECKOUTS, OTHER_APP].flatMap((place) => [
       { ...from("", "const a = import(path);"), ...place("scripts/x.ts") },
       { ...from("", PRIVATE_FROM_TEST), ...place("test/server/x.test.ts") },
     ]),
@@ -85,7 +85,7 @@ ruleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
   ],
   invalid: [
-    ...CHECKOUTS.flatMap((place) =>
+    ...[...CHECKOUTS, OTHER_APP].flatMap((place) =>
       REFUSED_IN_EVERY_CHECKOUT.map(([messageId, path, code]) =>
         Object.assign(refused(messageId, path, code), place(path)),
       ),

@@ -11,8 +11,8 @@ const decodeSettings = Schema.decodeUnknownSync(
 export const INTERFACE_FILES = decodeSettings(config.lint?.settings).comments.interfaceFiles;
 
 const checkout =
-  (cwd: string, separator = "/") =>
-  (path: string) => ({ cwd, filename: ["apps", "app", ...path.split("/")].join(separator) });
+  (cwd: string, separator = "/", app = "app") =>
+  (path: string) => ({ cwd, filename: ["apps", app, ...path.split("/")].join(separator) });
 
 // Folders of a person whose names are also names in this project.
 export const CHECKOUTS = [
@@ -22,6 +22,8 @@ export const CHECKOUTS = [
   checkout(String.raw`C:\test\lugsail`, "\\"),
   checkout(String.raw`C:\database\lugsail`, "\\"),
 ];
+
+export const OTHER_APP = checkout("/repo", "/", "other");
 
 export const ruleTester = (): RuleTester => {
   RuleTester.describe = describe;

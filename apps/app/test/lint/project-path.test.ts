@@ -31,6 +31,14 @@ describe("the path that a lint rule sees", () => {
     expect(seen).toEqual(CHECKOUTS.map(() => "apps/app/src/x.ts"));
   });
 
+  it.each([
+    ["/tmp/test/lugsail/", "/tmp/test/lugsail/apps/app/src/x.ts"],
+    ["C:\\test\\lugsail\\", String.raw`C:\test\lugsail\apps\app\src\x.ts`],
+    ["/", "/apps/app/src/x.ts"],
+  ])("starts at the project when its folder is written as %s", (cwd, filename) => {
+    expect(projectPath({ cwd, filename })).toBe("apps/app/src/x.ts");
+  });
+
   it("is what every override names, or only the end of a file name", () => {
     const patterns = (config.lint?.overrides ?? []).flatMap(({ files }) => files);
 
