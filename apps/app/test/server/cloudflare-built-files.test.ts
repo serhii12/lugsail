@@ -1,0 +1,149 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { Schema } from "effect";
+import { Miniflare } from "miniflare";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { SERVER_PATHS } from "../../hosting/host.ts";
+import { copyApp } from "../support/app-copy.ts";
+
+const APP = join(import.meta.dirname, "../..");
+const OUTPUT = ".cloudflare/output/v1/workers/default";
+const TIMEOUT = 60_000;
+
+let copy: string;
+
+beforeAll(() => {
+  copy = copyApp();
+
+  for (const part of [
+    "messages",
+    "app-shell.html",
+    "tsconfig.json",
+    "tsr.config.json",
+    "vite.config.ts",
+  ]) {
+    cpSync(join(APP, part), join(copy, part), { recursive: true });
+  }
+
+  const { status, stdout, stderr } = spawnSync(
+    join(APP, "node_modules/.bin/vp"),
+    ["build", "--mode", "production"],
+    { cwd: copy, encoding: "utf8" },
+  );
+
+  if (status !== 0) {
+    throw new Error(stdout + stderr);
+  }
+}, TIMEOUT);
+
+afterAll(() => {
+  rmSync(copy, { recursive: true, force: true });
+});
+
+const decodeAssets = Schema.decodeUnknownSync(
+  Schema.Struct({
+    assets: Schema.Struct({
+      htmlHandling: Schema.Literal("auto-trailing-slash"),
+      notFoundHandling: Schema.Literal("404-page"),
+      runWorkerFirst: Schema.mutable(Schema.Array(Schema.String)),
+    }),
+  }),
+);
+
+// The built files and routing, with a Worker that only says that it ran.
+const serveFiles = () => {
+  const folder = join(copy, OUTPUT);
+
+  const { assets } = decodeAssets(
+    JSON.parse(readFileSync(join(folder, "worker.config.json"), "utf8")),
+  );
+
+  const contents = 'export default { fetch: () => new Response("the Worker ran") };';
+
+  return new Miniflare({
+    workers: [
+      {
+        config: {
+          name: "files",
+          compatibilityDate: "2026-12-17",
+          manifest: {
+            mainModule: "index.js",
+            modulesRoot: "/",
+            modules: { "index.js": { type: "esm", contents } },
+          },
+          assets: { ...assets, directory: join(folder, "assets"), hasUserWorker: true },
+        },
+      },
+    ],
+  });
+};
+
+describe("the files of a production build on Cloudflare", () => {
+  it(
+    "come without the Worker, and only one that is there stays for a year",
+    async () => {
+      const hashed = readdirSync(join(copy, OUTPUT, "assets/assets"));
+      const miniflare = serveFiles();
+
+      try {
+        const origin = await miniflare.ready;
+
+        const ask = async (path: string) => {
+          const response = await fetch(new URL(path, origin));
+          const { status, headers } = response;
+
+          return { status, headers: Object.fromEntries(headers), text: await response.text() };
+        };
+
+        const files = await Promise.all(hashed.map((name) => ask(`/assets/${name}`)));
+
+        const safe = {
+          "x-content-type-options": "nosniff",
+          "cross-origin-resource-policy": "same-origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "content-security-policy": expect.stringContaining("default-src 'self'"),
+        };
+
+        expect(files.length).toBeGreaterThan(5);
+
+        for (const file of files) {
+          expect(file).toMatchObject({
+            status: 200,
+            headers: {
+              ...safe,
+              "cache-control": "public, max-age=31536000, immutable",
+              "content-type": expect.stringMatching(/^text\/(?:javascript|css)/u),
+              etag: expect.any(String),
+            },
+          });
+          expect(file.text).not.toBe("the Worker ran");
+        }
+
+        const none = ["/assets/index-missing1.js", "/assets/api/v1/me"];
+
+        for (const missing of await Promise.all(none.map(ask))) {
+          expect(missing).toMatchObject({
+            status: 404,
+            headers: {
+              ...safe,
+              "cache-control": "public, max-age=0, must-revalidate",
+              "content-type": expect.stringContaining("text/html"),
+            },
+          });
+          expect(missing.text).not.toBe("the Worker ran");
+        }
+
+        const server = SERVER_PATHS.filter((path) => path !== "/assets/*");
+        const answers = await Promise.all(server.map((path) => ask(path.replaceAll("*", "v1/me"))));
+
+        expect(answers.map(({ text }) => text)).toEqual(server.map(() => "the Worker ran"));
+      } finally {
+        await miniflare.dispose();
+      }
+    },
+    TIMEOUT,
+  );
+});

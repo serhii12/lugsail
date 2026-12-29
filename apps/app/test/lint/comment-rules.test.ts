@@ -2,7 +2,7 @@ import { noFileHeaderCommentRule } from "../../../../tools/oxlint/anti-slop/rule
 import { noNarrationCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/no-narration-comments.ts";
 import { noSectionCommentsRule } from "../../../../tools/oxlint/anti-slop/rules/no-section-comments.ts";
 import comments from "../../../../tools/oxlint/comments/index.ts";
-import { INTERFACE_FILES, ruleTester } from "./rule-tester.ts";
+import { CHECKOUTS, INTERFACE_FILES, OTHER_APP, ruleTester } from "./rule-tester.ts";
 
 const RULES = {
   header: noFileHeaderCommentRule,
@@ -20,7 +20,13 @@ const INTERNAL = `${SERVER}/business/tenants/internal/rename.ts`;
 const settings = { comments: { interfaceFiles: INTERFACE_FILES } };
 const languageOptions = { parserOptions: { lang: "tsx" as const } };
 
-const good = (code: string, filename = INTERNAL) => ({ code, filename, settings, languageOptions });
+const good = (code: string, filename = INTERNAL) => ({
+  code,
+  cwd: "/repo",
+  filename,
+  settings,
+  languageOptions,
+});
 
 const bad = (messageId: string, code: string, filename = INTERNAL) => ({
   ...good(code, filename),
@@ -82,9 +88,21 @@ tester.run("no-file-header-comment", RULES.header, {
 });
 
 tester.run("interface-opening", RULES.opening, {
-  valid: [good(`/* Copyright 2026 Example */\n\n${TEXT}\n\n${IMPORT}`, INTERFACE)],
+  valid: [
+    good(`/* Copyright 2026 Example */\n\n${TEXT}\n\n${IMPORT}`, INTERFACE),
+    good("const a = b;", "/repo/apps/app/test/support/apps/x/src/server/business/x/x.ts"),
+  ],
   invalid: [INTERFACE, "/repo/apps/app/hosting/host.ts"].map((file) =>
     bad("sentence", "// Tenants.\n\nconst a = b;", file),
+  ),
+});
+
+tester.run("interface-opening in every checkout", RULES.opening, {
+  valid: CHECKOUTS.map((place) =>
+    Object.assign(good("const a = b;"), place("test/support/foundation/x.ts")),
+  ),
+  invalid: [...CHECKOUTS, OTHER_APP].map((place) =>
+    Object.assign(bad("missing", "const a = b;"), place("src/server/foundation/x.ts")),
   ),
 });
 

@@ -1,14 +1,9 @@
-import { RuleTester } from "vite-plus/lint/plugins-dev";
-import { describe, it } from "vite-plus/test";
-
 import plugin from "../../../../tools/oxlint/layers/index.ts";
-
-RuleTester.describe = describe;
-
-RuleTester.it = it;
+import { CHECKOUTS, OTHER_APP, ruleTester } from "../lint/rule-tester.ts";
 
 const from = (path: string, code: string) => ({
   code,
+  cwd: "/repo",
   filename: `/repo/apps/app/${path}`,
   languageOptions: { parserOptions: { lang: "ts" as const } },
 });
@@ -18,12 +13,31 @@ const refused = (messageId: string, path: string, code: string) => ({
   errors: [{ messageId }],
 });
 
+const PRIVATE_FROM_TEST =
+  'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";';
+
 const FOUNDATION = "src/server/foundation/x.ts";
 const LANGUAGE = "src/language/x.ts";
 const BINDING = "database/any/binding.ts";
 const FEATURE = "src/server/business/auth/internal/service.ts";
+const NESTED = `src/client/apps/x/${FEATURE}`;
 
-new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
+const REFUSED_IN_EVERY_CHECKOUT = [
+  ["host", FEATURE, 'import { a } from "../../../../../hosting/cloudflare/state.ts";'],
+  ["operator", FEATURE, 'import { a } from "../operator.ts";'],
+  ["operator", FEATURE, 'import { a } from "../../../../../hosting/operator.ts";'],
+  ["jobStore", FEATURE, 'import { JobStore } from "../../jobs/store.ts";'],
+  ["startJob", FEATURE, 'import { startJob } from "../../jobs/start/sql.ts";'],
+  ["foundation", FOUNDATION, 'import { a } from "../business/auth/auth.ts";'],
+  ["language", LANGUAGE, 'import { a } from "../server/foundation/ids.ts";'],
+  ["http", FEATURE, 'import { a } from "../../../app/problem.ts";'],
+  ["private", FEATURE, 'import { a } from "../../orders/internal/ready.ts";'],
+  ["tracing", BINDING, 'import { tracing } from "cloudflare:workers";'],
+  ["computed", FEATURE, "const a = import(path);"],
+  ["glob", FEATURE, 'import.meta.glob("../x/*.ts");'],
+] as const;
+
+ruleTester().run("layers/imports", plugin.rules["imports"]!, {
   valid: [
     from(FOUNDATION, 'import { a } from "./crypto.ts";'),
     from(FOUNDATION, 'import { Effect } from "effect";'),
@@ -42,7 +56,12 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("test/server/x.test.ts", "const a = import(path);"),
     from("scripts/x.ts", 'import.meta.glob("../src/*.ts");'),
     from("src/client/x.ts", "const a = import.meta.env;"),
-    { ...from("", "const a = import(path);"), filename: "/src/repo/apps/app/scripts/x.ts" },
+    from(NESTED, 'import { a } from "../../../app/problem.ts";'),
+    from(NESTED, 'import { a } from "../../orders/internal/ready.ts";'),
+    ...[...CHECKOUTS, OTHER_APP].flatMap((place) => [
+      { ...from("", "const a = import(path);"), ...place("scripts/x.ts") },
+      { ...from("", PRIVATE_FROM_TEST), ...place("test/server/x.test.ts") },
+    ]),
     from("hosting/cloudflare/entry.ts", 'import { tracing } from "cloudflare:workers";'),
     from("database/any/binding.ts", 'import { env } from "cloudflare:workers";'),
     from("src/server/app/env.ts", 'import type { HostEnv } from "../../../hosting/host.ts";'),
@@ -69,6 +88,11 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("src/server/business/orders/orders.ts", 'import type { NewJob } from "../jobs/jobs.ts";'),
   ],
   invalid: [
+    ...[...CHECKOUTS, OTHER_APP].flatMap((place) =>
+      REFUSED_IN_EVERY_CHECKOUT.map(([messageId, path, code]) =>
+        Object.assign(refused(messageId, path, code), place(path)),
+      ),
+    ),
     refused("tracing", BINDING, 'import { tracing as t } from "cloudflare:workers";'),
     refused("tracing", BINDING, 'import * as workers from "cloudflare:workers";'),
     ...[
@@ -191,7 +215,7 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
 
 const TEXT = "src/server/business/x/x.ts";
 
-new RuleTester().run("layers/text-length", plugin.rules["text-length"]!, {
+ruleTester().run("layers/text-length", plugin.rules["text-length"]!, {
   valid: [
     from(TEXT, "Schema.String.check(Schema.isMinLength(1), Schema.isMaxCodePoints(80));"),
     from(TEXT, "Schema.Array(Schema.String).check(Schema.isMaxLength(50));"),

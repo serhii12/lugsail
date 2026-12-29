@@ -3,6 +3,7 @@ import { parse } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 
 import type { Host, ServingRules } from "../host.ts";
+import { assetCachePlugin } from "./asset-cache-plugin.ts";
 import { cronPlugin } from "./cron-plugin.ts";
 import { settingsPlugin } from "./settings-plugin.ts";
 import { localStatePath } from "./state.ts";
@@ -28,6 +29,7 @@ export const host: Host = {
 
   pluginsFor: (mode) => [
     settingsPlugin(),
+    assetCachePlugin(),
     mode === "dev" && cronPlugin(),
     cloudflare({ persistState: { path: localStatePath(mode === "e2e" ? "e2e" : "dev") } }),
   ],
