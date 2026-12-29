@@ -115,11 +115,20 @@ const attempt = <R>(
   );
 
 // The cause is the period, so of all the runs in one period, the first adds the job.
-const periodJobs = (jobs: ReadonlyArray<Job>, now: number) =>
+const periodJobs = (
+  jobs: ReadonlyArray<Job>,
+  { periodAt, now }: { readonly periodAt: number; readonly now: number },
+) =>
   jobs.flatMap((job) =>
     job.everyMinutes === undefined
       ? []
-      : [addable(job, {}, { cause: String(Math.floor(now / (job.everyMinutes * 60_000))), now })],
+      : [
+          addable(
+            job,
+            {},
+            { cause: String(Math.floor(periodAt / (job.everyMinutes * 60_000))), now },
+          ),
+        ],
   );
 
 export const runDue = <R>(
@@ -134,9 +143,10 @@ export const runDue = <R>(
     const endsAt = started + budget.forMs;
     let left = budget.atMost;
 
+    // `now` stays the real time: with a planned time ahead of it, this run could not take the job.
     const periodic = periodJobs(
       ready.map(({ job }) => job),
-      started,
+      { periodAt: budget.plannedAt ?? started, now: started },
     );
 
     if (periodic.length > 0) {

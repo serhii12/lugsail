@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { act, type ReactNode } from "react";
+import { act, Fragment, type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { createApi, type Fetcher } from "../../src/client/api.ts";
@@ -26,7 +26,13 @@ export interface Outage {
 }
 
 // One component on its own, with what main.tsx puts around the app.
-export const renderPart = async (part: ReactNode, queryClient = createQueryClient()) => {
+export const renderPart = async (
+  part: ReactNode,
+  queryClient = createQueryClient(),
+  isStrict = false,
+) => {
+  // Around everything: further in, React does not run the effects of the first render twice.
+  const Mode = isStrict ? StrictMode : Fragment;
   const catalog = await loadCatalog("en");
   const container = document.createElement("div");
 
@@ -36,9 +42,11 @@ export const renderPart = async (part: ReactNode, queryClient = createQueryClien
 
   await act(async () => {
     root.render(
-      <LanguageProvider first={catalog}>
-        <QueryClientProvider client={queryClient}>{part}</QueryClientProvider>
-      </LanguageProvider>,
+      <Mode>
+        <LanguageProvider first={catalog}>
+          <QueryClientProvider client={queryClient}>{part}</QueryClientProvider>
+        </LanguageProvider>
+      </Mode>,
     );
   });
 
