@@ -33,13 +33,11 @@ const decodeWorkflow = Schema.decodeUnknownSync(
   }),
 );
 
-const files = globSync("{.github,own-server/.github}/workflows/*.{yml,yaml}", { cwd: ROOT }).map(
-  (path) => {
-    const text = readFileSync(join(ROOT, path), "utf8");
+const files = globSync("{.github,*/.github}/workflows/*.{yml,yaml}", { cwd: ROOT }).map((path) => {
+  const text = readFileSync(join(ROOT, path), "utf8");
 
-    return { name: basename(path), text, workflow: decodeWorkflow(parse(text)) };
-  },
-);
+  return { name: basename(path), text, workflow: decodeWorkflow(parse(text)) };
+});
 
 const fileOf = (name: string) => files.find((file) => file.name === name)!;
 
@@ -161,9 +159,7 @@ describe("a slow or broken download", () => {
 
   const downloads = [
     ...new Set(
-      ciSteps.flatMap(({ run = "" }) =>
-        /docker compose|playwright install/u.test(run) ? [run] : [],
-      ),
+      ciSteps.flatMap(({ run = "" }) => (/compose up|playwright install/u.test(run) ? [run] : [])),
     ),
   ];
 
