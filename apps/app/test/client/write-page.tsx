@@ -1,0 +1,198 @@
+import { useQuery } from "@tanstack/react-query";
+import { act } from "react";
+import { expect, vi } from "vite-plus/test";
+
+import { call, createApi, type Fetcher } from "../../src/client/api.ts";
+import { createPageUser, type PageUser } from "../../src/client/page-user.ts";
+import { useWrite } from "../../src/client/write.ts";
+import { createApp } from "../../src/server/app/app.ts";
+import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
+import { jsonOf } from "../support/http.ts";
+import { signToken, testDependencies, testEnv } from "../support/server.ts";
+import { eventually, renderPart } from "./harness.tsx";
+
+type Reach = () => Promise<Response>;
+
+// What happens to one write on its way. `reach` gives it to the real server.
+export type Way = (reach: Reach, signal: AbortSignal) => Promise<Response>;
+
+interface NewTenant {
+  name: string;
+}
+
+interface Kept {
+  readonly submit: (tenant: NewTenant) => Promise<void>;
+  readonly retry: () => Promise<void>;
+}
+
+const PATH = "/api/v1/tenants";
+
+const problem = (status: number, code: string) =>
+  Response.json({ type: "a", status, code, errors: null, traceId: "t-1" }, { status });
+
+const newPage = async () => {
+  const server = createApp(testDependencies());
+  const authorization = `Bearer ${await signToken("ana")}`;
+  const pageUser = createPageUser();
+  const ways: Array<Way> = [];
+  const keys: Array<string | null> = [];
+  const input: NewTenant = { name: "Acme" };
+  const kept: Array<Kept> = [];
+  const reading = { fail: false, count: 0, held: Promise.resolve() };
+  const saved = vi.fn<(tenant: Pick<Tenant, "name">) => void>();
+
+  const fetcher: Fetcher = (address, init) => {
+    const headers = new Headers(init?.headers);
+
+    headers.set("authorization", authorization);
+
+    const reach = async () => server.request(address, { ...init, headers }, testEnv());
+
+    if (init?.method === "POST") {
+      keys.push(headers.get("idempotency-key"));
+
+      const way: Way = ways.shift() ?? ((go) => go());
+
+      return way(reach, init.signal ?? new AbortController().signal);
+    }
+
+    reading.count += 1;
+
+    const { held } = reading;
+    const response = reading.fail ? Promise.resolve(problem(503, "internal")) : reach();
+
+    return held.then(() => response);
+  };
+
+  const namesOnServer = async () => {
+    const response = await server.request(PATH, { headers: { authorization } }, testEnv());
+    const { tenants } = await jsonOf<{ tenants: ReadonlyArray<Tenant> }>(response);
+
+    return tenants.flatMap(({ name }) => (name === null ? [] : [name])).toSorted();
+  };
+
+  return { fetcher, pageUser, ways, keys, input, kept, saved, reading, namesOnServer };
+};
+
+interface PartProps {
+  readonly fetcher: Fetcher;
+  readonly pageUser: PageUser;
+  readonly input: NewTenant;
+  readonly onSaved: (tenant: Pick<Tenant, "name">) => void;
+  readonly keep: (kept: Kept) => void;
+}
+
+const Part = ({ fetcher, pageUser, input, onSaved, keep }: PartProps) => {
+  const api = createApi("http://localhost/api", pageUser.send(fetcher));
+
+  const tenants = {
+    queryKey: ["tenants"],
+    queryFn: () => call(api.v1.tenants.$get({ query: {} })),
+    retry: false,
+  };
+
+  const list = useQuery(tenants);
+
+  // docs/build-an-app.md shows the same lines. Change both together.
+  const { submit, retry, status, data, error, refreshError } = useWrite({
+    pageUser,
+    send: (tenant: { name: string }, options) =>
+      call(api.v1.tenants.$post({ json: tenant }, options)),
+    refresh: { queryKey: ["tenants"] },
+    onSaved,
+  });
+
+  return (
+    <form action={() => submit(input)}>
+      <button type="submit">Make</button>
+      <button type="button" onClick={() => void retry()}>
+        Again
+      </button>
+      <button type="button" onClick={() => keep({ submit, retry })}>
+        Keep
+      </button>
+      <p>{[status, error?.message, refreshError?.message, data?.name].join("|")}</p>
+      <ul>
+        {list.data?.tenants.map(({ id, name }) => (
+          <li key={id}>{name}</li>
+        ))}
+      </ul>
+    </form>
+  );
+};
+
+export const openWritePage = async () => {
+  const page = await newPage();
+
+  // With the list on the page, so that a write has something to refresh.
+  const { container, unmount } = await renderPart(
+    <Part
+      fetcher={page.fetcher}
+      pageUser={page.pageUser}
+      input={page.input}
+      onSaved={page.saved}
+      keep={(kept) => page.kept.push(kept)}
+    />,
+  );
+
+  const said = () => container.querySelector("p")?.textContent.split("|") ?? [];
+
+  const ends = (status: string) => eventually(() => expect(said()[0]).toBe(status));
+
+  const click = (text: string, times = 1) =>
+    act(async () => {
+      const button = [...container.querySelectorAll("button")].find(
+        ({ textContent }) => textContent === text,
+      );
+
+      for (let time = 0; time < times; time += 1) {
+        button?.click();
+      }
+    });
+
+  const keep = async (): Promise<Kept> => {
+    await click("Keep");
+
+    const kept = page.kept.at(-1);
+
+    if (kept === undefined) {
+      throw new Error("The page kept nothing");
+    }
+
+    return kept;
+  };
+
+  const changeUser = () =>
+    act(async () => {
+      await page.pageUser.send(() => Promise.resolve(problem(409, "session-changed")))("/a");
+    });
+
+  const listed = () => [...container.querySelectorAll("li")].map((li) => li.textContent);
+
+  return { ...page, unmount, said, ends, click, keep, changeUser, listed };
+};
+
+export const lost: Way = async (reach) => {
+  await reach();
+
+  throw new TypeError("Failed to fetch");
+};
+
+export const says =
+  (status: number, code: string): Way =>
+  () =>
+    Promise.resolve(problem(status, code));
+
+export const held = () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  const way: Way = async (reach) => {
+    const response = await reach();
+
+    await promise;
+
+    return response;
+  };
+
+  return { way, letGo: () => act(async () => resolve()) };
+};

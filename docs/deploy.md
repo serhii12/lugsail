@@ -414,7 +414,7 @@ Cloudflare can stop a request before it reaches the Worker. The repo holds rules
 
 **What gets a challenge.** Only a browser can solve one. No rule here challenges a call to `/api/`, `/mcp` or `/webhooks/`. Every other address can be challenged, also `/up`, `/version.json` and `/auth/`. So a tool that asks one of those must send a User-Agent. A bot that Cloudflare [knows as a good one](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.client.bot/), such as a search engine, passes the rules for countries and networks.
 
-**What it saves.** An unknown address is a static 404, which costs nothing. The block saves calls of the Worker only under `/api/`, `/auth/` and `/assets/`. Elsewhere it keeps scanners away from your pages, and that is all.
+**What it saves.** An unknown address is a static 404, which costs nothing. The block saves calls of the Worker only under `/api/` and `/auth/`. Elsewhere it keeps scanners away from your pages, and that is all.
 
 **Choose the command or the dashboard, not both.** The command does not know a rule that you pasted, and adds a second one.
 

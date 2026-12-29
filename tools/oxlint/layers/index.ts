@@ -2,29 +2,33 @@ import { posix } from "node:path";
 
 import { defineRule, eslintCompatPlugin, type ESTree } from "vite-plus/lint/plugins";
 
-const FOUNDATION = "/src/server/foundation/";
-const LANGUAGE = "/src/language/";
-const BUSINESS = "/src/server/business/";
+import { projectPath } from "../project-path.ts";
 
-const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
+const inApp = (path: string): RegExp => new RegExp(`^apps/[^/]+/(?:${path})`, "u");
+
+const SRC = inApp("src/");
+const TEST = inApp("test/");
+const FOUNDATION = inApp("src/server/foundation/");
+const LANGUAGE = inApp("src/language/");
+const BUSINESS = inApp("src/server/business/");
+
+const HTTP_PATH = inApp("src/server/(?:app|api)/");
 const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 
-const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
+const PRIVATE = /^(apps\/[^/]+\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
-const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
+const MAY_USE_PRIVATE = inApp(String.raw`test/|database/.+/composition\.ts$`);
 
 // The entries of the server hand the platform's tracing to its one adapter.
-const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
+const MAY_GIVE_TRACING = inApp(String.raw`hosting/cloudflare/(?:e2e-)?entry\.ts$|test/`);
 
 // What not every host can do counts too: start a program, or load a file by its path.
 const HOST_PACKAGE =
   /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?(?:child_process|module)$)/u;
 
-const HOST_CODE = /\/hosting\/[^/]+\//u;
+const HOST_CODE = inApp("hosting/[^/]+/");
 
-// The folder of the app is in it, because a person can keep all their projects in a folder called
-// test.
-const MAY_COMPUTE = /\/apps\/[^/]+\/(?:scripts|test)\/|\/scripts\/init(?:\/|\.ts$)/u;
+const MAY_COMPUTE = /^(?:apps\/[^/]+\/(?:scripts|test)\/|scripts\/init(?:\/|\.ts$))/u;
 
 interface Import {
   readonly importer: string;
@@ -34,17 +38,17 @@ interface Import {
 }
 
 const leavesFoundation = ({ importer, source, target }: Import): boolean =>
-  importer.includes(FOUNDATION) && /^[./#]/u.test(source) && !target.includes(FOUNDATION);
+  FOUNDATION.test(importer) && /^[./#]/u.test(source) && !FOUNDATION.test(target);
 
 // The browser and the server both load it, so server code here would reach the browser.
 const leavesLanguage = ({ importer, source, target }: Import): boolean =>
-  importer.includes(LANGUAGE) &&
+  LANGUAGE.test(importer) &&
   /^[./#]/u.test(source) &&
-  !target.includes(LANGUAGE) &&
+  !LANGUAGE.test(target) &&
   !target.endsWith(".json");
 
 const bringsHttpToBusiness = ({ importer, source, target }: Import): boolean =>
-  importer.includes(BUSINESS) && (HTTP_PATH.test(target) || HTTP_PACKAGE.test(source));
+  BUSINESS.test(importer) && (HTTP_PATH.test(target) || HTTP_PACKAGE.test(source));
 
 const reachesPrivateCode = ({ importer, target }: Import): boolean => {
   const owner = PRIVATE.exec(target)?.[1];
@@ -55,9 +59,9 @@ const reachesPrivateCode = ({ importer, target }: Import): boolean => {
 };
 
 const knowsHost = ({ importer, source, target }: Import): boolean =>
-  importer.includes("/src/") && (HOST_PACKAGE.test(source) || HOST_CODE.test(target));
+  SRC.test(importer) && (HOST_PACKAGE.test(source) || HOST_CODE.test(target));
 
-const START_JOB = /\/business\/jobs\/start\/([^/]+)\.ts$/u;
+const START_JOB = inApp(String.raw`src/server/business/jobs/start/([^/]+)\.ts$`);
 
 // Only a store of the same database can add a job in the same step as its change.
 const startsJobElsewhere = ({ importer, target }: Import): boolean => {
@@ -66,27 +70,29 @@ const startsJobElsewhere = ({ importer, target }: Import): boolean => {
   return (
     database !== undefined &&
     !importer.endsWith(`/internal/stores/${database}.ts`) &&
-    !importer.includes("/test/")
+    !TEST.test(importer)
   );
 };
 
-const JOB_STORE = /\/business\/jobs\/store\.ts$/u;
+const JOB_STORE = inApp(String.raw`src/server/business/jobs/store\.ts$`);
 
-const MAY_USE_JOB_STORE =
-  /\/(?:business\/(?:jobs|cleanup)\/|src\/server\/app\/(?:jobs|services)\.ts$|src\/server\/e2e\/|database\/[^/]+\/composition\.ts$|hosting\/operator\.ts$|test\/)/u;
+const MAY_USE_JOB_STORE = inApp(
+  String.raw`src/server/(?:business/(?:jobs|cleanup)/|app/(?:jobs|services)\.ts$|e2e/)|database/[^/]+/composition\.ts$|hosting/operator\.ts$|test/`,
+);
 
 // With the store, a feature could add a job after its change was saved, and lose it in a crash.
 const takesJobStore = ({ importer, target }: Import): boolean =>
   JOB_STORE.test(target) && !MAY_USE_JOB_STORE.test(importer);
 
-const OPERATOR = /\/business\/[^/]+\/operator\.ts$/u;
-const OPERATOR_COMMAND = /\/hosting\/operator\.ts$/u;
+const OPERATOR = inApp(String.raw`src/server/business/[^/]+/operator\.ts$`);
+const OPERATOR_COMMAND = inApp(String.raw`hosting/operator\.ts$`);
 
 // Not all of hosting/: the entries there answer requests, and src/ may import hosting/host.ts.
-const MAY_OPERATE = /\/(?:hosting\/operator\.ts$|test\/(?!.*\/src\/))/u;
+const MAY_OPERATE = inApp(String.raw`hosting/operator\.ts$|test/`);
 
-const MAY_START_COMMAND =
-  /\/(?:hosting\/(?:cloudflare\/operator|own-server\/main)\.ts$|(?:database|test)\/(?!.*\/src\/))/u;
+const MAY_START_COMMAND = inApp(
+  String.raw`hosting/(?:cloudflare/operator|own-server/main)\.ts$|database/|test/`,
+);
 
 // It acts on everyone and asks for no role, so no request may ever reach it.
 const operates = ({ importer, target }: Import): boolean =>
@@ -104,8 +110,7 @@ const CHECKS = [
   ["private", reachesPrivateCode],
 ] as const;
 
-const resolve = (filename: string, source: string): Import => {
-  const importer = filename.replaceAll("\\", "/");
+const resolve = (importer: string, source: string): Import => {
   const target = source.startsWith(".") ? posix.join(posix.dirname(importer), source) : source;
 
   return { importer, source, target };
@@ -139,10 +144,10 @@ const imports = defineRule({
     },
   },
   createOnce(context) {
-    const mayCompute = () => MAY_COMPUTE.test(context.filename.replaceAll("\\", "/"));
+    const mayCompute = () => MAY_COMPUTE.test(projectPath(context));
 
     const check = (node: ESTree.Node, source: string) => {
-      const found = resolve(context.filename, source);
+      const found = resolve(projectPath(context), source);
       const messageId = CHECKS.find(([, isViolation]) => isViolation(found))?.[0];
 
       if (messageId !== undefined) {
@@ -159,7 +164,7 @@ const imports = defineRule({
         if (
           !isReported &&
           source.value === "cloudflare:workers" &&
-          !MAY_GIVE_TRACING.test(context.filename.replaceAll("\\", "/")) &&
+          !MAY_GIVE_TRACING.test(projectPath(context)) &&
           specifiers.some(takesTracing)
         ) {
           context.report({ node: source, messageId: "tracing" });

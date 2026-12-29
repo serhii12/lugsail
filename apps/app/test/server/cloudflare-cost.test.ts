@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
+import { matcherOf } from "../../hosting/addresses.ts";
 import { settingNotes, settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { SERVER_PATHS } from "../../hosting/host.ts";
 import { TELEMETRY_EXPORT } from "../../settings.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
@@ -37,6 +39,23 @@ describe("what the Worker may cost by default", () => {
       IP_LIMITER: { type: "rate-limit" },
       AUTH_LIMITER: { type: "rate-limit" },
     });
+  });
+});
+
+describe("the files of the build", () => {
+  it.each(["production", "e2e"])("never start the Worker in the %s mode", (mode) => {
+    const { runWorkerFirst } = cloudflareConfig({ mode, isPreview: false }).worker.assets;
+    const startsWorker = matcherOf(runWorkerFirst);
+
+    expect(startsWorker("/assets/index-abcd1234.js")).toBe(false);
+    expect(startsWorker("/api/v1/me")).toBe(true);
+  });
+
+  it("are the only address of the server that does not start it", () => {
+    expect(SERVER_PATHS.filter((path) => !worker.assets.runWorkerFirst.includes(path))).toEqual([
+      "/assets/*",
+    ]);
+    expect(worker.assets.runWorkerFirst.filter((path) => !SERVER_PATHS.includes(path))).toEqual([]);
   });
 });
 

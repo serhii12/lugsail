@@ -41,6 +41,7 @@ To build a product, start with `docs/build-an-app.md`. For the database, read `d
 12. After an action changes, run `node apps/app/scripts/system-map.ts`. It writes `docs/system.md` and `docs/actions.json`. `--check` fails when either is stale, and `test/server/action-map.test.ts` holds that.
 13. A break in the contract is a new action name that ends in a version number, on its own route. Keep the old action for a while. The diff of `docs/actions.json` shows the change in review (review only).
 14. A result that the browser works out also has a public action that stores nothing (review only).
+15. Give each new action a row in `test/server/permission-matrix.test.ts`, which holds that none is missing. Write it by hand, and change a row that is there only when you mean to change who may do it (review only).
 
 ## The MCP door
 
