@@ -492,7 +492,7 @@ Give the full SHA of the commit. It asks nothing more, unless the environment ha
 
 **A deploy from before the rollback stops.** The first step of the `deploy` job looks for a rollback. The job fails, with a link to that rollback, when one is not finished, or ended after the CI run of the deploy was made. A rollback that failed or was cancelled counts too, because it can have changed what is live. When GitHub gives no clear answer, the job fails as well, and you can run it again.
 
-After a rollback, running an old deploy again does not help: it stays blocked. Wait until the rollback is finished, then push a new commit, such as a revert. That one deploys. A commit that you pushed while the rollback still ran is blocked too, so push one more.
+After a rollback, running an old deploy again does not help: it stays blocked. Wait until the rollback is finished, then push a new commit, such as a revert. That one deploys. A commit that you pushed while the rollback still ran is blocked too. If that was the revert, an empty commit after the rollback ends is enough: `git commit --allow-empty`.
 
 This step does not see a rollback from your own machine or the dashboard. After one of those, cancel each deploy that waits on the **Actions** tab, and do not run an old one again.
 
