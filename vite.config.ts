@@ -86,7 +86,7 @@ export default defineConfig({
     ],
     settings: {
       comments: {
-        interfaceFiles: String.raw`/business/([^/]+)/\1\.ts$|/foundation/[^/]+\.ts$|/database/adapter\.ts$|/hosting/host\.ts$`,
+        interfaceFiles: String.raw`^apps/[^/]+/(?:src/server/(?:business/([^/]+)/\1|foundation/[^/]+)|database/adapter|hosting/host)\.ts$`,
       },
     },
     rules: {
@@ -152,11 +152,11 @@ export default defineConfig({
     overrides: [
       {
         // The host keeps what the console gets. Only the wide-event writer may write it.
-        files: ["**/foundation/telemetry.ts"],
+        files: ["apps/*/src/server/foundation/telemetry.ts"],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },
       {
-        files: ["**/src/server/**"],
+        files: ["apps/*/src/server/**"],
         rules: {
           "eslint/no-restricted-globals": [
             "error",
@@ -169,7 +169,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["**/src/client/**"],
+        files: ["apps/*/src/client/**"],
         rules: {
           "eslint/no-restricted-imports": [
             "error",
@@ -179,15 +179,15 @@ export default defineConfig({
       },
       {
         // Server logs and action descriptions stay English.
-        files: ["**/src/client/**", "**/src/**/*.tsx"],
+        files: ["apps/*/src/client/**", "apps/*/src/**/*.tsx"],
         rules: { "languages/no-literal-text": "error" },
       },
       {
-        files: ["**/src/client/ui/**"],
+        files: ["apps/*/src/client/ui/**"],
         rules: { "eslint/no-restricted-imports": ["error", CLIENT_IMPORTS] },
       },
       {
-        files: ["**/src/client/**", "**/src/site/**"],
+        files: ["apps/*/src/client/**", "apps/*/src/site/**"],
         rules: {
           "eslint/no-restricted-globals": [
             "error",
@@ -198,32 +198,33 @@ export default defineConfig({
       },
       {
         files: [
-          "**/src/client/api.ts",
-          "**/src/client/telemetry.ts",
-          "**/src/site/internal/view.ts",
+          "apps/*/src/client/api.ts",
+          "apps/*/src/client/telemetry.ts",
+          "apps/*/src/site/internal/view.ts",
         ],
         rules: { "eslint/no-restricted-globals": "off", "eslint/no-restricted-properties": "off" },
       },
       {
         // Test suites, helpers and fakes are long by nature.
-        files: ["**/*.test.ts", "**/*.test.tsx", "**/test/**", "**/src/server/e2e/**"],
+        files: ["**/*.test.ts", "**/*.test.tsx", "apps/*/test/**", "apps/*/src/server/e2e/**"],
         rules: { "eslint/max-lines-per-function": "off", "eslint/max-nested-callbacks": "off" },
       },
       // only: d1
       {
         // The local D1 is a plain object or a proxy of Miniflare, so nothing calls a constructor.
-        files: ["**/test/**", "**/database/d1/**"],
+        files: ["apps/*/test/**", "apps/*/database/d1/**"],
         rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
       },
       // end
       {
         files: [
-          "**/scripts/**",
+          "scripts/**",
+          "apps/*/scripts/**",
           // only: cloudflare
-          "**/database/*/cloudflare/deploy.ts",
+          "apps/*/database/*/cloudflare/deploy.ts",
           // end
-          "**/hosting/*/{check-image,deploy-*,main,migrate}.ts",
-          "**/e2e/*.spec.ts",
+          "apps/*/hosting/*/{check-image,deploy-*,main,migrate}.ts",
+          "apps/*/e2e/*.spec.ts",
         ],
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },

@@ -125,11 +125,11 @@ test("signs out, and a copy of the old cookie stops working", async ({
   await replay.dispose();
 });
 
-test("answers 404 for a missing build file, not a page", async ({ request }) => {
+test("answers 404 for a missing build file, and no browser keeps it", async ({ request }) => {
   const response = await request.get("/assets/index-missing.js");
 
   expect(response.status()).toBe(404);
-  expect(response.headers()["content-type"]).toContain("application/problem+json");
+  expect(response.headers()["cache-control"]).toMatch(/no-store|max-age=0/u);
 });
 
 test("reports Web Vitals to the server", async ({ page }) => {

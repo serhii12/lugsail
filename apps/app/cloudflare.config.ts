@@ -102,6 +102,9 @@ export const observabilityWith = (
   traces: { enabled: true, persist: true, headSamplingRate: traceRate, ...exportTo(traces) },
 });
 
+// Cloudflare serves these files, and a missing one, for free and without the Worker.
+const WORKER_PATHS = SERVER_PATHS.filter((path) => path !== "/assets/*");
+
 type Limiter = keyof ReturnType<typeof limitsFor>;
 
 // Workers on one account that use the same namespace ID share its counters, so the ID comes from
@@ -147,7 +150,7 @@ export default defineConfig(({ mode }) => {
       assets: {
         notFoundHandling: "404-page",
         htmlHandling: "auto-trailing-slash",
-        runWorkerFirst: local ? [...SERVER_PATHS, "/__e2e/*"] : [...SERVER_PATHS],
+        runWorkerFirst: local ? [...WORKER_PATHS, "/__e2e/*"] : WORKER_PATHS,
       },
       domains: settings.domains,
       workersDev: false,

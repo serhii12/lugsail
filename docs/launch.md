@@ -363,6 +363,7 @@ Know this before you set [one](https://developers.cloudflare.com/workers/platfor
 - **It counts for the whole account.** It adds up the requests and the CPU time of all its Workers, above what the plan includes.
 - **At the limit, it blocks every Worker of the account**, also those of your other apps. Visitors get error 1103, and no job runs. This lasts until the next billing period, or until you raise the limit or turn it off.
 - **It covers requests and CPU time, and not logs or traces.** Those have [their own price](https://developers.cloudflare.com/observability/pricing/). `TRACE_SAMPLE_RATE` in `apps/app/settings.ts` keeps one trace of ten, and every log.
+- **Files do not count.** Cloudflare sends the pages and the files of the build itself, and [does not bill them](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/). A missing file under `/assets/` does not start the Worker either.
 - **It leaves out the rest of the bill too:** the monthly fee of the plan, and every other product, such as a database at Cloudflare, R2 or KV.
 - **It is not exact.** Counting and blocking take time, so you can pay more than the limit.
 
