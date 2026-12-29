@@ -160,6 +160,11 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(files.get("apps/app/package.json")).toContain(`./hosting/${on}/*.ts`);
   });
 
+  it("has the rollback workflow only on Cloudflare", () => {
+    expect(files.has(".github/workflows/rollback.yml")).toBe(on === "cloudflare");
+    expect(files.has("deploy-workflows/rollback.yml")).toBe(on === "own-server");
+  });
+
   it("deploys from CI only on Cloudflare, once every other job passed", () => {
     const { jobs } = parse(files.get(".github/workflows/ci.yml") ?? "");
     const checks = Object.keys(jobs).filter((name) => !["checks-passed", "deploy"].includes(name));
