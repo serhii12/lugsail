@@ -222,6 +222,17 @@ it("turns push protection on when only secret scanning is on", async () => {
   expect(run.writes()).toEqual(["PATCH "]);
 });
 
+const ALERTS_READ_BACK = [
+  "GET /vulnerability-alerts",
+  "PUT /vulnerability-alerts",
+  "GET /vulnerability-alerts",
+];
+
+const alertsAsked = () =>
+  run
+    .asked()
+    .flatMap(({ request }) => (request.endsWith("/vulnerability-alerts") ? [request] : []));
+
 it("turns only the Dependabot alerts on when the rest is right", async () => {
   setUp(run.held);
   run.held.alerts = false;
@@ -231,6 +242,19 @@ it("turns only the Dependabot alerts on when the rest is right", async () => {
   expect(status).toBe(0);
   expect(stderr).toContain("- Dependabot alerts:\n  - they will be on");
   expect(run.writes()).toEqual(["PUT /vulnerability-alerts"]);
+  expect(alertsAsked()).toEqual(ALERTS_READ_BACK);
+});
+
+it("fails when GitHub still says that the Dependabot alerts are off", async () => {
+  setUp(run.held);
+  run.held.alerts = false;
+  run.forget("PUT /vulnerability-alerts");
+
+  const { status, stdout, stderr } = await run.start();
+
+  expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+  expect(stderr).toContain("this is still not right: Dependabot alerts.");
+  expect(alertsAsked()).toEqual(ALERTS_READ_BACK);
 });
 
 it("keeps the reviewers and the timer of an environment", async () => {
