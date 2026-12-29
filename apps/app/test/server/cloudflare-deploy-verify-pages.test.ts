@@ -124,8 +124,11 @@ describe("a challenge by the edge", () => {
     });
   });
 
-  it("is not the same as a block, which fails", async () => {
-    const page = { ...CHALLENGE, headers: {} };
+  it.each<[string, Record<string, string>]>([
+    ["a block", {}],
+    ["another answer of the edge", { "cf-mitigated": "block" }],
+  ])("is not the same as %s, which fails", async (_name, headers) => {
+    const page = { ...CHALLENGE, headers };
 
     expect(await scripted([readyAs("new")], { page }).check(1)).toMatchObject({
       verdict: "not ready",

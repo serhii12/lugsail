@@ -127,10 +127,10 @@ describe("at the limit, it says what is wrong:", () => {
     });
   });
 
-  it("the same version in capitals", async () => {
-    expect(await scripted([readyAs("NEW")]).check(1)).toMatchObject({
+  it.each(["NEW", "ne", "newer"])("a version that is close: %s", async (version) => {
+    expect(await scripted([readyAs(version)]).check(1)).toMatchObject({
       verdict: "not ready",
-      lastProblem: 'wrong version, "NEW" is running',
+      lastProblem: `wrong version, "${version}" is running`,
     });
   });
 
