@@ -476,7 +476,27 @@ Then sign in once in a browser, if the app has sign-in. No tool here checks the 
 
 # Roll back
 
-An agent may prepare this. A person decides, and runs it on their own machine:
+An agent may prepare this. A person decides, and starts it.
+
+## On GitHub
+
+The workflow `rollback` uses the token that `vp run deploy:token` put in the environment `production`, so you need no token of your own. Start it on `main`, on the **Actions** tab or with `gh`:
+
+```sh
+gh workflow run rollback.yml --ref main -f commit=<commit>
+```
+
+Give the full SHA of the commit. It asks nothing more, unless the environment has a required reviewer. The log shows the plan and the result. For a commit that Cloudflare does not have, it changes nothing, and the log lists the ones that you can choose. When it stops because a secret changed, read the point about secrets below. Then add `-f old_secrets=true` if the old value still works.
+
+**One queue.** The workflow and the `deploy` job wait for each other, so they never cross. The queue does not cover a rollback from your own machine or the dashboard. Before one of those, look on the **Actions** tab that no deploy runs or waits.
+
+A deploy that waits behind the rollback still runs after it, and puts its own commit live. Cancel it on the **Actions** tab if you do not want that.
+
+The workflow runs the code of `main`. When `cloudflare.config.ts` or `settings.ts` is broken there, it changes nothing. Then roll back from your own machine, with the two flags below.
+
+## From your own machine
+
+For when GitHub is down, or the workflow does not work:
 
 ```sh
 vp run rollback <commit>
@@ -497,17 +517,32 @@ vp run rollback <commit> --worker <name> --origin <https://...>
 
 The other way out is a clean checkout of the last good commit: run `pnpm install` and the rollback there.
 
-Then revert the bad commit on `main`, or the next push deploys it again. Do not roll back while the pipeline deploys. Nothing stops the two from crossing.
+## After it, and when it refuses
 
-It changes nothing when:
+Revert the bad commit on `main`, or the next push deploys it again.
 
-- **A pipeline runs it.** Only a person can say which release is good.
+The command and the workflow change nothing when:
+
+- **A pipeline runs the command by itself,** such as after a push. Only a person can say which release is good, so on GitHub it runs only in a workflow that was started by hand.
 - **Cloudflare has no version of that commit.** You can go back to [the 100 newest versions](https://developers.cloudflare.com/workers/versions-and-deployments/). Cloudflare deletes a version after 30 days, unless it is live or one of those 100.
 - **Something was deployed while it asked.** Run it again, and read the plan again.
 - **A secret changed since that version.** A version keeps the secret values of its time, so the old code would run with the old ones. The command names the secrets. If the old values still work, add `--old-secrets`. Cloudflare can then skip its other checks too. If you ended one of them, such as after a leak, do not: fix the code and deploy. The next deploy puts the new values back.
 - **Cloudflare refuses for [another reason](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/),** such as a bucket that is gone. The command shows it.
 
-With no token at hand, the Cloudflare dashboard does the same: under **Workers & Pages**, select the Worker, then **Deployments**, then the three dots next to the version, then **Rollback**.
+A rollback does not undo:
+
+- **Migrations and data.** The older code runs on the newer schema. That works because migrations only add. To change the schema back, write a new migration.
+- **The domain and the provider's settings.** They are outside the version.
+
+<!-- only: postgres -->
+
+- **The Hyperdrive config.** It is outside the version too.
+
+<!-- end -->
+
+## Without the command
+
+The Cloudflare dashboard does the same, with no token: under **Workers & Pages**, select the Worker, then **Deployments**, then the three dots next to the version, then **Rollback**.
 
 **By hand,** if the command does not work. In `apps/app`, list the deployments, newest first, and take the `version_id` of the one before:
 
@@ -522,14 +557,3 @@ vp exec cf workers deployments create --worker <name> --strategy percentage --ve
 ```
 
 When Cloudflare refuses because a secret changed, `--bypass-deployment-checks` skips that check, and it can skip others too. Use it only when the old secret still works. Then check it with `deploy:verify` and the older commit.
-
-A rollback does not undo:
-
-- **Migrations and data.** The older code runs on the newer schema. That works because migrations only add. To change the schema back, write a new migration.
-- **The domain and the provider's settings.** They are outside the version.
-
-<!-- only: postgres -->
-
-- **The Hyperdrive config.** It is outside the version too.
-
-<!-- end -->
