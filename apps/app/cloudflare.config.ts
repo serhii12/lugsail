@@ -9,7 +9,15 @@ import { limitsFor } from "./hosting/limits.ts";
 import { LOCAL_SIGN_IN } from "./hosting/local-sign-in.ts";
 import { localStripe } from "./hosting/local-stripe.ts";
 import { type Mode, modeOf, ORIGINS } from "./hosting/modes.ts";
-import { BOT_CHECK, EMAIL, PAYMENTS, SIGN_IN, TELEMETRY_EXPORT } from "./settings.ts";
+import {
+  BOT_CHECK,
+  EMAIL,
+  JOB_SCHEDULE,
+  PAYMENTS,
+  SIGN_IN,
+  TELEMETRY_EXPORT,
+  TRACE_SAMPLE_RATE,
+} from "./settings.ts";
 import { STRIPE_ADDRESS } from "./src/server/app/settings-rules.ts";
 
 // Not a valid name, so `cf` refuses to upload this build with any command. Domains would stop only
@@ -74,8 +82,16 @@ const paymentBindings = (on: boolean, target: Mode) => {
 const exportTo = (names: ReadonlyArray<string> | null) =>
   names === null ? {} : { destinations: [...names] };
 
-// Logs are billed by volume. Lower headSamplingRate when that cost matters.
-export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => ({
+// Not on the hour: a period of a job starts there, so a run that comes a moment early would miss it.
+export const CRON: Readonly<Record<typeof JOB_SCHEDULE, string>> = {
+  "every-minute": "* * * * *",
+  hourly: "30 * * * *",
+};
+
+export const observabilityWith = (
+  { logs, traces }: typeof TELEMETRY_EXPORT,
+  traceRate = TRACE_SAMPLE_RATE,
+) => ({
   enabled: true,
   // One alert covers a group of failures. A deploy turns it off when only the dashboard has it on.
   issues: { enabled: true },
@@ -83,7 +99,7 @@ export const observabilityWith = ({ logs, traces }: typeof TELEMETRY_EXPORT) => 
   // keeps it out.
   redactQueryString: true,
   logs: { enabled: true, persist: true, invocationLogs: true, ...exportTo(logs) },
-  traces: { enabled: true, persist: true, headSamplingRate: 1, ...exportTo(traces) },
+  traces: { enabled: true, persist: true, headSamplingRate: traceRate, ...exportTo(traces) },
 });
 
 type Limiter = keyof ReturnType<typeof limitsFor>;
@@ -136,7 +152,7 @@ export default defineConfig(({ mode }) => {
       domains: settings.domains,
       workersDev: false,
       previewUrls: false,
-      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      triggers: [triggers.scheduled({ schedule: CRON[JOB_SCHEDULE] })],
       // One limit for requests and for the cron trigger. Workers Free refuses a Worker with a CPU
       // limit.
       limits: { cpuMs: 30_000, subrequests: 1_000 },

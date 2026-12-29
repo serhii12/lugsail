@@ -61,6 +61,7 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 <!-- only: own-server -->
 
 - [ ] On your own server, every secret has a value in Infisical, and its name is in `config/deploy.yml` and `.kamal/secrets`. `deploy:check` cannot see them. After the deploy, ask `/api/health/ready`: it answers 503 when one is empty. **You do this.** `/up` stays 200 then, so the deploy does not fail.
+- [ ] On your own server, no command sets up the repo on GitHub. Turn on [Dependabot alerts](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-dependabot-alerts) by hand: open the settings of the repo, then Advanced Security. **You do this.**
 
 <!-- end -->
 
@@ -275,7 +276,7 @@ Skip this part when the app sends none.
 <!-- end -->
 
 - [ ] **One alert for jobs that failed.** They have `job_failed: true` in the log. No person sees an error when a mail does not go out. **You do this.**
-- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/ready` each minute. It answers 200 or 503. **You do this.**
+- [ ] **Someone outside asks if the app is up.** Let any uptime service ask `/api/health/live` each minute. **You do this.** `/api/health/live` says that the app answers, and asks no database. `/api/health/ready` also asks the database and looks at the settings: use it after a deploy, not each minute, or, on a database that sleeps, the check itself keeps it awake. A database that is down does not show here. It shows in the alert on errors, once something asks for it.
 - [ ] **One speed goal for the main path.** Start with this one: for three of four visits, the biggest thing on the page shows [within 2.5 seconds](https://web.dev/articles/vitals). The pages of the app already report it: look for `vital_name` with the value LCP in the log. The public pages report only that they were seen, so measure those with a speed test. Look once a week. **You do this.**
 - [ ] The pages stay small. **Held by** `vp run @lugsail/app#budget`, which runs in CI.
 
@@ -336,7 +337,7 @@ The test proves only that the message can arrive. So make one job fail too, and 
 
 - [ ] On Cloudflare, the account has the Workers Paid plan. The app and its jobs need it. **Held by** `deploy:check` when the token has Billing Read. If it prints "Not checked", **you do this.**
 - [ ] You know what the limits on calls do. Cloudflare counts the calls of each visitor, apart at each of its locations. So a limit is not exact.
-- [ ] **The rules at the edge are on the zone,** or you decided against them. `vp run edge` says whether the zone holds them. The part "Rules at the edge" in `docs/deploy.md` has the steps. After that, open the app in a browser and call `/api/health/ready` with no User-Agent: both must work. **You do this.**
+- [ ] **The rules at the edge are on the zone,** or you decided against them. `vp run edge` says whether the zone holds them. The part "Rules at the edge" in `docs/deploy.md` has the steps. Today a Free zone has room for the rules of one app only: it takes [five custom rules](https://developers.cloudflare.com/waf/custom-rules/), and each app needs three to five. If they do not all fit, `vp run edge --put` writes none. When the rules are on, open the app in a browser and call `/api/health/ready` with no User-Agent: both must work. **You do this.**
 - [ ] **Bot Fight Mode is off** when scripts, webhooks or agents call the API. It [can challenge them, and no rule can skip it](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/). Leave Browser Integrity Check on: the rules turn it off only where machines call. **You do this.**
 - [ ] **You decided what AI crawlers and agents may read.** A new domain [allows them](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/). If you block them, nobody reads `/llms.txt` and the Markdown pages. **You do this.**
 - [ ] **You set a spending limit for Workers, or an alert, or decided against both.** Read the next part first. **You do this.**
@@ -361,12 +362,21 @@ Know this before you set [one](https://developers.cloudflare.com/workers/platfor
 
 - **It counts for the whole account.** It adds up the requests and the CPU time of all its Workers, above what the plan includes.
 - **At the limit, it blocks every Worker of the account**, also those of your other apps. Visitors get error 1103, and no job runs. This lasts until the next billing period, or until you raise the limit or turn it off.
-- **It leaves out the rest of the bill:** the monthly fee of the plan, the logs, and every other product, such as a database at Cloudflare, R2 or KV.
+- **It covers requests and CPU time, and not logs or traces.** Those have [their own price](https://developers.cloudflare.com/observability/pricing/). `TRACE_SAMPLE_RATE` in `apps/app/settings.ts` keeps one trace of ten, and every log.
+- **It leaves out the rest of the bill too:** the monthly fee of the plan, and every other product, such as a database at Cloudflare, R2 or KV.
 - **It is not exact.** Counting and blocking take time, so you can pay more than the limit.
 
 An alert sends a mail at 80% and at 100%, and blocks nothing.
 
-A person may prefer [the dashboard](https://developers.cloudflare.com/billing/manage/spend-management/), under Billing, Spend Management. [The commands](https://developers.cloudflare.com/billing/manage/spend-management/cli/) need a token with Account, Billing, Edit. Do not give that right to the token of the deploy. The amount is in US cents, so 5000 is $50. In `apps/app`, this one makes a limit:
+A person may prefer [the dashboard](https://developers.cloudflare.com/billing/manage/spend-management/), under Billing, Spend Management. [The commands](https://developers.cloudflare.com/billing/manage/spend-management/cli/) need a token with Account, Billing, Edit. To look only, Read is enough. Do not give the right to edit to the token of the deploy.
+
+In `apps/app`, this one lists the limits and alerts that the account has, and changes nothing:
+
+```sh
+vp exec cf billing spend-policies list
+```
+
+The amount is in US cents, so 5000 is $50. This one makes a limit:
 
 ```sh
 vp exec cf billing spend-policies create --name "Workers limit" --product-id workers --enabled true --threshold-cents 5000 --action usage_block --notification-email <your-inbox>

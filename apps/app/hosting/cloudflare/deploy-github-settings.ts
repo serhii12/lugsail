@@ -149,6 +149,29 @@ const scanningSetting = (repo: Repo): Setting => {
   };
 };
 
+const alertsSetting = async (path: string): Promise<Setting> => {
+  const name = "Dependabot alerts";
+  const at = `${path}/vulnerability-alerts`;
+  const live = await askGitHub("GET", at);
+
+  checkMaySee(live, [403]);
+
+  // GitHub answers 404 when they are off. Only an admin gets this far, so it hides nothing.
+  if (!live.ok && live.status !== 404) {
+    throw new Stop(`GitHub did not show ${name}. ${live.says}`);
+  }
+
+  return {
+    name,
+    changes: live.ok ? [] : ["they will be on, with the dependency graph"],
+    write: async () => {
+      orStop(await askGitHub("PUT", at), name);
+
+      return SET;
+    },
+  };
+};
+
 // The owning organisation can lock it.
 const writeLockable = async (
   name: string,
@@ -261,6 +284,7 @@ export const lookAtSettings = async (
     await rulesetSetting(found, wanted),
     await environmentSetting(found.path),
     scanningSetting(found),
+    await alertsSetting(found.path),
     tokenRights,
     await pinningSetting(found.path),
   ];

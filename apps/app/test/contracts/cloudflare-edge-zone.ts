@@ -19,7 +19,11 @@ export type Fault =
   | "refuses"
   | "drops-ref"
   | "moves-others"
-  | "undoes-first";
+  | "undoes-first"
+  | "refuses-then-outage"
+  | "fills-up"
+  | "fills-up-later"
+  | "fills-up-and-refuses";
 
 export interface Start {
   readonly name?: string;
@@ -42,28 +46,28 @@ export type RigWith = (
   start: Start,
 ) => Promise<Bench & { readonly zoneOf: (app: EdgeApp) => EdgeZone }>;
 
-const OFF = { challengeCountries: [], challengeNetworks: [] };
+export const OFF = { challengeCountries: [], challengeNetworks: [] };
 
-const APP: EdgeApp = { name: "harbor", domains: ["app.example.com"] };
+export const APP: EdgeApp = { name: "harbor", domains: ["app.example.com"] };
 
-const RULES = edgeRules(APP, OFF);
+export const RULES = edgeRules(APP, OFF);
 
-const WITH_COUNTRIES = edgeRules(APP, { ...OFF, challengeCountries: ["SG"] });
+export const WITH_COUNTRIES = edgeRules(APP, { ...OFF, challengeCountries: ["SG"] });
 
-const REFS = RULES.map(({ ref }) => ref);
+export const REFS = RULES.map(({ ref }) => ref);
 
-const [SCANNERS = "", EMPTY_USER_AGENT = "", MACHINES = ""] = REFS;
+export const [SCANNERS = "", EMPTY_USER_AGENT = "", MACHINES = ""] = REFS;
 
-const COUNTRIES = WITH_COUNTRIES[3]?.ref ?? "";
+export const COUNTRIES = WITH_COUNTRIES[3]?.ref ?? "";
 
 const refsIn = (rules: ReadonlyArray<EdgeRule>) => rules.map(({ ref }) => ref);
 
-const NOTHING = { added: [], changed: [], removed: [] };
+export const NOTHING = { added: [], changed: [], removed: [] };
 
 const whyOf = (put: Put): Stop["kind"] | undefined =>
   put.kind === "stopped" ? put.why.kind : undefined;
 
-const like = (ref: string, change: Partial<EdgeRule>): EdgeRule => ({
+export const like = (ref: string, change: Partial<EdgeRule>): EdgeRule => ({
   kind: "block",
   ref,
   does: "Mine.",
@@ -82,11 +86,17 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
     it("go on a zone that never had one, and a second run writes nothing", async () => {
       const { zone, names, writes } = await rigFor({});
 
-      expect(await zone.read()).toEqual({ kind: "read", ours: [], edited: [], others: 0 });
+      expect(await zone.read()).toEqual({ kind: "read", ours: [], edited: [], others: 0, room: 5 });
       expect(writes()).toBe(0);
       expect(await zone.put(RULES)).toEqual({ kind: "put", done: { ...NOTHING, added: REFS } });
       expect(names()).toEqual(REFS);
-      expect(await zone.read()).toEqual({ kind: "read", ours: RULES, edited: [], others: 0 });
+      expect(await zone.read()).toEqual({
+        kind: "read",
+        ours: RULES,
+        edited: [],
+        others: 0,
+        room: 5,
+      });
       expect(await zone.put(RULES)).toEqual({ kind: "same" });
       expect(writes()).toBe(3);
     });
@@ -114,7 +124,13 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
       expect(found).toMatchObject({ kind: "read", edited: [SCANNERS], others: 1 });
       expect(found.kind === "read" && changesTo(found, RULES)).toEqual({ ...NOTHING, changed });
       expect(await zone.put(RULES)).toEqual({ kind: "put", done: { ...NOTHING, changed } });
-      expect(await zone.read()).toEqual({ kind: "read", ours: RULES, edited: [], others: 1 });
+      expect(await zone.read()).toEqual({
+        kind: "read",
+        ours: RULES,
+        edited: [],
+        others: 1,
+        room: 5,
+      });
       expect(names()).toEqual(["mine", ...REFS]);
     });
 
@@ -129,18 +145,6 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
         done: { ...NOTHING, removed: [COUNTRIES] },
       });
       expect(names()).toEqual(["mine", ...REFS]);
-    });
-
-    it("stop when the plan is full, and take no place of a person", async () => {
-      const theirs = ["a", "b", "c"];
-      const { zone, names } = await rigFor({ theirs });
-
-      expect(await zone.put(RULES)).toEqual({
-        kind: "stopped",
-        why: { kind: "no-room", ref: MACHINES },
-        done: { ...NOTHING, added: [SCANNERS, EMPTY_USER_AGENT] },
-      });
-      expect(names()).toEqual([...theirs, SCANNERS, EMPTY_USER_AGENT]);
     });
   });
 
@@ -161,7 +165,13 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
       const { zone, names, texts } = await rigFor({ paid: true, theirs });
       const before = texts();
 
-      expect(await zone.read()).toEqual({ kind: "read", ours: [], edited: [], others: 7 });
+      expect(await zone.read()).toEqual({
+        kind: "read",
+        ours: [],
+        edited: [],
+        others: 7,
+        room: Number.POSITIVE_INFINITY,
+      });
       expect(await zone.put(RULES)).toEqual({ kind: "put", done: { ...NOTHING, added: REFS } });
       expect(names()).toEqual([...refsIn(theirs), ...REFS]);
       expect(texts().slice(0, 7)).toEqual(before);
@@ -182,13 +192,25 @@ export const edgeZoneContract = (kind: string, rigWith: RigWith): void => {
 
       await shop.put(shops);
 
-      expect(await app.read()).toEqual({ kind: "read", ours: [], edited: [], others: 6 });
+      expect(await app.read()).toEqual({
+        kind: "read",
+        ours: [],
+        edited: [],
+        others: 6,
+        room: Number.POSITIVE_INFINITY,
+      });
       expect(await app.put(ours)).toMatchObject({
         kind: "put",
         done: { changed: [], removed: [] },
       });
       expect(names()).toEqual(["mine", ...refsIn(shops), ...refsIn(ours)]);
-      expect(await shop.read()).toEqual({ kind: "read", ours: shops, edited: [], others: 6 });
+      expect(await shop.read()).toEqual({
+        kind: "read",
+        ours: shops,
+        edited: [],
+        others: 6,
+        room: Number.POSITIVE_INFINITY,
+      });
 
       expect(await app.put(RULES)).toMatchObject({ kind: "put" });
       expect(await shop.read()).toMatchObject({ ours: shops });

@@ -37,6 +37,11 @@ export interface Changes {
   readonly removed: ReadonlyArray<string>;
 }
 
+interface Refusal {
+  readonly ref: string;
+  readonly reason: string;
+}
+
 export type Stop =
   | { readonly kind: "no-zone" }
   | { readonly kind: "wrong-zone"; readonly name: string }
@@ -44,8 +49,15 @@ export type Stop =
   // It says nothing about what is there.
   | { readonly kind: "denied" }
   | { readonly kind: "unknown"; readonly reason: string; readonly tryAgain: boolean }
-  | { readonly kind: "no-room"; readonly ref: string }
-  | { readonly kind: "refused"; readonly ref: string; readonly reason: string }
+  // `needed` counts every rule that the zone would hold, also the ones of other people.
+  | {
+      readonly kind: "no-room";
+      readonly needed: number;
+      readonly room: number;
+      // Only when Cloudflare refused a write first. The rule can be wrong too.
+      readonly refused?: Refusal;
+    }
+  | ({ readonly kind: "refused" } & Refusal)
   // Cloudflare said yes, and the zone does not hold these as they were asked for.
   | { readonly kind: "not-kept"; readonly refs: ReadonlyArray<string> }
   | { readonly kind: "others-changed" };
@@ -57,6 +69,8 @@ type Found =
       // Ours too, but off, or with an action that none of ours has.
       readonly edited: ReadonlyArray<string>;
       readonly others: number;
+      // Infinity when the repo does not know the limit of the plan.
+      readonly room: number;
     }
   | { readonly kind: "stopped"; readonly why: Stop };
 
@@ -76,6 +90,6 @@ export { edgeProblems, edgeRules } from "./edge/internal/rules.ts";
 
 export { fateOf } from "./edge/internal/reader.ts";
 
-export { changesTo } from "./edge/internal/zone.ts";
+export { changesTo, noRoomFor } from "./edge/internal/zone.ts";
 
 export { liveZone } from "./edge/internal/live.ts";

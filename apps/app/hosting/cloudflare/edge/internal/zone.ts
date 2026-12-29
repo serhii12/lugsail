@@ -16,7 +16,19 @@ interface OnZone {
   readonly edited: ReadonlyArray<string>;
 }
 
-type Look = { readonly held: Held; readonly room: number } | { readonly why: Stop };
+interface Seen {
+  readonly held: Held;
+  readonly room: number;
+}
+
+interface Holding extends OnZone {
+  readonly others: number;
+  readonly room: number;
+}
+
+type NoRoom = Extract<Stop, { kind: "no-room" }>;
+
+type Look = Seen | { readonly why: Stop };
 
 const NOTHING: Changes = { added: [], changed: [], removed: [] };
 
@@ -35,6 +47,12 @@ const oursIn = (refs: Refs, { rules }: Held): OnZone => {
     edited: ours.flatMap(({ ref, rule }) => (rule === undefined && ref !== undefined ? [ref] : [])),
   };
 };
+
+const holdingOf = (refs: Refs, { held, room }: Seen): Holding => ({
+  ...oursIn(refs, held),
+  others: othersIn(refs, held).length,
+  room,
+});
 
 export const changesTo = ({ ours, edited }: OnZone, rules: ReadonlyArray<EdgeRule>): Changes => {
   const there = new Set([...edited, ...ours.map(({ ref }) => ref)]);
@@ -62,14 +80,33 @@ const stopOf = (failure: CloudflareFailure): Stop =>
     ? { kind: "denied" }
     : { kind: "unknown", reason: reasonOf(failure), tryAgain: failure.kind === "outage" };
 
-const refusalOf = (failure: CloudflareFailure, { what, ref }: Write, isFull: boolean): Stop => {
+// Only an added rule takes a new slot. So on a zone that is over its limit, a removal or a change is
+// still tried.
+export const noRoomFor = (
+  { others, room, ...there }: Holding,
+  rules: ReadonlyArray<EdgeRule>,
+): NoRoom | undefined => {
+  const needed = others + rules.length;
+
+  return changesTo(there, rules).added.length > 0 && needed > room
+    ? { kind: "no-room", needed, room }
+    : undefined;
+};
+
+const refusalOf = async (
+  failure: CloudflareFailure,
+  { what, ref }: Write,
+  noRoomNow: () => Promise<NoRoom | undefined>,
+): Promise<Stop> => {
   if (failure.kind !== "other") {
     return stopOf(failure);
   }
 
-  return what === "added" && isFull
-    ? { kind: "no-room", ref }
-    : { kind: "refused", ref, reason: reasonOf(failure) };
+  const noRoom = what === "added" ? await noRoomNow() : undefined;
+
+  const refused = { ref, reason: reasonOf(failure) };
+
+  return noRoom === undefined ? { kind: "refused", ...refused } : { ...noRoom, refused };
 };
 
 // An error of another kind is a fault in this code, so it goes on.
@@ -139,34 +176,43 @@ const send = (phase: Phase, held: Held, { ref, rule }: Write): Promise<void> => 
   return id === undefined ? phase.add(held, rule) : phase.change(held, id, rule);
 };
 
+// The zone first, so that nobody reads or writes the rules of another one.
+const ask = async (phase: Phase, domains: EdgeApp["domains"]): Promise<Look> => {
+  const zone = await phase.zone();
+
+  if (zone === undefined) {
+    return { why: { kind: "no-zone" } };
+  }
+
+  const { name, active, room = Number.POSITIVE_INFINITY } = zone;
+
+  if (domains.length === 0 || !domains.every((hostname) => isIn(hostname, name))) {
+    return { why: { kind: "wrong-zone", name } };
+  }
+
+  return active ? { held: await phase.read(), room } : { why: { kind: "not-active", name } };
+};
+
+const lookAt = async (phase: Phase, domains: EdgeApp["domains"]): Promise<Look> => {
+  const found = await attempt(ask(phase, domains));
+
+  return found instanceof CloudflareFailure ? { why: stopOf(found) } : found;
+};
+
 export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone => {
   const refs = refsOf(app);
 
-  // The zone first, so that nobody reads or writes the rules of another one.
-  const ask = async (): Promise<Look> => {
-    const zone = await phase.zone();
+  const look = () => lookAt(phase, domains);
 
-    if (zone === undefined) {
-      return { why: { kind: "no-zone" } };
-    }
+  // Someone else can fill the zone after the last look.
+  const noRoomNow = async (rules: ReadonlyArray<EdgeRule>): Promise<NoRoom | undefined> => {
+    const now = await look();
 
-    const { name, active, room = Number.POSITIVE_INFINITY } = zone;
-
-    if (domains.length === 0 || !domains.every((hostname) => isIn(hostname, name))) {
-      return { why: { kind: "wrong-zone", name } };
-    }
-
-    return active ? { held: await phase.read(), room } : { why: { kind: "not-active", name } };
-  };
-
-  const look = async (): Promise<Look> => {
-    const found = await attempt(ask());
-
-    return found instanceof CloudflareFailure ? { why: stopOf(found) } : found;
+    return "why" in now ? undefined : noRoomFor(holdingOf(refs, now), rules);
   };
 
   const run = async (
-    { held, room }: Extract<Look, { held: Held }>,
+    { held }: Seen,
     rules: ReadonlyArray<EdgeRule>,
     [next, ...left]: ReadonlyArray<Write>,
     done: Changes,
@@ -179,7 +225,7 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
     const sent = await attempt(send(phase, held, next));
 
     if (sent instanceof CloudflareFailure) {
-      return stop(refusalOf(sent, next, held.rules.length >= room));
+      return stop(await refusalOf(sent, next, () => noRoomNow(rules)));
     }
 
     const after = await look();
@@ -201,7 +247,7 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
 
       return "why" in found
         ? { kind: "stopped", why: found.why }
-        : { kind: "read", ...oursIn(refs, found.held), others: othersIn(refs, found.held).length };
+        : { kind: "read", ...holdingOf(refs, found) };
     },
 
     put: async (rules) => {
@@ -211,7 +257,14 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
         return { kind: "stopped", why: found.why, done: NOTHING };
       }
 
-      const changes = changesTo(oursIn(refs, found.held), rules);
+      const holding = holdingOf(refs, found);
+      const noRoom = noRoomFor(holding, rules);
+
+      if (noRoom !== undefined) {
+        return { kind: "stopped", why: noRoom, done: NOTHING };
+      }
+
+      const changes = changesTo(holding, rules);
 
       // What goes makes room for what comes.
       const writes = (["removed", "changed", "added"] as const).flatMap((what) =>
