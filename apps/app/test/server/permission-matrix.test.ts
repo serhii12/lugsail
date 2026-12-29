@@ -31,6 +31,7 @@ type Outcomes = readonly [
   tokenMember: Outcome,
   tokenOutside: Outcome,
   readOwner: Outcome,
+  noScopeOwner: Outcome,
 ];
 
 interface Pinned extends Asks {
@@ -45,8 +46,8 @@ const TENANTS = "/api/v1/tenants";
 // Written by hand, and only here. Change a row only when you mean to change who may do it.
 const MATRIX = {
   add_member: {
-    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE],
+    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
     key: "required",
     status: 201,
     request: ({ tenant, ids }) => ({
@@ -57,8 +58,8 @@ const MATRIX = {
     input: ({ tenant, ids }) => ({ tenantId: tenant, userId: ids.outsider, role: "member" }),
   },
   add_owner: {
-    http: [NO, RAN, ROLE, ROLE, OUT, ASK, ROLE, ROLE, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, ASK, ROLE, ROLE, OUT, SCOPE],
+    http: [NO, RAN, ROLE, ROLE, OUT, ASK, ROLE, ROLE, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, ASK, ROLE, ROLE, OUT, SCOPE, SCOPE],
     key: "required",
     status: 201,
     request: ({ tenant, ids }) => ({
@@ -69,64 +70,64 @@ const MATRIX = {
     input: ({ tenant, ids }) => ({ tenantId: tenant, userId: ids.outsider }),
   },
   create_tenant: {
-    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, SCOPE],
+    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, SCOPE, SCOPE],
     key: "required",
     status: 201,
     request: () => ({ method: "POST", path: TENANTS, json: { name: "New" } }),
     input: () => ({ name: "New" }),
   },
   leave_tenant: {
-    http: [NO, ROLE, RAN, RAN, OUT, ROLE, RAN, RAN, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, ROLE, RAN, RAN, OUT, SCOPE],
+    http: [NO, ROLE, RAN, RAN, OUT, ROLE, RAN, RAN, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, ROLE, RAN, RAN, OUT, SCOPE, SCOPE],
     key: "optional",
     status: 204,
     request: ({ tenant }) => ({ method: "POST", path: `${TENANTS}/${tenant}/leave` }),
     input: ({ tenant }) => ({ tenantId: tenant }),
   },
   list_members: {
-    http: [NO, RAN, RAN, RAN, OUT, RAN, RAN, RAN, OUT, RAN],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, OUT, RAN],
+    http: [NO, RAN, RAN, RAN, OUT, RAN, RAN, RAN, OUT, RAN, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, OUT, RAN, SCOPE],
     key: "none",
     status: 200,
     request: ({ tenant }) => ({ path: `${TENANTS}/${tenant}/members` }),
     input: ({ tenant }) => ({ tenantId: tenant }),
   },
   list_tenants: {
-    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, RAN],
+    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, RAN, SCOPE],
     key: "none",
     status: 200,
     request: () => ({ path: TENANTS }),
     input: () => ({}),
   },
   read_job: {
-    http: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
-    mcp: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
+    http: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
+    mcp: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
     key: "none",
     status: 200,
     request: ({ job }) => ({ path: `/api/public/jobs?id=${job}` }),
     input: ({ job }) => ({ id: job }),
   },
   read_order: {
-    http: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
-    mcp: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
+    http: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
+    mcp: [RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN],
     key: "none",
     status: 200,
     request: ({ order }) => ({ path: `/api/public/orders?id=${order}` }),
     input: ({ order }) => ({ id: order }),
   },
   read_tenant: {
-    http: [NO, RAN, RAN, RAN, OUT, RAN, RAN, RAN, OUT, RAN],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, OUT, RAN],
+    http: [NO, RAN, RAN, RAN, OUT, RAN, RAN, RAN, OUT, RAN, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, OUT, RAN, SCOPE],
     key: "none",
     status: 200,
     request: ({ tenant }) => ({ path: `${TENANTS}/${tenant}` }),
     input: ({ tenant }) => ({ tenantId: tenant }),
   },
   remove_member: {
-    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE],
+    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
     key: "optional",
     status: 204,
     request: ({ tenant, ids }) => ({
@@ -136,8 +137,8 @@ const MATRIX = {
     input: ({ tenant, ids }) => ({ tenantId: tenant, userId: ids.otherMember }),
   },
   remove_owner: {
-    http: [NO, RAN, ROLE, ROLE, OUT, ASK, ROLE, ROLE, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, ASK, ROLE, ROLE, OUT, SCOPE],
+    http: [NO, RAN, ROLE, ROLE, OUT, ASK, ROLE, ROLE, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, ASK, ROLE, ROLE, OUT, SCOPE, SCOPE],
     key: "optional",
     status: 204,
     request: ({ tenant, ids }) => ({
@@ -147,8 +148,8 @@ const MATRIX = {
     input: ({ tenant, ids }) => ({ tenantId: tenant, userId: ids.otherOwner }),
   },
   rename_tenant: {
-    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE],
+    http: [NO, RAN, RAN, ROLE, OUT, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, ROLE, OUT, SCOPE, SCOPE],
     key: "optional",
     status: 200,
     request: ({ tenant }) => ({
@@ -159,8 +160,8 @@ const MATRIX = {
     input: ({ tenant }) => ({ tenantId: tenant, name: "New", version: 1 }),
   },
   resend_links: {
-    http: [BOT, BOT, BOT, BOT, BOT, RAN, RAN, RAN, RAN, RAN],
-    mcp: [BOT, BOT, BOT, BOT, BOT, RAN, RAN, RAN, RAN, RAN],
+    http: [BOT, BOT, BOT, BOT, BOT, RAN, RAN, RAN, RAN, RAN, RAN],
+    mcp: [BOT, BOT, BOT, BOT, BOT, RAN, RAN, RAN, RAN, RAN, RAN],
     key: "required",
     status: 200,
     request: () => ({
@@ -171,8 +172,8 @@ const MATRIX = {
     input: () => ({ email: "buyer@shop.example" }),
   },
   sign_out_everywhere: {
-    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, SCOPE],
-    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, SCOPE],
+    http: [NO, RAN, RAN, RAN, RAN, RAN, RAN, RAN, RAN, SCOPE, SCOPE],
+    mcp: [NO, NO, NO, NO, NO, RAN, RAN, RAN, RAN, SCOPE, SCOPE],
     key: "optional",
     status: 204,
     request: () => ({ method: "DELETE", path: "/api/v1/sessions" }),

@@ -21,7 +21,7 @@ type Person = "owner" | "admin" | "member" | "outsider";
 interface CallerKind {
   readonly name: string;
   readonly who: Person | null;
-  readonly by: "session" | "write" | "read";
+  readonly by: "session" | "write" | "read" | "openid";
 }
 
 export const CALLERS: ReadonlyArray<CallerKind> = [
@@ -35,6 +35,7 @@ export const CALLERS: ReadonlyArray<CallerKind> = [
   { name: "a write token as member", who: "member", by: "write" },
   { name: "a write token from outside", who: "outsider", by: "write" },
   { name: "a read token as owner", who: "owner", by: "read" },
+  { name: "a token as owner with no scope of ours", who: "owner", by: "openid" },
 ];
 
 interface World {
