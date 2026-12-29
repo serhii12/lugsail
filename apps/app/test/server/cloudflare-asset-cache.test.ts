@@ -5,9 +5,16 @@ import { assetCachePlugin } from "../../hosting/cloudflare/asset-cache-plugin.ts
 
 const ENTRY = "virtual:entry";
 
-const buildWith = async (count: number) => {
+// Emitted last, so only the order of the rules can keep them inside the limit.
+const SITE = ["site/y-10000001.css", "site/deep/y-10000002.js"];
+
+const buildWith = async (count: number, more: ReadonlyArray<string> = []) => {
   const warnings: string[] = [];
-  const files = Array.from({ length: count }, (_, index) => `assets/x-${10_000_000 + index}.js`);
+
+  const files = [
+    ...Array.from({ length: count }, (_, index) => `assets/x-${10_000_000 + index}.js`),
+    ...SITE,
+  ];
 
   const built = await build({
     configFile: false,
@@ -22,7 +29,15 @@ const buildWith = async (count: number) => {
 
           this.emitFile({ type: "asset", fileName: "_headers", source });
 
-          for (const fileName of ["assets/plain.js", "top-10000000.js", ...files]) {
+          for (const fileName of [
+            "assets/plain.js",
+            "site/plain.css",
+            "site/seven-1000001.css",
+            "site/nine-100000001.css",
+            "top-10000000.js",
+            ...files,
+            ...more,
+          ]) {
             this.emitFile({ type: "asset", fileName, source: "" });
           }
         },
@@ -57,9 +72,15 @@ const buildWith = async (count: number) => {
 
 const OWN = ["/*", "https://app.example.com/*"];
 
+const lineOf = (length: number): string => {
+  const [start, end] = ["/site/", "-10000003.js"];
+
+  return start + "z".repeat(length - start.length - end.length) + end;
+};
+
 describe("the cache rules of the build files", () => {
   it("are one for each file while there is room, with no warning", async () => {
-    const { files, warnings, rules } = await buildWith(98);
+    const { files, warnings, rules } = await buildWith(96);
 
     expect(rules.toSorted()).toEqual([...OWN, ...files.map((name) => `/${name}`)].toSorted());
     expect(warnings).toEqual([]);
@@ -69,7 +90,33 @@ describe("the cache rules of the build files", () => {
     const { warnings, rules } = await buildWith(150);
 
     expect(rules).toHaveLength(100);
-    expect(warnings).toEqual([expect.stringContaining("no long cache: 52.")]);
+    expect(rules).toEqual(expect.arrayContaining(SITE.map((name) => `/${name}`)));
+    expect(warnings).toEqual([expect.stringContaining("no long cache: 54.")]);
     expect(warnings).toEqual([expect.stringContaining("at most 100 rules")]);
   });
+
+  it("leave out a file whose line is too long for Cloudflare", async () => {
+    const lines = [1_999, 2_000, 2_001].map(lineOf);
+
+    const { files, warnings, rules } = await buildWith(
+      1,
+      lines.map((line) => line.slice(1)),
+    );
+
+    expect(lines.map(({ length }) => length)).toEqual([1_999, 2_000, 2_001]);
+    expect(rules.toSorted()).toEqual(
+      [...OWN, ...files.map((name) => `/${name}`), ...lines.slice(0, 2)].toSorted(),
+    );
+    expect(warnings).toEqual([expect.stringContaining("no long cache: 1.")]);
+  });
+
+  it.each(["*", ":", " ", "?", "#", "%", "\\"])(
+    "leave out a file with %j in its name, which a rule reads as something else",
+    async (sign) => {
+      const { files, warnings, rules } = await buildWith(1, [`site/a${sign}b-10000003.js`]);
+
+      expect(rules.toSorted()).toEqual([...OWN, ...files.map((name) => `/${name}`)].toSorted());
+      expect(warnings).toEqual([expect.stringContaining("no long cache: 1.")]);
+    },
+  );
 });

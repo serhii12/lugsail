@@ -45,7 +45,7 @@ interface Ending {
 // `E` is what this host gives beyond a HostEnv.
 export type RunJobs<E = HostEnv> = (
   env: E & HostEnv,
-  budget: Pick<Budget, "forMs" | "atOnce" | "atMost">,
+  budget: Pick<Budget, "forMs" | "atOnce" | "atMost" | "plannedAt">,
   ending?: Ending,
 ) => Promise<void>;
 

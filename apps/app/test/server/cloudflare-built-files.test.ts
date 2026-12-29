@@ -81,24 +81,29 @@ const serveFiles = () => {
   });
 };
 
+const askAt = async (origin: URL, path: string, init: RequestInit = {}) => {
+  const response = await fetch(new URL(path, origin), init);
+  const { status, headers } = response;
+
+  return { status, headers: Object.fromEntries(headers), text: await response.text() };
+};
+
+const namesIn = (part: string) =>
+  readdirSync(join(copy, OUTPUT, "assets", part)).map((name) => `/${part}/${name}`);
+
 describe("the files of a production build on Cloudflare", () => {
   it(
     "come without the Worker, and only one that is there stays for a year",
     async () => {
-      const hashed = readdirSync(join(copy, OUTPUT, "assets/assets"));
+      const [app, site] = [namesIn("assets"), namesIn("site")];
       const miniflare = serveFiles();
 
       try {
         const origin = await miniflare.ready;
 
-        const ask = async (path: string) => {
-          const response = await fetch(new URL(path, origin));
-          const { status, headers } = response;
+        const ask = (path: string) => askAt(origin, path);
 
-          return { status, headers: Object.fromEntries(headers), text: await response.text() };
-        };
-
-        const files = await Promise.all(hashed.map((name) => ask(`/assets/${name}`)));
+        const files = await Promise.all([...app, ...site].map(ask));
 
         const safe = {
           "x-content-type-options": "nosniff",
@@ -107,7 +112,8 @@ describe("the files of a production build on Cloudflare", () => {
           "content-security-policy": expect.stringContaining("default-src 'self'"),
         };
 
-        expect(files.length).toBeGreaterThan(5);
+        expect(app.length).toBeGreaterThan(5);
+        expect(site.length).toBeGreaterThan(1);
 
         for (const file of files) {
           expect(file).toMatchObject({
@@ -122,7 +128,12 @@ describe("the files of a production build on Cloudflare", () => {
           expect(file.text).not.toBe("the Worker ran");
         }
 
-        const none = ["/assets/index-missing1.js", "/assets/api/v1/me"];
+        const none = [
+          "/assets/index-missing1.js",
+          "/assets/api/v1/me",
+          "/site/site-missing1.css",
+          "/site/none",
+        ];
 
         for (const missing of await Promise.all(none.map(ask))) {
           expect(missing).toMatchObject({
@@ -140,6 +151,47 @@ describe("the files of a production build on Cloudflare", () => {
         const answers = await Promise.all(server.map((path) => ask(path.replaceAll("*", "v1/me"))));
 
         expect(answers.map(({ text }) => text)).toEqual(server.map(() => "the Worker ran"));
+      } finally {
+        await miniflare.dispose();
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "have the same cache rule for each way to ask for a file of a public page",
+    async () => {
+      const miniflare = serveFiles();
+
+      try {
+        const origin = await miniflare.ready;
+
+        const waysOf = async (path: string) => {
+          const { headers } = await askAt(origin, path);
+          const conditional = { headers: { "if-none-match": headers["etag"] ?? "" } };
+
+          const answers = await Promise.all([
+            askAt(origin, path, { method: "HEAD" }),
+            askAt(origin, path, conditional),
+            askAt(origin, path.replace("/site/", "/%73ite/")),
+          ]);
+
+          return answers.map(({ status, headers: sent }) => [status, sent["cache-control"]]);
+        };
+
+        const [name = ""] = namesIn("site");
+
+        expect(await waysOf(name)).toEqual([
+          [200, "public, max-age=31536000, immutable"],
+          [304, "public, max-age=31536000, immutable"],
+          [200, "public, max-age=31536000, immutable"],
+        ]);
+        // The 304 is about the page of a missing file, which the browser has. It asks each time.
+        expect(await waysOf("/site/site-missing1.css")).toEqual([
+          [404, "public, max-age=0, must-revalidate"],
+          [304, "public, max-age=0, must-revalidate"],
+          [404, "public, max-age=0, must-revalidate"],
+        ]);
       } finally {
         await miniflare.dispose();
       }
