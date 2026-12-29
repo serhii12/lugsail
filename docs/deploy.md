@@ -313,7 +313,7 @@ You need `gh` 2.25.0 or later, logged in as an admin of the repo, or with a toke
 vp run deploy:github
 ```
 
-It shows what will change, asks for a typed `yes` and reads all of it back: the ruleset for `main` from `.github/rulesets/main.json`, the environment `production` for `main` alone, secret scanning with push protection, a `GITHUB_TOKEN` that only reads, and actions pinned to a full commit SHA. It changes nothing when you are not an admin, when the default branch is not `main`, or on a private repo on GitHub Free.
+It shows what will change, asks for a typed `yes` and reads all of it back: the ruleset for `main` from `.github/rulesets/main.json`, the environment `production` for `main` alone, secret scanning with push protection, Dependabot alerts, a `GITHUB_TOKEN` that only reads, and actions pinned to a full commit SHA. It changes nothing when you are not an admin, when the default branch is not `main`, or on a private repo on GitHub Free.
 
 After this, only a pull request that is up to date and passes every check can change `main`. If the command fails, stop here: without these rules, a workflow on any branch can read the secrets. Add a required reviewer if a person must approve each deploy. The command keeps the ones that you add.
 

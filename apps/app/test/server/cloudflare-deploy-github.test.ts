@@ -10,6 +10,7 @@ const ALL = [
   "the ruleset main",
   "the environment production",
   "secret scanning and push protection",
+  "Dependabot alerts",
   "the rights of GITHUB_TOKEN",
   "the pinning of actions",
 ];
@@ -22,6 +23,7 @@ const EVERY_WRITE = [
   "PUT /environments/production",
   `POST ${POLICIES}`,
   "PATCH ",
+  "PUT /vulnerability-alerts",
   "PUT /actions/permissions/workflow",
   "PUT /actions/permissions",
 ];
@@ -37,7 +39,11 @@ beforeAll(async () => {
 beforeEach(() => run.reset());
 
 const bodyOf = (request: string) =>
-  run.asked().flatMap((asked) => (asked.request === request ? [JSON.parse(asked.body)] : []));
+  run
+    .asked()
+    .flatMap((asked) =>
+      asked.request === request ? [asked.body === "" ? null : JSON.parse(asked.body)] : [],
+    );
 
 it("sets all of a new repo, in order, and reads it back", async () => {
   const { status, output, stdout } = await run.start();
@@ -57,16 +63,17 @@ it("sets all of a new repo, in order, and reads it back", async () => {
         },
       },
     ],
+    [null],
     [{ default_workflow_permissions: "read", can_approve_pull_request_reviews: false }],
     [{ enabled: true, allowed_actions: "selected", sha_pinning_required: true }],
   ]);
 
-  for (const { request, headers } of run.asked()) {
+  for (const { headers, body } of run.asked()) {
     expect(headers).toEqual({
       host: "github.com",
       accept: "application/vnd.github+json",
       version: "2026-03-10",
-      type: request.startsWith("GET ") ? undefined : "application/json",
+      type: body === "" ? undefined : "application/json",
     });
   }
 
@@ -79,6 +86,7 @@ it("sets all of a new repo, in order, and reads it back", async () => {
     "GET /rulesets/7",
     "GET /environments/production",
     `GET ${POLICIES}`,
+    "GET /vulnerability-alerts",
     "GET /actions/permissions",
   ]);
 });
@@ -88,7 +96,7 @@ it("sends each body on stdin, and in no argument", async () => {
 
   const writes = run.gh.calls().filter(({ stdin }) => stdin !== "");
 
-  expect(writes).toHaveLength(EVERY_WRITE.length);
+  expect(writes).toHaveLength(EVERY_WRITE.length - 1);
 
   for (const { args, stdin } of writes) {
     expect(args.join(" ")).toContain("--input -");
@@ -212,6 +220,17 @@ it("turns push protection on when only secret scanning is on", async () => {
 
   expect((await run.start()).status).toBe(0);
   expect(run.writes()).toEqual(["PATCH "]);
+});
+
+it("turns only the Dependabot alerts on when the rest is right", async () => {
+  setUp(run.held);
+  run.held.alerts = false;
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(0);
+  expect(stderr).toContain("- Dependabot alerts:\n  - they will be on");
+  expect(run.writes()).toEqual(["PUT /vulnerability-alerts"]);
 });
 
 it("keeps the reviewers and the timer of an environment", async () => {
