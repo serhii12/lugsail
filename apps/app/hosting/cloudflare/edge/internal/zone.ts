@@ -21,6 +21,13 @@ interface Seen {
   readonly room: number;
 }
 
+interface Holding extends OnZone {
+  readonly others: number;
+  readonly room: number;
+}
+
+type NoRoom = Extract<Stop, { kind: "no-room" }>;
+
 type Look = Seen | { readonly why: Stop };
 
 const NOTHING: Changes = { added: [], changed: [], removed: [] };
@@ -40,6 +47,12 @@ const oursIn = (refs: Refs, { rules }: Held): OnZone => {
     edited: ours.flatMap(({ ref, rule }) => (rule === undefined && ref !== undefined ? [ref] : [])),
   };
 };
+
+const holdingOf = (refs: Refs, { held, room }: Seen): Holding => ({
+  ...oursIn(refs, held),
+  others: othersIn(refs, held).length,
+  room,
+});
 
 export const changesTo = ({ ours, edited }: OnZone, rules: ReadonlyArray<EdgeRule>): Changes => {
   const there = new Set([...edited, ...ours.map(({ ref }) => ref)]);
@@ -67,23 +80,23 @@ const stopOf = (failure: CloudflareFailure): Stop =>
     ? { kind: "denied" }
     : { kind: "unknown", reason: reasonOf(failure), tryAgain: failure.kind === "outage" };
 
-// A zone can hold more than its plan has room for, after a change of plan. Only an added rule needs
-// room there.
-const noRoomFor = (
-  refs: Refs,
-  { held, room }: Seen,
+// Only an added rule takes a new slot. So on a zone that is over its limit, a removal or a change is
+// still tried.
+export const noRoomFor = (
+  { others, room, ...there }: Holding,
   rules: ReadonlyArray<EdgeRule>,
-): Stop | undefined => {
-  const { added, removed } = changesTo(oursIn(refs, held), rules);
-  const needed = held.rules.length - removed.length + added.length;
+): NoRoom | undefined => {
+  const needed = others + rules.length;
 
-  return added.length > 0 && needed > room ? { kind: "no-room", needed, room } : undefined;
+  return changesTo(there, rules).added.length > 0 && needed > room
+    ? { kind: "no-room", needed, room }
+    : undefined;
 };
 
 const refusalOf = async (
   failure: CloudflareFailure,
   { what, ref }: Write,
-  noRoomNow: () => Promise<Stop | undefined>,
+  noRoomNow: () => Promise<NoRoom | undefined>,
 ): Promise<Stop> => {
   if (failure.kind !== "other") {
     return stopOf(failure);
@@ -91,7 +104,9 @@ const refusalOf = async (
 
   const noRoom = what === "added" ? await noRoomNow() : undefined;
 
-  return noRoom ?? { kind: "refused", ref, reason: reasonOf(failure) };
+  const refused = { ref, reason: reasonOf(failure) };
+
+  return noRoom === undefined ? { kind: "refused", ...refused } : { ...noRoom, refused };
 };
 
 // An error of another kind is a fault in this code, so it goes on.
@@ -190,10 +205,10 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
   const look = () => lookAt(phase, domains);
 
   // Someone else can fill the zone after the last look.
-  const noRoomNow = async (rules: ReadonlyArray<EdgeRule>): Promise<Stop | undefined> => {
+  const noRoomNow = async (rules: ReadonlyArray<EdgeRule>): Promise<NoRoom | undefined> => {
     const now = await look();
 
-    return "why" in now ? undefined : noRoomFor(refs, now, rules);
+    return "why" in now ? undefined : noRoomFor(holdingOf(refs, now), rules);
   };
 
   const run = async (
@@ -232,7 +247,7 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
 
       return "why" in found
         ? { kind: "stopped", why: found.why }
-        : { kind: "read", ...oursIn(refs, found.held), others: othersIn(refs, found.held).length };
+        : { kind: "read", ...holdingOf(refs, found) };
     },
 
     put: async (rules) => {
@@ -242,13 +257,14 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
         return { kind: "stopped", why: found.why, done: NOTHING };
       }
 
-      const noRoom = noRoomFor(refs, found, rules);
+      const holding = holdingOf(refs, found);
+      const noRoom = noRoomFor(holding, rules);
 
       if (noRoom !== undefined) {
         return { kind: "stopped", why: noRoom, done: NOTHING };
       }
 
-      const changes = changesTo(oursIn(refs, found.held), rules);
+      const changes = changesTo(holding, rules);
 
       // What goes makes room for what comes.
       const writes = (["removed", "changed", "added"] as const).flatMap((what) =>

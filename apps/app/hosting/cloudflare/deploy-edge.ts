@@ -4,7 +4,7 @@ import cloudflareConfig from "../../cloudflare.config.ts";
 import { placeholderProblems } from "../../scripts/placeholders.ts";
 import { EDGE } from "../../settings.ts";
 import { describeChanges, describeRule, describeStop } from "./deploy-edge-report.ts";
-import { changesTo, edgeProblems, edgeRules, type EdgeZone, liveZone } from "./edge.ts";
+import { changesTo, edgeProblems, edgeRules, type EdgeZone, liveZone, noRoomFor } from "./edge.ts";
 import { hidden } from "./hide.ts";
 
 const { print: isPrint, put: isPut } = parseArgs({
@@ -54,6 +54,17 @@ const compare = async (zone: EdgeZone): Promise<void> => {
   const changes = describeChanges(changesTo(found, rules));
 
   print(`Rules on the zone that are not from this repo: ${found.others}. Nothing changes them.`);
+
+  const noRoom = noRoomFor(found, rules);
+
+  if (noRoom !== undefined) {
+    print(
+      `The zone differs from this repo:\n${changes}\n"vp run edge --put" would write nothing. ${describeStop(noRoom, domains)}`,
+    );
+
+    return;
+  }
+
   print(
     changes === ""
       ? "The zone holds the rules of this repo."

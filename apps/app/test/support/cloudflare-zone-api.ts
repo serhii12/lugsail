@@ -34,6 +34,12 @@ const FREE_ROOM = 5;
 
 const PAID_ROOM = 20;
 
+const REFUSING: ReadonlySet<Fault | undefined> = new Set([
+  "refuses",
+  "refuses-then-outage",
+  "fills-up-and-refuses",
+]);
+
 const answer = (response: ServerResponse, status: number, result: Schema.Json, says = "") => {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(
@@ -80,6 +86,8 @@ export const startZoneApi = async ({
   paid = false,
   theirs = [],
 }: Start): Promise<ZoneApi> => {
+  const room = paid ? PAID_ROOM : FREE_ROOM;
+
   // Cloudflare gives each rule a ref of its own when nobody did.
   let rules: ReadonlyArray<Raw> = theirs.map(ofPerson);
 
@@ -132,14 +140,25 @@ export const startZoneApi = async ({
       : undefined;
   };
 
+  const isFilling = (): boolean =>
+    fault === "fills-up" ||
+    fault === "fills-up-and-refuses" ||
+    (fault === "fills-up-later" && writes > 0);
+
   const letOthersIn = () => {
-    if (fault !== "fills-up") {
-      return;
+    const free = isFilling() ? Math.max(0, room - rules.length) : 0;
+    const late = Array.from({ length: free }, (_, at) => ofPerson(`late-${at + 1}`));
+
+    rules = [...rules, ...late];
+    isMade ||= late.length > 0;
+  };
+
+  const refuse = (response: ServerResponse) => {
+    if (fault === "refuses-then-outage") {
+      fault = "outage";
     }
 
-    const late = Array.from({ length: FREE_ROOM - rules.length }, (_, at) => `late-${at + 1}`);
-
-    rules = [...rules, ...late.map(ofPerson)];
+    answer(response, 400, null, `not valid, with ${EDGE_TOKEN}`);
   };
 
   const write = (request: string, body: Raw, response: ServerResponse) => {
@@ -151,9 +170,9 @@ export const startZoneApi = async ({
       answer(response, 404, null, "not found");
     } else if (fault === "read-only") {
       answer(response, 403, null, "no right");
-    } else if (fault === "refuses") {
-      answer(response, 400, null, `not valid, with ${EDGE_TOKEN}`);
-    } else if (wanted.length > Math.max(paid ? PAID_ROOM : FREE_ROOM, rules.length)) {
+    } else if (REFUSING.has(fault)) {
+      refuse(response);
+    } else if (wanted.length > Math.max(room, rules.length)) {
       answer(response, 400, null, "too many rules");
     } else {
       writes += 1;

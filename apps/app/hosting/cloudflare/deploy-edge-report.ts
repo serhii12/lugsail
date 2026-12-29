@@ -17,6 +17,15 @@ export const describeChanges = ({ added, changed, removed }: Changes): string =>
 
 const LOOK = "Look at the custom rules of the zone in the dashboard before you run this again.";
 
+const describeRefusal = ({ ref, reason }: { readonly ref: string; readonly reason: string }) =>
+  `Cloudflare refused the rule ${ref}. ${reason}`;
+
+const describeNoRoom = ({ needed, room, refused }: Extract<Stop, { kind: "no-room" }>): string =>
+  [
+    ...(refused === undefined ? [] : [describeRefusal(refused)]),
+    `The zone would need ${needed} custom rules, and its plan has room for ${room}. Remove rules on the zone that you do not need, or take a bigger plan for the zone. Then run this again.`,
+  ].join(" ");
+
 export const describeStop = (why: Stop, hostnames: ReadonlyArray<string>): string => {
   switch (why.kind) {
     case "no-zone":
@@ -30,9 +39,9 @@ export const describeStop = (why: Stop, hostnames: ReadonlyArray<string>): strin
     case "unknown":
       return `Nobody can tell what is on the zone. ${why.reason}${why.tryAgain ? " Try again in a few minutes." : ""}`;
     case "no-room":
-      return `The zone would need ${why.needed} custom rules, and its plan has room for ${why.room}. Remove rules on the zone that you do not need, turn off a setting of EDGE, or take a bigger plan for the zone. Then run this again.`;
+      return describeNoRoom(why);
     case "refused":
-      return `Cloudflare refused the rule ${why.ref}. ${why.reason}`;
+      return describeRefusal(why);
     case "not-kept":
       return `The zone does not hold these rules as they were sent: ${why.refs.join(", ")}. ${LOOK}`;
     default:
