@@ -14,8 +14,7 @@ const HYPERDRIVE_ID = "7f3a5c1e9b2d4f60817263544a5b6c7d";
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
-// The scripts load the adapter that package.json picks. These tests are about Postgres, also in a
-// project that picked another one.
+// These tests are about Postgres, also in a project that picked another one.
 const WITH_POSTGRES = `data:text/javascript,${encodeURIComponent(`
   import { registerHooks } from "node:module";
   registerHooks({
@@ -52,7 +51,6 @@ const runCommand = (args: ReadonlyArray<string>, env: Readonly<Record<string, st
     );
   });
 
-// Each value, and the pieces of it that must not come back.
 const UNREADABLE = [
   ["an @ in the password", "postgres://owner:Sesame@Kite@db.internal/app", ["Sesame", "Kite"]],
   ["a broken % code", "postgres://owner:Sesame%zzKite@db.internal/app", ["Sesame", "Kite"]],

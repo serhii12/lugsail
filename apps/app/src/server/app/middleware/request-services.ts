@@ -15,8 +15,7 @@ interface Host extends Partial<HostParts> {
   readonly tracing?: HostTracing | null;
 }
 
-// One set of services for each request, built on first use, and closed at its deadline at the
-// latest. What a host shares between requests, such as a pool, is not closed with them.
+// What a host shares between requests, such as a pool, is not closed with them.
 export const requestServices = (
   services: ServicesFactory,
   { email = null, payments = null, wakeJobs = null, tracing = null }: Host = {},

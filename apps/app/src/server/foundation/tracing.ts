@@ -1,14 +1,14 @@
 // What a host must offer so that a request can be followed, and what a span may never carry.
+
 import { Cause, Exit, type Fiber, Layer, Option, Tracer } from "effect";
 
 import { classifyFailure } from "./failure.ts";
 import { attempt, doInside } from "./guard.ts";
 
-// One adapter for each host. When a member throws, the request goes on without that part of its trace.
+// When a member throws, the request goes on without that part of its trace.
 export interface HostTracing {
-  // Receives every span of the app, through tracingLayer.
   readonly tracer: Tracer.Tracer;
-  // The ID that the host gave to the trace of the current request.
+  // The host's ID for the trace of the current request.
   readonly traceId: () => string | undefined;
 }
 
@@ -37,8 +37,8 @@ const errorType = (cause: Cause.Cause<unknown>): string => {
   return code ?? name;
 };
 
-// The app holds this span, and the host holds its own. Error messages and log lines can hold what a
-// caller sent, and an exporter would send them on, so neither reaches the host.
+// Error messages and log lines can hold what a caller sent, and an exporter would send them on, so
+// neither reaches the host.
 class GuardedSpan extends Tracer.NativeSpan {
   readonly host: Tracer.Span | undefined;
 
@@ -97,7 +97,7 @@ const linkOfHost = ({ span, attributes }: Tracer.SpanLink): Tracer.SpanLink => (
   attributes,
 });
 
-// The host finds its own span on the fiber. The program keeps the real fiber.
+// The host finds its own span on the fiber.
 const fiberOfHost = (fiber: Fiber.Fiber<unknown, unknown>): typeof fiber => {
   const { cache } = fiber;
 
@@ -106,7 +106,6 @@ const fiberOfHost = (fiber: Fiber.Fiber<unknown, unknown>): typeof fiber => {
     : fiber;
 };
 
-// Sends the spans of a program to the host.
 export const tracingLayer = ({ tracer }: HostTracing): Layer.Layer<never> =>
   Layer.succeed(Tracer.Tracer)(
     Tracer.make({

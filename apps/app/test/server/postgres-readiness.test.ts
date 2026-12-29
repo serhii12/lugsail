@@ -33,10 +33,8 @@ const databaseName = (): string => new URL(database.superuser).pathname.slice(1)
 
 let roles: Awaited<ReturnType<typeof createUnsafeRoles>>;
 
-// Has no right of its own, and owns nothing.
 const plain = `${role}_plain`;
 
-// Signs in as a member of the owner, then acts as the app role until RESET ROLE.
 const disguised = `${role}_disguised`;
 
 const READY = "/api/health/ready";
@@ -148,7 +146,6 @@ describe("readiness", () => {
 
     await dropDatabase(name);
     expect(JSON.parse(answer.log)).toMatchObject({ database: "schema-behind", status: 503 });
-    // Making a database copies a template, which takes seconds on a busy machine.
   }, 30_000);
 
   it.each(UNSAFE)("is not ready as %s", async (_name, url) => {
@@ -182,7 +179,6 @@ describe("readiness", () => {
     expect(answer.status).toBe(503);
   });
 
-  // Neither role is unsafe, and no setting of a role shows it.
   it("is not ready when the connection itself asks to act as another role", async () => {
     await asSuperuser(database.superuser, [`GRANT ${APP_ROLE} TO ${plain}`]);
 
@@ -222,7 +218,6 @@ describe("readiness", () => {
     expect(answer.status).toBe(hasRight ? 503 : 200);
   });
 
-  // pg_net on Supabase does this, and its grants cannot be revoked there.
   it("is ready when an extension gives everyone all rights on its own table", async () => {
     await asSuperuser(database.superuser, [
       "CREATE TABLE extension_queue (n int)",
@@ -280,7 +275,6 @@ it.each([
 
     frozen.stop();
     expect(frozen.froze()).toBe(true);
-    // The connection, and after a query also the one that asks to cancel it. Never a chain of them.
     expect(frozen.connections()).toBeLessThanOrEqual(2);
     expect(answer).toMatchObject({ status: 503, body: '{"status":"not ready"}' });
     expect(JSON.parse(answer.log)).toMatchObject({ database: "unreachable" });

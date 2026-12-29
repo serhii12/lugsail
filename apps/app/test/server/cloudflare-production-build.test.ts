@@ -29,7 +29,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const APP_DIR = join(import.meta.dirname, "../..");
 
-// Text of the fake identity provider, and of a post for the browser tests, that a minifier keeps.
 const CODE = [
   "/__e2e",
   "fake-idp-key",
@@ -43,7 +42,6 @@ const CODE = [
 
 const SETTINGS = ["idp.e2e", "e2e-client-secret"];
 
-// Text of the code that talks to Stripe.
 const STRIPE = ["stripe-signature", "checkout/sessions", "stripe-version", "amount_total"];
 
 const MARKERS = [...CODE, ...SETTINGS];
@@ -65,14 +63,12 @@ const FILES = [
   "settings.ts",
 ];
 
-// Read here, so that a mistake in how the app finds it cannot hide itself.
 const NEWEST = readdirSync(join(APP_DIR, "migrations", activeDatabase))
   .toSorted((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
   .at(-1);
 
 let copy: string;
 
-// What a product adds for its visitors. Neither has to be there.
 const SHIPPED = ["public", "content"];
 
 const copyShipped = (from: string): void => {
@@ -135,7 +131,6 @@ const build = (mode: string) => {
   };
 };
 
-// Files that begin with a dot too.
 const filesIn = (folder: string): ReadonlyArray<string> =>
   existsSync(folder)
     ? readdirSync(folder, { recursive: true, withFileTypes: true })
@@ -147,8 +142,7 @@ const filesIn = (folder: string): ReadonlyArray<string> =>
 
 const builtFiles = () => filesIn(join(copy, ".cloudflare/output/v1/workers/default/assets"));
 
-// Cloudflare serves a page with no .html, and leads its other address there:
-// https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/
+// Cloudflare serves a page with no .html, and leads its other address there.
 const addressesOf = (name: string): ReadonlyArray<string> =>
   name.endsWith(".html")
     ? [`/${name}`, `/${name}`.replace(/(?<=\/)index\.html$|\.html$/u, "")]
@@ -188,7 +182,8 @@ describe("the e2e mode", () => {
     const uploads = [
       run("cf", "deploy", "--dry-run", "--prebuilt"),
       run("cf", "workers", "versions", "create", "--dry-run", "--prebuilt"),
-      // Its dry run reads no build, so this is a real run against an address where nothing listens.
+      // The dry run of `cf` reads no build, so this is a real run against an address where nothing
+      // listens.
       run("cf", "previews", "deploy", "--mode", "e2e", "--preview-name", "test"),
     ];
 
@@ -234,7 +229,6 @@ describe("a production build", () => {
 
     expect({ status, output }).toMatchObject({ status: 0 });
     expect(names.filter((name) => /^assets\/.+\.js$/u.test(name)).length).toBeGreaterThan(5);
-    // Every file that this app has in public/ is asked too.
     expect(filesIn(join(APP_DIR, "public")).filter((name) => !names.includes(name))).toEqual([]);
     expect(names.flatMap(addressesOf)).toEqual(
       expect.arrayContaining(["/", "/app-shell", "/404", "/robots.txt"]),
@@ -261,7 +255,6 @@ describe("a production build", () => {
   });
 });
 
-// It sells through the route of the orders, as a product would.
 const PRICED = `
 import { Effect, Schema } from "effect";
 import { Hono } from "hono";
@@ -345,7 +338,6 @@ describe("a production build that sells something", () => {
               modules: { "index.js": { type: "esm", contents: readFileSync(main, "utf8") } },
             },
             env: {
-              // Opened by nothing here: the answer comes before the action runs.
               DB: bindings.json({ connectionString: "none" }),
               API_LIMITER: limiter,
               IP_LIMITER: limiter,

@@ -1,9 +1,3 @@
-// app: parse input once, at the boundary, into strong types.
-// Unknown fields are rejected (mass assignment). Every bad field comes back in one 422.
-//
-// These are route middleware. The typed client sends each schema's encoded form (plain
-// strings and numbers). Handlers read the decoded form with c.req.valid(). The 400, 415
-// and 422 responses are part of each route's type, so the client sees them too.
 import { Result, Schema } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 import type { JSONValue } from "hono/utils/types";
@@ -13,11 +7,9 @@ import type { AppEnv } from "./env.ts";
 import { middleware } from "./middleware/known.ts";
 import { problem, problems } from "./problem.ts";
 
-// What arrives on the wire: a query string record or a parsed JSON document. A query
-// key sent twice arrives as a list.
+// A query key that is sent twice arrives as a list.
 type WireInput = Readonly<Record<string, string | ReadonlyArray<string>>> | JSONValue;
 
-// Inputs are records (a query string, a JSON object), never bare values.
 type Decoder = Schema.ConstraintDecoder<object>;
 
 type Validated<Target extends "json" | "query", S extends Decoder> = {
@@ -63,9 +55,8 @@ type JsonRejected =
   | ReturnType<typeof problems.malformedJson>
   | ReturnType<typeof unsupportedMediaType>;
 
-// Every value of every key. c.req.query() keeps only the first value of a repeated key,
-// so ?limit=1&limit=999 would pass as limit=1 while a proxy or log sees 999. A key sent
-// twice stays a list here, and a schema that expects one string rejects it with a 422.
+// Not c.req.query(): it keeps only the first value of a repeated key, so ?limit=1&limit=999 would
+// pass as limit=1 while a proxy or log sees 999.
 export const queryValues = (c: Context<AppEnv>): Record<string, string | ReadonlyArray<string>> =>
   Object.fromEntries(
     Object.entries(c.req.queries()).map(([key, values = []]) => [
@@ -74,7 +65,6 @@ export const queryValues = (c: Context<AppEnv>): Record<string, string | Readonl
     ]),
   );
 
-// Query strings: every value is a string on the wire, so the schema decodes from strings.
 export const validQuery = <S extends Decoder>(
   schema: S,
 ): MiddlewareHandler<AppEnv, string, Validated<"query", S>, Invalid> =>
@@ -90,7 +80,6 @@ export const validQuery = <S extends Decoder>(
     return next();
   });
 
-// JSON bodies: a wrong media type is a 415, a body that does not parse is a 400.
 export const validJson = <S extends Decoder>(
   schema: S,
 ): MiddlewareHandler<AppEnv, string, Validated<"json", S>, JsonRejected> =>

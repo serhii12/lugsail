@@ -21,7 +21,6 @@ const TYPES: ReadonlyMap<string | undefined, string> = new Map([
   ["xml", "application/xml"],
 ]);
 
-// What only Vite answers.
 const NOT_A_PAGE = /^\/(?:src|node_modules|@|__|cdn-cgi)/u;
 
 export const siteInDev = async (server: ViteDevServer): Promise<siteModule.Site> => {
@@ -71,7 +70,6 @@ const answerTo = async (
   return place === undefined ? undefined : withText(site, place);
 };
 
-// Shows the public pages, the app and the 404 as the build does, made new for each request.
 export const serveSiteInDev = (server: ViteDevServer, shell: string): void => {
   const answer = async (
     request: IncomingMessage,

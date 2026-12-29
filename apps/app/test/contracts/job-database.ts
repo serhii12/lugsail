@@ -6,15 +6,12 @@ import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { claimOf, held, job, NOW, runWith } from "./job-store.ts";
 
-// A way past the store, to see what the database itself refuses and keeps.
 export interface PlainSql {
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
-  // How this database writes a time and a runner.
   readonly now: string;
   readonly runner: string;
 }
 
-// With the values that go with each status, so that only the status itself can be wrong.
 const valuesFor = (status: JobStatus, { now, runner }: PlainSql): string => {
   const isEnded = status === "done" || status === "failed";
 
@@ -114,7 +111,6 @@ export const jobDatabaseContract = (services: () => Layer.Layer<JobStore>, plain
     it("has a database that refuses every other move", async () => {
       const statuses = JobStatus.literals;
 
-      // The shortest way to each status.
       const ways: Record<JobStatus, ReadonlyArray<JobStatus>> = {
         waiting: [],
         running: ["running"],

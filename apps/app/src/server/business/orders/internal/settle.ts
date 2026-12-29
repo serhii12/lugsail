@@ -14,7 +14,7 @@ import { textOfInput } from "./saved.ts";
 import { createSession, expireSession } from "./stripe.ts";
 import { checkSession, type Shop, syncSession } from "./sync.ts";
 
-// With the names in one order, so that the same input is always the same text.
+// The same input is always the same text.
 const canonical = (input: Schema.Json): string =>
   JSON.stringify(input, (_name, value: Schema.Json) =>
     Predicate.isObject(value)
@@ -43,9 +43,8 @@ const openOrder = ({ store }: Shop, { action, input, price, requestKey }: Sale) 
     );
   });
 
-// Only the address of the one session that the order holds ever reaches a buyer, so no other session can
-// take money. One whose answer was lost has an ID that nobody knows. Stripe forgets a key after 24 hours
-// at the earliest, and by then it has closed that session too.
+// Only the address of the one session that the order holds ever reaches a buyer, so no other
+// session can take money. Stripe closes that session before it forgets a key.
 const openCheckout = ({ store, stripe }: Shop, order: SavedOrder) =>
   Effect.gen(function* () {
     const session = yield* createSession(stripe, order);

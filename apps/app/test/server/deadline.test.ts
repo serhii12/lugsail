@@ -11,7 +11,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// A browser whose sign-in provider is slow. `onCall` runs before each answer of the provider.
 const browser = (onCall: (url: string, signal: AbortSignal | undefined) => Promise<void>) => {
   const { dependencies, idp } = testApp(
     undefined,

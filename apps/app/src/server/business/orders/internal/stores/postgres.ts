@@ -26,7 +26,6 @@ const orders = (sql: SqlClient) =>
 const run = (sql: SqlClient, name: string, statements: ReadonlyArray<Statement<object>>) =>
   oneStep(sql, statements).pipe(Effect.orDie, Effect.withSpan(`postgres.orders.${name}`));
 
-// Runs one step, and gives the rows of its last statement.
 const step = (...asked: Parameters<typeof run>) =>
   run(...asked).pipe(Effect.map((results) => results.at(-1) ?? []));
 
@@ -70,9 +69,8 @@ const takeTurn =
           RETURNING id`,
     ]).pipe(Effect.map((rows) => rows.length === 1));
 
-// Only when the order has this status now, so it is also right for a try that lost to another one. The lock
-// makes that try wait for the one that won, and read the order again. It takes the order before the job, as
-// the move itself does.
+// Also right for a try that lost to another one: the lock makes it wait and read the order again.
+// It takes the order before the job, as the move itself does.
 const jobAfter = (sql: SqlClient, id: PublicId, status: Move["status"], now: number) => {
   const ofOrder = sql`SELECT job_id FROM orders WHERE id = ${id} AND status = ${status}
     FOR NO KEY UPDATE`;
@@ -149,8 +147,8 @@ const startMail =
   (sql: SqlClient): OrderStoreContract["startMail"] =>
   (address, job) =>
     run(sql, "startMail", [
-      // The lock makes it wait for an erase that still runs, and an erase wait for it. So the job is not
-      // added after the erase, and the owner who then deletes the jobs of the address finds it.
+      // An erase and this wait for each other. So the job is not added after the erase, and the
+      // owner who then deletes the jobs of the address finds it.
       startJob(
         sql,
         job,

@@ -12,7 +12,7 @@ const unknownJob = new StepFailed({ outcome: "give-up", code: "unknown-job" });
 
 const timedOut = Effect.fail(new StepFailed({ outcome: "retry", code: "timed-out" }));
 
-// Fails at the limit of the step. The signal ends too, however the step ends.
+// The signal ends too, however the step ends.
 const inLimit = <R>(job: ReadyJob<R>, held: Held, note: (code: string) => void) =>
   Effect.suspend(() => {
     const stop = new AbortController();
@@ -167,7 +167,6 @@ export const runDue = <R>(
       }
     });
 
-    // A worker that breaks does not stop the others.
     const ended = yield* Effect.forEach(
       Array.from({ length: budget.atOnce }),
       () => Effect.exit(worker),

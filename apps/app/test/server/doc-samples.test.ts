@@ -1,5 +1,3 @@
-// The code samples of the guides, as real code: the types and the start-up check them here, and the
-// test holds that the guides show the same lines. Change both together.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,6 +31,7 @@ const askAi = (
 
 const saveReport = (_id: PublicId, _text: string) => Effect.void;
 
+// The guides show the same lines. Change both together.
 export const jobs = {
   makeReport: job({
     name: "make_report",
@@ -93,7 +92,6 @@ export const actions = {
 
 const DOCS = join(import.meta.dirname, "../../../../docs");
 
-// Without the spaces at the start, because a guide may show a part from deeper inside.
 const linesOf = (text: string): string => text.replaceAll(/^\s+/gmu, "").trim();
 
 it("shows only code in the guides that compiles", () => {

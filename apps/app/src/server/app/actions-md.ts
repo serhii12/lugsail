@@ -1,5 +1,3 @@
-// app: the short Markdown list of the actions, for a person or an agent who reads it first. One line
-// per action, then every code of a refusal with its status and its text.
 import type { ListedAction } from "./manifest.ts";
 import type { Texts } from "./openapi.ts";
 import { STATUS } from "./refusals.ts";
@@ -31,7 +29,7 @@ const HOW_TO = `## How to call
 - A \`once\` action needs an \`idempotency-key\` header. Use the same key only to retry the same call.
 `;
 
-// What paymentProblem in problem.ts adds to the answer.
+// Must match paymentProblem in problem.ts.
 const HOW_TO_PAY = `
 The answer has \`payment\`: \`pay\` is \`checkout\`, \`payAt\` is the page where a person pays, and \`id\` names the order. After that, the same call with the same \`idempotency-key\` gives the answer.
 `;
@@ -47,7 +45,6 @@ const codeSection = (code: string, status: number, texts: Texts): string => {
 };
 
 export const actionListOf = (actions: ReadonlyArray<ListedAction>, texts: Texts): string => {
-  // The codes of the API, then those that the actions here have of their own. Each one once.
   const own = actions
     .flatMap(({ refuses }) => refuses)
     .toSorted((a, b) => a.code.localeCompare(b.code))

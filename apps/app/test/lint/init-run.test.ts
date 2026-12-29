@@ -163,7 +163,6 @@ describe("a target", () => {
   });
 });
 
-// A Git whose `init`, the last step, runs this shell command instead.
 const gitWithInit = (command: string): NodeJS.ProcessEnv => {
   const folder = newFolder();
   const real = process.env["PATH"] ?? "";
@@ -217,7 +216,6 @@ describe("a run that breaks off", () => {
     const target = join(newFolder(), "acme");
     const writer = join(newFolder(), "writer.mjs");
 
-    // Writes the file right after the script made the folder.
     writeFileSync(
       writer,
       `import fs from "node:fs";
@@ -246,7 +244,6 @@ fs.mkdirSync = (path, ...rest) => {
     const target = join(newFolder(), "acme");
     const writer = join(newFolder(), "writer.mjs");
 
-    // Writes a file into the first folder that the script removes, right before it does.
     writeFileSync(
       writer,
       `import fs from "node:fs";

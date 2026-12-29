@@ -11,5 +11,4 @@ const { imports } = Schema.decodeUnknownSync(Manifest)(
   readFileSync(join(import.meta.dirname, "../../package.json"), "utf8"),
 );
 
-// The folder of the database that this app runs on, from the line of package.json that picks it.
 export const activeDatabase = imports["#database/*"].split("/")[2] ?? "";

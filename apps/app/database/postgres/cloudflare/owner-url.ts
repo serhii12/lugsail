@@ -39,7 +39,7 @@ const parse = (value: string): URL | undefined => {
   }
 };
 
-// The only reader of the production connection string. No message holds any part of the value.
+// No message holds any part of the value.
 export const readOwnerUrl = (raw: string | undefined): OwnerUrl => {
   const value = (raw ?? "").trim();
 

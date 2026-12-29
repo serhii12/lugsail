@@ -44,7 +44,6 @@ it.each(ERAS)(
 
     expect(tools.map(({ name }) => name)).toEqual(actions.map(({ name }) => name));
     expect(tools.length).toBeGreaterThan(8);
-    // The client of 2025 gets each schema as it is, and not inside of another one.
     expect(tools).toEqual(await listOf(app));
   },
 );
@@ -93,7 +92,6 @@ it("shows the input as the gate takes it, and adds the tenant and the key", asyn
     ["read_result", [], []],
     ["rename_board", ["tenantId", "idempotencyKey"], ["tenantId"]],
   ]);
-  // Whoever has the key of a public action gets its answer, so only a random UUID will do.
   expect(tools.get("make_result")?.inputSchema.properties?.["idempotencyKey"]?.pattern).toContain(
     "[47]",
   );

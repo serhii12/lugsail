@@ -45,7 +45,6 @@ describe.each(ERAS)("a client of %s", (era) => {
     );
   });
 
-  // The official client sends it when a person stops a call, or when the call takes too long.
   it("may say that it cancelled a call, and gets no message back", async () => {
     const { headers, json } = messageOf("notifications/cancelled", { requestId: 1 }, era);
     const { id: _id, ...notice } = json;
@@ -128,7 +127,6 @@ it("runs nothing when a header says something else than the body", async () => {
     })),
   );
 
-  // Not a 404 from the door, although it does not have the method of the body.
   const other = await post("subscriptions/listen", {}, { headers: { "mcp-method": "tools/list" } });
 
   expect(await failureOf(other)).toMatchObject({ status: 400, code: -32_020 });

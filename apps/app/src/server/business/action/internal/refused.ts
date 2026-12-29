@@ -14,14 +14,13 @@ interface Details {
 export class Refused<Code extends string = string> extends Data.TaggedError("Refused") {
   readonly code: Code;
   readonly issues: ReadonlyArray<Issue>;
-  // True when the gate turned the caller away. The log needs it, because a tenant that the caller
-  // may not see and one that does not exist have the same code.
+  // For the log: a tenant that the caller may not see and one that does not exist have the same
+  // code.
   readonly denied: boolean;
-  // When the same call may work. Null when waiting does not help.
   readonly retryAfterSeconds: number | null;
-  // The open order that the caller asked for, so that a page can say where to pay. The API leaves it out.
+  // The API leaves it out. Only a page says where to pay.
   readonly payFor: PublicId | null;
-  // The right that the token lacks. Only with insufficient-scope, for the door to name the scope.
+  // Only with insufficient-scope.
   readonly needs: "read" | "write" | null;
 
   constructor(

@@ -62,7 +62,6 @@ const fakeStripeFor = (env: HostEnv): FakeStripe => {
   return stripe;
 };
 
-// A sandbox of Stripe takes the place of the fake one when `vp run dev` has its key.
 export const localPayments: PaymentsHost = {
   ...stripePayments(),
   layer: (env) =>
@@ -77,13 +76,8 @@ const DATA_PAGES = new Set(["/__e2e/r", "/__e2e/report"]);
 
 const SHOP_PATH = /^\/__e2e\/(?:shop|order|stripe)(?:\.js|\/|$)/u;
 
-// The app of the dev and e2e modes, for the entry of each host. The differences from production, and
-// nothing else: sign-in goes to the fake IdP (fake-idp.ts), mounted at /__e2e/idp, which approves at
-// once, /__e2e/text answers with text made on the server, /__e2e/r has a page made from data, mail goes
-// to the fake Resend (fake-resend.ts), which shows it at /__e2e/mail, payments go to the fake Stripe
-// (fake-stripe.ts), with a shop at /__e2e/shop, /__e2e/api/public/reports starts a
-// slow job, and the check against bots is off.
-// The database, sessions, cookies, CSRF checks, rate limits and files are the real thing.
+// Everything that differs from production. The database, sessions, cookies, CSRF checks, rate
+// limits and files are the real thing.
 export const localApp = <E extends HostEnv>(
   host: Omit<AppDependencies<E>, "signIn" | "botCheck">,
 ) => {
@@ -122,7 +116,7 @@ export const localApp = <E extends HostEnv>(
     fetch: async (request: Request, env: E, ctx?: ExecutionContext): Promise<Response> => {
       const url = new URL(request.url);
 
-      // The fake IdP signs anyone in. This server answers on this machine only.
+      // The fake IdP signs anyone in, so this server answers on this machine only.
       if (!LOCAL_HOSTS.has(url.hostname)) {
         return new Response("This server signs anyone in, so it runs on localhost only.", {
           status: 403,

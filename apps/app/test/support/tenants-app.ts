@@ -21,7 +21,6 @@ export const decodeAudit = Schema.decodeUnknownSync(Schema.Array(AuditRow));
 
 export interface Database {
   readonly services: ServicesFactory;
-  // The audit events of a tenant, oldest first.
   readonly audit: (tenantId: string) => Promise<ReadonlyArray<AuditRow>>;
 }
 
@@ -30,17 +29,13 @@ export const eventsOf = async (
   tenantId: string,
 ): Promise<ReadonlyArray<string>> => (await audit(tenantId)).map(({ name }) => name);
 
-// Takes the place of a service of the database, and may use the real one.
 type More =
   | Layer.Layer<never>
   | Layer.Layer<IdempotencyStore>
   | Layer.Layer<MemberStore, never, AppServices>;
 
-// What the provider calls each user of `newPeople`.
 const subjects = new Map<string, string>();
 
-// New users of the app, by their IDs, in the order in which the app lists them. `openApp` signs each one
-// in by that ID.
 export const newPeople = async (database: Database): Promise<[string, string, string, string]> => {
   const { dependencies, idp } = testApp();
   const { idOf } = requestsTo(createApp({ ...dependencies, services: database.services }), idp);
@@ -86,7 +81,6 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const door = mcpTo(send);
   const signIns = new Map<string, ReturnType<typeof signedIn>>();
 
-  // One sign-in for each person, so that requests at once really start together.
   const credentials = (user: string, how: SignIn) => {
     const found = signIns.get(user + how) ?? signedIn(subjectOf(user), how);
 
@@ -95,7 +89,6 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
     return found;
   };
 
-  // A new sign-in, also of someone who has one already.
   const signInAs = (user: string) => signedIn(subjectOf(user), "session");
 
   const request = (path: string, sent: Sent, signedInAs: Readonly<Record<string, string>>) =>
@@ -107,13 +100,11 @@ export const openApp = (database: Database, more: More = Layer.empty) => {
   const as = async (user: string, path: string, sent: Sent = {}, how: SignIn = "session") =>
     request(path, sent, await credentials(user, how));
 
-  // The same with a token of this client.
   const asClient = async (client: string, user: string, path: string, sent: Sent = {}) =>
     request(path, sent, {
       authorization: `Bearer ${await signToken(subjectOf(user), { claims: { client_id: client } })}`,
     });
 
-  // The same over the MCP door, with the claims of a token.
   const tool = async (
     user: string,
     name: string,

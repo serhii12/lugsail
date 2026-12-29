@@ -2,7 +2,6 @@ import { Miniflare } from "miniflare";
 
 import { D1_WORKER, localClient } from "./local-client.ts";
 
-// With a path, the database is the file that the local Worker opens. Without one, it is in memory.
 export const openLocalD1 = async (id: string, persistTo?: string) => {
   const miniflare = new Miniflare({
     resourcePersistencePath: persistTo,

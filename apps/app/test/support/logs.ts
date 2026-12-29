@@ -1,6 +1,5 @@
 import { vi } from "vite-plus/test";
 
-// Keeps the wide events of a test in place of printing them. Undo it with vi.restoreAllMocks().
 export const captureEvents = () => {
   const lines: string[] = [];
   const errors: string[] = [];

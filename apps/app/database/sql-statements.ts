@@ -1,16 +1,12 @@
-// Splits a SQL file into its statements, to check them, and to run them one at a time where that is needed.
-
 export interface SqlStatement {
-  // As written, comments included.
   readonly text: string;
-  // Comments, string contents and quoted names blanked, for checks that search for keywords.
+  // Without comments, string contents and quoted names, for checks that search for keywords.
   readonly code: string;
-  // The line comment on the line directly above, when that line holds nothing else.
+  // Only when that line holds nothing else.
   readonly above: string;
 }
 
-// Line comment, block comment, dollar-quoted body, string, quoted name. A dollar inside a name
-// starts no body, and a tag can hold any letter that is not ASCII.
+// A dollar inside a name starts no body, and a tag can hold any letter that is not ASCII.
 const TOKEN =
   /--[^\n\r]*|\/\*[\s\S]*?\*\/|(?<![\w$\u0080-\u{10ffff}])(\$(?:[A-Za-z_\u0080-\u{10ffff}][\w\u0080-\u{10ffff}]*)?\$)[\s\S]*?\1|'(?:[^']|'')*'|"(?:[^"]|"")*"|;/gu;
 
@@ -26,7 +22,6 @@ const codeFor = (token: string): string => {
   return { "'": "''", '"': ' "" ', ";": ";" }[token.charAt(0)] ?? " ";
 };
 
-// A function body in standard SQL, or a SQLite trigger. Captures what follows its BEGIN.
 const BODY =
   /^\s*create\s+(?:(?:or\s+replace\s+)?(?:function|procedure)\b[\s\S]*?\bbegin\s+atomic\b|(?:temp(?:orary)?\s+)?trigger\b[\s\S]*?\bbegin\b)([\s\S]*)$/iu;
 
@@ -61,7 +56,6 @@ export const statementsOf = (sql: string): ReadonlyArray<SqlStatement> => {
     if (token === ";" && !isInsideBody(code)) {
       finish(index);
     } else {
-      // Each comment before the first word replaces the one before it, so only the last can stay.
       if (code.trim() === "") {
         above = isDirectlyAbove(sql, index, position) ? token : "";
       }

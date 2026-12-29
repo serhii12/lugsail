@@ -1,6 +1,5 @@
 import { posix } from "node:path";
 
-// The text of each file of the repo, by its path from the root.
 export type Files = ReadonlyMap<string, string>;
 
 const LINK = /\]\((?![a-z]+:|#)([^)#\s]+)/gu;
@@ -10,15 +9,13 @@ const INLINE = /`([^`\n]+)`/gu;
 const PATH =
   /^(?:(?:apps|database|docs|e2e|migrations|packages|scripts|src|test|tools)\/.*|.+\/|.{2,}\.(?:css|html|json|md|sql|toml|tsx?|ya?ml))$/u;
 
-// A hole to fill in, a pattern, an address of the app or of the web, or an option.
 const NO_PATH = /[<>*:@${}]|^[/-]/u;
 
 const NAME = /^\w+(?:\.\w+)*$/u;
 
-// startJob, JobWake or read_order. A plain word can mean anything.
+// A plain word can mean anything.
 const JOINED = /[a-z\d]_?[A-Z]|[a-z\d]_[a-z\d]/u;
 
-// Names of other products. Another way is to link the name to the page that explains it.
 const OUTSIDE = /^(?:client_secret_basic|version_id|\w+_superuser)$/u;
 
 const WEB_LINK = /\[[^\]]*\]\(https?:[^)]*\)/gu;
@@ -106,7 +103,6 @@ const readRepo = (files: Files): Repo => {
   return {
     hasPath: (path) => paths.some((each) => `${each}/`.startsWith(`${path}/`)),
     hasPart: (path) => {
-      // The first command of the README runs outside the repo.
       const part = path.startsWith(`${root.name}/`) ? path.slice(root.name.length + 1) : path;
 
       return paths.some((each) => `/${each}/`.includes(`/${part}/`));
@@ -151,8 +147,6 @@ const deadNames = (code: string, { words }: Repo): ReadonlyArray<string> => {
     : [];
 };
 
-// Each link, path, command and name in code that a doc gives, and that does not exist. Also each part that
-// a guide must have, and has not. `programs` are the ones that `vp exec` finds.
 export const docProblems = (files: Files, programs: ReadonlySet<string>): ReadonlyArray<string> => {
   const repo = readRepo(files);
 

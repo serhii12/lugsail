@@ -1,6 +1,4 @@
 import * as stylex from "@stylexjs/stylex";
-// client: sign-in. The link is a full-page navigation to the server, which redirects to the
-// identity provider. No password or token ever touches this page.
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 

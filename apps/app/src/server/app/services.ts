@@ -16,7 +16,6 @@ import type { TenantStore } from "../business/tenants/tenants.ts";
 import type { DatabaseProbe } from "../foundation/database-probe.ts";
 import type { AppEnv } from "./env.ts";
 
-// What the database gives. The host gives the rest.
 export type AppServices =
   | Auth
   | DatabaseProbe
@@ -32,21 +31,16 @@ export type ServicesFactory = (env: HostEnv) => Layer.Layer<AppServices>;
 
 export type EmailFactory = (env: HostEnv) => Layer.Layer<Email>;
 
-// What an app that sells something needs of Stripe.
 export interface PaymentsHost {
   readonly layer: (env: HostEnv) => Layer.Layer<Orders | Payments | StripeNews, never, OrderStore>;
-  // Holds the route for the news of Stripe. It is mounted at /api/stripe.
   readonly webhook: Hono<AppEnv>;
 }
 
 export interface HostParts {
-  // Null for an app that sends no mail.
   readonly email: EmailFactory | null;
-  // Null for an app that sells nothing.
   readonly payments: PaymentsHost | null;
 }
 
-// Everything that a request or a job may ask for.
 export const allServices = <R>(
   env: HostEnv,
   database: Layer.Layer<R | OrderStore>,

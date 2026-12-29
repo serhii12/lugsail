@@ -15,7 +15,6 @@ afterAll(() => {
 });
 
 describe("the size of an image", () => {
-  // The first bytes of real pictures of 37 by 21.
   it.each([
     ["PNG", "iVBORw0KGgoAAAANSUhEUgAAACUAAAAV"],
     [
@@ -55,7 +54,6 @@ it.each([
   expect(matcherOf([pattern])(address)).toBe(matches);
 });
 
-// The table of "auto-trailing-slash" in Cloudflare's docs. e2e/site.spec.ts asks the built server.
 it.each([
   ["/index.html", 307, "/"],
   ["/es/", 200, "es/index.html"],

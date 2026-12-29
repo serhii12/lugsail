@@ -1,4 +1,3 @@
-// What a person can do from a terminal, and no request can. Only hosting/ may import this file.
 import { Clock, Effect, Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
@@ -7,7 +6,7 @@ import { type AgainWindow, JobStore, type Looked, type Seen } from "./store.ts";
 
 export interface FailedJob extends Seen {
   readonly outcome: "failed";
-  // The start of the ID, as in the log. Show this one, because whoever has the whole ID can read the job.
+  // Show this one, because whoever has the whole ID can read the job.
   readonly ref: string;
   readonly name: string;
 }
@@ -15,7 +14,7 @@ export interface FailedJob extends Seen {
 export interface NotAgain {
   readonly outcome:
     | "not-found"
-    // It waits, runs or is done. Or it changed after the person looked at it.
+    // Or it changed after the person looked at it.
     | "not-failed"
     // What the job needs was taken back, such as the payment of its order.
     | "on-hold";
@@ -66,8 +65,8 @@ export const findFailedJob = (id: string): Effect.Effect<FailedJob | NotAgain, n
     };
   }).pipe(Effect.withSpan("jobs.findFailedJob"));
 
-// Lets the job go on at the step where it failed: the same ID, the same key, and the outputs of the earlier
-// steps. Only while it is as the person saw it, because that is what they said yes to.
+// With the same ID, the same key and the outputs of the earlier steps. Only while it is as the
+// person saw it, because that is what they said yes to.
 export const runJobAgain = (seen: Seen): Effect.Effect<Started | NotAgain, never, JobStore> =>
   Effect.gen(function* () {
     const store = yield* JobStore;

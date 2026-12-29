@@ -25,7 +25,6 @@ const { ready } = implement(
   { ready: () => Effect.succeed(null) },
 );
 
-// As a route would have it: /boards/:id?noteId=a&seen=b&limit=c, with `text` in the body.
 const address = {
   ready,
   path: new Map([["board", "id"]]),

@@ -11,7 +11,6 @@ const DATABASES = readdirSync(join(APP_DIR, "database")).filter((name) =>
   existsSync(join(APP_DIR, "database", name, "cloudflare/secrets.ts")),
 );
 
-// Fails on each file of a feature, as if all of them were broken.
 const hookFor = (database: string) => `
 import { registerHooks } from "node:module";
 
@@ -40,7 +39,6 @@ it.each(DATABASES)("loads no code of a feature, with %s", (database) => {
   expect(status).toBe(1);
 });
 
-// The real program, with a stand-in for `cf` and for the check.
 it("runs one deployment with cf, then the check, and builds and migrates nothing", async () => {
   const product = createProduct({ CLOUDFLARE_ACCOUNT_ID: "account" });
 
@@ -48,7 +46,6 @@ it("runs one deployment with cf, then the check, and builds and migrates nothing
     const older = product.git("rev-parse", "HEAD");
     const tag = JSON.stringify({ "workers/tag": older });
 
-    // There is no build, and a person is in the middle of an edit.
     product.write("src/server/business/auth/auth.ts", "export const = ;\n");
     product.live("v1");
     product.setVersions(`[{"id":"v1"},{"id":"v0","annotations":${tag}}]`);

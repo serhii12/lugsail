@@ -17,7 +17,6 @@ const PAGES = [
   [RESULT, "de"],
 ] as const;
 
-// Without scripts in the page, Chromium still reports a blocked file to the console.
 const complaintsOf = (page: Page) => {
   const complaints: string[] = [];
 
@@ -31,7 +30,6 @@ const complaintsOf = (page: Page) => {
   return complaints;
 };
 
-// A real session: the fake IdP approves at once. With sign-in off there is none.
 const signIn = async (context: BrowserContext) => {
   if (SIGN_IN !== null) {
     await context.request.get("/auth/login");

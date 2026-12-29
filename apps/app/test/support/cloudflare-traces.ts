@@ -13,7 +13,6 @@ const QUERY = "/cdn-cgi/local/explorer/api/local/observability/query";
 
 const Attributes = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
 
-// The columns of the two queries below, in their order.
 const SpanColumns = Schema.Tuple([
   Schema.String,
   Schema.NullOr(Schema.String),
@@ -51,13 +50,11 @@ const bundle = (composition: string) =>
             : null,
       },
     ],
-    // The tracing tests read spans and no answer of the readiness check, so any name does.
     "0001_init.sql",
   );
 
 type Binding = NonNullable<MiniflareOptions["workers"][number]["config"]["env"]>[string];
 
-// `composition` is the file that joins an adapter to the app, and `database` its binding.
 export const startTraced = async (composition: string, database: Binding) => {
   const modules = await bundle(composition);
 
@@ -114,7 +111,6 @@ export const startTraced = async (composition: string, database: Binding) => {
 
       return { requestId: response.headers.get("x-request-id") ?? "", browserTrace };
     },
-    // The log lines that hold this text, each with the trace that the runtime put it in.
     logsOf: async (text: string) =>
       logRows(await query(LOGS, `%${text}%`)).result.rows.map(([trace, message]) => ({
         trace,

@@ -1,7 +1,14 @@
+import { Schema } from "effect";
 import { RuleTester } from "vite-plus/lint/plugins-dev";
 import { describe, it } from "vite-plus/test";
 
-export const INTERFACE_FILES = String.raw`/business/([^/]+)/\1\.ts$|/foundation/[^/]+\.ts$|/database/adapter\.ts$`;
+import config from "../../../../vite.config.ts";
+
+const decodeSettings = Schema.decodeUnknownSync(
+  Schema.Struct({ comments: Schema.Struct({ interfaceFiles: Schema.String }) }),
+);
+
+export const INTERFACE_FILES = decodeSettings(config.lint?.settings).comments.interfaceFiles;
 
 export const ruleTester = (): RuleTester => {
   RuleTester.describe = describe;

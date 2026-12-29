@@ -5,8 +5,7 @@ import { limitsFor } from "../limits.ts";
 import { type Mode, ORIGINS } from "../modes.ts";
 import { memoryRateLimiter } from "./rate-limiter.ts";
 
-// The secrets that this host hands to the app, by their name in HostEnv. Add a new one here, and to the
-// secrets in config/deploy.yml and .kamal/secrets.
+// Add a new one here, and to the secrets in config/deploy.yml and .kamal/secrets.
 export const SECRETS = [
   "AUTH_CLIENT_SECRET",
   "TURNSTILE_SECRET_KEY",
@@ -25,12 +24,10 @@ export interface OwnServerEnv extends HostEnv {
 export interface ServerSettings {
   readonly port: number;
   readonly databaseUrl: string;
-  // The certificate of the database server, in PEM.
+  // In PEM.
   readonly databaseCa: string | undefined;
   readonly commit: string;
-  // Only those with a value.
   readonly secrets: Secrets;
-  // Undefined when nothing collects traces.
   readonly collector: { readonly endpoint: string; readonly service: string } | undefined;
 }
 

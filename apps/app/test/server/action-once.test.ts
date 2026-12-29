@@ -62,7 +62,6 @@ const actions = {
   }),
 };
 
-// What each test decides about a run. `count` is how many runs started.
 class Runs extends Context.Service<
   Runs,
   {
@@ -196,7 +195,6 @@ describe("a public action with a key", () => {
   it.each([
     ["no key", null],
     ["a word", "order-1234567890"],
-    // The store tells the two apart, so both would run the action.
     ["a UUID in capital letters", KEY.toUpperCase()],
     ["a UUID with no dashes", KEY.replaceAll("-", "")],
     ["a UUID of another version", `${KEY.slice(0, 14)}1${KEY.slice(15)}`],

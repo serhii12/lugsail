@@ -1,8 +1,6 @@
-// Numbers, money, dates and lists, written the way a language writes them.
-
 export interface Format {
   readonly number: (value: number, options?: Intl.NumberFormatOptions) => string;
-  // The amount in whole units, such as 12.5 dollars, and the currency of the payment.
+  // The amount in whole units, such as 12.5 dollars.
   readonly money: (amount: number, currency: string) => string;
   readonly date: (value: Date, options?: Intl.DateTimeFormatOptions) => string;
   readonly list: (items: ReadonlyArray<string>) => string;

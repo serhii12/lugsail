@@ -4,7 +4,7 @@ import { askCf } from "../../../hosting/cloudflare/cf.ts";
 import type { Values } from "../../../hosting/deploy.ts";
 import type { Missing } from "../../cloudflare.ts";
 
-// A person pastes it into a shell. A new database can have an empty one.
+// A person pastes it into a shell.
 const Bookmark = Schema.String.check(Schema.isPattern(/^[0-9A-Za-z][\w-]*$/u));
 
 const decodeBookmark = Schema.decodeUnknownSync(
@@ -31,7 +31,6 @@ type AskCf = typeof askCf;
 const ask = (values: Values, args: ReadonlyArray<string>, run: AskCf): Promise<string> =>
   run(values, ["d1", ...args]);
 
-// The value before a database exists.
 const PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
 
 // Any other value is a mistake: a release that took it for "none yet" would make a second database.
@@ -43,7 +42,6 @@ export const missingDatabase = (id: string): Missing | undefined =>
       }
     : undefined;
 
-// Of a database that exists.
 export const DatabaseId = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
   Schema.makeFilter((id) => id !== PLACEHOLDER),
@@ -51,7 +49,6 @@ export const DatabaseId = Schema.String.check(
 
 const isDatabaseId = Schema.is(DatabaseId);
 
-// The file can hold any JSON, whatever the type says.
 export const idProblems = (id: string): ReadonlyArray<string> =>
   isDatabaseId(id)
     ? []
@@ -75,9 +72,8 @@ export const databaseProblems = async (
 
 const UNREADABLE = "cf could not read the list of migrations that the database has.";
 
-// The files that ran, oldest first. A new database has no table for them, and only its own list of tables
-// can say so: an error can also mean that the token may not look. `where` holds the options of `cf` for a
-// local database.
+// Only its own list of tables can say that a database is new: an error can also mean that the token
+// may not look.
 export const appliedMigrations = async (
   id: string,
   values: Values,
@@ -113,7 +109,6 @@ export const missingMigrations = async (
   return expected.filter((name) => !applied.has(name));
 };
 
-// The options of `cf d1 time-travel restore` that bring back the database of this moment.
 export const restorePoint = async (id: string, env: Values, run: AskCf): Promise<string> => {
   const now = new Date().toISOString();
 

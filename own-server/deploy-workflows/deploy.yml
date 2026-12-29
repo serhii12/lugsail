@@ -1,6 +1,5 @@
 # Copied from Slipway (see LICENSE-slipway) and changed for this app. It runs only from
 # .github/workflows/: docs/deploy.md says when to move it there.
-# Deploys after the ci workflow passes on the default branch.
 # Run scripts/pin-slipway.sh from the Slipway repo to replace <full-sha>.
 name: deploy
 

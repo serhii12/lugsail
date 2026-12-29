@@ -1,4 +1,5 @@
-// The readiness check on Postgres.
+// Checks whether Postgres is ready to serve requests.
+
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -18,8 +19,7 @@ const checkDatabase = Effect.fnUntraced(function* (sql: SqlClient, newest: strin
     return "unsafe-role";
   }
 
-  // Asked first, because a statement that names a table which is not there fails. `migrate` makes the
-  // table and lets the app role read it.
+  // Asked first, because a statement that names a table which is not there fails.
   const canRead = yield* hasRows(
     sql,
     sql`SELECT 1 WHERE has_table_privilege(to_regclass('schema_migrations'), 'SELECT')`,

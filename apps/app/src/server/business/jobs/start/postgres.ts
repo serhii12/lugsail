@@ -6,15 +6,14 @@ import { causesOf } from "../internal/moves.ts";
 import { insertJob, SERIES_LOCK } from "../internal/stores/postgres.ts";
 import type { NewJob, Series } from "../store.ts";
 
-// Adds a job in the transaction of the change that causes it. `change` finds the row that the change
-// wrote, such as SELECT 1 FROM orders WHERE id = <the new ID>. If it finds nothing, no job is added.
+// Put it in the transaction of the change. If `change` finds no row, no job is added.
 export const startJob = (
   sql: SqlClient,
   job: NewJob,
   change: Statement<object>,
 ): Statement<object> => insertJob(sql, job, change);
 
-// Adds the next job of a series, only when every earlier one failed for good and there may be one more.
+// Only when every earlier one failed for good and there may be one more.
 export const startJobAgain = (
   sql: SqlClient,
   job: NewJob,
@@ -31,13 +30,12 @@ export const startJobAgain = (
         WHERE made < ${atMost} AND others = 0`,
   );
 
-  // Until the end of this short transaction. Without it, two calls would both find no other job.
+  // Without it, two calls would both find no other job.
   return [sql`SELECT pg_advisory_xact_lock(${SERIES_LOCK})`, add];
 };
 
-// In the transaction of a change, the job waits from now on: no runner takes it, and it uses up no try. A
-// step that runs already ends, and the next one waits. One that failed stays failed, and keeps the hold. One
-// that is done stays as it is. `change` finds the ID of the job.
+// A step that runs already ends, and the next one waits. One that failed keeps the hold. One that
+// is done stays as it is. `change` finds the ID of the job.
 export const holdJob = (
   sql: SqlClient,
   change: Statement<object>,
@@ -45,9 +43,8 @@ export const holdJob = (
   sql`UPDATE jobs SET held = true WHERE status IN ('waiting', 'running', 'failed') AND id IN (${change})`,
 ];
 
-// Lets a job that was on hold go on where it stopped, with all the tries of that step. When the lease of its
-// runner is over, the job is taken from that runner, and a late answer of it changes nothing.
-// One that failed only loses the hold.
+// Goes on where it stopped, with all the tries of that step. A job whose lease is over is taken
+// from its runner, and a late answer changes nothing.
 export const releaseJob = (
   sql: SqlClient,
   change: Statement<object>,

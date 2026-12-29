@@ -2,7 +2,6 @@ import { expect, it } from "vite-plus/test";
 
 import type { RateLimiter } from "../../hosting/host.ts";
 
-// `limiter` lets a key call this many times.
 export const LIMIT = 3;
 
 export const rateLimiterContract = (limiter: () => Promise<RateLimiter>) =>

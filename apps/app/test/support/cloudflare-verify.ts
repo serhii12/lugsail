@@ -15,12 +15,10 @@ const SCRIPT = join(import.meta.dirname, "../../hosting/cloudflare/deploy-verify
 
 let stop: (() => void) | undefined;
 
-// Where the script runs, and leaves its file.
 let folder: string;
 
 export const stopServer = () => stop?.();
 
-// Each file with tests of the script calls this once.
 export const setUpVerify = (): void => {
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), "deploy-verify-"));
@@ -54,7 +52,6 @@ interface File {
 
 export const STYLES = "/site/site-a1b2.css";
 
-// As the build writes it.
 const PAGE = `<!doctype html><html><head><link rel="canonical" href="https://app.example/"/><link rel="icon" href="data:,"/><link rel="stylesheet" href="${STYLES}"/></head></html>`;
 
 const Port = Schema.Struct({ port: Schema.Number });
@@ -111,9 +108,6 @@ export const agents = new Set<string | undefined>();
 
 const HIDDEN = { cookie: "planted-cookie", header: "planted-header" };
 
-// The real app over HTTP, with the two files that the host serves itself. Each request for the state takes
-// the next answer, and the last one repeats. A request that a cache may answer gets the version from
-// before the deploy.
 export const serve = async (answers: ReadonlyArray<Answer>, { page, styles }: Site = {}) => {
   let count = 0;
 

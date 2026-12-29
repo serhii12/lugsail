@@ -12,7 +12,6 @@ import { asSuperuser } from "../support/postgres.ts";
 const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
 const prefix = `test_${randomUUID().slice(0, 8)}`;
 
-// This server has the real roles already.
 const roles = { owner: `${prefix}_owner`, app: `${prefix}_app` };
 const url = superuserUrl(name);
 const maintenance = superuserUrl("postgres");
@@ -52,7 +51,6 @@ it("makes both roles for a superuser on an empty database, and the owner has the
 
   expect([made.username, made.pathname]).toEqual([roles.app, `/${name}`]);
   expect(owners).toEqual([{ owner: roles.owner }]);
-  // It signs in, and it is not the superuser.
   expect(
     await withConnection(
       made.href,

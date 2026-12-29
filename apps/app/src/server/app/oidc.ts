@@ -1,8 +1,3 @@
-// app: the OpenID Connect client. Authorization code flow with PKCE (S256), state and nonce.
-//
-// oauth4webapi does the protocol checks: issuer, audience, expiry, nonce, state, the
-// response shape. The ID token comes straight from the token endpoint over TLS, which OIDC
-// Core 3.1.3.7 accepts. Its signature is also checked against the IdP's keys.
 import { Option, Redacted, Schema } from "effect";
 import * as oauth from "oauth4webapi";
 
@@ -15,7 +10,6 @@ type LoginOutcome =
   | { readonly ok: false; readonly reason: string };
 
 export interface IdentityProvider {
-  // The signal ends the calls to the provider at the request deadline.
   readonly authorizationUrl: (attempt: LoginAttempt, signal: AbortSignal) => Promise<URL>;
   readonly completeLogin: (
     callbackUrl: URL,
@@ -29,7 +23,6 @@ const decodeIdentity = Schema.decodeUnknownOption(Identity);
 const reasonOf = (error: Error): string =>
   error instanceof oauth.OperationProcessingError ? (error.code ?? error.name) : error.name;
 
-// The requests oauth4webapi makes. Tests point this at an in-process IdP.
 export interface FetchInit {
   readonly method: string;
   readonly headers: Record<string, string>;
@@ -49,7 +42,6 @@ export const platformFetch: Fetcher = (url, init) =>
     signal: init.signal ?? null,
   });
 
-// Every IdP request gets its own 5 second timeout. Tests point the fetcher at a fake IdP.
 const httpOptions = (fetcher: Fetcher, limit: AbortSignal) => ({
   [oauth.customFetch]: (url: string, init: FetchInit) => fetcher(url, init),
   signal: () => AbortSignal.any([limit, AbortSignal.timeout(5_000)]),
@@ -72,7 +64,7 @@ const createOidcClient = (
   let known: oauth.AuthorizationServer | undefined;
 
   // Never share the promise between requests. A host can drop the calls of a request whose caller
-  // went away, and then the promise never settles for the others either.
+  // went away, and then it never settles for the others.
   const discover = async (signal: AbortSignal): Promise<oauth.AuthorizationServer> => {
     if (known === undefined) {
       const response = await oauth.discoveryRequest(issuer, httpOptions(fetcher, signal));
@@ -146,8 +138,8 @@ const completeLogin = async (
       requireIdToken: true,
     });
 
-    // The ID token came straight from the token endpoint over TLS, so its signature
-    // check is optional per the oauth4webapi docs. It is kept for defense in depth.
+    // Optional, because the ID token came straight from the token endpoint over TLS. Kept for
+    // defense in depth.
     await oauth.validateApplicationLevelSignature(as, response, http);
 
     const claims = oauth.getValidatedIdTokenClaims(result);
@@ -168,7 +160,6 @@ const completeLogin = async (
   }
 };
 
-// Signs in at the first provider.
 export const oidcProvider = (
   env: SignInEnv,
   fetcher: Fetcher = platformFetch,
@@ -182,7 +173,6 @@ export const oidcProvider = (
   };
 };
 
-// Production wiring: one provider per isolate, built from the server's bindings.
 let cached: { readonly key: string; readonly provider: IdentityProvider } | undefined;
 
 export const envIdentityProvider = (env: SignInEnv): IdentityProvider => {

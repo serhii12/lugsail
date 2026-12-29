@@ -1,6 +1,3 @@
-// app: the OpenAPI 3.1 document of the actions. It is made from the manifest, so it lists what the
-// routes serve and nothing else. The schemas are the ones the gate accepts, and every answer lists
-// its codes, so a client can read each refusal from the document alone.
 import { Predicate } from "effect";
 
 import { keyPatternOf, type WireSchema, wireSchemaOf } from "../business/action/action.ts";
@@ -14,27 +11,22 @@ export interface Texts {
 }
 
 export interface About extends Texts {
-  // The name of the app, for the title of the document.
   readonly name: string;
-  // False when nobody signs in. Then no action is listed with a token in its security.
   readonly signedIn: boolean;
 }
 
-// A value of the document. A schema of the action is one of these too.
 type Json = boolean | number | string | null | ReadonlyArray<Json> | JsonObject | WireSchema;
 
 interface JsonObject {
   readonly [key: string]: Json;
 }
 
-// Schemas of the document, by the name that an action and its side give them.
 type Components = Record<string, Json>;
 
 type Requirement = Readonly<Record<string, ReadonlyArray<string>>>;
 
 const LOCAL = "#/$defs/";
 
-// The published name of a definition: rename_tenant.input.Tenant. A name that is taken fails.
 const define = (components: Components, name: string, schema: Json): void => {
   if (Object.hasOwn(components, name)) {
     throw new Error(`${name} is a schema twice. Rename one of the definitions.`);
@@ -51,7 +43,6 @@ const refTo = (ref: string, prefix: string): string => {
   return `#/components/schemas/${prefix}.${ref.slice(LOCAL.length)}`;
 };
 
-// Every $ref of a schema points at the components, under the name of its action and side.
 const rewriteRefs = (value: Json, prefix: string): Json => {
   if (Array.isArray(value)) {
     return value.map((held) => rewriteRefs(held, prefix));
@@ -74,8 +65,8 @@ const rewriteRefs = (value: Json, prefix: string): Json => {
   );
 };
 
-// The definitions of one side of an action go to the components, under the action's name. A field
-// refers to them from the root of its side, so they are all in place before a field is written.
+// A field refers to the definitions from the root of its side, so they are all in place before a
+// field is written.
 const definitionsOf = (
   components: Components,
   action: string,
@@ -197,7 +188,7 @@ const bodyOf = (action: ListedAction): JsonObject | undefined => {
   };
 };
 
-// Where a person pays, as paymentProblem in problem.ts writes it.
+// Must match paymentProblem in problem.ts.
 const PAYMENT: JsonObject = {
   type: "object",
   required: ["pay", "id", "payAt"],
@@ -208,7 +199,6 @@ const PAYMENT: JsonObject = {
   },
 };
 
-// The body of a refusal. Its code is one of `codes`, and its status is `status` when one is named.
 const problemSchema = (codes: ReadonlyArray<string>, status?: number): JsonObject => {
   const payment: JsonObject = status === STATUS["payment-required"] ? { payment: PAYMENT } : {};
 
@@ -226,7 +216,6 @@ const problemSchema = (codes: ReadonlyArray<string>, status?: number): JsonObjec
   };
 };
 
-// What the server can say before the gate runs: about the body, and about the session of a browser.
 const codesBeforeGate = ({ allowed, route }: ListedAction): ReadonlyArray<ProblemCode> => {
   const ofBody = ["malformed-json", "unsupported-media-type"] as const;
   const ofSession = route.method === "GET" ? [] : (["forbidden"] as const);
@@ -247,8 +236,7 @@ const textOf = (texts: Texts, code: string): string => {
   return text;
 };
 
-// One response per status, with every code that can come with it: a client reads the exact status
-// first, and `default` only for a status that is not here.
+// A client reads the exact status first, and `default` only for a status that is not here.
 const errorsOf = (action: ListedAction, texts: Texts): JsonObject => {
   const listed = new Set([...action.refuses.map(({ code }) => code), ...codesBeforeGate(action)]);
 
@@ -338,7 +326,6 @@ const usesBearer = (actions: ReadonlyArray<ListedAction>, signedIn: boolean): bo
     securityOf(action, signedIn).some((rule) => Object.hasOwn(rule, "bearer")),
   );
 
-// The document of the actions. The version is the first 12 hex characters of the manifest's hash.
 export const openApiOf = (
   actions: ReadonlyArray<ListedAction>,
   about: About,

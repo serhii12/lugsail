@@ -18,7 +18,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 describe("a release that cannot run a step", () => {
-  // An older release, from before the job asked an AI. It is not declared, because the name is taken.
   const { work_out: workOut } = makeReport.steps;
 
   const older = implementJob(
@@ -82,7 +81,6 @@ describe("a release that cannot run a step", () => {
 const run = (mail: Layer.Layer<Email>, atMost: number) =>
   runDueJobs([sendEmail], { ...BUDGET, atMost, atOnce: 1 }).pipe(Effect.provide(mail));
 
-// A release with mail off and one with mail on, on the same jobs.
 const twoReleases = () => {
   const resend = createFakeResend();
   const jobs = memoryJobStore(new Map());
@@ -108,7 +106,6 @@ describe("a mail during a deploy", () => {
         yield* store.add([added]);
         yield* off;
         yield* TestClock.adjust(MINUTE);
-        // Only the text.
         yield* on(1);
         yield* off;
         yield* TestClock.adjust(MINUTE);

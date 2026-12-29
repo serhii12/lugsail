@@ -69,7 +69,6 @@ describe("the client of a token", () => {
 
     expect(response.status).toBe(401);
     expect(events.last()).toMatchObject({ auth_error: "claims" });
-    // The first thing that the search for a user leaves in the log.
     expect(events.last()).not.toHaveProperty("auth_provider");
   });
 

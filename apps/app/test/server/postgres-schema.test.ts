@@ -29,7 +29,6 @@ afterAll(async () => {
 });
 
 it("leaves the app role only the right to read the list of migrations", async () => {
-  // A deploy kit gives the app role all four rights on every table each time it runs.
   await asSuperuser(database.superuser, [
     `GRANT SELECT, INSERT, UPDATE, DELETE ON schema_migrations TO ${APP_ROLE}`,
   ]);

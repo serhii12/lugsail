@@ -29,8 +29,8 @@ export const checkEnvironment = async ({ name, isPrivate }: Repo): Promise<void>
   );
 };
 
-// The value goes in on stdin. Gives what `gh` said when it failed, which can hold anything, so the caller hides
-// the secrets in it.
+// The value goes in on stdin. What `gh` says can hold anything, so the caller hides the secrets in
+// it.
 export const putInGitHub = async (
   kind: "secret" | "variable",
   name: string,
@@ -38,7 +38,6 @@ export const putInGitHub = async (
   repo: Repo,
 ): Promise<string | undefined> => {
   const answer = await runGh(
-    // With the repo that the person said yes to.
     [kind, "set", name, "--env", ENVIRONMENT, "--repo", `github.com/${repo.name}`],
     value,
   );

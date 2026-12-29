@@ -23,8 +23,8 @@ const noConnection = (url: string, why: string): string => {
   return `Cannot connect to Postgres (${why}).${hint}`;
 };
 
-// No address and no driver message for a failed connection: both can hold a piece of a password
-// that was not encoded.
+// Without the address and the message of the driver: both can hold a piece of a password that was
+// not encoded.
 const describe = (url: string, error: SqlError): string => {
   const { code, message } = causeOf(error);
 
@@ -41,7 +41,6 @@ const describe = (url: string, error: SqlError): string => {
     : `Postgres refused a statement: ${message}`;
 };
 
-// One direct connection, for scripts and tests. No request uses this.
 export const withConnection = <A>(
   url: string,
   program: (sql: SqlClient) => Effect.Effect<A, SqlError>,

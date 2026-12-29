@@ -1,10 +1,3 @@
-// app: browser login with OpenID Connect. Browser navigations, not API calls, so these
-// routes are not part of AppType. The server keeps every token. The browser gets only
-// an HttpOnly session cookie.
-//
-// /auth/login     -> stores state, nonce and PKCE verifier, redirects to the IdP
-// /auth/callback  -> checks the state cookie, exchanges the code, starts a session
-// /auth/logout    -> same-origin POST only, ends the session
 import { Effect, Option, Predicate } from "effect";
 import { type Context, Hono } from "hono";
 import { setCookie } from "hono/cookie";
@@ -47,9 +40,8 @@ const signInFailed = (c: Context<AppEnv>, reason: string) => {
 const withAuth = <A>(c: Context<AppEnv>, use: (auth: AuthContract) => Effect.Effect<A>) =>
   runEffect(c, Auth.use(use));
 
-// Both checks run before the limit, so that another site cannot use up the limit of its visitors.
-// A picture or a frame there could also push out the sign-ins that are open here. Old browsers do not
-// send this header.
+// Before the limit, so that another site cannot use up the limit of its visitors. A frame there
+// could also push out the sign-ins that are open here.
 const onlyAsPage = middleware(async (c, next) => {
   if ((c.req.header("sec-fetch-dest") ?? "document") !== "document") {
     c.var.event.set("auth_error", "not_a_page");
@@ -157,7 +149,7 @@ export const authRoutes = (identityProvider: (env: HostEnv) => IdentityProvider)
 
       const userId = user.value;
 
-      // Before the session, so nobody is signed in without a workspace. No software acts here.
+      // Before the session, so nobody is signed in without a workspace.
       await runEffect(
         c,
         TenantStore.use((store) => store.openPersonal(userId, null)),

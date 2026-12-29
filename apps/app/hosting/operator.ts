@@ -1,5 +1,3 @@
-// The commands for the person who runs the app, the same on every host. Each host only says how to ask
-// the person and how to reach the database.
 import type { Effect } from "effect";
 
 import type { SessionStore } from "../src/server/business/auth/auth.ts";
@@ -13,30 +11,26 @@ import {
 import type { JobStore } from "../src/server/business/jobs/store.ts";
 
 export interface Io {
-  // The command, and then its flags.
   readonly args: ReadonlyArray<string>;
-  // One line from the person. Undefined when nobody is there.
   readonly ask: (question: string) => Promise<string | undefined>;
 }
 
-// Exit 0: done, with one JSON value on stdout. 1: refused or failed. 2: a wrong argument, or nobody there
-// to say yes, and nothing changed.
+// 0: done, with one JSON value on stdout. 1: refused or failed. 2: a wrong argument, or nobody
+// there to say yes, and nothing changed.
 export interface Ended {
   readonly exitCode: 0 | 1 | 2;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-// Runs a program on the stores of the production database.
 type Run = <A>(program: Effect.Effect<A, never, SessionStore | JobStore>) => Promise<A>;
 
 export type OnDatabase =
   | { readonly ok: true; readonly run: Run }
-  // Why this command cannot reach it, in one plain sentence with no secret.
+  // With no secret in it.
   | { readonly ok: false; readonly problem: string };
 
-// The one error whose text is shown. A way to the database throws it when a person can repair the cause, with
-// one plain sentence of its own and nothing of the first error.
+// The one error whose text is shown, so its sentence holds nothing of the first error.
 export class Repairable extends Error {
   override readonly name = "Repairable";
 }
@@ -56,13 +50,12 @@ const done = (result: Readonly<Record<string, string | number>>, note: string): 
 interface Tools {
   readonly run: Run;
   readonly ask: Io["ask"];
-  // Gives how the command ends when the person does not say yes.
   readonly refusal: (question: string) => Promise<Ended | undefined>;
 }
 
 interface Command {
   readonly usage: string;
-  // What a person must know after a failure. The error itself is never shown.
+  // The error itself is never shown.
   readonly failed: string;
   readonly act: (tools: Tools) => Promise<Ended>;
 }

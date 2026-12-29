@@ -23,7 +23,6 @@ const hello = () => new Response("hello");
 
 type Routes = Pick<Hono<AppEnv>, "routes">;
 
-// Mounts the area itself, so that the app that is checked comes from the constructor, as the lint asks.
 type Mount = (api: Hono<AppEnv>) => Routes;
 
 const joinOf = (mount: Mount) => () => {
@@ -167,7 +166,6 @@ describe("a handler that runs no action", () => {
   it("does not compile as a middleware when it gives a typed answer", () => {
     const { ready } = createBoards();
 
-    // In front of an action, each one would answer first, and no list would show it.
     expect(() => {
       // @ts-expect-error An answer that is no problem.
       publicArea(null).use(middleware(async (c) => c.json({ ok: true }, 200)));

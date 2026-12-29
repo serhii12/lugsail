@@ -2,7 +2,6 @@ import { SIGN_IN } from "../settings.ts";
 
 const [first] = SIGN_IN ?? [];
 
-// What the dev and e2e modes set in place of the real providers: the fake one, which signs anyone in.
 export const LOCAL_SIGN_IN = {
   AUTH_PROVIDERS: JSON.stringify([
     {

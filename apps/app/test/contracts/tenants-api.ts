@@ -10,7 +10,6 @@ import { tenantsMcpContract } from "./tenants-mcp.ts";
 import { tenantsSoftwareContract } from "./tenants-software.ts";
 import { tenantsTextContract } from "./tenants-text.ts";
 
-// As if every claim had lapsed or expired, so each request runs, also a repeated one.
 const forgetsKeys = Layer.succeed(IdempotencyStore)({
   claim: () => Effect.sync(() => ({ state: "claimed", claimId: crypto.randomUUID() })),
   complete: () => Effect.void,
@@ -21,8 +20,6 @@ const forgetsKeys = Layer.succeed(IdempotencyStore)({
 const statusesOf = (responses: ReadonlyArray<Response>) =>
   responses.map(({ status }) => status).toSorted((a, b) => a - b);
 
-// Real requests through the whole app. Every database gets the same ones. `database` is read late,
-// because a real one is opened in beforeAll.
 export const tenantsApiContract = (database: () => Database) => {
   tenantsAccessContract(database);
   tenantsSoftwareContract(database);
@@ -32,7 +29,6 @@ export const tenantsApiContract = (database: () => Database) => {
   describe("tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
 
-    // New people for each test, so the tests share a database but no rows.
     beforeEach(async () => {
       [ana, bob, cleo, zoe] = await newPeople(database());
     });
@@ -201,7 +197,6 @@ export const tenantsApiContract = (database: () => Database) => {
         ),
       );
 
-      // The others came while the first one ran, or after it.
       expect(statusesOf(responses)[0]).toBe(201);
       expect(statusesOf(responses).filter((status) => ![201, 409].includes(status))).toEqual([]);
       expect(await tenantsOf(ana)).toHaveLength(1);
@@ -222,7 +217,6 @@ export const tenantsApiContract = (database: () => Database) => {
 
       expect(statusesOf(await Promise.all([add(acme.id), add(acme.id)]))).toEqual([201, 201]);
 
-      // The key belongs to the user, so other software of theirs gets the first answer too.
       const byAnother = await asClient("quay-cli", ana, `/${acme.id}/members`, {
         method: "POST",
         json: { userId: bob, role: "member" },
@@ -294,7 +288,6 @@ export const tenantsApiContract = (database: () => Database) => {
       expect((await as(ana, `/${id}/members/a%00b`, { method: "DELETE" })).status).toBe(404);
     });
 
-    // The published schema counts characters, and an emoji is one of them.
     it("takes a name of 80 emoji, and refuses one more", async () => {
       const { as, create } = openApp(database());
       const [longest, tooLong] = ["🦊".repeat(80), "🦊".repeat(81)];

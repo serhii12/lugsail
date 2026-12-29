@@ -10,7 +10,6 @@ export const describeStep = (step: Step): string => {
     : "Put the build in front of visitors.";
 };
 
-// What a person does about a step that the pipeline may not run.
 const describeForPerson = (step: Step): string =>
   step.kind === "provision"
     ? `The ${step.what} ${step.name} is not made yet, so run \`vp run deploy\` on your own machine, which makes it. Then commit its ID and push.`
@@ -28,7 +27,6 @@ const doneText = (done: ReadonlyArray<Step>): string =>
     ? "No step was done before it."
     : ["Done before it:", ...done.map((step) => `- ${describeStep(step)}`)].join("\n");
 
-// Undefined when a release can start.
 export const refusalOf = ({ problems, steps }: Plan, runner: Runner): string | undefined => {
   const missing = steps.flatMap((step) =>
     step.kind === "provision" && runner === "pipeline" ? [describeForPerson(step)] : [],
@@ -39,8 +37,8 @@ export const refusalOf = ({ problems, steps }: Plan, runner: Runner): string | u
   return all.length === 0 ? undefined : notReady(all);
 };
 
-// `cf` uploads, then puts the version in front of visitors, then sets the domains and the cron. One of the
-// last two can fail alone, and the check of the new version sees neither.
+// `cf` uploads, then ships the version, then sets the domains and the cron. The check of the new
+// version does not see when one of the last two fails.
 export const LOOK_FIRST =
   "This deploy failed, also when the version above is ready. The last error of cf names the step: the upload, the domain or the cron. Without the cron no job runs. After a failed upload, new secrets are not live. Repair that step before you try again.";
 

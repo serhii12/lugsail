@@ -7,7 +7,6 @@ import { APP_ORIGIN, signToken } from "../support/server.ts";
 const broken = () => Promise.reject(new Error("hidden"));
 
 describe("the token and the key of the command line", () => {
-  // Follows a redirect like a real fetch, unless the command says not to.
   it.each([
     ["the document", "/api/openapi.json", "network"],
     ["a call", "/api/v1/tenants", "redirect-refused"],

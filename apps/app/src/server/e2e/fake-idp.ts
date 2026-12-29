@@ -1,8 +1,3 @@
-// Local modes and tests only: a fake OpenID Provider. Never part of the production server.
-//
-// It does what a real IdP does in the code flow: discovery, JWKS, an authorize page, and a
-// token endpoint that checks client auth, the code, the redirect URI and the PKCE
-// verifier, then returns an ID token. The real oauth4webapi client talks to it.
 import { Redacted } from "effect";
 import { Hono } from "hono";
 import { exportJWK, generateKeyPair, type GenerateKeyPairResult, SignJWT } from "jose";
@@ -13,10 +8,8 @@ import { sha256Base64Url } from "../foundation/crypto.ts";
 
 interface FakeIdpOptions {
   readonly provider: Pick<SignInProvider, "issuer" | "clientId" | "idTokenAlgorithm">;
-  // Where the browser goes to sign in. The other endpoints are reached only by the server.
   readonly authorizationEndpoint: string;
   readonly clientSecret: Redacted.Redacted;
-  // To sign other tokens with the same key. Without it, the provider makes its own.
   readonly keys?: Promise<GenerateKeyPairResult>;
 }
 
@@ -32,6 +25,7 @@ const KEY_ID = "fake-idp-key";
 // RFC 6749 2.3.1: the ID and secret are form-encoded, then joined and base64-encoded.
 const formDecode = (value: string): string => decodeURIComponent(value.replaceAll("+", " "));
 
+// Local modes and tests only. Never part of the production server.
 export const createFakeIdp = ({
   provider: { issuer, clientId, idTokenAlgorithm: alg },
   authorizationEndpoint,
@@ -39,7 +33,6 @@ export const createFakeIdp = ({
   keys = generateKeyPair(alg),
 }: FakeIdpOptions) => {
   const grants = new Map<string, Grant>();
-  // An issuer can have a path, and the other addresses are below it.
   const base = issuer.replace(/\/$/u, "");
 
   const isClient = (header: string | undefined): boolean => {
@@ -52,7 +45,6 @@ export const createFakeIdp = ({
     return formDecode(id) === clientId && formDecode(secret) === Redacted.value(clientSecret);
   };
 
-  // The user signs in and approves. Returns the redirect back to the app.
   const approve = (authorizationUrl: URL, subject: string): URL => {
     const query = authorizationUrl.searchParams;
     const code = crypto.randomUUID();
@@ -92,7 +84,6 @@ export const createFakeIdp = ({
 
       return c.json({ keys: [{ ...jwk, kid: KEY_ID, alg, use: "sig" }] });
     })
-    // The sign-in page. It approves at once, as the user that `login_hint` names.
     .get("/authorize", (c) =>
       c.redirect(approve(new URL(c.req.url), c.req.query("login_hint") ?? "e2e-user").href, 302),
     )
@@ -105,7 +96,6 @@ export const createFakeIdp = ({
       const code = form.get("code") ?? "";
       const grant = grants.get(code);
 
-      // Codes are single use, like at a real IdP.
       grants.delete(code);
 
       const verifierMatches =
@@ -141,7 +131,6 @@ export const createFakeIdp = ({
   return {
     app,
     approve,
-    // The server's OIDC client calls the IdP through this. No network.
     fetcher: async (url: string, init: FetchInit) =>
       app.request(url.slice(base.length), {
         method: init.method,

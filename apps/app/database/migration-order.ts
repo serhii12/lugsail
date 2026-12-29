@@ -2,8 +2,7 @@ const numberOf = (name: string): number => Number.parseInt(name, 10);
 
 export const byNumber = (a: string, b: string): number => numberOf(a) - numberOf(b);
 
-// Each new file needs a number of its own, higher than all that are there. If not, it runs last in one
-// database and earlier in a new one, so the two can differ.
+// A lower number runs last in one database and earlier in a new one, so the two can differ.
 export const orderProblems = (
   existing: ReadonlyArray<string>,
   added: ReadonlyArray<string>,
@@ -30,7 +29,6 @@ export const orderProblems = (
   });
 };
 
-// What is wrong when a database that ran the files `applied` now gets `files`.
 export const runProblems = (
   applied: ReadonlyArray<string>,
   files: ReadonlyArray<string>,

@@ -14,7 +14,6 @@ const KEY = "key-00001";
 
 const CREATED = '{"ok":true}';
 
-// The ID of a claim that must succeed.
 const claimed = (claim: Effect.Effect<Claim>): Effect.Effect<string> =>
   Effect.flatMap(claim, (result) =>
     result.state === "claimed"
@@ -27,13 +26,10 @@ const runWith =
   <A>(program: (store: IdempotencyContract) => Effect.Effect<A>): Promise<A> =>
     Effect.runPromise(Effect.provide(IdempotencyStore.use(program), services()));
 
-// Every adapter runs these same tests. `services` is read late, because a real database is
-// opened in beforeAll.
 export const idempotencyStoreContract = (services: () => Layer.Layer<IdempotencyStore>) =>
   describe("idempotency store", () => {
     let [ana, raj] = [newUserId(), newUserId()];
 
-    // New users for each test, so the tests share a database but no keys.
     beforeEach(() => {
       [ana, raj] = [newUserId(), newUserId()];
     });
@@ -75,7 +71,6 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
 
     it("makes a new claim each time the same effect runs", async () => {
       const states = await run((store) => {
-        // Built once, run twice, as Effect.retry does.
         const claim = store.claim(ana, KEY, "fp-1", 1_000);
 
         return Effect.all([claim, claim]);
@@ -173,7 +168,6 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
           const late = yield* claimed(store.claim(ana, KEY, "fp-1", 1_000));
           const current = yield* claimed(store.claim(ana, KEY, "fp-1", 40_000));
 
-          // Neither its answer nor its failure touches the newer claim.
           yield* store.complete(ana, KEY, late, '"late"');
           yield* store.release(ana, KEY, late);
 
@@ -205,7 +199,6 @@ export const idempotencyStoreContract = (services: () => Layer.Layer<Idempotency
           yield* store.complete(raj, KEY, young, CREATED);
           yield* store.purge(1_001 + IDEMPOTENCY_TTL_MS);
 
-          // With an earlier time, so that the claim itself removes nothing.
           return [
             yield* store.claim(ana, KEY, "fp-1", 1_002),
             yield* store.claim(raj, KEY, "fp-1", 1_002),

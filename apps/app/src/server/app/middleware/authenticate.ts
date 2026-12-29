@@ -1,10 +1,3 @@
-// app: who is calling. Two ways in, one Principal out:
-// - API clients send an access token from your identity provider (RFC 8725).
-// - Browsers send the session cookie set by /auth/callback. Unsafe methods must come
-//   from this origin (CSRF).
-//
-// Pinned algorithms, required issuer, audience and expiry. The issuer in a token only picks one of your
-// own providers, by its exact text. That provider then sets the keys and the audience.
 import { Option, Schema } from "effect";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
@@ -31,12 +24,12 @@ import { signInEnv, type SignInEnv } from "../sign-in-env.ts";
 import { userOf } from "../user-of.ts";
 import { middleware } from "./known.ts";
 
-// The keys of one provider, so that no other one can sign for it.
+// By provider, so that no other one can sign for it.
 export type KeyResolver = (provider: SignInProvider) => JWTVerifyGetKey;
 
 const jwksByUrl = new Map<string, JWTVerifyGetKey>();
 
-// Caches the key set per isolate. A short fetch timeout keeps a slow IdP from stalling requests.
+// A short timeout keeps a slow provider from stalling requests.
 export const remoteKeyResolver: KeyResolver = ({ jwksUrl }) => {
   const cached = jwksByUrl.get(jwksUrl);
 
@@ -62,7 +55,8 @@ type Verification =
   | { readonly ok: true; readonly payload: JWTPayload }
   | { readonly ok: false; readonly reason: string };
 
-// Nothing is verified yet, so this decides only who has to vouch for the token.
+// Nothing is verified yet: the issuer only picks one of your own providers, by its exact text. That
+// provider then sets the keys and the audience.
 const providerOf = (token: string, { providers }: SignInEnv): SignInProvider | undefined => {
   try {
     const { iss } = decodeJwt(token);
@@ -73,7 +67,6 @@ const providerOf = (token: string, { providers }: SignInEnv): SignInProvider | u
   }
 };
 
-// Each door has its own audience, unless the settings give the API the address of the MCP door.
 const audienceAt = (door: Door, { audience }: SignInProvider, { appOrigin }: SignInEnv): string =>
   door === "mcp" ? mcpAddress(appOrigin) : audience;
 
@@ -94,8 +87,8 @@ const verify = (
     (error: Error): Verification => ({ ok: false, reason: reasonOf(error) }),
   );
 
-// An ID token's audience is the client ID. It proves a sign-in to this app, not access to
-// the API or the MCP door, so it is refused even when its signature is valid.
+// The audience of an ID token is the client ID. It proves a sign-in, not access, so it is refused
+// even when its signature is valid.
 const isIdTokenAudience = (payload: JWTPayload, clientId: string): boolean =>
   [payload.aud ?? []].flat().includes(clientId);
 
@@ -165,8 +158,8 @@ const signIn = async (
   }
 };
 
-// Signs in the caller by the token in the Authorization header, for either door. It reads nothing else of
-// the request, so a cookie never counts. The reason for a refusal goes to the log only.
+// It reads nothing else of the request, so a cookie never counts. The reason for a refusal goes to
+// the log only.
 export const acceptBearer = async (
   c: Context<AppEnv>,
   resolveKey: KeyResolver,
@@ -191,7 +184,7 @@ export const acceptBearer = async (
   return "accepted";
 };
 
-// For a public action, where a good token only spares the caller the check against bots.
+// A good token only spares the caller the check against bots.
 export const recognizeToken = (resolveKey: KeyResolver): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
     await acceptBearer(c, resolveKey, "http");

@@ -23,7 +23,6 @@ type SavedKey = (typeof SavedKeys.Type)[0];
 
 const decodeSavedKeys = Schema.decodeUnknownEffect(SavedKeys);
 
-// `saved` is the row after this request tried to claim it with `claimId`.
 const toClaim = (saved: SavedKey, fingerprint: string, claimId: string): Claim => {
   if (saved.claimId === claimId) {
     return { state: "claimed", claimId };
@@ -48,7 +47,7 @@ const dropExpired = (sql: SqlClient, now: number) =>
 const claimKey =
   (sql: SqlClient): IdempotencyContract["claim"] =>
   (userId, key, fingerprint, now) =>
-    // The ID is made when the effect runs, so running the same effect again is a new claim.
+    // Suspended, so that running the same effect again is a new claim.
     Effect.suspend(() => {
       const claimId = crypto.randomUUID();
       const expired = timestamp(now - IDEMPOTENCY_TTL_MS);

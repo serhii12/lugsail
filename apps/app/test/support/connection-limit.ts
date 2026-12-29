@@ -1,10 +1,9 @@
-// Fails a test file that opens very many connections. A closed one keeps its local port for a while, so
-// a loop of them takes all ports of the machine, and then other tests fail with EADDRNOTAVAIL. It counts
-// the connections of the test process only, not those of a program that a test starts.
 import { subscribe } from "node:diagnostics_channel";
 
 import { afterAll } from "vite-plus/test";
 
+// A closed connection keeps its local port for a while, so a loop of them takes all ports of the
+// machine, and other tests then fail with EADDRNOTAVAIL.
 const MOST = 3_000;
 
 let opened = 0;

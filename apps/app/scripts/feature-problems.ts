@@ -5,7 +5,6 @@ import { emailProblems } from "./email-rules.ts";
 import { isUsed, priceProblems } from "./price-rules.ts";
 import { BUSINESS, readFeatures } from "./system-map.ts";
 
-// What settings.ts misses for the features of the app, on any host.
 export const featureProblems = async (): Promise<ReadonlyArray<string>> => {
   // Reading them also declares their mails.
   const features = await readFeatures(BUSINESS);

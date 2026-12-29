@@ -4,8 +4,7 @@ import type { ProblemBody, ProblemCode } from "../server/app/problem.ts";
 import type { FieldIssue } from "../server/foundation/field-issues.ts";
 import { useFormat } from "./language.ts";
 
-// The text for a failed request. A server that is newer than this page may send a code that the
-// page does not know, and then the text is a general one.
+// A server that is newer than this page may send a code that the page does not know.
 export const useProblemText = () => {
   const t = useTranslations("problem");
   const texts = useMessages().problem;

@@ -87,7 +87,6 @@ const randomFrom = (seed: number) => {
 
 type Pick = ReturnType<typeof randomFrom>;
 
-// Each reason gets its own number, so a lost one cannot hide behind an equal one.
 let reasons = 0;
 
 const textFrom = (pick: Pick): string => {
@@ -130,7 +129,6 @@ const programOf = (pick: Pick): string =>
     () => fill(pick, `@${pick(STATEMENTS)}`) + pick(["\n", "\n\n"]),
   ).join("");
 
-// The formatter can split one JSX text into two. They render the same, so they are joined here.
 const emit = async (code: string): Promise<string> => {
   const { code: output } = await transformWithOxc(code, "sample.tsx", { sourcemap: false });
   const { code: compact } = minifySync("sample.js", output, { compress: false, mangle: false });
@@ -152,7 +150,6 @@ const withoutSeparators = (value: string): string =>
     .filter((line, index) => index === 0 || !isSeparatorOnly(line.replace(/^\s*\*/u, "")))
     .join("\n");
 
-// Pairs off the comments that are in both. What is left on each side is what the fix changed.
 const changed = (before: readonly Found[], after: readonly Found[]) => {
   const left = [...after];
 
@@ -179,7 +176,6 @@ const unexplained = (before: string, after: string): readonly string[] => {
       .map((line, index) => (index === 0 ? line : line.replace(/^\s*\*? ?/u, "")).trim())
       .every((line) => line === "" || isSeparatorOnly(line) || addedLines.has(line));
 
-  // A block can lose only its separator lines.
   const isTrimmed = ({ type, value }: Found) =>
     type === "Block" && added.some((other) => other.value === withoutSeparators(value));
 
@@ -193,7 +189,6 @@ const folder = openSampleFolder();
 
 afterAll(folder.remove);
 
-// Some mixes are no valid program, such as one name declared twice, so more are made than used.
 const sampleFiles = async (pick: Pick): Promise<readonly (readonly [string, string])[]> => {
   const programs = Array.from({ length: FILES * 3 }, () => programOf(pick));
   const emitted = await Promise.allSettled(programs.map(emit));

@@ -20,7 +20,6 @@ type SignedIn = Anyone & { readonly user: User };
 
 type Member = SignedIn & { readonly membership: Membership };
 
-// What a run function learns about its caller: what `allowed` proves, and nothing that is null.
 export type CallerFor<A extends Allowed> = A extends "anyone"
   ? Anyone
   : A extends "signed-in"
@@ -32,7 +31,6 @@ const deny = (code: GateCode) => Effect.fail(new Refused(code, { denied: true })
 export const alwaysWrites = ({ records, once, costs, price, confirm }: Action): boolean =>
   [records, once, costs, price, confirm].some((mark) => mark !== undefined);
 
-// A person has no agent, and needs no scope.
 const checkAgent = (
   agent: Agent | null,
   needs: "read" | "write",
@@ -50,8 +48,8 @@ const checkAgent = (
     : Effect.fail(new Refused("insufficient-scope", { denied: true, needs }));
 };
 
-// Passes on only what `allowed` needs, so a public action cannot even see that someone signed in. The
-// software before the membership, so that a token with no right learns nothing about a tenant.
+// A public action cannot even see that someone signed in. The software before the membership, so
+// that a token with no right learns nothing about a tenant.
 const identify = (
   action: Action,
   { caller: { door, user, membership }, readOnly }: Call,
@@ -96,9 +94,8 @@ const isTooDeep = (input: Schema.Json): boolean => {
   return level.some(Predicate.isObjectKeyword);
 };
 
-// The fields whose text has half of a character pair, such as half of an emoji. That is no Unicode text:
-// one database fails on it, and another saves what nobody can read again. A field with such a name is
-// answered as the one that holds it, so that no answer repeats the name.
+// One database fails on half of a character pair, and another saves what nobody can read again. The
+// answer names the field that holds a bad name, and never repeats it.
 const brokenTexts = (value: Schema.Json, field = ""): ReadonlyArray<string> => {
   if (Predicate.isString(value)) {
     return value.isWellFormed() ? [] : [field];
@@ -171,7 +168,6 @@ export const checkBots = (
     ? Effect.flatMap(passesBotCheck, (passed) => (passed ? Effect.void : deny("bot-check-failed")))
     : Effect.void;
 
-// When the gate can answer with each code. The key codes come with every action whose door takes a key.
 const COMES_WITH: Readonly<Record<GateCode, (action: Action, takesKey: boolean) => boolean>> = {
   unauthenticated: ({ allowed }) => allowed !== "anyone",
   "client-required": ({ allowed }) => allowed !== "anyone",

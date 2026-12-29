@@ -7,13 +7,9 @@ import type { Cloud } from "./cloud.ts";
 import { rollBackOn } from "./roll-back.ts";
 
 interface App {
-  // Of the Worker, and of what it needs.
   readonly name: string;
-  // What is wrong before anybody asks Cloudflare.
   readonly problems: (values: Values) => ReadonlyArray<string>;
-  // What its settings allow, and a person should know.
   readonly notes: ReadonlyArray<string>;
-  // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
 }
 
@@ -31,7 +27,7 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
   const { missing, migrateTo, problems: found, notes } = await cloud.findDatabase(values);
   const problems = [...app.problems(values), ...found];
 
-  // Only for finished settings and a token: before that, there is no account and no hostname to ask about.
+  // Before that, there is no account and no hostname to ask about.
   const account = problems.length === 0 ? await cloud.findAccount(values) : NOT_ASKED;
 
   const provision: Provision | undefined =
@@ -56,7 +52,6 @@ const look = async (cloud: Cloud, app: App, values: Values) => {
     steps: [provision, migrate, SHIP].filter((step) => step !== undefined),
   };
 
-  // What stops a release. With nothing else wrong, that is the sentence that says how to make it by hand.
   return { plan, provision, migrate, problems: blockers.length > 0 ? blockers : fixes };
 };
 
@@ -76,7 +71,6 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
     commit: string,
     values: Values,
     done: ReadonlyArray<Step>,
-    // Who answered right before the upload.
     before: ReadonlySet<string> | undefined,
   ): Promise<Released> => {
     const shipped = await attempt(cloud.ship(commit, values), values);
@@ -85,9 +79,8 @@ export const targetOn = (cloud: Cloud, app: App): DeployTarget => {
       return { kind: "released", done: [...done, SHIP] };
     }
 
-    // `cf deploy` puts the version in front of visitors first, and then sets the domain and the cron. So
-    // a failure alone does not say who answers, and the commit does not either: two versions can have
-    // the same one, or none. Only the same IDs as before prove that nothing changed.
+    // `cf deploy` ships the version first, and then sets the domain and the cron. So a failure does
+    // not say who answers: only the same IDs as before prove that nothing changed.
     const after = await readLive(cloud, values);
 
     return before !== undefined && after?.symmetricDifference(before).size === 0

@@ -26,13 +26,11 @@ const problemsIn = (path: string): ReadonlyArray<string> => {
 
 interface MigrationCheck {
   readonly count: number;
-  // The commit that the files were compared with, or null when Git has none.
   readonly base: string | null;
   readonly problems: ReadonlyArray<string>;
 }
 
-// Whether the release that runs now can bear every migration file. `check:migrations` asks it for a pull
-// request, and a deploy asks it again, because the commit of a deploy need not have had one.
+// A deploy asks it again, because the commit of a deploy need not have had a pull request.
 export const checkMigrations = (env: NodeJS.ProcessEnv): MigrationCheck => {
   const { paths, problems: misplaced } = listMigrations(MIGRATIONS);
 

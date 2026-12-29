@@ -29,7 +29,6 @@ const decodeProblem = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ code: Schema.String })),
 );
 
-// The order of the header, which is the order of the reader's choice in every browser.
 const languagesOf = (c: Context<AppEnv>): ReadonlyArray<string> =>
   (c.req.header("accept-language") ?? "")
     .split(",")
@@ -65,7 +64,7 @@ const asPage = middleware(async (c, next) => {
 
   const { isOpen, payAt } = await wayToPayOf(c);
 
-  // It was paid or closed while this page was made, so the page is made again.
+  // It was paid or closed while this page was made.
   if (!isOpen) {
     const { pathname, search } = new URL(c.req.url);
 
@@ -95,9 +94,8 @@ const asPage = middleware(async (c, next) => {
   c.res = response;
 }, "public");
 
-// The place for a page made from data, such as /r?id=<id>. Give it a `get("/")` that runs a public
-// action with `serve`, takes the ID with `query`, and answers with `showPage`. The start-up refuses an
-// ID in the path. The page reads no cookie, and the limit counts by IP.
+// Give it a `get("/")` that runs a public action with `serve`, takes the ID with `query`, and
+// answers with `showPage`.
 export const pagesAt = (path: `/${string}`) =>
   new Hono<AppEnv>()
     .basePath(path)

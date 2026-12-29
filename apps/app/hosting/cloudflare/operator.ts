@@ -5,7 +5,6 @@ import { askPerson } from "../ask.ts";
 import { operate } from "../operator.ts";
 import { valuesFrom } from "./cf.ts";
 
-// `vp run operator`: a person acts on the production database.
 const database = deployOf(databaseFor("production").binding.id ?? "");
 
 const { exitCode, stdout, stderr } = await operate(

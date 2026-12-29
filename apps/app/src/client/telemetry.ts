@@ -1,6 +1,3 @@
-// client: trace context and Web Vitals. One trace ID per page load joins the browser's
-// requests to the server's wide events. Vitals go to /api/events with the route pattern
-// only, never the full URL.
 import { type Metric, onCLS, onFCP, onINP, onLCP, onTTFB } from "web-vitals";
 
 import type { EventName } from "../site/names.ts";
@@ -19,9 +16,8 @@ export const traceHeaders = () => ({
 
 type Report = Readonly<Record<string, string | number>>;
 
-// Without the session cookie, so a report never says who made it. keepalive lets it finish while
-// the page unloads. One that fails or takes too long is lost in silence: the person did not ask for
-// it, and nothing in the app depends on the answer.
+// Without the session cookie, so a report never says who made it. One that fails is lost in
+// silence: nothing in the app depends on the answer.
 const report = (path: string, body: Report): void => {
   void fetch(path, {
     method: "POST",

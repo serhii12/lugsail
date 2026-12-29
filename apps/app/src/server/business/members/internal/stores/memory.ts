@@ -12,7 +12,6 @@ import {
   whyNotAdded,
 } from "../policy.ts";
 
-// The tenant store holds the same rows.
 interface Rows {
   readonly tenants: ReadonlyMap<TenantId, { readonly personalOf: UserId | null }>;
   readonly members: Map<TenantId, Map<UserId, Role>>;

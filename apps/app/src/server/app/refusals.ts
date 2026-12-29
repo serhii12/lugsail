@@ -19,7 +19,6 @@ import {
   sendProblem,
 } from "./problem.ts";
 
-// The status of each code that the API can answer with. Every ProblemCode has one.
 export const STATUS = {
   "body-too-large": 413,
   "bot-check-failed": 403,
@@ -45,14 +44,13 @@ type Status = (typeof STATUS)[keyof typeof STATUS];
 
 const statuses: ReadonlyMap<string, Status> = new Map(Object.entries(STATUS));
 
-// The status of a code. One that an action declares itself is a 409, because the input was good and the
-// state of the thing said no.
+// One that an action declares itself is a 409: the input was good and the state of the thing said
+// no.
 export const statusOf = (code: string): Status => statuses.get(code) ?? 409;
 
-// Which input fields the address of a route gives.
 type Address = Pick<Served, "ready" | "path" | "query">;
 
-// RFC 6750 says how to tell software which scope it needs. Each provider has its own name for it.
+// Each provider has its own name for a scope.
 const scopeHeader = (
   { var: { tokenScopes } }: Context<AppEnv>,
   needs: Refused["needs"],
@@ -65,7 +63,6 @@ const scopeHeader = (
 
 type Reason = Pick<Refused, "code" | "issues" | "retryAfterSeconds" | "needs">;
 
-// An answer that says no, before a door words it.
 interface Refusal extends Pick<Refused, "retryAfterSeconds" | "needs"> {
   readonly status: Status;
   readonly body: ProblemBody;
@@ -93,27 +90,25 @@ const toRefusal = ({ code, issues, retryAfterSeconds, needs }: Reason, asked: As
 const namesThing = (action: Action, field: string): boolean =>
   /^id$|Id$/u.test(field) || holdsPublicId(action, field);
 
-// A bad value in the path, or a bad ID in the query string, is an address that does not exist, the
-// same as one that nobody uses: not-found. Any other field there, such as `limit` or `after`, says
-// how to answer, so the caller learns what is wrong with it: invalid-input.
+// A bad value in the path, or a bad ID in the query string, is an address that does not exist:
+// not-found. Any other field there says how to answer.
 const isBadAddress = (issues: ReadonlyArray<Issue>, { ready, path, query }: Address): boolean =>
   issues.some(
     ({ field }) =>
       path.has(field) || (Object.hasOwn(query, field) && namesThing(ready.action, field)),
   );
 
-// The one place that turns a no of the gate or of an action into a status and a body, for every door.
+// The one place that turns a no into a status and a body, for every door.
 export const refusalOf = (refused: Refused, address: Address, asked: Asked): Refusal =>
   toRefusal(isBadAddress(refused.issues, address) ? plain("not-found") : refused, asked);
 
-// The log needs it, because the caller learns only that a tenant is not there.
+// The caller learns only that a tenant is not there.
 export const noteDenied = (c: Context<AppEnv>, { denied, code }: Refused): void => {
   if (denied) {
     c.var.event.set("access_denied", code);
   }
 };
 
-// A refusal as HTTP says it.
 export const sendRefusal = (
   c: Context<AppEnv>,
   { status, body, retryAfterSeconds, needs }: Refusal,

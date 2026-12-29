@@ -1,4 +1,5 @@
 // Tracing on Cloudflare: puts Effect's spans in one tree with the spans that Cloudflare makes.
+
 import { Exit, Option, Predicate, Tracer } from "effect";
 
 import { attempt, doInside } from "./guard.ts";
@@ -11,7 +12,7 @@ interface PlatformSpan {
   readonly spanContext: () => Pick<TracingSpanContext, "traceId">;
 }
 
-// The part of Cloudflare's tracing, an open beta, that this adapter depends on.
+// An open beta of Cloudflare.
 interface Platform {
   startSpan(name: string): PlatformSpan;
   getActiveSpan(): PlatformSpan | undefined;
@@ -72,7 +73,7 @@ export const cloudflareTracing = (platform: Platform): HostTracing => ({
         ? new Tracer.NativeSpan(options)
         : new CloudflareSpan(options, span);
     },
-    // Each step of a program runs under its own span, so what it calls becomes a child of it.
+    // What a step calls becomes a child of its span.
     context: (step, fiber) => {
       const span = platformOf(fiber.cache.span);
       const run = () => step["~effect/Effect/evaluate"](fiber);

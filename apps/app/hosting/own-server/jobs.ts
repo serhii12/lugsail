@@ -1,5 +1,3 @@
-// Runs the jobs that are due in this process: every minute, and at once after a change. Each run takes
-// its jobs from the database, so two servers that run in a deploy never do the same step.
 import type { RunJobs } from "../../src/server/app/jobs.ts";
 import type { OwnServerEnv } from "./env.ts";
 
@@ -19,10 +17,11 @@ const MAX_KICKS = 5;
 interface Parts {
   readonly run: RunJobs<OwnServerEnv>;
   readonly env: OwnServerEnv;
-  // Gives a run a trace of its own.
   readonly inTrace: (work: () => Promise<void>) => Promise<void>;
 }
 
+// Each run takes its jobs from the database, so two servers that run in a deploy never do the same
+// step.
 export const serverJobs = ({ run, env, inTrace }: Parts) => {
   const [closing, cut] = [new AbortController(), new AbortController()];
   const runs = new Set<Promise<void>>();
@@ -75,9 +74,8 @@ export const serverJobs = ({ run, env, inTrace }: Parts) => {
       timer = setInterval(() => void start(TICK), EVERY_MS);
     },
     wake: (): void => void wake(),
-    // Starts no other step, and waits for those that run.
     finish,
-    // Gives back the steps that still run. Before the database closes.
+    // Call it before the database closes.
     close: (): Promise<void> => {
       cut.abort();
 

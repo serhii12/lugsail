@@ -98,7 +98,6 @@ writeFileSync(join(clone, "docs/run.sh"), "#!/bin/sh\n", { mode: 0o755 });
 
 commit(clone);
 
-// Nobody added this file, so no project gets it.
 writeFileSync(join(clone, "draft.txt"), "mine");
 
 describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
@@ -214,7 +213,6 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(files.get("SECURITY.md")).toContain("Report a vulnerability");
   });
 
-  // The owner reads it in a bad moment, so it names no tool or place that this project does not have.
   it("has a guide for the owner that fits its host and its database", () => {
     const guide = files.get("docs/operations.md") ?? "";
 
@@ -240,7 +238,6 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
 });
 
 describe("the format of a new project", () => {
-  // The name moves no line break, so nobody has to format before the first check.
   it.each(
     PROJECTS.flatMap(([on, database]) =>
       ["a", "abcdefghij-abcdefghij-abcdefghij-abcdefg"].map(
@@ -257,7 +254,6 @@ describe("the format of a new project", () => {
   });
 });
 
-// D1 is a part of Cloudflare, so what it needs goes with either.
 const isOnly = (part: Database | Host) => (path: string) =>
   belongsTo(path, part) || (part === "cloudflare" && belongsTo(path, "d1"));
 

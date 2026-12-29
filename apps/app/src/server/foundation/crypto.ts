@@ -1,4 +1,5 @@
-// foundation: random tokens and hashing on Web Crypto. Runs the same on every host.
+// Makes random tokens and hashes with Web Crypto, the same on every host.
+
 const TOKEN_BYTES = 32;
 
 const toBase64Url = (bytes: Uint8Array): string =>
@@ -7,7 +8,7 @@ const toBase64Url = (bytes: Uint8Array): string =>
     .replaceAll("/", "_")
     .replaceAll("=", "");
 
-// 256 bits from the platform CSPRNG, base64url (43 characters). Also a valid PKCE verifier.
+// 256 bits as base64url. Also a valid PKCE verifier.
 export const randomToken = (): string =>
   toBase64Url(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
 
@@ -19,7 +20,6 @@ const hexOf = (bytes: ArrayBuffer): string =>
 
 export const sha256Hex = async (value: string): Promise<string> => hexOf(await sha256(value));
 
-// The PKCE S256 transform (RFC 7636).
 export const sha256Base64Url = async (value: string): Promise<string> =>
   toBase64Url(new Uint8Array(await sha256(value)));
 

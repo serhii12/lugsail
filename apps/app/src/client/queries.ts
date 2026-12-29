@@ -1,5 +1,3 @@
-// client: one queryOptions per resource. Loaders prefetch with these, components read with
-// useSuspenseQuery, mutations invalidate by these keys. One place per cache key.
 import { queryOptions } from "@tanstack/react-query";
 
 import { type Api, call } from "./api.ts";

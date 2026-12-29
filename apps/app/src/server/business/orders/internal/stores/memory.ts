@@ -22,7 +22,7 @@ interface Row {
   readonly createdAt: number;
   readonly paidAt: number | null;
   readonly otherPayments: ReadonlyArray<string>;
-  // The names, oldest first.
+  // Oldest first.
   readonly events: ReadonlyArray<string>;
 }
 
@@ -114,7 +114,6 @@ const takeTurn =
 const lacksJob = ({ order }: Row, { status, job }: Move): boolean =>
   status === "paid" && order.jobId === null && job === null;
 
-// What the constraints and triggers of the databases refuse.
 const problemWith = (rows: Rows, row: Row, move: Move): string | null => {
   const { order, paymentId } = row;
   const payment = paymentId ?? move.paymentId;

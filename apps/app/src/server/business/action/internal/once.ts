@@ -9,29 +9,27 @@ import { Refused } from "./refused.ts";
 
 const KEY = /^[!-~]{8,255}$/u;
 
-// What crypto.randomUUID() gives (version 4), or version 7, in lower case only: the store tells the
-// cases apart, so a second form of one key would run the action again.
+// In lower case only: the store tells the cases apart, so a second form of one key would run the
+// action again.
 const PUBLIC_KEY = /^[\da-f]{8}-[\da-f]{4}-[47][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u;
 
-// The form of a key. Whoever has the key of a public action gets its answer, so nobody may guess it.
+// Whoever has the key of a public action gets its answer, so nobody may guess it.
 export const keyPatternOf = (allowed: Allowed): RegExp => (allowed === "anyone" ? PUBLIC_KEY : KEY);
 
-// Saved when the action ran, but its answer is lost. No JSON is empty.
+// The action ran, but its answer is lost. No JSON is empty.
 const NO_ANSWER = "";
 
-// How the work with a claimed key can end.
 type WorkEnd =
-  // Something before the work refused, broke or took too long.
   | "not-started"
   | "refused"
   // It may have written.
   | "broke"
   | "answered"
-  // It ran to its end, and its answer is broken or cannot be saved.
+  // It ran to its end.
   | "answer-lost";
 
-// A free key runs the action again at once. One that is left lapses, and only the same input can take it
-// over then. One with an answer, or with none, does not run it again for as long as it is kept.
+// "free" runs the action again at once. "left" lapses, and only the same input can take it over
+// then. The others never run it again while the key is kept.
 type KeyAfter = "free" | "left" | "answer" | "no-answer";
 
 const KEY_AFTER: Readonly<Record<WorkEnd, KeyAfter>> = {
@@ -54,16 +52,14 @@ interface Claimed {
 }
 
 interface Answers<E, R> {
-  // Runs before the work, and writes nothing.
+  // Writes nothing.
   readonly check: Effect.Effect<void, E, R>;
   // Fails when the action did not run to its end. Gives a failure when only its answer is broken.
   readonly work: Effect.Effect<Exit.Exit<string>, E, R>;
-  // Makes the answer of today from the one that was saved.
   readonly again: (saved: string) => Effect.Effect<string>;
 }
 
-// A refusal promises that nothing was written. After any other failure, also one that gives no
-// reason, the work may have written.
+// A refusal promises that nothing was written. After any other failure, the work may have written.
 const isRefusal = ({ reasons }: Cause.Cause<unknown>): boolean =>
   reasons.length > 0 && reasons.every(Cause.isFailReason);
 
@@ -75,8 +71,7 @@ const endOf = (hasStarted: boolean, cause: Cause.Cause<unknown>): WorkEnd => {
   return isRefusal(cause) ? "refused" : "broke";
 };
 
-// Cannot be interrupted, so the key is saved, freed or left to lapse, also after the deadline. The
-// claim and the work have no such extra time.
+// Cannot be interrupted, so the key is saved, freed or left to lapse, also after the deadline.
 const withClaim = <E, R>(
   { owner, key, fingerprint, deadline }: Claimed,
   { check, work, again }: Answers<E, R>,
@@ -142,7 +137,6 @@ const withClaim = <E, R>(
     }),
   );
 
-// Runs the work, or gives the answer of an earlier run with the same key.
 export const once = <E, R>(
   { name, allowed, once: isRequired }: Action,
   { idempotencyKey: key, deadline }: Call,

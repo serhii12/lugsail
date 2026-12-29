@@ -14,7 +14,6 @@ afterEach(() => {
 const files = { fetch: () => Promise.resolve(new Response()) };
 const settings = readSettings({ DATABASE_URL: "postgres://none" });
 
-// Runs that end only when the test says so.
 const setup = () => {
   const runs: Array<PromiseWithResolvers<void>> = [];
 

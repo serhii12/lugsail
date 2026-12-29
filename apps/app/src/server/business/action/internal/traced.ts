@@ -6,7 +6,7 @@ import type { Action, Call } from "../action.ts";
 const byOf = ({ user }: Call["caller"]) =>
   user === null ? {} : { "action.by": user.agent === null ? "person" : "software" };
 
-// One span for a run of an action. A refusal is an answer, so it does not mark the span as failed.
+// A refusal is an answer, so it does not mark the span as failed.
 export const traced = <A, E extends { readonly code: string }, R>(
   { name }: Action,
   { caller }: Call,

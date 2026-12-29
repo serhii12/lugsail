@@ -10,7 +10,6 @@ import {
   ZEROS,
 } from "../support/d1-deploy.ts";
 
-// Each one starts real programs, some of them many times.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let rig: D1Deploy;
@@ -30,7 +29,6 @@ describe("the first deploy to D1", () => {
     const { status, output } = await rig.product.run("deploy-run", { typed: "yes" });
 
     expect(status).toBe(1);
-    // Only what this run does.
     expect(output).not.toMatch(/Apply the migrations|in front of visitors|DEPLOY_ENABLED/u);
     expect(output).toMatch(
       new RegExp(`only makes the D1 database ${rig.product.worker} in .*Type yes: `, "u"),
@@ -39,7 +37,6 @@ describe("the first deploy to D1", () => {
       `Made the D1 database ${rig.product.worker}, with the ID ${ID}. Commit ${MADE}, which holds the ID now. Then run the command again.\nNothing was deployed.`,
     );
     expect(rig.saved()).toBe(madeText(ID));
-    // No build, no migration, no upload and no commit.
     expect(rig.product.calls()).toEqual([`d1 create --name ${rig.product.worker}`]);
     expect(rig.product.git("status", "--porcelain")).toBe(`M ${MADE}`);
   });
@@ -49,7 +46,6 @@ describe("the first deploy to D1", () => {
 
     rig.answerNew();
 
-    // The person has not committed yet.
     const early = await rig.deploy();
 
     expect(early.status).toBe(1);
@@ -72,7 +68,6 @@ describe("the first deploy to D1", () => {
     expect(rig.creates()).toHaveLength(1);
   });
 
-  // Exit code 2 says that nobody was there.
   it.each([
     ["the answer no", { typed: "no" }, 1],
     ["no answer", {}, 2],
@@ -96,7 +91,6 @@ describe("the first deploy to D1", () => {
       env: { CI: "true" },
     });
 
-    // The same code as for a person who is not there.
     expect(status).toBe(2);
     expect(output).toContain(
       "is not made yet, so run `vp run deploy` on your own machine, which makes it. Then commit its ID and push.",
@@ -174,7 +168,6 @@ describe("no second database", () => {
   it("looks right before it makes one, because somebody else can be faster", async () => {
     let looks = 0;
 
-    // The plan looks, the release looks again, and the third look is the one before the make step.
     rig.api.when(rig.list, () => {
       looks += 1;
 

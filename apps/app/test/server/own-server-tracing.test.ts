@@ -15,7 +15,6 @@ let pool: ManagedRuntime.ManagedRuntime<Layer.Success<ReturnType<typeof services
 
 beforeAll(async () => {
   database = await openTracedPostgres();
-  // One connection for all requests, so each one wakes the next.
   pool = ManagedRuntime.make(servicesOn(postgresClient(database.app)));
 });
 
@@ -108,7 +107,6 @@ it("keeps requests apart that share one connection", async () => {
   const counts = [...trees.values()].map((tree) => tree.filter(isStatement).length);
 
   expect(counts).toHaveLength(5);
-  // Each request runs the same statements, so one that lost a statement has given it to another.
   expect(new Set(counts).size).toBe(1);
   expect(counts[0]).toBeGreaterThanOrEqual(3);
 });

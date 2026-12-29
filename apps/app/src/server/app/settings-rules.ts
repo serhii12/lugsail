@@ -17,12 +17,11 @@ type SettingName = SignInName | "APP_ORIGIN";
 
 type Values<Name extends string> = Readonly<Partial<Record<Name, string | undefined>>>;
 
-// A setting, and what is wrong with it. Never its value.
+// Never the value of a setting.
 type Problems = ReadonlyMap<string, string>;
 
-// Who reads the problems. The log and the trace never get the name of an unknown field: a mistake in the
-// list can put anything there. A deploy check names it, and also refuses the fake provider, which the
-// local modes need.
+// The log and the trace never get the name of an unknown field: a mistake in the list can put
+// anything there. A deploy check names it, and refuses the fake provider.
 type Reader = "log" | "deploy";
 
 export const isBlank = (value: string | undefined): boolean => (value ?? "").trim() === "";
@@ -33,7 +32,7 @@ const isHttps = (value = ""): boolean =>
 // The local modes serve plain http on the machine of the developer, and only there.
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-// An origin as a browser sends it, so that it can be compared as it is.
+// As a browser sends it, so that it can be compared as it is.
 const isAppOrigin = (value = ""): boolean => {
   if (!URL.canParse(value) || new URL(value).origin !== value) {
     return false;
@@ -67,7 +66,6 @@ export const ALGORITHMS = ["RS256", "ES256", "EdDSA"] as const satisfies Readonl
   SignInProvider["idTokenAlgorithm"]
 >;
 
-// Every field but `scopes`, which is no text.
 type ProviderRecord = Readonly<Record<string, string>>;
 
 interface Written {
@@ -83,7 +81,7 @@ const decodeRecords = Schema.decodeUnknownOption(
   Schema.Array(Schema.Record(Schema.String, Schema.String)),
 );
 
-// The providers as they are written, also with mistakes in them. None when the text is no such list.
+// Also with mistakes in them.
 const readRecords = (text = ""): ReadonlyArray<Written> => {
   const list = Option.getOrElse(decodeList(text), () => []);
   const records = decodeRecords(list.map(({ scopes: _scopes, ...record }) => record));
@@ -103,7 +101,7 @@ const isIssuer = (value: string): boolean =>
 const oneOf = (allowed: ReadonlyArray<string>, value: string): string | undefined =>
   allowed.includes(value) ? undefined : `must be one of ${allowed.join(", ")}`;
 
-// The address of the MCP door, and the audience of a token for it. The door is at this one address.
+// The door is at this one address, and it is the audience of a token for it.
 export const mcpAddress = (appOrigin: string): string => new URL("/mcp", appOrigin).href;
 
 // An ID token has the client ID as its audience, so it would open the door.
@@ -129,8 +127,7 @@ const FIELD_RULES: Readonly<Record<Exclude<keyof SignInProvider, "scopes">, Fiel
   registration: (value) => oneOf(["open", "linked"], value),
 };
 
-// A name goes between quotes in a header, so it has the characters that RFC 6749 gives a scope: ASCII that
-// prints, with no space, no quote and no backslash.
+// A name goes between quotes in a header, so it has the characters that RFC 6749 gives a scope.
 const ScopeName = Schema.String.check(Schema.isPattern(/^(?!.*["\\])[!-~]+$/u));
 
 const decodeScopes = Schema.decodeUnknownOption(
@@ -219,14 +216,12 @@ const providersProblems = (values: Values<SettingName>, reader: Reader) => {
   ];
 };
 
-// Sign-in sends people back to the app, so it needs the origin too.
 export const signInProblems = (values: Values<SettingName>, reader: Reader = "log"): Problems =>
   new Map([
     ...(isBlank(values.AUTH_PROVIDERS) ? [] : providersProblems(values, reader)),
     ...problemsOf(["APP_ORIGIN", ...SIGN_IN_NAMES], values),
   ]);
 
-// What is wrong with the address of a mail, or undefined.
 export const mailAddressProblem = (address: string): string | undefined => {
   const host = /^[^\s@,;:<>"]+@([^\s@,;:<>"]+)$/u.exec(address)?.[1] ?? "";
 
@@ -278,7 +273,6 @@ const stripeProblems = (values: Values<StripeName | "APP_ORIGIN">): Problems =>
     }),
   );
 
-// What does not fit between PAYMENTS in settings.ts and the actions with a price, or undefined.
 export const paymentsProblem = (
   areOn: boolean,
   priced: ReadonlyArray<string>,
@@ -299,7 +293,6 @@ interface On {
   readonly payments: boolean;
 }
 
-// What would make a request or a job fail, for the parts that are on.
 export const settingsProblems = (
   env: Values<SettingName | StripeName | "TURNSTILE_SECRET_KEY" | "RESEND_API_KEY">,
   on: On,

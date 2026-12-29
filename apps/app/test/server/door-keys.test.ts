@@ -7,7 +7,6 @@ import { TENANT } from "../support/calls.ts";
 
 const board = `/api/v1/tenants/${TENANT}/board`;
 
-// Sends as the owner in a browser, always with the same key.
 const owner = async (plans?: Plans) => {
   const { runs, send, signedIn } = setup(plans);
   const headers = { ...(await signedIn("olga", "session")), "idempotency-key": "retry-key-0001" };

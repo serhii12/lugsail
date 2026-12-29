@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import type { Miniflare } from "miniflare";
 
-// Runs in the Worker, next to the real binding. One request is one call of D1.
 export const D1_WORKER = `
 const run = async ({ method, statements, args }) => {
   const prepared = statements.map(({ sql, values }) =>
@@ -30,7 +29,6 @@ const checkValues = Schema.decodeUnknownSync(Values);
 
 interface Statement {
   readonly sql: string;
-  // Null for a statement that nothing was bound to.
   readonly values: typeof Values.Type | null;
 }
 
@@ -40,11 +38,8 @@ interface Call {
   readonly args?: ReadonlyArray<string | { readonly columnNames?: boolean }>;
 }
 
-// The binding of this Miniflare, with a statement kept here until it runs.
-//
-// The proxy of Miniflare keeps each statement in the Worker, and frees it there once Node collects its own
-// half. It does so also while a call that names the statement is still on its way, so under load that call
-// fails with an AssertionError. It also blocks Node for a round trip in each `prepare` and each `bind`.
+// The proxy of Miniflare can free a statement while a call that names it is on its way, and that
+// call then fails. So a statement stays here until it runs.
 export const localClient = (miniflare: Miniflare, binding: D1Database): D1Database => {
   const known = new WeakMap<D1PreparedStatement, Statement>();
 

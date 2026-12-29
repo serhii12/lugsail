@@ -32,7 +32,6 @@ const above = (comment: string, code = "const a = b;") => `${comment}\n${code}`;
 
 const tester = ruleTester();
 
-// No rule may report or change any of these.
 const NEVER_REPORTED = [
   above("/* eslint-disable\n * -----\n * no-console\n * no-alert\n */"),
   above(
@@ -84,7 +83,9 @@ tester.run("no-file-header-comment", RULES.header, {
 
 tester.run("interface-opening", RULES.opening, {
   valid: [good(`/* Copyright 2026 Example */\n\n${TEXT}\n\n${IMPORT}`, INTERFACE)],
-  invalid: [bad("sentence", "// Tenants.\n\nconst a = b;", INTERFACE)],
+  invalid: [INTERFACE, "/repo/apps/app/hosting/host.ts"].map((file) =>
+    bad("sentence", "// Tenants.\n\nconst a = b;", file),
+  ),
 });
 
 const THREE_LINES = "// The pool closes\n// idle sockets\n// after 30 s.";
@@ -102,12 +103,16 @@ tester.run("max-comment-lines", RULES.long, {
 });
 
 tester.run("no-process-comments", RULES.process, {
-  valid: ["// S3 answers 503 under load.", "// See https://example.com/(S1) for the format."].map(
-    (comment) => good(above(comment)),
-  ),
-  invalid: [
+  valid: [
+    "// S3 answers 503 under load.",
+    "// The storage target (S3) cannot roll back writes.",
     "// The claim ID is new each time (S3).",
     "// S3",
+    "// See https://example.com/(S1) for the format.",
+  ].map((comment) => good(above(comment))),
+  invalid: [
+    "// The claim ID is new each time (S2).",
+    "// S2",
     "// Ticket 01b adds a queue.",
     "// Found in the review\n// findings of the base.",
   ].map((comment) => bad("process", above(comment))),

@@ -17,7 +17,6 @@ let folder: string;
 let good: string;
 let bad: string;
 
-// On a branch that never went out, with one more migration.
 let draft: string;
 
 const git = (...args: ReadonlyArray<string>): string =>
@@ -50,14 +49,12 @@ afterAll(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-// The newest first.
 const versions = (): ReadonlyArray<Version> => [
   { id: "v3", commit: bad, live: true },
   { id: "v2", commit: undefined, live: false },
   { id: "v1", commit: good, live: false },
 ];
 
-// This one answers visitors, and that one is older.
 const liveThen = (live: string | undefined, older: string): ReadonlyArray<Version> => [
   { id: "v2", commit: live, live: true },
   { id: "v1", commit: older, live: false },
@@ -65,18 +62,15 @@ const liveThen = (live: string | undefined, older: string): ReadonlyArray<Versio
 
 interface Setup {
   readonly args: ReadonlyArray<string>;
-  // Undefined when nobody is there.
   readonly typed?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly start?: ReadonlyArray<Version>;
   readonly fault?: Fault;
   readonly says?: string;
-  // What Cloudflare has once the question is on the screen.
   readonly atQuestion?: ReadonlyArray<Version>;
   readonly answers?: boolean;
 }
 
-// The command itself, with an account in memory.
 const run = async ({
   args,
   typed,
@@ -123,7 +117,6 @@ const run = async ({
 
   const output = lines.join("\n");
 
-  // Whatever a test does, no value of a secret may show.
   expect(output + stdout).not.toContain(TOKEN);
 
   return { exitCode, stdout, output, checked, reads, writes: cloud.writes };
@@ -138,7 +131,6 @@ describe("vp run rollback", () => {
 
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ commit: good, changed: true });
-    // The one that the plan showed.
     expect(writes).toEqual([`checked ${/Live after it.*version (\w+)/u.exec(output)?.[1]}`]);
     expect(writes).toEqual(["checked v1"]);
     expect(checked).toEqual([good]);
@@ -151,7 +143,6 @@ It does not undo migrations, data,`);
     expect(output).toContain("Now revert the bad commit on main.");
   });
 
-  // The checkout is on `draft`, and its own migration is no topic.
   it.each([
     ["names what the live commit has more", () => liveThen(bad, good), ["0002_add_notes.sql"]],
     ["says nothing when the live commit has no more", () => liveThen(good, bad), []],
@@ -198,7 +189,6 @@ It does not undo migrations, data,`);
     expect(output).toContain(`for a part of the visitors: commit ${bad}`);
     expect(output).toContain("for a part of the visitors: no commit tag (version v2)");
     expect(writes).toEqual(["checked v1"]);
-    // This one has a part of the visitors already.
     expect(first.writes).toEqual(["checked v3"]);
   });
 
@@ -276,7 +266,6 @@ It does not undo migrations, data,`);
     expect(output).toContain("The versions changed since you were asked. Nothing changed.");
     expect(writes).toEqual([]);
     expect(checked).toEqual([]);
-    // For the plan, and after the yes. What it compares and what it picks from is one list.
     expect(reads).toHaveBeenCalledTimes(2);
   });
 

@@ -5,7 +5,6 @@ import type { OnDatabase } from "../../hosting/operator.ts";
 import { operatorStores } from "./composition.ts";
 import { withConnection } from "./connect.ts";
 
-// One direct connection for one command.
 export const operatorOn = (url: string, ca?: string): OnDatabase => ({
   ok: true,
   run: (program) =>

@@ -100,7 +100,8 @@ const takeTurn =
       Effect.withSpan("d1.orders.takeTurn"),
     );
 
-// Only when the order has this status now, so it is also right for a try that lost to another one.
+// Asks for the status that the order has now, so it is also right for a try that lost to another
+// one.
 const jobAfter = (db: D1Database, id: PublicId, status: Move["status"], now: number) => {
   const ofOrder = {
     find: "SELECT job_id FROM orders WHERE id = ? AND status = ?",

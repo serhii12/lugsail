@@ -54,7 +54,6 @@ const keys = () => postgresIdempotencyStore.pipe(Layer.provide(client()), Layer.
 
 failedJobsHoldContract(stores, {
   files: migrationFiles(),
-  // A migration runs as the owner of the tables.
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
   no: "false",
   refused: { says: "It did not finish.", step: {} },
@@ -73,7 +72,6 @@ eraseContract({
   run: (statement) => withConnection(database.owner, (sql) => sql.unsafe(statement)),
 });
 
-// As psql does it: one connection for all of them, so BEGIN, the setting and COMMIT hold.
 const inOneSession = (url: string, statements: ReadonlyArray<string>) =>
   withConnection(url, (sql) =>
     Effect.scoped(
@@ -147,11 +145,9 @@ it("starts one job of a series when two repairs run at the same moment", async (
   expect(found.map(Option.isSome)).toEqual([true, false]);
 });
 
-// From a version that was read before, as a late answer of Stripe does.
 const moveFrom = (id: PublicId, version: number, status: "paid" | "refunded" | "disputed") =>
   OrderStore.use((store) => store.move({ id, version }, { ...moveTo(status), job: null }, NOW));
 
-// A paid order at version 2, with a job that failed.
 const failedJob = async () => {
   const order = newOrder();
   const job = { ...newJob(), name: crypto.randomUUID() };
@@ -185,7 +181,6 @@ const lookAt = async (id: PublicId) => {
   return row;
 };
 
-// Both moves wait, the one that wins first. The late one comes from the version before.
 const raceMoves = (
   { orderId, jobId }: Awaited<ReturnType<typeof failedJob>>,
   version: number,
@@ -225,7 +220,6 @@ describe("a failed job while its order moves", () => {
 
     await inStores(moveFrom(both.orderId, 2, "disputed"));
     await inStores(moveFrom(both.orderId, 3, "paid"));
-    // A late let-go does something only when it finds a hold.
     await setHeld(both.jobId, true);
 
     expect(await raceMoves(both, 4, ["refunded", "paid"])).toEqual(WON);
@@ -242,7 +236,6 @@ describe("a failed job while its order moves", () => {
     const file = migrationFiles().find(({ name }) => name === "0009_failed_jobs_hold.sql");
 
     await inStores(moveFrom(orderId, 2, "disputed"));
-    // As the release before left it.
     await setHeld(jobId, false);
 
     const ended = await duringTransaction(

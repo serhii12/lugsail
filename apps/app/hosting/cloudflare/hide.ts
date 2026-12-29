@@ -26,7 +26,6 @@ const decoded = (text: string): string => {
   }
 };
 
-// Puts the name of each secret in place of its value.
 export const hidden = (text: string, names: ReadonlyArray<string>, values: Values): string => {
   const forms = names.flatMap((name) => {
     const value = values[name]?.trim() ?? "";

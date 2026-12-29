@@ -26,7 +26,7 @@ const isSafePage = (page: Price["page"]): boolean => {
   );
 };
 
-// The most that an American Express card takes in most currencies. It fits the column, too.
+// The most that an American Express card takes in most currencies.
 const MAX_AMOUNT = 999_999_999;
 
 const termProblems = ({ amount, currency, title, page, backTo }: Price): ReadonlyArray<string> => [

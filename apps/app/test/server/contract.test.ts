@@ -28,11 +28,6 @@ import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { onceActions } from "../contracts/once-actions.ts";
 import { onceWithoutContract } from "../contracts/once.ts";
 import { SESSION } from "../support/cookies.ts";
-// Contract tests. Each test fails when its control is removed.
-//
-// - every route is public by choice, or refuses a caller with no credentials
-// - security headers on every response of the server, errors included
-// - no token, cookie or secret reaches the logs
 import { jsonOf } from "../support/http.ts";
 import { requestsTo } from "../support/requests.ts";
 import { codesWithoutText } from "../support/route-inventory.ts";
@@ -44,42 +39,33 @@ import {
   testEnv,
 } from "../support/server.ts";
 
-// The only routes a caller may reach with no credentials. A new public route must be added
-// here on purpose, in review.
+// A new public route must be added here on purpose, in review.
 const PUBLIC_ROUTES = new Set([
   "GET /api/health/live",
   "GET /api/health/ready",
-  // The same for a deploy kit, at the addresses that it asks. The commit is no secret.
   "GET /up",
   "GET /version.json",
-  // Web Vitals. The sign-in page reports too. It returns nothing.
   "POST /api/events",
-  // Page views and other named events. It returns nothing.
   "POST /api/events/named",
-  // The client build. Public files only.
   "GET /assets/*",
-  // The documents of the actions. Public by design, and the same for every caller.
   "GET /api/openapi.json",
   "GET /api/actions.md",
-  // The MCP door. Its tools are the actions, so the gate decides there too. The last one says where to
-  // get a token.
+  // The tools are the actions, so the gate decides there too.
   "POST /mcp",
   "GET /mcp",
   "DELETE /mcp",
   "GET /.well-known/oauth-protected-resource/mcp",
-  // The news of Stripe. Only a body that Stripe signed counts, and the answer has no body.
+  // Only a body that Stripe signed counts, and the answer has no body.
   "POST /api/stripe/webhook",
-  // Browser sign-in. These set or clear cookies. They never return user data.
+  // These set or clear cookies. They never return user data.
   "GET /auth/login",
   "GET /auth/callback",
   "POST /auth/logout",
 ]);
 
-// The routes that run no action on purpose. Everything else a caller can do is an action.
+// Everything else a caller can do is an action.
 const PLAIN_ROUTES = new Set([...PUBLIC_ROUTES, "GET /api/v1/me"]);
 
-// Every method and path that is not for anyone. A public action says so in its declaration, so it
-// needs no second list here.
 const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<string> => {
   const { actions, pages, plain } = manifestOf(app);
 
@@ -97,7 +83,6 @@ const privateRoutesOf = (app: ReturnType<typeof createApp>): ReadonlyArray<strin
 
 const BUSINESS = join(import.meta.dirname, "../../src/server/business");
 
-// Loads every feature, so an action that the app forgot to import counts too.
 const loadFeatures = () =>
   Promise.all(
     globSync("*/*.ts", { cwd: BUSINESS }).map(
@@ -199,19 +184,17 @@ describe("route inventory", () => {
       open.map(({ route }) => send(`${route.path}?id=${newPublicId()}`, { method: route.method })),
     );
 
-    // The action ran and found nothing. A door that is shut says 401.
     expect(open.length).toBeGreaterThan(0);
     expect(strangers.map(({ status }) => status)).toEqual(open.map(() => 404));
     expect((await send(path, { headers: session })).status).toBe(200);
-    // Needs the role in the tenant.
     expect((await send(`${path}/${id}/members`, { headers: session })).status).toBe(200);
   });
 
   it("proves for every `once` action that its stores keep the key", async () => {
     await loadFeatures();
 
-    // Any key gives at most one mail a day for an address, which test/contracts/payments-news.ts holds. So
-    // its store has no key to keep.
+    // The store has no key to keep: any key gives at most one mail a day for an address, which
+    // test/contracts/payments-news.ts holds.
     const byDay = { ready: orders.resendLinks };
 
     expect(onceWithoutContract(declaredActions(), [...onceActions, byDay])).toEqual([]);
@@ -246,7 +229,6 @@ describe("route inventory", () => {
     ).not.toThrow();
     expect(names.filter((name) => !map.includes(`\`${name}\``))).toEqual([]);
 
-    // A text that needs a value which the mail does not name fails here.
     await Effect.runPromise(
       Effect.forEach(mails, (kind) =>
         Email.use((email) =>
@@ -260,7 +242,6 @@ describe("route inventory", () => {
     );
   });
 
-  // The codes of an action are plain strings, so no type asks for their text.
   it("has a plain text in messages/en.json for every code of an action", async () => {
     await loadFeatures();
 
@@ -296,7 +277,6 @@ describe("security headers", () => {
   });
 });
 
-// What a driver error looks like: a secret in the message, on a line shaped like a stack frame.
 class DatabaseCrash extends Error {
   override readonly name = "DatabaseCrash";
   readonly code = "08006";

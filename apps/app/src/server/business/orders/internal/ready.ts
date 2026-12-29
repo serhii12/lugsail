@@ -35,8 +35,8 @@ const linksMail = (address: string, now: number) =>
   );
 
 export const orders = implement(actions, {
-  // The mail goes to the addresses that are saved on the orders, never to what the caller typed. The answer
-  // does not say whether there are any.
+  // The mail goes to the addresses on the orders, never to what the caller typed. The answer does
+  // not say whether there are any.
   resendLinks: (_call, { email }) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
@@ -117,8 +117,8 @@ export const saleJobs = [
   }),
 ];
 
-// What was paid for, for the first step of the job that makes it. In each status that ORDER_RULES
-// refuses, the job waits and uses up no try. It gives up on an order whose input was erased.
+// In each status that ORDER_RULES refuses, the job waits and uses up no try. It gives up on an
+// order whose input was erased.
 export const readPaidInJob = <A extends Action & { readonly price: Price }>(
   sold: A,
   orderId: PublicId,

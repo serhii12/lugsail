@@ -1,5 +1,6 @@
-// Tracing on a server of your own: sends Effect's spans to an OpenTelemetry collector over HTTP, one
-// trace for each request and for each run of the jobs.
+// Sends Effect's spans from a server of your own to an OpenTelemetry collector, one trace for each
+// request and for each run of the jobs.
+
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { Context, Exit, Layer, ManagedRuntime, Option, Tracer } from "effect";
@@ -9,9 +10,9 @@ import { OtlpSerialization, OtlpTracer } from "effect/observability";
 import type { HostTracing } from "./tracing.ts";
 
 export interface OwnServerTracing extends HostTracing {
-  // Answers one request inside a trace of its own. The method is all that the trace keeps of it.
+  // The method is all that the trace keeps of the request.
   readonly inRequest: (method: string, answer: () => Promise<Response>) => Promise<Response>;
-  // The same for work that no request asked for.
+  // For work that no request asked for.
   readonly inWork: (name: string, work: () => Promise<void>) => Promise<void>;
   // Sends what is left, for at most 3 seconds.
   readonly close: () => Promise<void>;
@@ -31,7 +32,6 @@ class ServerError extends Error {
 const now = (): bigint =>
   BigInt(Math.round((performance.timeOrigin + performance.now()) * 1_000_000));
 
-// Starts a trace.
 const startRoot = (sender: Tracer.Tracer, name: string, kind: Tracer.SpanKind): Tracer.Span =>
   sender.span({
     name,

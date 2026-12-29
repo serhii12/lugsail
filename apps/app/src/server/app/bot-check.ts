@@ -4,7 +4,6 @@ import type { Context } from "hono";
 import type { AppEnv } from "./env.ts";
 import { type Fetcher, platformFetch } from "./oidc.ts";
 
-// Says whether the browser behind a request passed a check against bots, for this one action.
 export type BotCheck = (c: Context<AppEnv>, action: string) => Promise<boolean>;
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -30,8 +29,8 @@ const decodeAnswer = Schema.decodeUnknownOption(
   ),
 );
 
-// Cloudflare Turnstile. When Cloudflare does not answer, the call is refused, because the action
-// behind it costs money. A token works once: a page needs a new one for each new idempotency key.
+// When Cloudflare does not answer, the call is refused, because the action behind it costs money. A
+// token works once: a new idempotency key needs a new one.
 export const turnstile =
   (fetcher: Fetcher = platformFetch): BotCheck =>
   async (c, action) => {

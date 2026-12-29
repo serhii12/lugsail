@@ -34,9 +34,7 @@ export const ChooseLanguage = createContext<(language: Language) => Promise<void
   Promise.reject(new Error("Render LanguageProvider around this component.")),
 );
 
-// Switches the page at once, and saves the choice for the next visit when the browser allows it.
 export const useChooseLanguage = () => use(ChooseLanguage);
 
-// Numbers, money, dates and lists in the language and the time zone of the reader.
 export const useFormat = (): Format =>
   formatFor(useLocale(), new Intl.DateTimeFormat().resolvedOptions().timeZone);

@@ -9,16 +9,12 @@ const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 
 export interface Listener {
   readonly port: number;
-  // What the client sent that anyone on the network could read, after its request for TLS.
   readonly plain: () => string;
-  // What it sent only after it accepted the certificate.
   readonly encrypted: () => string;
   readonly askedForTls: () => boolean;
   readonly stop: () => void;
 }
 
-// Speaks only the start of the Postgres protocol, then closes. With `serve`, that one gets the connection
-// inside TLS, and nothing of it is kept.
 export const startPostgresListener = async (
   certificate: { readonly key: string; readonly cert: string },
   serve?: (tls: TLSSocket) => void,

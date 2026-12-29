@@ -16,7 +16,7 @@ const MORE_TYPES: ReadonlyMap<string, string> = new Map([["md", "text/markdown; 
 const typeOf = (name: string): string =>
   MORE_TYPES.get(name.split(".").at(-1) ?? "") ?? getMimeType(name) ?? "application/octet-stream";
 
-// The name of each file, with a mark of what is in it. What starts with a dot is for tools.
+// What starts with a dot is for tools.
 const listFiles = async (folder: string): Promise<ReadonlyMap<string, string>> => {
   const entries = await readdir(folder, { recursive: true, withFileTypes: true });
 
@@ -55,8 +55,7 @@ const headersFor = (rules: ServingRules) => {
   };
 };
 
-// Reads the list of files once. Only a name on that list is ever opened, so no address leads out of
-// the folder.
+// Only a name on the list is ever opened, so no address leads out of the folder.
 export const staticFiles = async (
   folder: string,
   rules: ServingRules,

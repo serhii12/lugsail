@@ -52,7 +52,6 @@ const addressesOf = (files: Files, ending: string): ReadonlyArray<string> =>
 const moduleFor = (assets: siteModule.SiteAssets, addresses: ReadonlyArray<string>): string =>
   `export const assets = ${JSON.stringify(assets)};\nexport const addresses = ${JSON.stringify(addresses)};`;
 
-// Makes the public pages a part of the build, and shows the same pages in the dev server.
 export const sitePlugin = (mode: string): Plugin => {
   const loaded = new Map<string, string | Uint8Array>();
   let dev: ViteDevServer | undefined;

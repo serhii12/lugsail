@@ -24,7 +24,6 @@ const API = PROVIDER.audience;
 
 const harbor = await fakeIssuer(PROVIDER);
 
-// Asks one door who calls, and then whether the app has a user for ana.
 const doorAt = (door: Door) => {
   const { dependencies, idp } = testApp(undefined, undefined, [harbor]);
   const identity = { issuer: PROVIDER.issuer, subject: "ana" };
@@ -143,7 +142,6 @@ it("reads no cookie at the MCP door, also next to a bad token", async () => {
   const app = requestsTo(createApp(dependencies), idp, {}, harbor.signToken);
   const session = await app.signedIn("ana", "session");
 
-  // The session is good at the API.
   expect((await app.send("/api/v1/me", { headers: session })).status).toBe(200);
 
   const nobody = { agent: null, tokenScopes: null, hasUser: true };

@@ -4,7 +4,6 @@ import { Schema } from "effect";
 
 const Port = Schema.Struct({ port: Schema.Number });
 
-// Stands in front of a real server. Nothing comes back after the client sent a piece with this text.
 export const startFrozenPostgres = async (url: string, freezesAt: string) => {
   const target = new URL(url);
   // Read now: `target` gets the port of this stand-in below, and it must not connect to itself.

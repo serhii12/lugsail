@@ -6,7 +6,6 @@ const ACTIONS = {
   "skip-browser-check": "Skip, and tick only Browser Integrity Check",
 } as const;
 
-// What a person types in the dashboard.
 export const describeRule = ({ kind, ref, does, when }: EdgeRule): string =>
   [`${ref}: ${does}`, `Action: ${ACTIONS[kind]}`, `Expression:\n${when}`].join("\n");
 

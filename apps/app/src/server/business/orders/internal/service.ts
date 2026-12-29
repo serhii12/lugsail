@@ -13,8 +13,8 @@ import type { StripeSettings } from "./stripe.ts";
 import { type Shop, sync, syncSession } from "./sync.ts";
 import { hear } from "./webhook.ts";
 
-// Asks Stripe about an open order at most once in five seconds. Gives the order as it is saved when it is
-// not the time to ask, or when Stripe does not answer.
+// At most once in five seconds. Gives the saved order when it is not the time to ask, or when
+// Stripe does not answer.
 const lookAt =
   (shop: Shop, payAt: Map<PublicId, string>) =>
   (id: PublicId): Effect.Effect<Option.Option<SavedOrder>, never, JobWake> =>

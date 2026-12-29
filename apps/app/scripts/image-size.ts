@@ -10,7 +10,6 @@ const png = (bytes: Buffer): Size | undefined =>
     ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
     : undefined;
 
-// The size is in the first frame segment, FFC0 to FFCF without the three that mean something else.
 const jpeg = (bytes: Buffer): Size | undefined => {
   if (bytes.readUInt16BE(0) !== 0xff_d8) {
     return undefined;

@@ -4,7 +4,6 @@ import { REPO } from "../support/cloudflare-gh.ts";
 import { asGithubShows, setUp, WANTED, withRule } from "../support/cloudflare-github-state.ts";
 import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
 
-// Each one starts a real program. What it writes, and what it leaves alone.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const ALL = [
@@ -71,7 +70,6 @@ it("sets all of a new repo, in order, and reads it back", async () => {
     });
   }
 
-  // Each setting is read again after the last write.
   const requests = run.asked().map(({ request }) => request);
 
   expect(requests.slice(requests.lastIndexOf("PUT /actions/permissions") + 1)).toEqual([
@@ -102,7 +100,6 @@ it("changes nothing in a second run, and asks nobody", async () => {
   await run.start();
 
   const before = run.writes();
-  // With nobody there to say yes.
   const { status, stdout, stderr } = await run.start({});
 
   expect(status).toBe(0);
@@ -117,7 +114,6 @@ it("puts a ruleset back that drifted, and names what goes", async () => {
   const [ruleset = asGithubShows(WANTED)] = run.held.rulesets;
 
   run.held.rulesets = [
-    // Of the organisation, with the same name, and it stays.
     { ...ruleset, id: 3, source_type: "Organization" },
     {
       ...ruleset,
@@ -238,7 +234,6 @@ it("keeps the reviewers and the timer of an environment", async () => {
   };
 
   expect((await run.start()).status).toBe(0);
-  // `main` was a branch of it before, and GitHub answers 303.
   expect(run.writes()).toEqual(["PUT /environments/production", `POST ${POLICIES}`]);
   expect(bodyOf("PUT /environments/production")).toEqual([
     {

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Makes a project from this template. It asks for what you leave out: ./init.sh my-app
 set -eu
 
 major=$(node --version 2>/dev/null | sed 's/^v\([0-9]*\).*/\1/')

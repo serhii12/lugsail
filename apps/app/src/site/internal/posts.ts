@@ -36,7 +36,6 @@ const placeOf = (file: string): Pick<Post, "language" | "path"> => {
   const { name = "index", language: code } = FILE.exec(file)?.groups ?? {};
   const language = languageNames.find((known) => known === code);
 
-  // The list of posts is at /blog/index.
   if (language === undefined || name === "index") {
     throw new Error(`Name it <name>/<language>.md, with one of: ${languageNames.join(", ")}.`);
   }
@@ -67,7 +66,7 @@ const readPost = (file: string, text: string, sizeOf: SiteInput["sizeOf"]): Read
   return [{ ...facts, ...place, markdown, html, image: images[0] }];
 };
 
-// The posts to publish, newest first. `files` has the path of each file below content/blog.
+// `files` has the path of each file below content/blog.
 export const readPosts = (
   files: ReadonlyMap<string, string>,
   sizeOf: SiteInput["sizeOf"],

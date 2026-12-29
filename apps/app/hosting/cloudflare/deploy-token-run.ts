@@ -27,13 +27,11 @@ interface App {
   readonly rights: ReadonlyArray<Right> | undefined;
 }
 
-// All that a run needs to know before it makes something.
 interface Plan {
   readonly name: string;
   readonly repo: Repo;
   readonly zone: Zone;
   readonly grants: ReadonlyArray<Grant>;
-  // The IDs of the tokens of earlier runs.
   readonly old: ReadonlyArray<string>;
 }
 
@@ -105,8 +103,7 @@ const make = async ({ name, grants, zone }: Plan, values: Values): Promise<Made>
 
 const HALF_DONE = "Until this command has ended well, a deploy can fail. Run it again.";
 
-// Gives what went wrong. This is the only place that the new token goes to: Cloudflare to verify it, and `gh`
-// on stdin.
+// The only place that the new token goes to: Cloudflare to verify it, and `gh` on stdin.
 const handOver = async (made: Made, repo: Repo, values: Values): Promise<string | undefined> => {
   const hide = (text: string): string => hidden(text, ["NEW_TOKEN"], { NEW_TOKEN: made.value });
 
@@ -125,7 +122,7 @@ const handOver = async (made: Made, repo: Repo, values: Values): Promise<string 
   }
 };
 
-// Looks once more, because another run can have deleted the new token as an old one. Gives what is wrong.
+// Another run can have deleted the new token as an old one.
 const checkAgain = async (made: Made, values: Values): Promise<string | undefined> => {
   const isThere = await isActive(made, values).catch((error: Error) => {
     if (!(error instanceof CloudflareFailure)) {
@@ -178,7 +175,6 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
   const problem = await handOver(made, repo, values);
 
   if (problem !== undefined) {
-    // Before a word to the person, so that nothing comes in between.
     const isGone = await deleteToken(made.id, values);
 
     io.tell(problem);
@@ -216,7 +212,6 @@ const act = async (io: Io, app: App, values: Values): Promise<Ended> => {
   return { exitCode: 0, stdout: `${JSON.stringify(result)}\n` };
 };
 
-// Makes the token of the deploy job and hands it to GitHub. Only for a person.
 export const runDeployToken = (io: Io, app: App): Promise<Ended> => {
   const values = valuesFrom(io.env, []);
 

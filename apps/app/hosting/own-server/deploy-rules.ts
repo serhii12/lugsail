@@ -6,7 +6,6 @@ import { settingsProblems } from "../../src/server/app/settings-rules.ts";
 
 const Kamal = Schema.Struct({ proxy: Schema.Struct({ host: Schema.String }) });
 
-// Only the deploy and the rollback have an address.
 const Caller = Schema.Struct({
   jobs: Schema.Record(
     Schema.String,
@@ -20,9 +19,8 @@ const decodeCaller = Schema.decodeUnknownSync(Caller);
 interface Settings {
   readonly origin: string;
   readonly signIn: typeof SIGN_IN;
-  // The content of config/deploy.yml, with no comments. Null when there is no such file.
   readonly kamal: Schema.Json | null;
-  // The workflows that call the deploy kit, by path. Null for one that is not turned on.
+  // Null for one that is not turned on.
   readonly callers: Readonly<Record<string, Schema.Json | null>>;
 }
 
@@ -38,7 +36,7 @@ const unfinished = (name: string, value: Schema.Json): ReadonlyArray<string> => 
   return [...found].map((placeholder) => `${name} still has the placeholder "${placeholder}".`);
 };
 
-// The rules of the running app. Only the deploy can say whether the secret has a value.
+// Only the deploy can say whether the secret has a value.
 const settingProblems = (origin: string, providers: typeof SIGN_IN): ReadonlyArray<string> => {
   const values = {
     APP_ORIGIN: origin,
@@ -92,7 +90,6 @@ const kamalProblems = (kamal: Schema.Json | null, origin: string): ReadonlyArray
   ];
 };
 
-// What must be fixed before a deploy, one plain sentence each.
 export const deployProblems = ({
   origin,
   signIn,

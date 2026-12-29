@@ -15,7 +15,6 @@ const realImmediate = setImmediate;
 
 const STORE_DELAY = "15 millis";
 
-// A store that takes real time, as a database does.
 const slowStore = () =>
   Layer.effect(IdempotencyStore)(
     IdempotencyStore.use((store) =>
@@ -73,7 +72,6 @@ const rename = (app: ReturnType<typeof boardsApp>["app"], authorization: string)
     testEnv(),
   );
 
-// Sends the first request and waits until its action runs.
 const start = async (first: (zero: number) => Effect.Effect<void>) => {
   const authorization = `Bearer ${await signToken("olga")}`;
 
@@ -189,7 +187,6 @@ describe("a store that hangs", () => {
   });
 });
 
-// Moves only the clock, as when a busy server runs its timers late.
 const jump = (milliseconds: number) =>
   Effect.sync(() => {
     vi.setSystemTime(Date.now() + milliseconds);

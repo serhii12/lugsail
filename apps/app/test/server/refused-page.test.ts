@@ -51,7 +51,6 @@ describe("a page for something that is not paid", () => {
     stripe.dispute(disputed.session, "lost");
     await sync(refunded.session.id);
     await sync(disputed.session.id);
-    // Stripe closed it, and this page finds out.
     expect((await openPage(expired.id, language)).status).toBe(303);
 
     const pages = await Promise.all(

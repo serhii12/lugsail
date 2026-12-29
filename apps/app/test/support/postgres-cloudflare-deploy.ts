@@ -14,7 +14,7 @@ export const ZEROS = "00000000000000000000000000000000";
 export const MADE = "database/postgres/cloudflare/made.json";
 export const CREATE = "/hyperdrive/configs";
 
-// With what JSON, a URL and a shell would each write in another way, and a space at its end, which counts.
+// With what JSON, a URL and a shell would each write in another way, and a space at its end.
 export const PASSWORD = `Planted "app" p@ss/1%$HOME `;
 
 export const madeText = (id: string) => `${JSON.stringify({ id }, null, 2)}\n`;
@@ -27,26 +27,19 @@ type Answer = Awaited<ReturnType<Product["run"]>>;
 
 export interface PostgresDeploy {
   readonly product: Product;
-  // A fake account shared across the file, reset before each test.
   readonly api: () => CloudflareApi;
-  // Switches this test to the real `cf` binary instead of the fast stand-in.
   readonly realCf: () => void;
-  // The address in DATABASE_OWNER_URL, which is the real local Postgres behind TLS.
   readonly port: number;
   readonly database: string;
   readonly saved: () => string;
   readonly commitId: (id: string) => void;
-  // The account has this config.
   readonly exists: (id?: string, name?: string) => void;
   readonly run: (
     script: Parameters<Product["run"]>[0],
     options?: RunOptions,
   ) => ReturnType<Product["run"]>;
-  // A person who says yes and types the password.
   readonly deploy: (options?: RunOptions) => Promise<Answer>;
-  // The programs that ran in this test and change something.
   readonly calls: () => ReadonlyArray<string>;
-  // The body of each create call.
   readonly bodies: () => ReadonlyArray<unknown>;
   readonly start: () => void;
   // Fails when a temporary file or folder is left, whatever the test was about.
@@ -54,8 +47,6 @@ export interface PostgresDeploy {
   readonly stop: () => Promise<void>;
 }
 
-// The real deploy commands with Postgres. One copy of the app and one stand-in API server for all tests
-// of a file: each test starts with a reset account and with no ID.
 export const createPostgresDeploy = async (): Promise<PostgresDeploy> => {
   // First, because it can fail, and then nothing else is left behind.
   const postgres = await createPostgres();

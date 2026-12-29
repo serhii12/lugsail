@@ -29,27 +29,24 @@ export interface SignInMethods {
   readonly identityProvider: (env: SignInEnv) => IdentityProvider;
 }
 
-// `E` is what this host gives the server. What takes it is a method, because the shell calls it with
-// the env of the request, which it knows only as a HostEnv.
+// A method and no function, because the shell calls it with the env of the request, which it knows
+// only as a HostEnv.
 interface Wakes<E extends HostEnv> {
   wake(this: void, env: E, request: Pick<Context, "executionCtx">): void;
 }
 
-// Starts a run of the jobs that are due, and does not wait for it.
+// Does not wait for the run.
 export type WakeJobs<E extends HostEnv = HostEnv> = Wakes<E>["wake"];
 
 export interface AppDependencies<E extends HostEnv = HostEnv> extends HostParts {
   services(this: void, env: E): Layer.Layer<AppServices>;
-  // Null for an app where nobody signs in.
   readonly signIn: SignInMethods | null;
-  // Null when the check is off.
   readonly botCheck: BotCheck | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs<E> | null;
-  // Null when nothing collects traces.
   readonly tracing: HostTracing | null;
-  // The address of whoever sent a request, from what the host knows and never from what a caller can
-  // write. Undefined when the host does not know it.
+  // From what the host knows, and never from what a caller can write. Undefined when the host does
+  // not know it.
   callerAddress(this: void, request: Request, env: E): string | undefined;
 }
 
@@ -68,8 +65,8 @@ const refuseSignedInActions = ({ actions, pages }: Manifest): void => {
   }
 };
 
-// The ID in the address of such a page is all that it takes to read it. Traces and logs can
-// keep the path of each request, and a host may be able to leave out only the query.
+// The ID of such a page is all that it takes to read it. Traces and logs can keep the path, and a
+// host may be able to leave out only the query.
 const refuseSecretsInPath = (pages: Pick<Hono<AppEnv>, "routes">): void => {
   for (const route of pages.routes) {
     if (!isMiddleware(route) && /[:*]/u.test(route.path)) {
@@ -91,8 +88,8 @@ const noStore = middleware(async (c, next) => {
   }
 });
 
-// A browser would keep a missing file for a year, because the platform gives a 404 the same cache
-// header as the file. So this sets the header, and only on a file that is there.
+// Cloudflare gives a 404 the same cache header as the file, and a browser would keep a missing file
+// for a year. So this sets it, and only on a file that is there.
 const assetOr404 = async (c: Context<AppEnv>) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw);
 
@@ -137,8 +134,6 @@ const answerFailure = (error: Error, c: Context<AppEnv>) => {
   return problems.internal(c);
 };
 
-// Puts an API behind everything that each request goes through, and adds browser sign-in. `pages`
-// holds the pages made from data, each group from `pagesAt`.
 export const createShell = <
   S extends Schema,
   P extends Schema,
@@ -191,7 +186,6 @@ export const createShell = <
     app.route("/", pages);
   }
 
-  // At start-up: a route that answers the wrong action, or none, is a mistake of the code.
   const manifest = manifestOf(app);
 
   if (signIn === null) {

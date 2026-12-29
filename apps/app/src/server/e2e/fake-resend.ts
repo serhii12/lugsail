@@ -1,4 +1,3 @@
-// Local modes and tests only: a fake Resend that keeps the mail. Never part of the production build.
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { html } from "hono/html";
@@ -23,7 +22,7 @@ interface Kept {
   readonly mail: Sent;
 }
 
-// It keeps a key as Resend does: the same body gets the first answer, another body is refused.
+// As Resend does: the same body gets the first answer, another body is refused.
 export const createFakeResend = () => {
   const mails: Kept[] = [];
 

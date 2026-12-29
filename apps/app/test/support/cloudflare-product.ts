@@ -37,7 +37,6 @@ const PARTS = [
   "package.json",
 ];
 
-// Every secret that a setting can turn on, so the settings of a project do not matter here.
 export const SECRETS = {
   CLOUDFLARE_API_TOKEN: "planted-cloudflare-token",
   AUTH_CLIENT_SECRET: "planted-auth-secret",
@@ -50,7 +49,6 @@ export const SECRETS = {
 
 interface Answer {
   readonly status: number | null;
-  // Both streams, as a person sees them.
   readonly output: string;
   readonly stdout: string;
   readonly stderr: string;
@@ -58,31 +56,21 @@ interface Answer {
 
 export interface Product {
   readonly app: string;
-  // The name of its Worker. Each project has its own.
   readonly worker: string;
   readonly git: (...args: ReadonlyArray<string>) => string;
   readonly write: (path: string, text: string) => void;
-  // What the stand-in for `cf` does when it runs this command, in Bash. $HERE is its folder, and
-  // $SECRETS the file with the secrets. For the commands of a real database it runs after
-  // the real `cf`, which wrote $HERE/answer and ended with $STATUS.
+  // In Bash. $HERE is the folder of the stand-in, and $SECRETS the file with the secrets. After the
+  // real `cf`, $HERE/answer has its answer and $STATUS its exit code.
   readonly onCf: (command: string, script: string) => void;
-  // The versions that answer visitors now.
   readonly live: (...ids: ReadonlyArray<string>) => void;
-  // What `cf` lists as the versions of the Worker, as JSON.
   readonly setVersions: (json: string) => void;
-  // The last check does not find the version from now on.
   readonly notReady: () => void;
-  // The database is not made yet.
   readonly withoutDatabase: () => void;
-  // Each program that ran, in order: `build`, `migrate`, `deploy <flags>`, `verify <commit>`,
-  // `operate`. Of the commands of a real database, only `create` and `migrations`, which change something.
+  // Of the commands of a real database, only `create` and `migrations`, which change something.
   readonly calls: () => ReadonlyArray<string>;
-  // The environment of that `cf` command.
   readonly envOf: (command: string) => string;
-  // The environments of all the times that a command ran this program, one after the other.
   readonly envsOf: (program: "cf" | "git") => string;
-  // `first` is a line that comes before the question. `typed` is the answer to it. With none, nobody is
-  // there.
+  // `first` is a line that comes before the question. Without `typed`, nobody is there.
   readonly run: (
     script:
       | "deploy-run"
@@ -96,22 +84,17 @@ export interface Product {
       readonly env?: Readonly<Record<string, string>>;
       readonly first?: string;
       readonly typed?: string;
-      // The answer to the question after it, for a secret. With none, the input ends before it.
       readonly secret?: string;
       readonly atQuestion?: () => void;
       readonly atSecret?: () => void;
-      // Kills the command as soon as it prints this.
       readonly killAt?: string;
     },
   ) => Promise<Answer>;
-  // Switches between the real `cf` binary and the fast stand-in for the database group.
   readonly useRealCf: (real: boolean) => void;
-  // Restores the working tree, git commit and recorded calls to the clean initial state.
   readonly reset: () => void;
   readonly remove: () => void;
 }
 
-// A database of our own next to the real ones, picked in package.json as they are.
 const DATABASE = (folder: string) => `
 import { appendFileSync, existsSync } from "node:fs";
 
@@ -177,7 +160,6 @@ echo "$*" >> "$HERE/calls"
 if [ -f "$HERE/on-$1" ]; then . "$HERE/on-$1"; fi
 `;
 
-// First on the path of a command. The real one is behind it.
 const GIT = (folder: string) => `#!/bin/bash
 env >> "${folder}/envs-git"
 PATH="\${PATH#*:}" exec git "$@"
@@ -191,10 +173,8 @@ console.log("The stand-in check is ready.");
 process.exitCode = existsSync("${folder}/not-ready") ? 1 : 0;
 `;
 
-// `account` is the environment of a fake Cloudflare.
-// The real deploy commands, in a finished copy of the app with a commit. `cf`, the database and the last
-// check are stand-ins, so nothing leaves the machine. With `database`, it is that real one, and the
-// real `cf` runs the commands of this group, against the fake Cloudflare.
+// Nothing leaves the machine: `cf`, the database and the last check are stand-ins. With `database`,
+// the real `cf` runs its commands against the fake Cloudflare.
 export const createProduct = (
   account: Readonly<Record<string, string>>,
   database = "standin",
@@ -247,7 +227,6 @@ export const createProduct = (
       "database/standin/cloudflare/secrets.ts",
       'export const SECRETS = { shell: ["STAND_IN_URL"], typed: [] };\n',
     );
-    // As its binding, which has no ID.
     write("database/standin/cloudflare/made.json", '{ "id": "" }\n');
     write("migrations/standin/0001_init.sql", "CREATE TABLE notes (id TEXT PRIMARY KEY);\n");
   }
@@ -338,7 +317,6 @@ export const createProduct = (
         let output = "";
         const apart = { stdout: "", stderr: "" };
 
-        // Each question that this answers, in order.
         const questions = [
           { at: "Type yes", answer: typed, before: atQuestion },
           { at: "does not show: ", answer: secret, before: atSecret },

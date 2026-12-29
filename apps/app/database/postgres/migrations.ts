@@ -25,10 +25,9 @@ const decodeApplied = Schema.decodeUnknownEffect(
 );
 
 const readApplied = Effect.fnUntraced(function* (sql: SqlClient) {
-  // Two runs at once: the second waits here until the first commits, then finds its rows.
   yield* sql`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK})`;
-  // Set after the wait above. A migration that cannot get a table lock must fail, because every
-  // request for that table queues behind it.
+  // After the wait above. A migration that cannot get a table lock must fail, because every request
+  // for that table queues behind it.
   yield* sql`SELECT set_config('lock_timeout', '5s', true)`;
   yield* sql`CREATE TABLE IF NOT EXISTS schema_migrations (
     name text PRIMARY KEY,
@@ -52,8 +51,7 @@ const transactionId = (sql: SqlClient) =>
 const applyFile = Effect.fnUntraced(function* (sql: SqlClient, file: MigrationFile) {
   const [before] = yield* transactionId(sql);
 
-  // Postgres splits the file, not we. The driver sends one statement at a time, but EXECUTE takes
-  // many, and it refuses COMMIT and the like.
+  // Postgres splits the file, not we: the driver sends one statement at a time.
   yield* sql`SELECT set_config('app.migration', ${file.sql}, true)`;
   yield* sql`DO $$ BEGIN EXECUTE current_setting('app.migration'); END $$`;
 
@@ -93,9 +91,8 @@ const problemsOf = (
   ];
 };
 
-// Applies the new files in one transaction, so all of them apply or none does. Returns their
-// names. Fails when an applied file changed or is gone, or a new one comes before it or cannot run
-// that way.
+// Fails when an applied file changed or is gone, or a new one comes before it or cannot run that
+// way.
 export const migrate = (
   url: string,
   files: ReadonlyArray<MigrationFile>,
@@ -108,8 +105,7 @@ export const migrate = (
         Effect.gen(function* () {
           const applied = yield* readApplied(sql);
 
-          // The app reads it to know whether it is ready, and may not change it. Each time, because a
-          // deploy kit may have given the role more since the last run.
+          // Each time, because a deploy kit may have given the role more since the last run.
           yield* sql`REVOKE ALL ON schema_migrations FROM ${sql(APP_ROLE)}`;
           yield* sql`GRANT SELECT ON schema_migrations TO ${sql(APP_ROLE)}`;
 

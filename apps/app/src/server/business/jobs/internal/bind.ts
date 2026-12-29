@@ -22,10 +22,8 @@ type Around = Pick<StepCall<Job>, "signal" | "note">;
 
 const RUN: unique symbol = Symbol("run");
 
-// A job with its step functions, ready for a runner.
 export interface ReadyJob<R> {
   readonly job: Job;
-  // Gives the output as JSON.
   readonly [RUN]: (held: Held, on: Around) => Effect.Effect<string, StepFailed, R>;
 }
 
@@ -54,7 +52,6 @@ const outputOf = ({ steps }: Job, { step, made }: Held, wanted: string): Step["o
   return Schema.decodeUnknownSync(schema.output)(JSON.parse(saved));
 };
 
-// The first signature keeps the types of each step. The body needs only what they share.
 export function bindJob<J extends Job, Rs extends StepRuns<J>>(
   job: J,
   runs: Rs,

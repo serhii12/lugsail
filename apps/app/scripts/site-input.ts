@@ -8,7 +8,6 @@ import { imageSize } from "./image-size.ts";
 
 export const APP_DIR = join(import.meta.dirname, "..");
 
-// The e2e mode has posts of its own, so the browser tests need none from the product.
 export const contentDir = (mode: string): string =>
   join(APP_DIR, mode === "e2e" ? "e2e/content/blog" : "content/blog");
 

@@ -1,4 +1,3 @@
-// A small product that exists only in tests: a report that takes minutes to make.
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { action, implement } from "../../src/server/business/action/action.ts";
@@ -46,7 +45,6 @@ export const makeReport = job({
 });
 
 export interface ReportStoreContract {
-  // Lists the topic last. Refuses a report about nothing, after the jobs were added.
   readonly order: (report: Report, jobs: ReadonlyArray<NewJob>) => Effect.Effect<void>;
   readonly save: (id: PublicId, body: string) => Effect.Effect<void>;
   readonly find: (id: PublicId) => Effect.Effect<Report | null>;

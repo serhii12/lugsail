@@ -12,7 +12,6 @@ import { implementJob, job, JobWake, newJob } from "../business/jobs/jobs.ts";
 import { JobStore } from "../business/jobs/store.ts";
 import { newPublicId, PublicId } from "../foundation/ids.ts";
 
-// A form, a slow job, a page with the result and a mail with the link, for the browser tests.
 const Name = Schema.String.check(Schema.isMaxCodePoints(40));
 
 const actions = {
@@ -55,7 +54,6 @@ const makeReport = job({
   },
 });
 
-// Null while a report is being made. One server runs in the local modes, so its memory will do.
 const reports = new Map<PublicId, string | null>();
 
 const { orderReport, showReport } = implement(actions, {

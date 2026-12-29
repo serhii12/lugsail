@@ -31,7 +31,6 @@ const tokens = new Map(
 const linear = (channel: number): number =>
   channel <= 0.040_45 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 
-// WCAG 2.2 relative luminance.
 const luminance = (value: string): number => {
   const [hue = Number.NaN, saturation = Number.NaN, lightness = Number.NaN] = (
     HSL.exec(value) ?? []

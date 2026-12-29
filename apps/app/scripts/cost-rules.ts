@@ -6,7 +6,7 @@ interface Feature {
   }>;
 }
 
-// Only a public action: the gate asks for the check against bots nowhere else.
+// The gate asks for the check against bots nowhere else.
 export const costProblems = (
   features: ReadonlyArray<Feature>,
   botCheck: boolean,

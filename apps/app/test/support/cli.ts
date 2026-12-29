@@ -13,7 +13,6 @@ export interface Sent {
   readonly headers: Headers;
 }
 
-// A fetch that sends each call to the app, and keeps a record of every request it sends.
 export const sending =
   (sent: Sent[], to = app): Io["fetch"] =>
   async (url, init = {}) => {
@@ -60,7 +59,6 @@ interface Parts {
 
 const json = (schema: Schema.Json) => ({ content: { "application/json": { schema } } });
 
-// A document with one action, at this path.
 export const documentWith = (path: string, parts: Parts) => {
   const { parameters = [], body = {}, output = {}, schemas = {} } = parts;
 

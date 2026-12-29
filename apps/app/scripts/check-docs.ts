@@ -6,7 +6,6 @@ import { docProblems } from "./doc-rules.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 
-// What `vp exec` finds.
 export const PROGRAMS: ReadonlySet<string> = new Set(
   ["node_modules/.bin", "apps/app/node_modules/.bin"].flatMap((folder) =>
     readdirSync(join(REPO, folder)),

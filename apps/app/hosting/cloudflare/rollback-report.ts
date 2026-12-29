@@ -7,7 +7,6 @@ type Versions = ReadonlyArray<Version>;
 const nameOf = ({ id, commit }: Version): string =>
   commit === undefined ? `no commit tag (version ${id})` : `commit ${commit} (version ${id})`;
 
-// The commits that Cloudflare still has a version of, the newest first.
 export const describeChoices = (versions: Versions): string => {
   const live = new Set(liveIn(versions).map(({ commit }) => commit));
   const commits = [...new Set(versions.flatMap(({ commit }) => commit ?? []))];
@@ -37,7 +36,6 @@ interface Plan {
   readonly worker: string;
   readonly versions: Versions;
   readonly goal: Version;
-  // Undefined when Git cannot tell.
   readonly newer: ReadonlyArray<string> | undefined;
   readonly acceptsOldSecrets: boolean;
 }

@@ -5,8 +5,7 @@ import { secrets, worker } from "./production.ts";
 import { runRollback } from "./rollback-run.ts";
 import { isAnswering } from "./verify.ts";
 
-// `vp run rollback <commit>`: a person puts an older commit back in front of visitors. It must start while
-// a feature is broken, so it loads no code of one. That is why it does not import deploy-target.ts.
+// It must start while a feature is broken, so it does not import deploy-target.ts.
 await startAtTerminal((io) =>
   runRollback(io, {
     worker: worker.name,

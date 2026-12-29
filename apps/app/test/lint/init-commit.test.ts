@@ -10,7 +10,6 @@ const clone = cloneTemplate();
 
 const IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
 
-// As after an install, and before any other command.
 const newProject = (on: string, database: string) => {
   const folder = join(newFolder(), "acme");
   const args = ["acme", "--on", on, "--db", database, "--to", folder, "--yes"];
@@ -28,7 +27,6 @@ const newProject = (on: string, database: string) => {
   return {
     folder,
     types: join(folder, "apps/app/.cloudflare/types/index.d.ts"),
-    // With the hook, as a person does it.
     commit: (...paths: ReadonlyArray<string>) => {
       git(folder, "add", ...paths);
 
@@ -43,7 +41,6 @@ const newProject = (on: string, database: string) => {
   };
 };
 
-// Each file needs the generated types, where there are any.
 it.each([
   ["cloudflare", "postgres", "apps/app/database/postgres/cloudflare/binding.ts"],
   ["cloudflare", "d1", "apps/app/database/d1/cloudflare/binding.ts"],
@@ -66,7 +63,6 @@ it("makes the types again only when they are gone", () => {
 
   expect(commit(config)).toMatchObject({ status: 0 });
 
-  // Not staged. The generator reads this file, so a commit passes only when nothing calls it.
   appendFileSync(join(folder, config), '\nthrow new Error("half done");\n');
   expect(commit("README.md")).toMatchObject({ status: 0 });
 

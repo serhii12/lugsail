@@ -21,20 +21,15 @@ import { noteDenied, refusalOf, sendRefusal } from "./refusals.ts";
 import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 
-// What a route runs, and where its address and query string give each input field.
 export interface Served {
   readonly ready: Ready<Action, Services>;
-  // Each input field that the address gives, with the name it has there.
   readonly path: ReadonlyMap<string, string>;
-  // How the door reads each input field from the query string.
   readonly query: Readers;
-  // Whether the route reads a JSON body, which gives the other fields.
   readonly body: boolean;
 }
 
 const served = new WeakMap<object, Served>();
 
-// What a route runs, or undefined when it is not made with `serve`.
 export const servedBy = ({ handler }: Pick<RouterRoute, "handler">): Served | undefined =>
   served.get(findTargetHandler(handler));
 
@@ -59,34 +54,28 @@ type Answer = Response | TypedResponse;
 
 type Encoded<A extends Action> = A["input"]["Encoded"];
 
-// For each input field that comes from the path, its name there.
 type Path<A extends Action> = { readonly [Field in keyof Encoded<A>]?: string };
 
-// The input fields that the path does not give. An action with no input has none.
 type Rest<A extends Action, P> = string extends keyof Encoded<A>
   ? never
   : Exclude<keyof Encoded<A>, keyof P>;
 
-// How to read a value of the query string, where everything is text. Only text and numbers fit there.
 type Reader<Value> = [Value] extends [number]
   ? NumberConstructor
   : [Value] extends [string]
     ? StringConstructor
     : never;
 
-// For each input field that comes from the query string, String or Number. It has the same name there.
 type Query<A extends Action, P, Field extends PropertyKey> = {
   readonly [F in Field]: F extends Rest<A, P> ? Reader<NonNullable<Encoded<A>[F]>> : never;
 };
 
-// What the typed client sends in the query string.
 type QueryInput<A extends Action, Field extends PropertyKey> = [Field] extends [never]
   ? {}
   : { query: { [F in keyof Pick<Encoded<A>, Extract<keyof Encoded<A>, Field>>]: string } };
 
-// How a route uses an action. The input is the JSON body, and over it the fields that `path` and
-// `query` take from the address, so a body never replaces them. Take a PublicId from `query`:
-// Cloudflare's traces keep the path of a request.
+// The fields of the address go over the body, so a body never replaces them. Take a PublicId from
+// `query`: Cloudflare's traces keep the path of a request.
 interface Use<A extends Action, P extends Path<A>, B extends Answer> {
   readonly path?: P;
   readonly respond: (c: Context<AppEnv>, output: A["output"]["Encoded"]) => B;
@@ -107,7 +96,7 @@ const readQuery = (c: Context<AppEnv>, readers: Readers): JsonObject =>
   );
 
 // Mail and ad services add their own names to a public link, so those are ignored there. Anywhere
-// else the gate gets them and refuses them, because a wrong name is a mistake of the caller.
+// else a wrong name is a mistake of the caller.
 const inputOf = (
   { allowed }: Action,
   given: Iterable<readonly [string, Schema.Json]>,
@@ -197,8 +186,7 @@ const answer = <A extends Action, R extends Services, P extends Path<A>, B exten
 
 const NO_BODY: JsonObject = {};
 
-// A route that runs an action and reads no body. So `query` names every field that `path` does not
-// give, or it does not compile.
+// `query` names every field that `path` does not give, or it does not compile.
 export const serve = <
   A extends Action,
   R extends Services,
@@ -224,7 +212,6 @@ export const serve = <
   return handler;
 };
 
-// The same with a JSON body, which gives the fields that `path` and `query` do not.
 export const serveJson = <
   A extends Action,
   R extends Services,

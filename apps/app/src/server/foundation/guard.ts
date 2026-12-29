@@ -1,7 +1,7 @@
 // Keeps a tool that only watches, such as tracing, from breaking the work that it watches.
+
 import { Result } from "effect";
 
-// Undefined when the call throws.
 export const attempt = <A>(call: () => A): A | undefined => {
   try {
     return call();

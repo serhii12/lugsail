@@ -40,7 +40,6 @@ const refund = (amount: number, status: Reading["refunds"][number]["status"] = "
 const disputeThat = (status: Reading["disputes"][number]["status"]) => ({ id: "du_1", status });
 
 describe("the status of an order", () => {
-  // Every pair that Stripe can send. The two pairs that contradict themselves open and close nothing.
   it.each([
     ["open", "unpaid", "open"],
     ["open", "paid", "open"],

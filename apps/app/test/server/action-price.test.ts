@@ -36,7 +36,6 @@ describe("an action with a price", () => {
       payAt: expect.stringContaining(`/${session?.id}`),
     });
 
-    // The refusal freed the key, so the same call asks again.
     expect((await buy(key)).status).toBe(402);
 
     stripe.pay(payment.payAt);
@@ -66,7 +65,6 @@ describe("an action with a price", () => {
     const refused = [403, "bot-check-failed"];
 
     expect(await answerTo({})).toEqual(refused);
-    // A bad token is no reason for a 401 where nobody has to sign in.
     expect(await answerTo({ authorization: "Bearer bad" })).toEqual(refused);
     expect(await answerTo(await signedIn("ana", "session"))).toEqual(refused);
     expect(stripe.sessions.size).toBe(0);

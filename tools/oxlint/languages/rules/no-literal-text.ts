@@ -14,7 +14,6 @@ const OTHER_ANSWER =
 
 const SHOWS_ITS_VALUE = /^<input\b[^]*\stype=\{?["'`](?:button|reset|submit)["'`]/u;
 
-// The name of a key, or the text of a string. Empty for a number.
 const wordOf = (node: ESTree.Node): string => {
   switch (node.type) {
     case "Identifier":
@@ -31,7 +30,7 @@ const wordOf = (node: ESTree.Node): string => {
   }
 };
 
-// Whether a parent shows what it holds. `key` is where the text is in an object.
+// `key` is where the text is in an object.
 const passesOn = (node: ESTree.Node, parent: ESTree.Node, key: string): boolean => {
   switch (parent.type) {
     case "CallExpression":

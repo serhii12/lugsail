@@ -24,7 +24,7 @@ const styles = stylex.create({
   quote: { color: color.ink2, margin: 0, paddingInlineStart: space.s4 },
 });
 
-// By the kind of a part or by its tag. A block of code has the tag of code in a line.
+// A block of code has the tag of code in a line.
 const STYLES = new Map<string, stylex.StyleXStyles>([
   ["h2", styles.heading],
   ["h3", styles.subheading],
@@ -69,8 +69,7 @@ const addSize = (token: Token, sizeOf: SiteInput["sizeOf"]): Image => {
   return { src, width, height };
 };
 
-// HTML in the text stays text, and a link that runs a script stays text too: both are how
-// markdown-it works with `html` off.
+// With `html` off, HTML in the text stays text, and so does a link that runs a script.
 export const postHtml = (markdown: string, sizeOf: SiteInput["sizeOf"]): PostHtml => {
   const parser = new MarkdownIt({ html: false });
   const blocks = parser.parse(markdown, {});

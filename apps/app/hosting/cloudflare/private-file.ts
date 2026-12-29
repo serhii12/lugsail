@@ -2,11 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Ctrl-C, a run that is canceled, and a terminal window that is closed.
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-// Gives a secret to a program in a file, because others can read its arguments and its environment. Nobody
-// else can open the folder, and it is gone afterwards.
+// In a file, because others can read the arguments and the environment of a program.
 export const inPrivateFile = async <Answer>(
   name: string,
   text: string,

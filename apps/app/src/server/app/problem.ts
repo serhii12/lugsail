@@ -1,9 +1,3 @@
-// app: one error shape for every response. RFC 9457 Problem Details, with a code in place of the
-// title and detail, because only the client knows the language of the reader.
-// No stack traces, no SQL, no library names. The trace ID lets support find the log line.
-//
-// Each helper returns Hono's typed JSON response with a literal status, so the typed client
-// sees every error a route can return, next to its success shape.
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 
@@ -11,8 +5,6 @@ import type { GateCode } from "../business/action/action.ts";
 import type { FieldIssue } from "../foundation/field-issues.ts";
 import type { AppEnv } from "./env.ts";
 
-// Every reason the API can say no, but for the codes that an action declares. The client has a text
-// for each one, and does not compile without it.
 export type ProblemCode =
   | GateCode
   // A page of one user wrote with the cookie of another.
@@ -23,23 +15,24 @@ export type ProblemCode =
   | "rate-limited"
   | "internal";
 
-// For a browser: send the person to `payAt`. Whoever has the `id` may read the order.
+// Whoever has the `id` may read the order.
 interface PaymentAsk {
   pay: "checkout";
   id: string;
   payAt: string;
 }
 
+// No stack traces, no SQL, no library names. A code and no sentence, because only the client knows
+// the language of the reader.
 export interface ProblemBody {
   type: string;
   status: number;
-  // A ProblemCode, or a code of an action, which needs a text with no placeholder.
+  // A code of an action needs a text with no placeholder.
   code: string;
   errors: FieldIssue[] | null;
   traceId: string;
 }
 
-// The answer to a call that must be paid for first.
 export interface PaymentProblem extends ProblemBody {
   status: 402;
   code: "payment-required";
@@ -55,14 +48,13 @@ interface ProblemInput<Status extends ContentfulStatusCode, Code extends string 
 
 const PROBLEM_CONTENT_TYPE = "application/problem+json; charset=utf-8";
 
-// The address of a code in the Markdown list of the API. Without a valid origin, the path alone.
+// Without a valid origin, the path alone.
 const typeOf = (origin: string, code: string): string => {
   const path = `/api/actions.md#${code}`;
 
   return URL.canParse(path, origin) ? new URL(path, origin).href : path;
 };
 
-// What a body says of the request that it answers.
 export interface Asked {
   readonly origin: string;
   readonly traceId: string;
@@ -112,7 +104,6 @@ export const problem = <Status extends ContentfulStatusCode>(
   input: ProblemInput<Status>,
 ) => sendProblem(c, input.status, problemBody(input, askedIn(c)), input.headers);
 
-// Asks a caller of the API for a token.
 export const CHALLENGE = { "WWW-Authenticate": 'Bearer realm="api"' } as const;
 
 export const problems = {

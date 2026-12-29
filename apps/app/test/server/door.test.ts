@@ -33,7 +33,6 @@ const CALLS = {
   "delete the board": [`${board}/delete`, { method: "POST", json: {} }],
 } as const satisfies Record<string, readonly [string, Sent]>;
 
-// make a result, list boards, rename the board, delete the board
 const TABLE = [
   ["nobody", null, "session", [201, 401, 401, 401]],
   ["someone outside the tenant", "zoe", "session", [201, 200, 404, 404]],
@@ -357,7 +356,6 @@ describe("the typed client", () => {
     expectTypeOf(made.text).toEqualTypeOf<string>();
     expect(made.text).toBe("hello");
 
-    // The ID is in the query string, so the body has only the text.
     const label = client.public.result.label.$post;
 
     expectTypeOf<InferRequestType<typeof label>["json"]>().toEqualTypeOf<{

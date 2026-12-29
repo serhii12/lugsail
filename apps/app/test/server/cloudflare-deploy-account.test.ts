@@ -56,7 +56,6 @@ describe("the plan of the account", () => {
     expect([await problems(), await notes("Workers Paid")]).toEqual([[], []]);
   });
 
-  // Cloudflare lists the ID WORKERS_PAID for it.
   it.each([
     ["its ID", { id: "WORKERS_PAID", public_name: "Developer Platform" }],
     ["its ID alone", { id: "WORKERS_PAID" }],
@@ -72,7 +71,6 @@ describe("the plan of the account", () => {
     ["ID of a partner", { id: "PARTNERS_WORKERS_ENT" }],
     ["name", { public_name: "Workers Unlimited" }],
   ])("is left to a person with a Workers plan of an unknown %s", async (_name, ratePlan) => {
-    // Also next to a Free one.
     api.answer(PLANS, [plan("Workers Free"), { state: "Paid", rate_plan: ratePlan }]);
 
     expect([await problems(), await notes("Workers Paid")]).toEqual([
@@ -122,7 +120,6 @@ describe("the plan of the account", () => {
     ]);
   });
 
-  // The migrations come next, and a Free account must not get that far.
   it.each([429, 500])("stops the deploy while Cloudflare answers %i", async (status) => {
     api.fail(PLANS, status);
 
@@ -149,7 +146,7 @@ describe("plain http", () => {
     expect(await checkAccount(WORKER, api.env)).toEqual({ problems: [], notes: [] });
   });
 
-  // A redirect rule can do the same, and this setting does not show it. So it is no reason to stop.
+  // A redirect rule can do the same, and this setting does not show it.
   it("is told to a person, and stops nothing, when the zone does not", async () => {
     api.answer(HTTPS, { id: "always_use_https", value: "off" });
 

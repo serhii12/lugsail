@@ -14,7 +14,6 @@ export const BUDGET: Budget = {
   tell: () => {},
 };
 
-// Calls something with the environment of a host. Only a request has one here.
 export const withEnv = async <A>(
   use: (env: HostEnv) => Promise<A>,
   extra: Partial<HostEnv> = {},
@@ -32,6 +31,5 @@ export const withEnv = async <A>(
   return answer.promise;
 };
 
-// One run, as a schedule starts it.
 export const runOnce = (run: RunJobs, extra: Partial<HostEnv> = {}): Promise<void> =>
   withEnv((env) => run(env, BUDGET), extra);

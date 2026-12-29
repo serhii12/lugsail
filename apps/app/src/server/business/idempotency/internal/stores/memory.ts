@@ -15,7 +15,6 @@ interface SavedKey {
   readonly answer: string | null;
 }
 
-// Null when the claim got no answer in time, so this request may take it over.
 const toClaim = (saved: SavedKey, fingerprint: string, now: number): Claim | null => {
   if (saved.fingerprint !== fingerprint) {
     return { state: "mismatch" };
@@ -43,7 +42,6 @@ export const memoryIdempotencyStore = (): Layer.Layer<IdempotencyStore> => {
     }
   };
 
-  // The key, if this claim still holds it and has no answer yet.
   const held = (entry: string, claimId: string): SavedKey | undefined => {
     const saved = keys.get(entry);
 

@@ -16,8 +16,8 @@ const OTHER = "(?:uuid|jsonb?|bytea)";
 const LISTS = String.raw`(?:${TEXT}|${TIME}|${WHOLE}|${DECIMAL}|${OTHER}|boolean)(?: ?\[ ?\])+`;
 const STRING = String.raw`''(?: ?:: ?(?:${LISTS}|${TEXT}|${TIME}|${OTHER}))?`;
 
-// Each type with the constants that it can hold. A database may take a wrong one here, and then refuse
-// each insert that leaves the column out.
+// A database may take a wrong constant here, and then refuse each insert that leaves the column
+// out.
 const COLUMN_TYPES = [
   [`(?:${TEXT}|${TIME}|${OTHER}|${LISTS})`, STRING],
   [WHOLE, String.raw`-?\d{1,18}`],
@@ -36,7 +36,6 @@ const NEW_COLUMN = [
 
 const SAFE_ACTIONS = [...NEW_COLUMN, matching(`alter (?:column )?${NAME} drop not null`)];
 
-// Nobody uses a new table yet.
 const ACTION_ON_NEW = /^(?:add|alter|validate|(?:enable|force) row level security$)/u;
 
 const ALTER_TABLE = matching(`alter table (?:if exists )?(?:only )?${TABLE} (.+)`);
@@ -82,7 +81,6 @@ const normal = (code: string): string =>
     .replaceAll(/\s+/gu, " ")
     .trim();
 
-// Splits at the commas that no parenthesis holds.
 const partsOf = (code: string): ReadonlyArray<string> => {
   const parts: string[] = [];
   let [depth, start] = [0, 0];
@@ -116,8 +114,8 @@ const isSafeAlter = (code: string, created: ReadonlySet<string>): boolean => {
   );
 };
 
-// The start of a part that gives a column its type. The lookaheads keep COLUMN and CONSTRAINT from being
-// read as the name, or a column that is called timestamp would be refused.
+// The lookaheads keep COLUMN and CONSTRAINT from being read as the name, or a column that is called
+// timestamp would be refused.
 const ADDS = `add (?:column )?${NOT_THERE}(?!(?:column|constraint) )${NAME} ?`;
 const CHANGES = `alter (?:column )?(?!column )${NAME} (?:set data )?type `;
 const TYPED_IN_ALTER = new RegExp(`^(?:${ADDS}|${CHANGES})`, "u");
@@ -125,7 +123,6 @@ const TYPED_IN_CREATE = new RegExp(`^(?!constraint )${NAME} ?`, "u");
 
 const CREATE_COLUMNS = /^create (?:[a-z]+ )*table [^(]+\((.*)\)/u;
 
-// What stands after the name of each column that the statement adds or changes.
 const columnTypesIn = (code: string): ReadonlyArray<string> => {
   const [, columns] = CREATE_COLUMNS.exec(code) ?? [];
   const [, , actions = ""] = ALTER_TABLE.exec(code) ?? [];
@@ -163,7 +160,7 @@ const ALLOWED = /^--\s*allow:.*[\p{L}\p{N}]/u;
 const NOT_KNOWN =
   "This is not on the list of what is safe for the release that still runs during the deploy.";
 
-// The first that fits. They only explain: a statement that fits none is refused too.
+// They only explain: a statement that fits none is refused too.
 const REASONS: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /^(?:drop|truncate|delete) |^alter .* (?:drop|rename|type) /u,
@@ -210,11 +207,10 @@ const problemWith = (
     : `${text}: ${why} If it is safe, put \`-- allow: <reason>\` on the line directly above it.`;
 };
 
-// Types that a database has and a new column should not, each with what to use instead.
 export type RefusedTypes = ReadonlyArray<readonly [type: RegExp, instead: string]>;
 
-// Old code still runs while a deploy rolls out. So a statement passes only when it has a shape that cannot
-// break that code or make it wait, or when a person gives a reason for that one statement.
+// Old code still runs while a deploy rolls out, so only a shape that cannot break it or make it
+// wait passes, or one with a reason of a person.
 export const migrationProblems = (
   sql: string,
   refusedTypes: RefusedTypes = [],

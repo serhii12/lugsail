@@ -33,7 +33,6 @@ const compare = (env: NodeJS.ProcessEnv = {}) =>
 
 const problems = (env?: NodeJS.ProcessEnv): string => compare(env).problems.join("\n");
 
-// `origin/main` has 0001 and 0003 for each database, and the branch starts there.
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "migration-history-"));
   git("init", "--quiet", "--initial-branch=main");

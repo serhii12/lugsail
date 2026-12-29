@@ -26,7 +26,6 @@ const kamal = parse(kitFile("config/deploy.yml"));
 
 const CALLERS = ["deploy", "rollback", "restore-drill"] as const;
 
-// The template and a new project keep them here, and docs/deploy.md moves them.
 const callerText = (name: string): string => {
   const active = join(import.meta.dirname, "../../../../.github/workflows", `${name}.yml`);
 
@@ -37,7 +36,6 @@ const callerText = (name: string): string => {
 
 describe("the files of the deploy kit", () => {
   it("give the container every secret that the app needs, and no other", () => {
-    // It does not compile without each secret that the server reads.
     const isOn: Record<(typeof SECRETS)[number], boolean> = {
       AUTH_CLIENT_SECRET: SIGN_IN !== null,
       TURNSTILE_SECRET_KEY: BOT_CHECK,
@@ -102,7 +100,6 @@ describe("the newest migration that the kit reads", () => {
       Schema.Tuple([Schema.Struct({ newest: Schema.String })]),
     );
 
-    // The query of the kit.
     const [{ newest }] = await withConnection(database.app, (sql) =>
       Effect.map(
         sql`SELECT max(${sql(clear.MIGRATIONS_COLUMN)})::text AS newest
@@ -112,7 +109,6 @@ describe("the newest migration that the kit reads", () => {
     );
 
     expect(newest).toBe(migrationFiles().at(-1)?.name);
-    // What the kit accepts, and the number that it compares.
     expect(newest).toMatch(/^\d{4}[A-Za-z0-9_.:-]*$/u);
   });
 });

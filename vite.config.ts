@@ -1,13 +1,7 @@
 import { defineConfig } from "vite-plus";
 
-// Lint, format and commit-hook config for the whole repo. Vite+ reads lint and fmt only from
-// this root config. Apps keep their own build and test config.
-// Oxlint has no "complexity" category. The complexity rules are on by name below.
-
 const AGENT_DIRECTORIES = [".agent/**", ".agents/**", ".claude/**", ".codex/**", ".cursor/**"];
 
-// Only api.ts, telemetry.ts and the site's counter may reach the network from the browser. Every
-// other call goes through the typed client, so that it carries the same headers and the same errors.
 const NETWORK = "Call the network through src/client/api.ts, with the typed client.";
 const NETWORK_GLOBALS = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"];
 
@@ -30,7 +24,6 @@ const GENERATED = [
   "tools/oxlint/anti-slop/**",
 ];
 
-// What the formatter leaves alone.
 const UNFORMATTED = ["pnpm-lock.yaml"];
 
 // only: template
@@ -43,7 +36,6 @@ const BASE_UI_IMPORT = {
   message: "Only client/ui/ wraps Base UI. Fix: import the part from client/ui/.",
 };
 
-// The browser bundle may take types from the server, never server code.
 const CLIENT_IMPORTS = {
   paths: [
     { name: "effect", message: "Effect stays on the server. Fix: import the type only." },
@@ -64,36 +56,40 @@ const CLIENT_IMPORTS = {
 
 const BROWSER_GLOBAL = "Browser global. The server has none.";
 
-// What must run before a check that reads types.
 const TYPES: string[] = [];
 
 // only: cloudflare
 TYPES.push("check:types");
 // end
 
-// What the hook runs before it checks. Only when the file is missing, as in a new project: the hook sees
-// edits that are not staged, and they must not change what a commit is checked against.
+// Only when the file is missing: the hook sees edits that are not staged, and they must not change
+// what a commit is checked against.
 const MISSING_TYPES: string[] = [];
 
 // only: cloudflare
 MISSING_TYPES.push("test -f apps/app/.cloudflare/types/index.d.ts || vp run -r types");
 // end
 
+// Vite+ reads lint and fmt only from this root config.
 export default defineConfig({
   lint: {
     ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED],
     plugins: ["typescript", "unicorn", "oxc", "import", "promise", "vitest", "react", "jsx-a11y"],
     categories: { correctness: "error", suspicious: "error", perf: "error" },
-    // Type-aware rules plus full type checking in the same pass.
     options: { typeAware: true, typeCheck: true },
     jsPlugins: [
       { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
       { name: "anti-slop-effect", specifier: "./tools/oxlint/anti-slop/effect/index.ts" },
       { name: "languages", specifier: "./tools/oxlint/languages/index.ts" },
       { name: "layers", specifier: "./tools/oxlint/layers/index.ts" },
+      { name: "comments", specifier: "./tools/oxlint/comments/index.ts" },
     ],
+    settings: {
+      comments: {
+        interfaceFiles: String.raw`/business/([^/]+)/\1\.ts$|/foundation/[^/]+\.ts$|/database/adapter\.ts$|/hosting/host\.ts$`,
+      },
+    },
     rules: {
-      // Complexity limits.
       "eslint/complexity": ["error", { max: 10 }],
       "eslint/max-depth": ["error", { max: 3 }],
       "eslint/max-lines": ["error", { max: 300, skipBlankLines: true, skipComments: true }],
@@ -113,7 +109,6 @@ export default defineConfig({
       "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
       // The automatic JSX runtime (React 17+) needs no React import.
       "react/react-in-jsx-scope": "off",
-      // Only the wide-event module writes logs. See the override below.
       "eslint/no-console": "error",
 
       "layers/imports": "error",
@@ -139,6 +134,15 @@ export default defineConfig({
       "anti-slop/require-readable-spacing": "error",
       "anti-slop/require-safety-comment-for-type-assertion": "error",
 
+      "anti-slop/no-file-header-comment": "error",
+      "anti-slop/no-jsdoc-without-tags": "error",
+      "anti-slop/no-narration-comments": "error",
+      "anti-slop/no-restating-comments": "error",
+      "anti-slop/no-section-comments": "error",
+      "comments/interface-opening": "error",
+      "comments/max-comment-lines": "error",
+      "comments/no-process-comments": "error",
+
       "anti-slop-effect/no-manual-effect-error-tag": "error",
       "anti-slop-effect/no-manual-tag-comparison": "error",
       "anti-slop-effect/no-manual-tagged-construction": "error",
@@ -152,7 +156,6 @@ export default defineConfig({
         rules: { "eslint/no-console": ["error", { allow: ["log", "error"] }] },
       },
       {
-        // Server code must not touch browser globals.
         files: ["**/src/server/**"],
         rules: {
           "eslint/no-restricted-globals": [
@@ -175,7 +178,7 @@ export default defineConfig({
         },
       },
       {
-        // Whatever draws a page or an email. Server logs and action descriptions stay English.
+        // Server logs and action descriptions stay English.
         files: ["**/src/client/**", "**/src/**/*.tsx"],
         rules: { "languages/no-literal-text": "error" },
       },
@@ -202,7 +205,7 @@ export default defineConfig({
         rules: { "eslint/no-restricted-globals": "off", "eslint/no-restricted-properties": "off" },
       },
       {
-        // Test suites, helpers and fakes (an in-process IdP) are long by nature.
+        // Test suites, helpers and fakes are long by nature.
         files: ["**/*.test.ts", "**/*.test.tsx", "**/test/**", "**/src/server/e2e/**"],
         rules: { "eslint/max-lines-per-function": "off", "eslint/max-nested-callbacks": "off" },
       },
@@ -214,7 +217,6 @@ export default defineConfig({
       },
       // end
       {
-        // Command-line scripts print their result. Playwright code logs inside the page.
         files: [
           "**/scripts/**",
           // only: cloudflare
@@ -235,16 +237,13 @@ export default defineConfig({
     ignorePatterns: [...AGENT_DIRECTORIES, ...GENERATED, ...UNFORMATTED],
   },
 
-  // `vp run check` starts `check:all`, which runs every task below at once. The script goes
-  // through `vp exec`, because a nested `vp run` is inlined and loses `--log grouped`.
+  // Through `vp exec` in package.json: a nested `vp run` is inlined and loses `--log grouped`.
   run: {
-    // A failure never hides another one. The exit code is still non-zero.
     bail: false,
     // No cache: a check must never pass on a stale result.
     cache: false,
     tasks: {
       // only: cloudflare
-      // Env and runtime types come from cloudflare.config.ts. Lint and tsc need them first.
       "check:types": "vp run -r types",
       // end
       "staged:types": { command: MISSING_TYPES },
@@ -279,6 +278,6 @@ export default defineConfig({
     },
   },
 
-  // `vp config` installs the hook. Every commit gets the same check as CI, on staged files.
+  // Every commit gets the same check as CI, on staged files.
   staged: { "*": "vp check --fix" },
 });

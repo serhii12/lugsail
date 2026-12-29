@@ -1,7 +1,6 @@
 import type { CloudflareDatabase } from "../../cloudflare.ts";
 
-// The ID of a root certificate that a person gave to Cloudflare. It is no secret, but a log is no place
-// for it.
+// No secret, but a log is no place for it.
 export const CA_ID = "HYPERDRIVE_CA_CERTIFICATE_ID";
 
 export const PASSWORD = "APP_ROLE_PASSWORD";

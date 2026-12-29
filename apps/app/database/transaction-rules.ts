@@ -4,7 +4,6 @@ import { statementsOf, unclearTokens } from "./sql-statements.ts";
 const CONTROL =
   /^end\b|(?:^|;)\s*(?:begin|start\s+transaction|commit|rollback|abort|savepoint|release|prepare\s+transaction)\b/iu;
 
-// Refreshing a view is the one CONCURRENTLY that runs inside a transaction.
 const NEEDS_NO_TRANSACTION = /^(?!refresh\b)[\s\S]*\bconcurrently\b/iu;
 
 // All new files run in one transaction. A statement that ends it would keep half a release.

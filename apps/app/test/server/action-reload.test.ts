@@ -1,4 +1,3 @@
-// The dev server runs a file again after an edit, while declare.ts stays loaded.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -54,7 +53,6 @@ it("runs a file that declares an action again after an edit, and keeps only the 
     const first = await load();
 
     write("Second.");
-    // By hand: the time that a file watcher takes is not what this test is about.
     ssr.moduleGraph.onFileChange(file);
 
     const second = await vi.waitFor(async () => {

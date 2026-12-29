@@ -7,7 +7,6 @@ import { cronPlugin } from "./cron-plugin.ts";
 import { settingsPlugin } from "./settings-plugin.ts";
 import { localStatePath } from "./state.ts";
 
-// A status of 200 shows the shell and keeps the address.
 const redirects = ({ shell, appAddresses }: ServingRules): string =>
   appAddresses.map((address) => `${address} /${parse(shell).name} 200\n`).join("");
 
@@ -27,7 +26,6 @@ export const host: Host = {
       ["_headers", headers(rules)],
     ]),
 
-  // The plugin reads cloudflare.config.ts, so the Worker settings live in one place.
   pluginsFor: (mode) => [
     settingsPlugin(),
     mode === "dev" && cronPlugin(),

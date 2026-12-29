@@ -51,7 +51,6 @@ const pairs = implement(
 
 const respond = (c: { body: (body: null, status: 204) => Response }) => c.body(null, 204);
 
-// The boards of the fixture, with a change to the routes made before the join.
 const joinOf = (
   change: (api: Hono<AppEnv>, ready: ReturnType<typeof createBoards>["ready"]) => void,
 ) => {

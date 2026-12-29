@@ -72,7 +72,6 @@ type Kept = {
   reviewers?: ReadonlyArray<{ readonly type: "User" | "Team"; readonly id: number }>;
 };
 
-// What a person added. One rule holds the timer, and another one the reviewers.
 const keptOf = (live: Environment | undefined): Kept => {
   const kept: Kept = {};
 
@@ -99,7 +98,7 @@ const addMain = async (at: string): Promise<void> => {
     type: "branch",
   });
 
-  // 303 is its word for "there already".
+  // 303 means "there already".
   if (reply.status !== 303) {
     orStop(reply, `the branch ${BRANCH} of ${NAME}`);
   }
@@ -110,7 +109,6 @@ const readEnvironment = async (at: string): Promise<Environment | undefined> => 
 
   checkMaySee(reply, [403]);
 
-  // A new repo has none yet.
   return reply.status === 404 ? undefined : readReply(reply, decodeEnvironment, NAME);
 };
 
@@ -138,7 +136,6 @@ const checkKept = async (at: string, before: Kept): Promise<void> => {
   }
 };
 
-// The environment of the deploy job, for no branch but `main`.
 export const environmentSetting = async (path: string): Promise<Setting> => {
   const at = `${path}/environments/${ENVIRONMENT}`;
   const live = await readEnvironment(at);

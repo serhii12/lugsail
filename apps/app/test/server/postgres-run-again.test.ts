@@ -33,7 +33,6 @@ const stores = () =>
 const inStores = <A>(use: Effect.Effect<A, unknown, OrderStore | JobStore>) =>
   Effect.runPromise(Effect.provide(use, stores()));
 
-// A paid order at version 2, whose job failed.
 const failedJob = async () => {
   const now = Date.now();
   const order = newOrder();
@@ -85,7 +84,6 @@ describe("a refund and a person who runs the job again, at the same moment", () 
 
     const again = () => inStores(Effect.map(runJobAgain(seen), ({ outcome }) => outcome));
 
-    // Both wait for the job, in this order.
     const settled = await duringTransaction<boolean | string>(
       database.superuser,
       (sql) => sql`SELECT 1 FROM jobs WHERE id = ${job.id} FOR UPDATE`,
@@ -105,11 +103,9 @@ describe("a refund and a person who runs the job again, at the same moment", () 
   });
 });
 
-// Each role that a host may give the command.
 it.each(["app", "owner"] as const)("runs as the %s role, with one command", async (role) => {
   const { job } = await failedJob();
 
-  // A time that no app wrote, finer than a person sees.
   await withConnection(
     database.owner,
     (sql) => sql`UPDATE job_steps SET first_tried_at = first_tried_at + interval '7 microseconds'

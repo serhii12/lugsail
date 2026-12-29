@@ -1,4 +1,5 @@
 // Says what a database role could do beyond what the app may.
+
 import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -10,13 +11,13 @@ const RoleRisks = Schema.Struct({
   bypasses: Schema.Boolean,
   // Can give roles, itself included, to anyone.
   managesRoles: Schema.Boolean,
-  // Owns something in this database, or the database. An owner can turn the policies off.
+  // An owner can turn the policies off.
   owns: Schema.Boolean,
   // Can make new objects, which it would then own.
   creates: Schema.Boolean,
-  // Is a member of a role that Postgres ships, such as pg_execute_server_program.
+  // A role that Postgres ships, such as pg_execute_server_program.
   hasServerRole: Schema.Boolean,
-  // Has more than SELECT, INSERT, UPDATE and DELETE on a table.
+  // More than SELECT, INSERT, UPDATE and DELETE on a table.
   hasExtraRights: Schema.Boolean,
   // Signs in as one role and acts as another. RESET ROLE would undo that.
   switches: Schema.Boolean,
@@ -24,8 +25,8 @@ const RoleRisks = Schema.Struct({
 
 const decodeRisks = Schema.decodeUnknownEffect(Schema.Array(RoleRisks));
 
-// What makes a role unsafe for the app, counting every role that it can become. Null means the
-// role that this connection signed in as. Finds nothing when the role does not exist.
+// Counts every role that it can become. Null means the role that this connection signed in as.
+// Finds nothing when the role does not exist.
 export const findRoleRisks = (
   sql: SqlClient,
   role: string | null,

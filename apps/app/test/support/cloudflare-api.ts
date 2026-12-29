@@ -15,12 +15,10 @@ type Json =
   | ReadonlyArray<Json>
   | { readonly [key: string]: Json | undefined };
 
-// What a request gets. `message` is what Cloudflare says about a failure.
 interface Served {
   readonly status: number;
   readonly result?: Json;
   readonly message?: string;
-  // The whole body, in place of the usual one.
   readonly raw?: string;
 }
 
@@ -32,24 +30,17 @@ interface Asked {
 }
 
 export interface CloudflareApi {
-  // What `cf` needs to talk to this server and not to Cloudflare.
   readonly env: Readonly<Record<string, string>>;
   // With `holding`, only for a request with that text in its body.
   readonly answer: (path: string, result: Json, holding?: string) => void;
-  // Refuses each request for this path with an HTTP status, until a newer answer.
   readonly fail: (path: string, status: number) => void;
-  // Answers each request for this path, over any other answer.
   readonly serve: (path: string, run: (asked: Asked) => Promise<Served>) => void;
-  // Runs this before each answer to a request for this path, so that one request can change the others.
   readonly when: (path: string, run: () => void) => void;
-  // The end of each path that was asked for, after the ID of the account.
   readonly asked: () => ReadonlyArray<string>;
-  // Clears every answer, server, hook and recorded request, keeping the listening server open.
   readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
-// The real `cf` command calls this server, so its flags and output are part of the test.
 export const startCloudflareApi = async (): Promise<CloudflareApi> => {
   const answers: { path: string; result: Json; holding: string; status: number }[] = [];
   const asked: string[] = [];
@@ -60,7 +51,6 @@ export const startCloudflareApi = async (): Promise<CloudflareApi> => {
     const end = url.split(`/accounts/${ACCOUNT}`)[1] ?? "";
     const own = servers.findLast(({ path }) => path === end);
 
-    // The newest answer wins.
     return own === undefined
       ? (answers.findLast(
           ({ path, holding }) => url.endsWith(path) && request.body.includes(holding),

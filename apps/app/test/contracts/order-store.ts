@@ -27,14 +27,11 @@ const openedAt = (at: number) => {
   );
 };
 
-// What the contract of the store does not show.
 export interface OrderRows {
-  // The names of the events of an order, oldest first.
   readonly events: (id: PublicId) => Promise<ReadonlyArray<string>>;
   readonly paymentId: (id: PublicId) => Promise<string | null>;
 }
 
-// `raw` is null for a store that is not a database.
 export const orderStoreContract = (
   services: () => Layer.Layer<OrderStore | JobStore>,
   rows: OrderRows,
@@ -57,7 +54,6 @@ export const orderStoreContract = (
   const inJobs = <A>(use: (store: JobStore["Service"]) => Effect.Effect<A>) =>
     Effect.runPromise(JobStore.use(use).pipe(Effect.provide(services())));
 
-  // Which of these jobs were started.
   const started = (jobs: ReadonlyArray<NewJob>) =>
     Effect.runPromise(
       JobStore.use((store) =>
@@ -67,7 +63,6 @@ export const orderStoreContract = (
 
   const found = async (id: PublicId) => Option.getOrThrow(await run((store) => store.find(id)));
 
-  // An order in this status, reached with allowed moves.
   const inStatus = async (status: OrderStatus) => {
     const order = await opened();
 
@@ -121,7 +116,6 @@ export const orderStoreContract = (
       expect(moved.filter(Boolean)).toHaveLength(1);
       expect(await found(order.id)).toMatchObject({ status: "paid", email: "ana@example.com" });
 
-      // Stripe was asked before the order was paid, and answers late.
       expect(await run((store) => store.move(order, moveTo("expired"), NOW))).toBe(false);
       expect(await found(order.id)).toMatchObject({ status: "paid", version: order.version + 1 });
       expect(await rows.events(order.id)).toEqual(["order.opened", "order.paid"]);
@@ -184,7 +178,6 @@ export const orderStoreContract = (
       const running = await claimAt(NOW);
 
       await moveNow("disputed", NOW + 1);
-      // From one hold to another.
       await moveNow("refunded", NOW + 2);
       await inJobs((store) => store.record(running!, { to: "back", at: NOW + 3 }, NOW + 3));
 
@@ -313,12 +306,10 @@ export const orderStoreContract = (
       ]);
     });
 
-    // Some two hundred calls, which take seconds on a busy machine.
     it(
       "gives the open orders that wait longest, and others the next time",
       { timeout: 30_000 },
       async () => {
-        // Before the orders of every other test here.
         const longAgo = Date.UTC(2020, 0, 1);
 
         // Each older than the next, so that the age alone would give the same ones again. One at a time,

@@ -9,14 +9,12 @@ const MESSAGES = join(import.meta.dirname, "../messages");
 
 const codes = globSync("*.json", { cwd: MESSAGES }).map((file) => parse(file).name);
 
-// At /signin, and different in every language. With sign-in off, there is no page.
 const titleIn = (language: string): string => {
   const texts = JSON.parse(readFileSync(join(MESSAGES, `${language}.json`), "utf8"));
 
   return (SIGN_IN === null ? texts.notFound : texts.signIn).title;
 };
 
-// German has long words, and Japanese has no spaces to break a line at.
 for (const language of ["de", "ja"]) {
   test(`loads only ${language}, paints no other language first, and fits a small screen`, async ({
     browser,

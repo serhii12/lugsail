@@ -15,12 +15,11 @@ import type { AppDependencies } from "../shell.ts";
 
 type Needs = Pick<AppDependencies, "signIn" | "botCheck" | "email" | "payments">;
 
-// Anyone may ask, and no limit may refuse the host. So each instance keeps the last answer: long
-// enough that a flood costs one probe in five seconds, short enough that a host soon sees a change.
+// No limit may refuse the host, so each instance keeps the last answer: a flood costs one probe in
+// five seconds.
 const READY_MS = 5_000;
 const NOT_READY_MS = 1_000;
 
-// How often a call looks whether the probe of another one has answered.
 const LOOK_MS = 50;
 
 const askSometimes = () => {
@@ -34,8 +33,8 @@ const askSometimes = () => {
       return last.state;
     }
 
-    // Each call waits on a timer of its own and never on the probe of another one. A host can drop
-    // that probe together with its request, and then the next call takes over at `probeEnds`.
+    // Never wait on the probe of another call: a host can drop it together with its request. The
+    // next call takes over at `probeEnds`.
     if (now < probeEnds) {
       yield* Effect.sleep(LOOK_MS);
 
@@ -56,8 +55,8 @@ const askSometimes = () => {
   return ask;
 };
 
-// Says what a release needs before it can serve. The answers are public, so they never say what is wrong.
-// The log and the trace do. One for the whole app, because each keeps an answer of its own.
+// The answers are public, so they never say what is wrong. The log and the trace do. One for the
+// whole app, because each keeps an answer of its own.
 export const readinessOf = ({ signIn, botCheck, email, payments }: Needs) => {
   const on: Features = {
     signIn: signIn !== null,

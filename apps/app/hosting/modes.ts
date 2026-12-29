@@ -4,7 +4,6 @@ export type LocalMode = "dev" | "e2e";
 
 export type Mode = LocalMode | "production";
 
-// The two local modes sign in with a fake provider, so they need no account.
 export const ORIGINS: Readonly<Record<Mode, string>> = {
   production: PRODUCTION_ORIGIN,
   dev: "http://localhost:5173",

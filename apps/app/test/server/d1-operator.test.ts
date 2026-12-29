@@ -47,7 +47,6 @@ beforeEach(() => {
 
 const db = () => overRest(ID, api.env);
 
-// The binding, with the methods of the command over REST.
 const sessions = () =>
   Layer.effect(SessionStore)(
     Effect.gen(function* () {
@@ -143,7 +142,6 @@ describe("the two requests that run a job again", () => {
         "This command did not queue the job. This job is on hold, because its order is refunded or in dispute. Do not work around it.\n",
     });
     expect(writes()).toEqual([RESET, MOVE]);
-    // Only the tries of the step are gone.
     expect(await holdTools.read(id)).toEqual({
       status: "failed",
       held: true,
@@ -168,7 +166,6 @@ describe("the two requests that run a job again", () => {
     expect(await isTaken()).toBe(false);
   });
 
-  // As a release from before 0009 leaves it.
   it("start nothing when the order is refunded and the job lost its hold", async () => {
     const order = newOrder();
     const added = job(crypto.randomUUID(), { now: Date.now() });

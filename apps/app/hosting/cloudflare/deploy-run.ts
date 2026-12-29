@@ -16,8 +16,6 @@ import {
 } from "./deploy-target.ts";
 import { isAnswering } from "./verify.ts";
 
-// `vp run deploy`: deploys the commit that is checked out. The pipeline runs it too, and names the commit
-// that it means.
 const values = valuesOf(process.env);
 
 const runner: Runner = isPipeline(process.env) ? "pipeline" : "person";
@@ -35,7 +33,6 @@ const {
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8", env: childEnv({}) }).trim();
 
-// The commit that is checked out, or undefined when the files are not exactly that commit.
 const cleanCommit = (): string | undefined =>
   git("status", "--porcelain") === "" ? git("rev-parse", "HEAD") : undefined;
 
@@ -63,15 +60,14 @@ const isStill = (commit: string): boolean => {
   return same;
 };
 
-// Builds the commit that a person agreed to. The files can change while the question waits and while the
-// build runs, and the version carries the name of the commit. So this looks again after each of the two.
+// The files can change while the question waits and while the build runs, and the version carries
+// the name of the commit. So this looks again after each.
 const isBuilt = async (commit: string, question: string): Promise<boolean> =>
   (await isAgreed(question)) &&
   isStill(commit) &&
   (await runCf({}, ["build", "--mode", "production"], printWith(values))) &&
   isStill(commit);
 
-// The commit that is checked out, or undefined when this run looked at something else.
 const commitToRelease = async (): Promise<string | undefined> => {
   const commit = cleanCommit();
 
@@ -96,7 +92,6 @@ const commitToRelease = async (): Promise<string | undefined> => {
   return commit;
 };
 
-// The values with what only a person knows, if the make step needs it. Undefined when nobody typed it.
 const withTyped = async (): Promise<Values | undefined> => {
   if (typedSecret === undefined) {
     return values;
@@ -109,7 +104,7 @@ const withTyped = async (): Promise<Values | undefined> => {
     : { ...values, [typedSecret.name]: typed };
 };
 
-// A new database costs money and stays, so --yes does not answer this. False when nobody was there.
+// A new database costs money and stays, so --yes does not answer this.
 const isMakeAnswered = async (commit: string, missing: Provision): Promise<boolean> => {
   const answer = await askPerson(questionToMake(missing), process.stdout);
 
@@ -141,13 +136,12 @@ const isMakeAnswered = async (commit: string, missing: Provision): Promise<boole
   return true;
 };
 
-// 0 when every step went well and the new version answers. 2 when a database is missing and nobody was
-// there to say yes, as in the pipeline.
+// 2 when a database is missing and nobody was there to say yes, as in the pipeline.
 type ExitCode = 0 | 1 | 2;
 
 const finish = (released: Released, commit: string): ExitCode => {
   if (released.kind === "uncertain") {
-    // Only to show which version answers. It says nothing about the step that failed.
+    // Only to show which version answers.
     isAnswering(commit, "inherit");
     console.error(LOOK_FIRST);
 
@@ -173,7 +167,6 @@ const deploy = async (): Promise<ExitCode> => {
   if (refusal !== undefined) {
     console.error(refusal);
 
-    // With no problem, the only thing in the way is a step for a person.
     return plan.problems.length === 0 ? 2 : 1;
   }
 

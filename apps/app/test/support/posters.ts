@@ -1,4 +1,3 @@
-// A small product that exists only in tests: a poster with no account, printed at another service.
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { action, implement, Refused } from "../../src/server/business/action/action.ts";
@@ -14,9 +13,8 @@ type Item = typeof Item.Type;
 export const Poster = Schema.Struct({
   id: PublicId,
   ...Item.fields,
-  // Made with the poster and never changed, so two tries at once are one print.
+  // Never changed, so two tries at once are one print.
   printKey: Schema.String,
-  // Null until the printer answered.
   printId: Schema.NullOr(Schema.String),
 });
 
@@ -35,12 +33,10 @@ const actions = {
 };
 
 export interface PosterStoreContract {
-  // Makes one poster for each key, also when the gate forgot the key.
   readonly place: (
     key: string,
     item: Item,
   ) => Effect.Effect<Poster, Refused<"idempotency-key-reused">>;
-  // Notes that a print is about to start. True for the first one only.
   readonly startPrint: (id: PublicId) => Effect.Effect<boolean>;
   readonly savePrint: (id: PublicId, printId: string) => Effect.Effect<void>;
   readonly count: Effect.Effect<number>;
@@ -55,10 +51,8 @@ export interface Wanted extends Item {
 }
 
 export interface PrinterContract {
-  // Prints once for each key, for as long as the service keeps the key.
   readonly print: (key: string, wanted: Wanted) => Effect.Effect<string>;
-  // The print of this poster, or null. It must see a print that was started just now, which a
-  // search often does not.
+  // It must see a print that was started just now, which a search often does not.
   readonly find: (posterId: PublicId) => Effect.Effect<string | null>;
 }
 
@@ -99,7 +93,6 @@ export const newPoster = (item: Item): Poster => ({
   printId: null,
 });
 
-// The poster of the first run with a key. None when the input was another one.
 export const firstPoster = (
   poster: Poster | undefined,
 ): Effect.Effect<Poster, Refused<"idempotency-key-reused">> =>

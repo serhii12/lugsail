@@ -17,7 +17,6 @@ interface Row {
   readonly personalOf: UserId | null;
 }
 
-// The member store holds the same rows.
 export interface Rows {
   readonly tenants: Map<TenantId, Row>;
   readonly members: Map<TenantId, Map<UserId, Role>>;

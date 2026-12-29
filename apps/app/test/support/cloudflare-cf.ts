@@ -8,9 +8,6 @@ import type { Print } from "../../hosting/cloudflare/cf.ts";
 // end
 import type { Values } from "../../hosting/deploy.ts";
 
-// Tests import this file, and `cloudflare-product.ts` also starts it as a program, many times. So it loads
-// no package: Effect alone would take longer than all the rest.
-
 interface ApiRequest {
   readonly method: "GET" | "POST";
   readonly path: string;
@@ -18,7 +15,6 @@ interface ApiRequest {
 }
 
 interface Input {
-  // What stands between the words and the flags, such as an ID.
   readonly operand: string;
   readonly flag: (name: string) => string;
 }
@@ -26,12 +22,12 @@ interface Input {
 interface Command {
   readonly words: ReadonlyArray<string>;
   readonly takesOperand?: boolean;
-  // Each one takes a value.
   readonly flags?: ReadonlyArray<string>;
-  // More than one for a command that asks once for each file.
   readonly requests: (input: Input) => ReadonlyArray<ApiRequest>;
 }
 
+// `cloudflare-product.ts` starts this file as a program, many times. So it loads no package: Effect
+// alone would take longer than all the rest.
 const COMMANDS: Command[] = [];
 
 // only: postgres
@@ -218,10 +214,8 @@ const callApi = async (values: Values, request: ApiRequest): Promise<string> => 
   return JSON.stringify(answer?.result ?? null);
 };
 
-// Fast stand-in for `askCf`, speaking HTTP to the fake Cloudflare API server with the same endpoints and
-// stdout/stderr JSON format as the real `cf` binary.
+// Must match the endpoints and the output of the real `cf`.
 export const askFastCf = async (values: Values, args: ReadonlyArray<string>): Promise<string> => {
-  // One after the other, as migrations need.
   return requestsFor(args).reduce<Promise<string>>(
     (before, request) => before.then(() => callApi(values, request)),
     Promise.resolve(""),
@@ -229,7 +223,6 @@ export const askFastCf = async (values: Values, args: ReadonlyArray<string>): Pr
 };
 
 // only: d1
-// Fast in-process stand-in for `runCf` on `d1 migrations apply`.
 export const runFastCf = async (
   values: Values,
   args: ReadonlyArray<string>,

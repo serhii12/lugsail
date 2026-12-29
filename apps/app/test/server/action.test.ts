@@ -41,7 +41,6 @@ const boards = {
   }),
 };
 
-// The change log also keeps the idempotency key, the way a real store would.
 class BoardStore extends Context.Service<
   BoardStore,
   {
@@ -66,7 +65,6 @@ const ready = implement(boards, {
     ),
 });
 
-// Runs against a board at version 1. Returns the answer and every change that was written.
 const attempt = <A, Code extends string>(
   program: Effect.Effect<A, Refused<Code>, BoardStore | IdempotencyStore>,
 ) => {
@@ -108,7 +106,6 @@ const ASK = "needs-confirmation, 0 changes";
 
 describe("who gets through the gate", () => {
   it.each([
-    // door, sign-in, role, rename, delete (which only a person may do)
     ["http", "session", "owner", RAN, RAN],
     ["http", "session", "admin", RAN, FORBIDDEN],
     ["http", "session", "member", FORBIDDEN, FORBIDDEN],
@@ -201,7 +198,6 @@ describe("the depth of an input", () => {
   });
 });
 
-// Half of a pair is no text, and a store fails on it or saves what nobody can read.
 describe("half of a character pair", () => {
   it.each<[string, Schema.Json, string]>([
     ["in a field", { name: "a\u{D800}", version: 1 }, "name"],

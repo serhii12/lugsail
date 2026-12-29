@@ -8,7 +8,6 @@ const HALF = "\u{D800}";
 
 const REFUSED = { code: "invalid-input", errors: [{ field: "name", code: "invalid" }] };
 
-// An emoji is a pair of two halves in JavaScript. One half alone is no text, and no database can keep it.
 export const tenantsTextContract = (database: () => Database) =>
   describe("a name with half of a pair", () => {
     let ana = "";
@@ -25,7 +24,6 @@ export const tenantsTextContract = (database: () => Database) =>
       const { as, create, credentials, tenantsOf, tool } = openApp(database());
       const { id } = await create(ana, "🦊");
 
-      // The first sign-in in a browser makes a personal workspace.
       await credentials(ana, "session");
 
       const before = await tenantsOf(ana);

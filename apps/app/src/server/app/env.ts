@@ -1,4 +1,3 @@
-// app: the Hono environment shared by every route and middleware.
 import type { ManagedRuntime } from "effect";
 
 import type { HostEnv } from "../../../hosting/host.ts";
@@ -15,26 +14,22 @@ export interface AppEnv {
   Variables: {
     requestId: string;
     event: WideEvent;
-    // Where the request came from, as the host saw it.
+    // As the host saw it.
     callerAddress: string | undefined;
     principal?: User;
-    // What the provider of the token calls its scopes. Unset for a session.
+    // Unset for a session.
     tokenScopes?: SignInProvider["scopes"];
-    // The caller's place in the tenant of the URL. Unset when there is none.
+    // Unset when there is none.
     membership?: Membership;
-    // Null when the check is off.
     botCheck: BotCheck | null;
     runtime: ManagedRuntime.ManagedRuntime<Services, never>;
-    // No new work starts after this time. The signal then cancels the calls to other services.
+    // No new work starts after this time.
     deadline: number;
     signal: AbortSignal;
     // Set when the database did not answer this request.
     unanswered?: boolean;
-    // Set when the request may claim an idempotency key.
     holdsKey?: boolean;
-    // Set by a route that answers with a page made from data.
     page?: DataPage;
-    // The open order that a page was refused for.
     unpaidOrder?: PublicId;
   };
 }

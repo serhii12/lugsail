@@ -7,7 +7,7 @@ import type { Program } from "./server.ts";
 
 const mode = modeOf(import.meta.env.MODE);
 
-// The app of the dev and e2e modes, which signs anyone in.
+// Signs anyone in.
 export const local: Program = {
   mode,
   email: localEmail,
@@ -16,7 +16,6 @@ export const local: Program = {
   env: {
     ...LOCAL_SIGN_IN,
     RESEND_API_KEY: "local",
-    // This entry is never built for production.
     ...localStripe(mode === "dev" ? "dev" : "e2e", process.env),
   },
   appOn: (host) => localApp<OwnServerEnv>(host),

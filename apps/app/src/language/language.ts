@@ -1,4 +1,3 @@
-// The languages of the app: which one to use, and its texts.
 import { createTranslator } from "use-intl/core";
 
 import { catalogs, languages, type Messages } from "./catalogs.gen.ts";
@@ -15,14 +14,12 @@ declare module "use-intl/core" {
 
 type AnyText<T> = { readonly [K in keyof T]: T[K] extends string ? string : AnyText<T[K]> };
 
-// The texts of any language, with the keys of English.
 export type Texts = AnyText<Messages>;
 
 type KeyIn<T> = {
   [K in keyof T & string]: T[K] extends string ? K : `${K}.${KeyIn<T[K]>}`;
 }[keyof T & string];
 
-// The address of one text in the message files, such as home.title.
 export type MessageKey = KeyIn<Messages>;
 
 export interface Catalog {
@@ -44,8 +41,8 @@ const localeOf = (code: string) => {
   }
 };
 
-// The first wanted language that is there: the same one, then one with no region, then the region
-// where most of its readers are, then the first by name. Never another script.
+// The same one, then one with no region, then the region where most of its readers are, then the
+// first by name. Never another script.
 export const closestLanguage = <L extends string>(
   offered: ReadonlyArray<L>,
   wanted: ReadonlyArray<string>,
@@ -76,8 +73,7 @@ export const loadCatalog = async (language: Language): Promise<Catalog> => {
   return { language, messages };
 };
 
-// A call learns the placeholders of a message from the English text in its type. The check of the
-// message files gives every language the same ones.
+// The check of the message files gives every language the placeholders of English.
 export function typedTexts(texts: Texts): Messages;
 export function typedTexts(texts: Texts): Texts {
   return texts;

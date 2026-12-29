@@ -20,7 +20,6 @@ interface Running {
   readonly opened: ReturnType<typeof devModule.openLocalServer>;
 }
 
-// Runs the server in the process of Vite, made new after a change to its code.
 const serveInDev = (server: ViteDevServer): void => {
   const environment = server.environments["server"];
 
@@ -71,8 +70,8 @@ const serverPlugin = (mode: Mode): Plugin => ({
       client: { build: { outDir: `${OUTPUT}/client` } },
       server: {
         consumer: "server",
-        // The build is one file with everything in it, so the image needs no node_modules. In dev, Node
-        // loads the packages itself, because Vite cannot run those that are not ES modules.
+        // One file with everything in it, so the image needs no node_modules. In dev, Vite cannot
+        // run the packages that are not ES modules.
         resolve: { noExternal: command === "build" ? true : [] },
         dev: { createEnvironment: (name, config) => createRunnableDevEnvironment(name, config) },
         build: {
@@ -111,7 +110,6 @@ const serverPlugin = (mode: Mode): Plugin => ({
 });
 
 export const host: Host = {
-  // The server reads the rules itself.
   filesFor: () => new Map(),
   pluginsFor: (mode) => [serverPlugin(mode)],
   output: { client: `${OUTPUT}/client`, server: OUTPUT },

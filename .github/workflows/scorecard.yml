@@ -1,6 +1,5 @@
 # only: template
-# OpenSSF Scorecard rates how this repo is kept: pinned actions, token rights, the rule on
-# `main`. It publishes the score, so it works on a public repo only.
+# It publishes the score, so it works on a public repo only.
 name: scorecard
 
 on:

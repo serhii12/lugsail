@@ -10,8 +10,6 @@ const read = (when: string, request: Partial<EdgeRequest> = {}) =>
   fateOf([{ kind: "block", ref: "r", does: "", when }], { host: HOST, path: "/", ...request });
 
 describe("the reader", () => {
-  // The table of Cloudflare:
-  // https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/http.request.uri.path.extension/
   it.each([
     ["/foo", ""],
     ["/foo.mp3", "mp3"],

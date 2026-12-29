@@ -11,19 +11,14 @@ import { Stop } from "./stop.ts";
 const OLD_SECRETS = "--old-secrets";
 
 export interface Rollback {
-  // The name of the Worker.
   readonly worker: string;
-  // The names of the values that no text may show.
   readonly secrets: ReadonlyArray<string>;
   readonly cloud: CloudVersions;
-  // The folder of the app, in the Git repo of the project.
   readonly folder: string;
-  // Whether this commit answers visitors in the end.
   readonly isAnswering: (commit: string) => boolean;
 }
 
 interface Asked {
-  // Empty when the person named none.
   readonly commit: string;
   readonly acceptsOldSecrets: boolean;
 }
@@ -40,7 +35,6 @@ const done = (commit: string, changed: boolean): Ended => ({
   stdout: `${JSON.stringify({ commit, changed })}\n`,
 });
 
-// After the yes.
 const finish = (
   { tell }: Io,
   { isAnswering }: Rollback,
@@ -119,7 +113,6 @@ const act = async (io: Io, on: Rollback, asked: Asked): Promise<Ended> => {
   return finish(io, on, commit, await rollBackOn(on.cloud, on.secrets, agreed)(commit, values));
 };
 
-// Puts an older commit back in front of visitors. Only for a person.
 export const runRollback = (io: Io, on: Rollback): Promise<Ended> => {
   const commit = io.args.find((arg) => !arg.startsWith("-")) ?? "";
 

@@ -112,7 +112,6 @@ const openBoth = async (registration: SignInProvider["registration"]) => {
 describe("a person whose ID at the provider looks like one of ours", () => {
   it("gets an ID of their own, at each provider and on both ways in", async () => {
     const { atFirst, atOther } = await openBoth("open");
-    // The worst case: it is the ID of someone else here.
     const victim = await atFirst.idOf("person|ana");
     const ids = [await atFirst.idOf(victim), await atOther.idOf(victim)];
     const { jar } = await atOther.signIn(victim);

@@ -1,4 +1,3 @@
-// Session timeouts on a test clock. No waiting, no Date mocks.
 import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
@@ -119,7 +118,6 @@ describe("two requests at once", () => {
       Effect.gen(function* () {
         const store = yield* SessionStore;
 
-        // The other request lands between the read and the clean-up.
         const overtaken = {
           ...store,
           find: (idHash: string) =>

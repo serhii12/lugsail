@@ -10,7 +10,6 @@ import { userNamed } from "../support/people.ts";
 
 const COMMAND = "sign-out-everyone";
 
-// One person is signed in.
 const setup = async (answer?: string) => {
   const store = Layer.merge(memorySessionStore(), memoryJobStore());
   const session = { idHash: "one", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
@@ -50,7 +49,6 @@ it("lets no waiting sign-in end in a session behind the last step", async () => 
   const session = { idHash: "late", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
   const waiting = { state: "s", nonce: "n", codeVerifier: "v", returnTo: "/", expiresAt: 1 };
 
-  // The person comes back from the provider right after each step.
   const racing = Layer.effect(SessionStore)(
     SessionStore.use((real) =>
       Effect.succeed({

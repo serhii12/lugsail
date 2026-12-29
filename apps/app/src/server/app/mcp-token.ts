@@ -1,5 +1,3 @@
-// app: how the MCP door reads a token, and how it tells software to get a better one. The gate says
-// who may call what. This only words it as OAuth does: https://www.rfc-editor.org/rfc/rfc9728
 import type { Context, Hono, MiddlewareHandler } from "hono";
 
 import type { SignInProvider } from "../../../settings.ts";
@@ -12,7 +10,7 @@ import { mcpAddress } from "./settings-rules.ts";
 import type { SignInMethods } from "./shell.ts";
 import { signInEnv } from "./sign-in-env.ts";
 
-// Where RFC 9728 puts the metadata of /mcp.
+// RFC 9728 fixes this path.
 const METADATA = "/.well-known/oauth-protected-resource/mcp";
 
 type Needs = "read" | "write";
@@ -42,11 +40,9 @@ const headerOf = (parts: Readonly<Record<string, string | null>>) => ({
 
 const metadataAddress = (c: Context<AppEnv>): string => new URL(METADATA, c.env.APP_ORIGIN).href;
 
-// For a call that needs someone signed in.
 export const askForToken = (c: Context<AppEnv>, needs: Needs) =>
   headerOf({ scope: sharedNamesOf(c, needs), resource_metadata: metadataAddress(c) });
 
-// For a token whose scopes do not cover the call.
 export const askForScope = (c: Context<AppEnv>, needs: Needs) =>
   headerOf({
     error: "insufficient_scope",
@@ -54,8 +50,8 @@ export const askForScope = (c: Context<AppEnv>, needs: Needs) =>
     resource_metadata: metadataAddress(c),
   });
 
-// A bad token is refused also for a tool that needs none, so that the client gets a new one. With
-// sign-in off, every token is bad and there is no place to get one.
+// Refused also for a tool that needs no token, so that the client gets a new one. With sign-in off,
+// every token is bad.
 export const readToken = (signIn: SignInMethods | null): MiddlewareHandler<AppEnv> =>
   middleware(async (c, next) => {
     if (c.req.header("authorization") === undefined) {
@@ -76,7 +72,6 @@ export const readToken = (signIn: SignInMethods | null): MiddlewareHandler<AppEn
     });
   });
 
-// Says where to get a token for the door.
 export const serveMetadata = (app: Hono<AppEnv>): void => {
   app.get(METADATA, publicLimit, (c) => {
     const read = sharedNamesOf(c, "read");

@@ -16,7 +16,6 @@ const ai = Layer.succeed(Ai)({ ask: ({ prompt }) => Effect.succeed(`After ${prom
 
 const order = (topic: string) => execute(orderReport, publicCall(), { topic });
 
-// Every database runs these, because each one adds a job in its own way.
 export const reportsContract = (services: () => Layer.Layer<JobStore | ReportStore>) =>
   describe("a change that starts a job", () => {
     const run = runWith(() => Layer.mergeAll(services(), ai, noWake, memoryIdempotencyStore()));
@@ -73,7 +72,6 @@ export const reportsContract = (services: () => Layer.Layer<JobStore | ReportSto
             started: (yield* Effect.all(
               [earlier, again, fresh].map((job) => jobs.find(job.id)),
             )).map(Option.isSome),
-            // Written after the jobs, in the same step.
             listed: yield* reports.isListed(topic),
           };
         }),

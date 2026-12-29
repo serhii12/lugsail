@@ -38,7 +38,6 @@ const webhookRoute = (): Hono<AppEnv> => {
   return webhook;
 };
 
-// `send` takes the place of the network in the local modes and in tests.
 export const stripePayments = (send: StripeSettings["fetcher"] = platformFetch): PaymentsHost => ({
   layer: (env) =>
     ordersThroughStripe({

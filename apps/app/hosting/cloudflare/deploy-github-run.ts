@@ -25,7 +25,6 @@ const AGAIN = "Run it again: each step is safe to repeat.";
 
 type Outcomes = ReadonlyMap<string, Outcome["kind"]>;
 
-// What GitHub has and has not, after a refusal in the middle.
 const describeHalf = (settings: ReadonlyArray<Setting>, outcomes: Outcomes): string => {
   const isSet = (setting: Setting): boolean =>
     isRight(setting) || ["set", "kept"].includes(outcomes.get(setting.name) ?? "");
@@ -36,7 +35,6 @@ const describeHalf = (settings: ReadonlyArray<Setting>, outcomes: Outcomes): str
   return `Set: ${set || "nothing"}.\nNot set, or only in part: ${open}.\n${AGAIN}`;
 };
 
-// One after the other, and the first refusal ends it.
 const writeAll = async (settings: ReadonlyArray<Setting>, tell: Io["tell"]): Promise<Outcomes> => {
   const outcomes = new Map<string, Outcome["kind"]>();
   const open = settings.filter((setting) => !isRight(setting));
@@ -99,7 +97,6 @@ const act = async (io: Io): Promise<Ended> => {
 
   const outcomes = await writeAll(settings, io.tell);
 
-  // What has its own sentence already is not said twice.
   const isExplained = ({ name }: Setting): boolean =>
     ["impossible", "locked"].includes(outcomes.get(name) ?? "");
 
@@ -122,7 +119,6 @@ const act = async (io: Io): Promise<Ended> => {
   return finish(outcomes);
 };
 
-// Sets up the GitHub side of a project. Only for a person.
 export const runDeployGithub = (io: Io): Promise<Ended> =>
   runForPerson(
     io,

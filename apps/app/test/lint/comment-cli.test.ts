@@ -79,7 +79,6 @@ it(
     expect(folder.vp("check", "--fix", "messy.tsx")).toMatchObject({ status: 0 });
     expect(folder.read("messy.tsx")).toBe(CLEAN);
 
-    // A plain check also covers the format, so the fix left nothing for the formatter.
     expect(folder.vp("check", "messy.tsx")).toMatchObject({ status: 0 });
   },
   TIMEOUT,

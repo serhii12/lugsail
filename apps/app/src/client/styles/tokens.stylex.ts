@@ -1,5 +1,3 @@
-// Design tokens from the UX/UI Bible: cool saturated greys, one accent, a 4 to 96 px
-// spacing scale, two-part shadows, few borders. Dark mode follows the system setting.
 import * as stylex from "@stylexjs/stylex";
 
 const DARK = "@media (prefers-color-scheme: dark)";
@@ -36,7 +34,6 @@ export const space = stylex.defineVars({
 export const font = stylex.defineVars({
   body: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif',
   mono: 'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace',
-  // A hand-picked scale, not a ratio.
   size12: "12px",
   size14: "14px",
   size16: "16px",

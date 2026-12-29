@@ -3,7 +3,6 @@ import type { JSONValue } from "hono/utils/types";
 import type { PaymentProblem, ProblemBody } from "../server/app/problem.ts";
 import type { FieldIssue } from "../server/foundation/field-issues.ts";
 
-// The numbers that the text of each code shows.
 const LIMITS = {
   required: [],
   unexpected: [],
@@ -60,7 +59,7 @@ const isKnownIssue = (issue: Issue | FieldIssue): issue is FieldIssue => {
 };
 
 // A proxy may answer with anything. Null means that the answer is not ours. A newer server may send
-// an issue that this page does not know, and that one is only invalid. Only a 402 says where to pay.
+// an issue that this page does not know.
 export const readProblem = (data: JSONValue | undefined): ProblemBody | PaymentProblem | null => {
   if (!isProblem(data)) {
     return null;

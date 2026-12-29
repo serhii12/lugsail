@@ -13,7 +13,6 @@ import { claimOf, held, job } from "./job-store.ts";
 
 const DAY = 24 * 60;
 
-// For a database that runs a job again in two steps. `reset` does only the first of them.
 export const jobRunHalfwayContract = (
   services: () => Layer.Layer<JobStore>,
   tools: HoldTools,
@@ -54,7 +53,6 @@ export const jobRunHalfwayContract = (
     expect(await run(runJobAgain(seen))).toEqual({ outcome: "not-failed" });
     expect(await tools.read(added.id)).toEqual(before);
 
-    // A person who looks again sees the step as it is.
     expect(await run(runJobAgain({ ...seen, firstTriedAt: null }))).toMatchObject({
       outcome: "started",
     });

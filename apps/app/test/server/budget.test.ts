@@ -1,4 +1,3 @@
-// The budget walks the manifest the way the browser loads it.
 import { describe, expect, it } from "vite-plus/test";
 
 import { BUDGETS, type Manifest, measure } from "../../scripts/budget.ts";
@@ -38,7 +37,6 @@ describe("measure", () => {
   });
 
   it("charges a route only for what the cold load does not have", () => {
-    // shared.js counts for each route that needs it. vendor.js is already loaded.
     expect(row("route routes/a.tsx")?.bytes).toBe(35);
     expect(row("route routes/b.tsx")?.bytes).toBe(37);
   });

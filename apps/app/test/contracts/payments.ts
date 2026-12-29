@@ -12,8 +12,6 @@ import { afterwardsContract } from "./payments-afterwards.ts";
 import { newsContract } from "./payments-news.ts";
 import { repairContract } from "./payments-repair.ts";
 
-// From the click to the paid result, against a fake Stripe. The stores are read late, because a real
-// database is opened in beforeAll.
 export const paymentsContract = (
   stores: () => Layer.Layer<OrderStore | JobStore>,
   keys: () => Layer.Layer<IdempotencyStore>,
@@ -22,7 +20,6 @@ export const paymentsContract = (
   const open = (parts: Partial<ShopParts> = {}) =>
     openPurchases({ keys: keys(), events, stores: stores(), ...parts });
 
-  // Each call runs, as if the claim of the one before had lapsed.
   const lapsed = () => Layer.provide(forgetsKeys, keys());
 
   describe("a purchase", () => {
@@ -64,7 +61,6 @@ export const paymentsContract = (
 
       const { id: sessionId } = stripe.pay(payAt);
 
-      // The buyer came back, but nobody asked Stripe yet.
       expect((await readResult(id)).status).toBe(409);
       await sync(sessionId);
       expect(await (await readOrder(id)).json()).toEqual({
@@ -122,14 +118,12 @@ export const paymentsContract = (
 
       expect((await buy(key)).status).toBe(500);
       expect((await buy(key)).status).toBe(500);
-      // The second try had the same key.
       expect(stripe.sessions.size).toBe(1);
       isLost = false;
       stripe.forgetKeys();
 
       const { id, payAt } = await ask(key);
 
-      // Nobody ever got the address of the first one, so nobody can pay there.
       expect([...stripe.sessions.values()].map((made) => made.client_reference_id)).toEqual([
         id,
         id,
@@ -158,7 +152,6 @@ export const paymentsContract = (
 
           await allAsked;
 
-          // As if Stripe had forgotten the key each time.
           const headers = new Headers(init.headers);
 
           headers.set("idempotency-key", crypto.randomUUID());
@@ -173,7 +166,6 @@ export const paymentsContract = (
       expect(stripe.sessions.size).toBe(5);
       expect(places).toEqual(places.map(() => places[0]));
 
-      // Nobody will see the other four, so they are closed.
       const states = [...stripe.sessions.values()].map(({ status }) => status);
 
       expect(states.toSorted()).toEqual(["expired", "expired", "expired", "expired", "open"]);
@@ -270,7 +262,6 @@ export const paymentsContract = (
       expect((await readResult(poster.id)).status).toBe(404);
     });
 
-    // The published schema counts characters, and an emoji is one of them.
     it("takes an address of 254 characters, also of emoji, and refuses one more", async () => {
       const { resendLinks } = open();
       const longest = `${"🦊".repeat(247)}@a.test`;

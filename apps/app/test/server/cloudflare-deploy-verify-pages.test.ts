@@ -52,7 +52,6 @@ describe("the first page and its styles", () => {
   });
 });
 
-// What Cloudflare sends in place of the page: a status of 403, HTML, and this header.
 const CHALLENGE = { status: 403, type: "text/html", headers: { "cf-mitigated": "challenge" } };
 
 describe("a challenge by the edge", () => {

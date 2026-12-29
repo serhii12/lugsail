@@ -38,7 +38,6 @@ const ENTRY = "./hosting/cloudflare/entry.ts";
 
 const SIGN_IN_NAMES = ["AUTH_PROVIDERS", "AUTH_CLIENT_SECRET"] as const;
 
-// The rules of the running app, and two that only the config can answer.
 const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, string]> => {
   const { AUTH_CLIENT_SECRET: secret } = env;
 
@@ -57,7 +56,6 @@ const signInBindingProblems = (env: Bindings): ReadonlyArray<readonly [string, s
   ];
 };
 
-// The shape first, by the rule of the running app. Then whose address it is, which only the config knows.
 const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string => {
   const origin = env["APP_ORIGIN"]?.value;
 
@@ -75,7 +73,7 @@ const originProblem = (env: Bindings, domains: ReadonlyArray<string>): string =>
 };
 
 const envProblems = (env: Bindings, domains: ReadonlyArray<string>) => {
-  // Both or none: with one of them, the first sign-in would fail.
+  // With only one of them, the first sign-in would fail.
   const signIn = SIGN_IN_NAMES.some((name) => name in env) ? signInBindingProblems(env) : [];
 
   return new Map([...signIn, ["APP_ORIGIN", originProblem(env, domains)]]);
@@ -163,7 +161,6 @@ export const settingProblems = (settings: ProductionSettings): ReadonlyArray<str
   ];
 };
 
-// What the settings may say, but a person should know before a deploy.
 export const settingNotes = (providers: typeof SIGN_IN): ReadonlyArray<string> =>
   (providers ?? []).flatMap(({ issuer, scopes }) =>
     scopes === null ? [`Scopes are off for ${issuer}: each of its tokens may write.`] : [],
@@ -189,7 +186,6 @@ export const missingValues = (
       : [],
   );
 
-// The key and the secret come from the environment of the deploy, so their form is known only here.
 export const stripeKeyProblems = (
   env: Bindings,
   values: Readonly<Record<string, string | undefined>>,

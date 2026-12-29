@@ -17,7 +17,7 @@ const decodeTenants = Schema.decodeUnknownEffect(Schema.Array(Tenant));
 
 const CREATED = actions.createTenant.records;
 
-// What this user sees. Each query adds which tenants.
+// Each query adds which tenants.
 const tenantsOf = (sql: SqlClient, userId: UserId) =>
   sql`SELECT t.id, t.name, t.version, t.personal_of AS "personalOf", m.role
       FROM members m JOIN tenants t ON t.id = m.tenant_id
@@ -30,8 +30,7 @@ interface New {
   readonly agentClientId: ClientId | null;
 }
 
-// True when it was made. False when the key or the personal workspace exists, and then the
-// transaction is undone.
+// False when the key or the personal workspace exists, and then the transaction is undone.
 const insertTenant = (sql: SqlClient, id: TenantId, { userId, name, key, agentClientId }: New) =>
   inNewTenant(
     { tenantId: id, userId },

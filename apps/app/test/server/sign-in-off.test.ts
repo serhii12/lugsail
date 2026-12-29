@@ -21,7 +21,6 @@ afterEach(() => {
 
 const off = { ...testDependencies(), signIn: null };
 
-// What the server gets when no provider is set.
 const bareEnv = () => {
   const { API_LIMITER, IP_LIMITER, APP_ORIGIN, VERSION } = testEnv();
 
@@ -231,7 +230,6 @@ it.each(["https://app.test", "http://127.0.0.1:4173", "http://[::1]:5173"])(
   },
 );
 
-// Such an address parses, with its host as the scheme.
 it.each(["app.test:443", "localhost:5173"])(
   "is not ready, and says why, when the address of the app is %s",
   async (APP_ORIGIN) => {

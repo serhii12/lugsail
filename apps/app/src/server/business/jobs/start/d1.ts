@@ -2,16 +2,15 @@ import { causesOf } from "../internal/moves.ts";
 import { type Change, insertJob } from "../internal/stores/d1.ts";
 import type { NewJob, Series } from "../store.ts";
 
-// Adds a job in the batch of the change that causes it, anywhere after that change. `change` finds the
-// row that the change wrote, such as { find: "SELECT 1 FROM orders WHERE id = ?", values: [id] }. If it
-// finds nothing, no job is added. A later statement cannot use changes() to ask about the change.
+// Put it in the batch of the change, anywhere after it. If `change` finds no row, no job is added.
+// A later statement cannot use changes() to ask about the change.
 export const startJob = (
   db: D1Database,
   job: NewJob,
   change: Change,
 ): ReadonlyArray<D1PreparedStatement> => insertJob(db, job, change);
 
-// Adds the next job of a series, only when every earlier one failed for good and there may be one more.
+// Only when every earlier one failed for good and there may be one more.
 export const startJobAgain = (
   db: D1Database,
   job: NewJob,
@@ -25,9 +24,8 @@ export const startJobAgain = (
     values: [job.name, ...causesOf(series), atMost],
   });
 
-// In the batch of a change, the job waits from now on: no runner takes it, and it uses up no try. A step that
-// runs already ends, and the next one waits. One that failed stays failed, and keeps the hold. One that is
-// done stays as it is. `change` finds the ID of the job.
+// A step that runs already ends, and the next one waits. One that failed keeps the hold. One that
+// is done stays as it is. `change` finds the ID of the job.
 export const holdJob = (
   db: D1Database,
   { find, values }: Change,
@@ -39,9 +37,8 @@ export const holdJob = (
     .bind(...values),
 ];
 
-// Lets a job that was on hold go on where it stopped, with all the tries of that step. When the lease of its
-// runner is over, the job is taken from that runner, and a late answer of it changes nothing.
-// One that failed only loses the hold.
+// Goes on where it stopped, with all the tries of that step. A job whose lease is over is taken
+// from its runner, and a late answer changes nothing.
 export const releaseJob = (
   db: D1Database,
   { find, values }: Change,

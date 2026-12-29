@@ -237,7 +237,6 @@ describe("an event during a deploy", () => {
     );
 
     expect(seen).toMatchObject(ended);
-    // The new release has all the tries of the step.
     expect([...jobs.values()].map(({ status, tries }) => [status, tries])).toEqual([
       ["waiting", 0],
     ]);
@@ -275,7 +274,6 @@ describe("an event during a deploy", () => {
     const order = await app.request(`/api/public/orders?id=${id}`, {}, testEnv());
 
     expect([links.status, order.status]).toEqual([404, 200]);
-    // In the same hour.
     await runJobs();
     expect(await savedStatus(id)).toBe("paid");
   });

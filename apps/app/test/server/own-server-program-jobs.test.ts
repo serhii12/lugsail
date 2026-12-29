@@ -42,7 +42,6 @@ describe("the jobs in the program of the own server", () => {
     const free = Promise.withResolvers<void>();
     const locked = Promise.withResolvers<void>();
 
-    // The purge of the sessions waits for this.
     const holder = withConnection(fresh.owner, (sql) =>
       sql.withTransaction(
         Effect.gen(function* () {

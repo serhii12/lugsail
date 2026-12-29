@@ -14,7 +14,7 @@ type Actions = Readonly<Record<string, Action>>;
 
 interface Admission<A extends Action> {
   readonly caller: CallerFor<A["allowed"]>;
-  // Never null for a `once` action. Its store must save it, as `once` in action.ts says.
+  // Its store must save the key, as `once` in action.ts says.
   readonly idempotencyKey: A extends { readonly once: true } ? string : string | null;
 }
 
@@ -27,8 +27,7 @@ interface Priced {
   readonly price: Price;
 }
 
-// Only an action that may have a price can fail with this. `name` is here because TypeScript matches
-// nothing against a type with only optional fields.
+// `name` is here because TypeScript matches nothing against a type with only optional fields.
 export type Unpaid<A extends Action> = A extends {
   readonly name: string;
   readonly price?: never;
@@ -74,8 +73,8 @@ class UndeclaredRefusal extends Error {
 const toJson = ({ output }: Action, value: Action["output"]["Type"]) =>
   Schema.encodeUnknownEffect(output)(value).pipe(Effect.map(JSON.stringify), Effect.orDie);
 
-// The action may have changed since the answer was saved. One that no longer fits is a defect: to
-// show it could leak a removed field, and to run again could do the work twice.
+// The action may have changed since the answer was saved. To show one that no longer fits could
+// leak a removed field, and to run again could do the work twice.
 const again = (action: Action, saved: string) =>
   Schema.decodeUnknownEffect(action.output)(JSON.parse(saved)).pipe(
     Effect.orDie,
@@ -133,7 +132,6 @@ const bindOne = <R>(action: Action, work: Work<R>): Ready<Action, R> => ({
 export const start = <A extends Action, R>(ready: Ready<A, R>, call: Call, input: Schema.Json) =>
   traced(ready.action, call, ready[START](call, input));
 
-// The first signature keeps the types of each action. The body needs only what they share.
 export function bind<As extends Actions, Rs extends Runs<As>>(
   actions: As,
   runs: Rs,

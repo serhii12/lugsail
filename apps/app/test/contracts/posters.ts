@@ -11,8 +11,6 @@ interface Print extends Wanted {
   readonly id: string;
 }
 
-// Prints once for each key that it still knows, and finds a print right after it was
-// started. It does what it is asked also when the answer gets lost on the way back.
 const printService = () => {
   const prints: Print[] = [];
   const keys = new Map<string, Print>();
@@ -69,7 +67,6 @@ export const postersContract = (
 
     const count = () => run(PosterStore.use((store) => store.count));
 
-    // Each call runs, because the gate forgot the key.
     const start = () => {
       const { service, ...printer } = printService();
       const call = { ...publicCall(), idempotencyKey: crypto.randomUUID() };

@@ -7,7 +7,6 @@ import { zoneNames } from "./deploy-https.ts";
 import { Stop } from "./stop.ts";
 import { type Grant, policiesFor, type Right } from "./token-rights.ts";
 
-// The most that one page holds.
 const PAGE = 50;
 
 const NEEDS =
@@ -27,7 +26,6 @@ export const describeFailure = ({ kind, message, says }: CloudflareFailure): str
 export interface Zone {
   readonly id: string;
   readonly name: string;
-  // The name of its account.
   readonly owner: string;
 }
 
@@ -70,7 +68,6 @@ const zoneOf = async (hostname: string, values: Values): Promise<Zone> => {
   return { id: zone.id, name: zone.name, owner: zone.account.name ?? "" };
 };
 
-// The one zone that holds every hostname of the app.
 export const findZone = async (domains: ReadonlyArray<string>, values: Values): Promise<Zone> => {
   const problems = placeholderProblems({ domains });
 
@@ -106,7 +103,7 @@ const decodeGroups = Schema.decodeUnknownOption(
   ),
 );
 
-// Cloudflare can change a name, and says that only the ID counts. So this looks each ID up, and guesses none.
+// Cloudflare can change a name, and says that only the ID counts.
 export const findGrants = async (
   rights: ReadonlyArray<Right>,
   values: Values,
@@ -141,7 +138,7 @@ const decodeTokens = Schema.decodeUnknownOption(
   ),
 );
 
-// The IDs of the tokens with exactly this name. Cloudflare cannot search by name.
+// Cloudflare cannot search by name.
 export const tokensNamed = async (name: string, values: Values): Promise<ReadonlyArray<string>> => {
   const read = async (
     page: number,
@@ -154,7 +151,7 @@ export const tokensNamed = async (name: string, values: Values): Promise<Readonl
 
     const tokens = orStop(decodeTokens(answer)).result.filter(({ id }) => !before.has(id));
 
-    // Only a page with nothing new is the end, also when Cloudflare gives less than was asked for.
+    // Cloudflare can give less than was asked for, so only a page with nothing new is the end.
     if (tokens.length === 0) {
       return [];
     }
@@ -169,7 +166,6 @@ export const tokensNamed = async (name: string, values: Values): Promise<Readonl
 
 export interface Made {
   readonly id: string;
-  // The token itself. Empty when Cloudflare gave none.
   readonly value: string;
 }
 

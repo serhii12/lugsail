@@ -25,8 +25,6 @@ const FILES = [
   "settings.ts",
 ];
 
-// The real build of the production mode, in a folder of its own, and a database. It ends each program
-// after its test.
 export const builtProgram = () => {
   let copy: string;
   let image: string;
@@ -79,7 +77,6 @@ export const builtProgram = () => {
     await database.dispose();
   });
 
-  // `typed` is all that comes on stdin.
   const startWith = (
     typed: string,
     command: string,
@@ -138,7 +135,6 @@ export const builtProgram = () => {
     start,
     startWith,
     serve,
-    // The program ends with the test, however the test ends.
     keep: (child: ChildProcess) => {
       running = child;
     },

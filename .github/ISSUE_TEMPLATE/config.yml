@@ -1,4 +1,3 @@
-# The three forms cover a bug, an idea and a question, so nobody needs a blank issue.
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem

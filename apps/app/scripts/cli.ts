@@ -1,24 +1,14 @@
-// The command line of the API. It reads only /api/openapi.json, and calls the actions as that
-// document says. It imports only node: modules, so it runs as a plain script.
-//
-//   node apps/app/scripts/cli.ts list
-//   node apps/app/scripts/cli.ts describe <action>
-//   node apps/app/scripts/cli.ts call <action> [--key] < input.json
-//
-// Settings: API_ORIGIN (https, or a loopback address), API_TOKEN and API_IDEMPOTENCY_KEY. A token
-// and a key never come from an argument, so they stay out of the shell history.
-
+// Only node: modules, so this runs as a plain script.
 import { text as textOf } from "node:stream/consumers";
 
-// Exit 0: done, with JSON on stdout, for `list` and `describe` too. 1: the server refused, with the
-// problem on stderr. 2: nothing was sent, or no answer came, with { "code" } on stderr.
+// 0: done, with JSON on stdout. 1: the server refused, with the problem on stderr. 2: nothing was
+// sent, or no answer came, with { "code" } on stderr.
 export interface Io {
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<
     Record<"API_ORIGIN" | "API_TOKEN" | "API_IDEMPOTENCY_KEY", string | undefined>
   >;
   readonly stdin: () => Promise<string>;
-  // The one way out to the network. A test passes the app here.
   readonly fetch: (input: URL, init?: RequestInit) => Promise<Response>;
 }
 
@@ -93,10 +83,8 @@ const isText = (value: Json | undefined): value is string =>
 const schemaIn = ({ content }: Content): JsonObject | null =>
   content === undefined ? null : { ...content["application/json"].schema };
 
-// The field of the input that gives a value of the address, which may have another name there.
 const fieldOf = (parameter: Parameter): Json => parameter["x-field"] ?? parameter.name;
 
-// An action, as the document describes it. `body` and `output` are JSON Schemas, or null for nothing.
 const listedOf = (method: string, path: string, operation: Operation) => {
   const { operationId: name, summary: does, security, requestBody, responses } = operation;
   const parameters = [...operation.parameters];
@@ -144,7 +132,6 @@ const summaryOf = ({ name, does, method, path, rules }: Listed): JsonObject => (
 
 const REF = /"\$ref":"#\/components\/schemas\/([^"]+)"/gu;
 
-// The named schemas that a value refers to, and those that they refer to.
 const schemasFor = (value: Json, schemas: JsonObject): JsonObject => {
   const used = new Map<string, Json>();
   const waiting = [value];
@@ -163,8 +150,7 @@ const schemasFor = (value: Json, schemas: JsonObject): JsonObject => {
   return Object.fromEntries(used);
 };
 
-// All that a caller needs, so that it reads nothing else. The schemas are as the document has them, and
-// a $ref in them points into `components` here.
+// A $ref in the schemas points into `components` here.
 const describeOf = (action: Listed, { schemas }: Contract): JsonObject => {
   const { parameters, body, output, rules, takesToken } = action;
 
@@ -180,8 +166,7 @@ const describeOf = (action: Listed, { schemas }: Contract): JsonObject => {
   };
 };
 
-// Each key of the input goes to the address, the query or the body, by the name the document gives.
-// Null when a key is none of them, or when the address lacks a value.
+// Null when a key fits nowhere, or when the address lacks a value.
 const placesOf = (action: Listed, input: JsonObject) => {
   const placed = action.parameters.filter((parameter) => parameter.in !== "header");
   const fields = Object.keys(Object(action.body?.["properties"]));
@@ -209,8 +194,8 @@ const placesOf = (action: Listed, input: JsonObject) => {
     : null;
 };
 
-// The address of a call, or null when it is not exactly this path on this origin: a URL parser takes
-// "//other.example/x" for another host, and drops the step before "..". The token goes to this address.
+// Null when it is not exactly this path on this origin: a URL parser takes "//other.example/x" for
+// another host. The token goes to this address.
 const addressOf = (
   origin: URL,
   template: string,
@@ -233,7 +218,6 @@ const addressOf = (
   return url;
 };
 
-// The input must be one JSON object. A text that does not start with { is refused before parsing.
 const inputOf = (text: string): JsonObject | null => {
   const trimmed = text.trim() === "" ? "{}" : text.trim();
 
@@ -263,7 +247,6 @@ const documentOf = async (io: Io, origin: URL): Promise<Contract | Ended> => {
   }
 };
 
-// The answer of a call. Exit 1 keeps the problem as it came, and adds the Retry-After seconds.
 const answerOf = async (response: Response): Promise<Ended> => {
   const text = await response.text();
 
@@ -283,10 +266,10 @@ const answerOf = async (response: Response): Promise<Ended> => {
   return { exitCode: 1, stdout: "", stderr: `${problem}\n` };
 };
 
-// What a header may hold here. Anything else makes `Headers` throw, with the whole value in the text.
+// Anything else makes `Headers` throw, with the whole value in the text.
 const VISIBLE = /^[!-~]+$/u;
 
-// The key of a call. A once action needs one, and a call that says --key sends the one in the env.
+// A token and a key never come from an argument, so they stay out of the shell history.
 const headersOf = ({ args, env }: Io, { rules, takesToken }: Listed): Headers | Ended => {
   const headers = new Headers();
   const { API_TOKEN: token = "", API_IDEMPOTENCY_KEY: key = "" } = env;
@@ -375,7 +358,7 @@ const runWith = async (io: Io, origin: URL, contract: Contract): Promise<Ended> 
   return input === null ? failure("malformed-input") : sendOf(io, origin, action, input);
 };
 
-// Never fails, and never shows the text of an exception, which can hold a token or a key.
+// Never shows the text of an exception, which can hold a token or a key.
 export const runCli = async (io: Io): Promise<Ended> => {
   try {
     const origin = originOf(io.env.API_ORIGIN);

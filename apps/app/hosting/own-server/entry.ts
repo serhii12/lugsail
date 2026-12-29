@@ -1,4 +1,3 @@
-// The entry of the image. Wiring only, no logic.
 import { stripePayments } from "virtual:payments";
 
 import { BOT_CHECK, EMAIL, SIGN_IN } from "../../settings.ts";

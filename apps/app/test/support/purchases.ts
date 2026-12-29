@@ -15,7 +15,6 @@ export const askIn = async (response: Response) => {
 
 const decodeStatus = Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }));
 
-// The shop, with the steps of a buyer.
 export const openPurchases = (parts: ShopParts) => {
   const shop = openShop(parts);
 
@@ -24,7 +23,6 @@ export const openPurchases = (parts: ShopParts) => {
   const statusOf = async (id: string) =>
     decodeStatus(await (await shop.readOrder(id)).json()).status;
 
-  // As it is saved. The page would ask Stripe itself.
   const savedStatus = async (id: string) => Option.getOrThrow(await shop.find(id)).status;
 
   const askFor = async (thing: "results" | "posters") =>

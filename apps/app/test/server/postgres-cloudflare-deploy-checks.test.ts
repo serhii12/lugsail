@@ -55,7 +55,6 @@ describe("the app role", () => {
     expect((await roleProblems(database.owner, OWNER_ROLE)).join()).toContain("owns");
   });
 
-  // The role `postgres` above also has BYPASSRLS, and a superuser counts as a member of every role.
   it("fails as a member of a superuser that has no BYPASSRLS", async () => {
     const [superuser, member] = [`${prefix}_super`, `${prefix}_super_member`];
 

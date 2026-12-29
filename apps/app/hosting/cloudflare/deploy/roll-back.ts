@@ -4,11 +4,8 @@ import { attemptFor, readLive } from "./attempt.ts";
 import type { PutLive, Version, CloudVersions } from "./cloud.ts";
 import { answersAlone, liveIds, newestOf } from "./versions.ts";
 
-// What a person said yes to.
 interface Agreed {
-  // The ID of the version that goes out.
   readonly goal: string;
-  // The IDs of the versions that answered visitors.
   readonly live: ReadonlySet<string>;
   // Whether the old values may come back of secrets that changed since then.
   readonly acceptsOldSecrets: boolean;
@@ -21,7 +18,6 @@ const isAsAgreed = (
 ): boolean =>
   goal?.id === agreed.goal && liveIds(versions).symmetricDifference(agreed.live).size === 0;
 
-// Cloudflare's own sentence when it has another shape than the one we know.
 const whatChanged = (says: string): string => {
   const names = /The following secrets have changed: ([\w$-]+(?:, [\w$-]+)*)\.?\s*$/u.exec(
     says,
@@ -86,8 +82,7 @@ const withNoAnswer = (
   };
 };
 
-// With `agreed`, it writes only what a person said yes to. The list that it compares with that is the one
-// that it picks from.
+// With `agreed`, it writes only what a person said yes to.
 export const rollBackOn = (
   cloud: CloudVersions,
   secrets: ReadonlyArray<string>,

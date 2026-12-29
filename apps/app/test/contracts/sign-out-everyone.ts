@@ -14,7 +14,6 @@ interface OperatedDatabase {
   readonly services: ServicesFactory;
   readonly onDatabase: OnDatabase;
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
-  // How this database writes the time of now.
   readonly now: string;
 }
 
@@ -24,7 +23,6 @@ const decodeCount = Schema.decodeUnknownSync(
 
 const TOKENS_STAY = "Access tokens of agents still work until they expire.";
 
-// The command as a person runs it, on every real database.
 export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
   // The command never shows an error of the database, so a failed test could not say why. `errors` can.
   const signOut = async () => {
@@ -96,7 +94,6 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
         .join("; ");
 
       const back = idp.approve(await redirectOf(login), "ana");
-      // The helper starts each sign-in twice, so more than this one are open.
       const { attempts } = await left();
       const { exitCode, stdout, stderr, errors } = await signOut();
 
@@ -113,7 +110,6 @@ export const signOutEveryoneContract = (database: () => OperatedDatabase) => {
       expect(late.headers.get("location")).toBe("/signin?error=expired");
       expect(await left()).toEqual({ sessions: 0, attempts: 0 });
 
-      // Nothing stays behind that keeps people out.
       const again = await signedIn("ana", "session");
 
       expect((await send("/api/v1/me", { headers: again })).status).toBe(200);

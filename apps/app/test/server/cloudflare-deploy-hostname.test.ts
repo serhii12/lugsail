@@ -14,7 +14,7 @@ afterEach(() => {
   stop = undefined;
 });
 
-// Resolves on every machine, so it stands for a hostname in use. A .invalid name never resolves.
+// Resolves on every machine. A .invalid name never resolves.
 const IN_USE = "localhost";
 const FREE = "app.invalid";
 
@@ -97,7 +97,6 @@ describe("the hostname of a deploy", () => {
     ]);
   });
 
-  // `cf deploy` asks nobody, so a deploy that went on could take over a hostname in use.
   it.each([429])("stops the deploy, and names the outage, on HTTP %i", async (status) => {
     const { env } = await cloudflare(status, "{}");
 

@@ -1,5 +1,3 @@
-// The contract of the actions: each one joined to the one route that serves it. Start-up runs this,
-// so a broken join fails there. The map script and the public documents read the same result.
 import type { Hono } from "hono";
 import type { RouterRoute } from "hono/types";
 
@@ -22,20 +20,15 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 const METHODS: ReadonlyArray<Method> = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-// Where a request carries one input field.
 export type Place =
-  // In the address, under this name: userId in /members/{userId}.
   | { readonly in: "path"; readonly name: string }
-  // In the query string, under the name of the field.
   | { readonly in: "query" }
-  // In the JSON body, under the name of the field.
   | { readonly in: "body" };
 
 interface Route {
   readonly method: Method;
-  // As OpenAPI writes it: /api/v1/tenants/{tenantId}/members/{userId}.
   readonly path: string;
-  // One place for each input field. A tenant of a role route is in the address, and no field.
+  // A tenant of a role route is in the address, and no field.
   readonly fields: Readonly<Record<string, Place>>;
   // An empty JSON body still counts, so a route with no fields may read one.
   readonly body: boolean;
@@ -50,31 +43,26 @@ export interface ListedAction {
   readonly costs: boolean;
   readonly price: { readonly amount: number; readonly currency: string } | null;
   readonly records: string | null;
-  // The action's own codes, then the gate's, each with its status.
   readonly refuses: ReadonlyArray<{ readonly code: string; readonly status: number }>;
   readonly input: WireSchema;
   readonly output: WireSchema;
   readonly route: Route;
 }
 
-// What another door needs to run an action as its route does.
 export interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
-  // Finds the role of a user in a tenant. Null when the action asks for no role.
   readonly findRole: FindRole | null;
-  // True for a GET. It takes no idempotency key.
   readonly readOnly: boolean;
 }
 
 export interface Manifest {
-  // Sorted by name. An action with no route is not here.
+  // An action with no route is not here.
   readonly actions: ReadonlyArray<ListedAction>;
-  // How to run each of these actions, by name. It is never published.
+  // Never published.
   readonly runs: ReadonlyMap<string, Runnable>;
-  // The actions that a page outside of /api runs. They are not in the contract.
+  // Not in the contract.
   readonly pages: ReadonlyArray<
     Pick<ListedAction, "name" | "allowed"> & { readonly route: string }
   >;
-  // "GET /api/health/live": the handlers that run no action, also outside of /api.
   readonly plain: ReadonlyArray<string>;
 }
 
@@ -88,7 +76,6 @@ interface Found {
 
 type Readers = Served["query"];
 
-// Everything in a query string is text, so a field there is a text, or a number that the door reads.
 const readsAs = (
   reader: Readers[string],
   { $defs = {} }: WireSchema,
@@ -100,7 +87,6 @@ const readsAs = (
   return reader === Number ? type === "number" || type === "integer" : type === "string";
 };
 
-// A query field is read as its type says, and each one is named once.
 const queryProblems = (
   label: string,
   served: Served,
@@ -125,7 +111,6 @@ const queryProblems = (
   return problems;
 };
 
-// Each input field must have one place, and the address must use each name once.
 const placesOf = (method: Method, found: Found, input: WireSchema) => {
   const { label, action, served } = found;
   const names = new Set(Object.keys(input.properties ?? {}));
@@ -159,7 +144,6 @@ const placesOf = (method: Method, found: Found, input: WireSchema) => {
   return { fields, problems: [...problems, ...methodProblems(method, found, input)] };
 };
 
-// The tenant and the key are not fields of the input, and a GET has no body and no key.
 const methodProblems = (
   method: Method,
   { label, action, served }: Found,
@@ -184,7 +168,6 @@ const methodProblems = (
   return checks.flatMap(([holds, problem]) => (holds ? [] : [`${label}: ${problem}`]));
 };
 
-// Each name in the address is there once and gives one thing: a field, or the tenant of a role route.
 // Counted as lists, because a set would hide a name that is there twice.
 const addressProblems = ({ label, route, action, served }: Found): ReadonlyArray<string> => {
   const slots = [...route.path.matchAll(/:(\w+)/gu)].map(([, name = ""]) => name);
@@ -208,8 +191,8 @@ const addressProblems = ({ label, route, action, served }: Found): ReadonlyArray
   });
 };
 
-// Browsers and caches send a GET again as they like, and a token that may only read can send one too. So
-// this holds for the pages as well.
+// Browsers and caches send a GET again as they like, and a token that may only read can send one
+// too.
 const readProblems = ({ label, route, action }: Found): ReadonlyArray<string> =>
   route.method === "GET" && alwaysWrites(action)
     ? [
@@ -245,7 +228,6 @@ const labelOf = ({ method, path }: RouterRoute): string => `${method} ${path}`;
 
 const isApi = ({ path }: RouterRoute): boolean => path === "/api" || path.startsWith("/api/");
 
-// Two handlers on one address, or one action on two routes.
 const duplicatesOf = (
   api: ReadonlyArray<RouterRoute>,
   found: ReadonlyArray<Found>,
@@ -280,7 +262,7 @@ const duplicatesOf = (
   return problems;
 };
 
-// A route of its own that holds only middleware. If that answers, no list would show it.
+// If middleware on a route of its own answers, no list would show it.
 const unansweredOf = (routes: ReadonlyArray<RouterRoute>): ReadonlyArray<string> => {
   const answered = new Set(
     routes.flatMap((route) => (isMiddleware(route) ? [] : [labelOf(route)])),
@@ -341,8 +323,8 @@ const listOf = (one: Found) => {
   };
 };
 
-// Every problem of the join, with the route or the action named. Only the routes of /api are in the
-// contract: a page may run an action again, and has the rules of its area.
+// Start-up runs this, so a broken join fails there. Only the routes of /api are in the contract: a
+// page may run an action again, and has the rules of its area.
 export const manifestOf = (app: Pick<Hono<AppEnv>, "routes">): Manifest => {
   const { plain, found } = sortRoutes(app.routes);
   const api = app.routes.filter((route) => isApi(route) && !isMiddleware(route));

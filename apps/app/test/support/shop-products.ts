@@ -1,4 +1,3 @@
-// What the test shop sells, the jobs that make it and the pages that show it.
 import { Effect, Schema } from "effect";
 import { type Context, Hono } from "hono";
 
@@ -37,7 +36,6 @@ const makeResult = job({
   },
 });
 
-// What was paid for is there already, so the job only sends its link.
 const sendPoster = job({
   name: "send_poster",
   does: "Send the link of a poster.",
@@ -81,7 +79,6 @@ const actions = {
     output: Schema.Struct({ text: Text, email: Schema.NullOr(Schema.String) }),
     refuses: ["not-found", "not-paid", "order-closed"],
   }),
-  // As docs/build-an-app.md builds such a page: it reads the order first.
   showResult: action({
     name: "show_result_page",
     does: "Show a ticket.",
@@ -146,7 +143,6 @@ const show = (c: Context<AppEnv>, { text }: { readonly text: string }) =>
   showPage(c, {
     name: "result",
     language: "en",
-    // Without JSX, because the text of a page is no concern here.
     draw: () => ({ title: text, description: text, content: text }),
   });
 

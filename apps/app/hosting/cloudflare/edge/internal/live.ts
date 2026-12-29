@@ -10,7 +10,7 @@ import { zoneOn } from "./zone.ts";
 
 const PHASE = "http_request_firewall_custom";
 
-// Of the Free plan: https://developers.cloudflare.com/waf/custom-rules/
+// Of the Free plan.
 const FREE_ROOM = 5;
 
 const ACTIONS = {
@@ -50,7 +50,6 @@ const decodeRuleset = Schema.decodeUnknownOption(
       success: Schema.Literal(true),
       result: Schema.Struct({
         id: Schema.String,
-        // Not there when the last rule is gone.
         rules: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Json))),
       }),
     }),
@@ -96,7 +95,6 @@ const bodyOf = ({ kind, ref, does, when }: EdgeRule) => ({
   ...ACTIONS[kind],
 });
 
-// Undefined when Cloudflare says that it is not there.
 const orMissing = async (answer: Promise<string>): Promise<string | undefined> => {
   try {
     return await answer;
@@ -164,5 +162,4 @@ const livePhase = (values: Values): Phase => {
   };
 };
 
-// The zone of CLOUDFLARE_ZONE_ID, with the token of a person in CLOUDFLARE_EDGE_TOKEN.
 export const liveZone = (app: EdgeApp, values: Values): EdgeZone => zoneOn(livePhase(values), app);

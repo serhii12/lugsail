@@ -21,7 +21,6 @@ const repeatedKey = (json: string): string | undefined => {
   for (const [token, written] of json.matchAll(
     /("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/gu,
   )) {
-    // The same key can be written in two ways: "a" and "\\u0061".
     const key: string | undefined = written === undefined ? undefined : JSON.parse(written);
 
     if (token === "{") {
@@ -80,8 +79,6 @@ ${languages.map(catalogEntry).join("\n")}
 export type Messages = ${JSON.stringify(english, null, 2)};
 `;
 
-// Checks the message files, and writes the list of languages and the types of the texts. With
-// `write` off, it only says whether they were right.
 export const updateCatalogs = (app: string = APP_DIR, write = true): "current" | "stale" => {
   const files = readFolder(app);
   const english = files.find(({ language }) => language === "en");

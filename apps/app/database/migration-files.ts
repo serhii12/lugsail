@@ -9,7 +9,6 @@ export interface MigrationFile {
 }
 
 interface Listing {
-  // Such as <database>/0001_init.sql, in the order in which they run.
   readonly paths: ReadonlyArray<string>;
   readonly problems: ReadonlyArray<string>;
 }
@@ -48,8 +47,8 @@ const listDatabase = (root: string, database: string): Listing => {
   };
 };
 
-// Every entry is a file that runs or a problem. None is left out in silence, because the build waits for
-// the newest one, and `cf` reads the folder with rules of its own.
+// Every entry is a file that runs or a problem. None is left out in silence, because `cf` reads the
+// folder with rules of its own.
 export const listMigrations = (root: string): Listing => {
   const databases = new Set(
     entriesOf(import.meta.dirname).flatMap((entry) => (entry.isDirectory() ? [entry.name] : [])),

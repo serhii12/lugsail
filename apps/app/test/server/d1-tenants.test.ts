@@ -45,7 +45,6 @@ tenantsApiContract(() => ({
 
 const TENANT_TABLE = /\b(?:FROM|INTO|UPDATE|JOIN)\s+(tenants|members|audit_events)\b/iu;
 
-// The tenant is a parameter of a filter, or a column that is written.
 const NAMES_TENANT =
   /\b(?:tenant_id|(?:t\.)?id) = \?\d|INTO (?:members|audit_events) \(tenant_id,/u;
 
@@ -54,7 +53,6 @@ it("names the tenant in every statement on its tables, but for the lists of one 
   const open = onTenants.filter((sql) => !NAMES_TENANT.test(sql));
 
   expect(onTenants.length).toBeGreaterThan(10);
-  // The list of a user's own tenants, and the two ways to make a tenant.
   expect(open).toHaveLength(3);
   expect(
     open.filter((sql) => !/m\.user_id = \?1|^\s*INSERT INTO tenants \(id,/u.test(sql)),
@@ -71,7 +69,6 @@ it("checks the role in every write on them, or that the write before it took eff
   );
 
   expect(writes.length).toBeGreaterThan(8);
-  // The two ways to make a tenant, where nobody has a role yet.
   expect(open).toHaveLength(2);
   expect(open.filter((sql) => !/^\s*INSERT INTO tenants \(id,/u.test(sql))).toEqual([]);
 });

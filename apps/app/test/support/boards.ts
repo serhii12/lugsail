@@ -1,4 +1,3 @@
-// A small product that exists only in tests: public results, boards of a user, pages of a tenant.
 import { Effect, Option, Schema } from "effect";
 import { Hono } from "hono";
 
@@ -85,7 +84,6 @@ export const actions = {
   }),
 };
 
-// By the name that the provider has for each user.
 const ROLES = new Map<string, Role>([
   ["olga", "owner"],
   ["adam", "admin"],
@@ -112,7 +110,6 @@ const findRole: FindRole = (userId, tenantId) =>
   });
 
 export interface Plans {
-  // Runs inside rename_board, with the number of the run: 1 for the first.
   readonly renaming?: (run: number) => Effect.Effect<void>;
 }
 
@@ -121,7 +118,6 @@ export const createBoards = ({ renaming = () => Effect.void }: Plans = {}) => {
   const runs = { make: 0, rename: 0, delete: 0 };
 
   const ready = implement(actions, {
-    // The row has one column more than the answer.
     makeResult: (_call, { text }) =>
       Effect.sync(() => {
         const row = { id: newPublicId(), text, ip: "secret-column" };

@@ -71,14 +71,12 @@ export const operationOf = (document: Published, name: string): Operation => {
   return found;
 };
 
-// As OpenAPI 3.1.2 picks it: the exact status, then the range, then the default.
 const answerFor = ({ responses }: Operation, status: number): Answer | undefined =>
   responses[String(status)] ?? responses[`${String(status).charAt(0)}XX`] ?? responses["default"];
 
 const typeOf = ({ headers }: Response): string =>
   (headers.get("content-type") ?? "").replace(/;.*$/u, "");
 
-// What does not fit between an answer and the document. Empty when all of it does.
 export const misfits = async (
   document: Published,
   name: string,
@@ -99,7 +97,6 @@ export const misfits = async (
     return [`${response.status} is ${type}, which is not documented`];
   }
 
-  // The references start at the root of the document.
   const isValid = ajv.compile({ ...schema, components: document.components });
 
   return isValid(JSON.parse(text))

@@ -35,7 +35,6 @@ interface Session {
   readonly success_url: string;
   readonly cancel_url: string | null;
   readonly metadata: Readonly<Record<string, string>>;
-  // Stripe gives these to the payment that it makes when the buyer pays.
   readonly paymentMetadata: Readonly<Record<string, string>>;
   readonly productName: string;
   amount_total: number;
@@ -55,7 +54,6 @@ const failure = (status: number, type: string): Answer => ({ status, body: { err
 
 const INVALID = failure(400, "invalid_request_error");
 
-// The two filters of these lists that the app uses.
 const matching = <A extends OfPayment>(items: ReadonlyArray<A>, asked: URLSearchParams) =>
   items.filter(
     ({ payment_intent: payment, created }) =>
@@ -63,7 +61,7 @@ const matching = <A extends OfPayment>(items: ReadonlyArray<A>, asked: URLSearch
       created >= Number(asked.get("created[gte]") ?? 0),
   );
 
-// Newest first, ten at a time unless asked otherwise.
+// As Stripe does: newest first, ten at a time unless asked otherwise.
 const pageOf = (items: ReadonlyArray<Refund | Dispute>, asked: URLSearchParams): Answer => {
   const limit = Number(asked.get("limit") ?? 10);
   const after = asked.get("starting_after");
@@ -147,7 +145,6 @@ const newOf = (prefix: string, payment: Payment | null) => ({
   created: Math.floor(Date.now() / 1_000),
 });
 
-// What a buyer, a bank or the owner does at Stripe.
 const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
   const sessionAt = (payAt: string): Session => {
     const session = sessions.get(payAt.replace(payPage, ""));
@@ -182,7 +179,7 @@ const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
 
   return {
     pay: (payAt: string, email?: string) => complete(payAt, true, email),
-    // Another session for the same order, as when the answer of Stripe was lost. Gives its address.
+    // As when the answer of Stripe was lost.
     openAgain: (payAt: string) => {
       const id = `cs_test_${crypto.randomUUID()}`;
       const { payment: _paid, ...session } = sessionAt(payAt);
@@ -198,7 +195,7 @@ const peopleOf = (sessions: Map<string, Session>, payPage: string) => {
 
       return `${payPage}${id}`;
     },
-    // With a bank debit, which takes days. `endDebit` says how it ended.
+    // A bank debit takes days. `endDebit` says how it ended.
     startDebit: (payAt: string) => complete(payAt, false),
     endDebit: (session: Session, isPaid: boolean) => {
       session.payment_status = isPaid ? "paid" : "unpaid";
@@ -230,7 +227,6 @@ interface FakeSettings {
   readonly secretKey: string;
   readonly webhookSecret: string;
   readonly version: string;
-  // Where a person pays. The ID of the session comes after it.
   readonly payPage?: string;
 }
 
@@ -347,7 +343,6 @@ export const createFakeStripe = ({
 
   return {
     ...peopleOf(sessions, payPage),
-    // What Stripe sends to the webhook. The same event has the same ID each time.
     event: async (
       type: string,
       about: Session | Refund | Dispute,
@@ -361,11 +356,9 @@ export const createFakeStripe = ({
       return { body, signature: await signEvent(webhookSecret, body) };
     },
     sessions,
-    // As Stripe does after a day.
     forgetKeys: () => {
       keys.clear();
     },
-    // The next calls that make a session break inside Stripe.
     breakNext: (count: number) => {
       failures = count;
     },

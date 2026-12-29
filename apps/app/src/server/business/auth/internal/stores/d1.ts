@@ -1,4 +1,3 @@
-// business/storage: SessionStore on Cloudflare D1. Parameterized SQL only.
 import { Effect, Layer, Option, Schema } from "effect";
 
 import type { D1OneByOne } from "../../../../foundation/d1.ts";
@@ -22,11 +21,9 @@ const SESSION_COLUMNS =
 const ATTEMPT_COLUMNS =
   "state, nonce, code_verifier AS codeVerifier, return_to AS returnTo, expires_at AS expiresAt";
 
-// In-flight logins (OIDC state, nonce and PKCE verifier).
 const loginAttempts = (
   db: D1Database,
 ): Pick<SessionStoreContract, "saveAttempt" | "takeAttempt" | "purgeAttempts"> => ({
-  // Expired attempts are removed in the same batch, so the table stays small.
   saveAttempt: (attempt, now) =>
     Effect.promise(() =>
       db.batch([
@@ -75,7 +72,6 @@ const removeAll = (db: D1Database, { sessionHash, idHashes }: BrowserHashes) =>
     )
     .bind(sessionHash, JSON.stringify(idHashes));
 
-// Browser sessions. Only the SHA-256 hash of the session token is stored.
 const sessions = (
   db: D1Database,
 ): Pick<SessionStoreContract, "insert" | "find" | "touch" | "removeAll"> => ({

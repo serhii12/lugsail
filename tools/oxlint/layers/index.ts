@@ -9,7 +9,6 @@ const BUSINESS = "/src/server/business/";
 const HTTP_PATH = /\/src\/server\/(?:app|api)\//u;
 const HTTP_PACKAGE = /^(?:hono|effect\/http|effect\/http-api)(?:\/|$)/u;
 
-// Captures the folder that owns the private file: a feature, or the public pages.
 const PRIVATE = /^(.*\/src\/(?:server\/business\/[^/]+|site))\/internal\//u;
 
 const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
@@ -17,14 +16,14 @@ const MAY_USE_PRIVATE = /\/(?:test\/|database\/.+\/composition\.ts$)/u;
 // The entries of the server hand the platform's tracing to its one adapter.
 const MAY_GIVE_TRACING = /\/(?:hosting\/cloudflare\/(?:e2e-)?entry\.ts$|test\/)/u;
 
-// The packages of one host, and what not every host can: start a program, or load a file by its path.
+// What not every host can do counts too: start a program, or load a file by its path.
 const HOST_PACKAGE =
   /^(?:cloudflare:|@cloudflare\/|cf(?:\/|$)|@hono\/node-server|#hosting\/|(?:node:)?(?:child_process|module)$)/u;
 
 const HOST_CODE = /\/hosting\/[^/]+\//u;
 
-// Scripts and tests may load a file that they find. The folder of the app is in it, because a person can
-// keep all their projects in a folder called test.
+// The folder of the app is in it, because a person can keep all their projects in a folder called
+// test.
 const MAY_COMPUTE = /\/apps\/[^/]+\/(?:scripts|test)\/|\/scripts\/init(?:\/|\.ts$)/u;
 
 interface Import {
@@ -73,7 +72,6 @@ const startsJobElsewhere = ({ importer, target }: Import): boolean => {
 
 const JOB_STORE = /\/business\/jobs\/store\.ts$/u;
 
-// The runner, what purges its jobs, what wires them, the command of a person, the local modes and tests.
 const MAY_USE_JOB_STORE =
   /\/(?:business\/(?:jobs|cleanup)\/|src\/server\/app\/(?:jobs|services)\.ts$|src\/server\/e2e\/|database\/[^/]+\/composition\.ts$|hosting\/operator\.ts$|test\/)/u;
 
@@ -87,7 +85,6 @@ const OPERATOR_COMMAND = /\/hosting\/operator\.ts$/u;
 // Not all of hosting/: the entries there answer requests, and src/ may import hosting/host.ts.
 const MAY_OPERATE = /\/(?:hosting\/operator\.ts$|test\/(?!.*\/src\/))/u;
 
-// What starts the command, and the adapters, which take its types.
 const MAY_START_COMMAND =
   /\/(?:hosting\/(?:cloudflare\/operator|own-server\/main)\.ts$|(?:database|test)\/(?!.*\/src\/))/u;
 

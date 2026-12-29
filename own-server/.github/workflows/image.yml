@@ -1,5 +1,4 @@
-# Builds the image and starts it as the deploy workflow does, so a pull request shows an image that
-# would not start. It needs no secret and pushes nothing.
+# It needs no secret and pushes nothing.
 name: image
 
 on:

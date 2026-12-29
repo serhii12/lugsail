@@ -21,7 +21,6 @@ export const saleJob = ({ makes }: Sale["price"], orderId: PublicId): string => 
   return JSON.stringify({ name, cause, input, steps } satisfies typeof SavedJob.Type);
 };
 
-// With an ID that no other try has.
 export const jobOf = ({ makes }: SavedOrder, now: number) =>
   Schema.decodeUnknownEffect(SavedJob)(makes).pipe(
     Effect.map((job) => ({ ...job, id: newPublicId(), now })),
