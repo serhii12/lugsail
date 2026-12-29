@@ -12,12 +12,6 @@ const rateProblems = (rate: number) =>
   );
 
 describe("what the Worker may cost by default", () => {
-  // only: template
-  it("keeps one trace of ten at most", () => {
-    expect(worker.observability.traces.headSamplingRate).toBeLessThanOrEqual(0.1);
-  });
-  // end
-
   it("keeps every log and issue", () => {
     const { logs, issues } = worker.observability;
 
@@ -25,6 +19,12 @@ describe("what the Worker may cost by default", () => {
     expect(logs).not.toHaveProperty("headSamplingRate");
     expect(issues).toEqual({ enabled: true });
   });
+
+  // only: template
+  it("keeps one trace of ten at most", () => {
+    expect(worker.observability.traces.headSamplingRate).toBeLessThanOrEqual(0.1);
+  });
+  // end
 
   it("has a limit on the CPU time of a run, and on the calls of a visitor", () => {
     expect(worker.limits.cpuMs).toBeLessThanOrEqual(30_000);

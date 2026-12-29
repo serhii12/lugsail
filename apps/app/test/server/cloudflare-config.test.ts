@@ -25,17 +25,15 @@ const oftenerThan = (minutes: number) =>
     everyMinutes < minutes ? [name] : [],
   );
 
-describe("the schedule", () => {
-  it("is never too rare for a job that starts itself", () => {
-    expect(oftenerThan(JOB_SCHEDULE === "hourly" ? 60 : 1)).toEqual([]);
-  });
-
-  // only: template
-  it("may be hourly for each job of the template, because a new project can start that way", () => {
-    expect(oftenerThan(60)).toEqual([]);
-  });
-  // end
+it("wakes the jobs up often enough for each one that starts itself", () => {
+  expect(oftenerThan(JOB_SCHEDULE === "hourly" ? 60 : 1)).toEqual([]);
 });
+
+// only: template
+it("may be hourly for each job of the template, because a new project can start that way", () => {
+  expect(oftenerThan(60)).toEqual([]);
+});
+// end
 
 describe("the namespaces of the rate limits", () => {
   it("differ between two apps, and stay the same for one", () => {
