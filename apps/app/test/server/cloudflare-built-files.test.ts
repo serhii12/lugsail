@@ -137,7 +137,7 @@ describe("the files of a production build on Cloudflare", () => {
         }
 
         const server = SERVER_PATHS.filter((path) => path !== "/assets/*");
-        const answers = await Promise.all(server.map((path) => ask(path.replace("*", "v1/me"))));
+        const answers = await Promise.all(server.map((path) => ask(path.replaceAll("*", "v1/me"))));
 
         expect(answers.map(({ text }) => text)).toEqual(server.map(() => "the Worker ran"));
       } finally {
