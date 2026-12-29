@@ -240,10 +240,11 @@ export const scripted = (health: ReadonlyArray<Answer | Error>, site: Site = {})
   };
 };
 
-// The first request takes the whole limit on this clock, so one real request gets all the time that
-// production gives it, and none follows.
-export const checkOnce = async (origin: string) => {
+// This clock stands still until the last of the requests, so each real one gets all the time that
+// production gives it, and no second try follows.
+export const checkOnce = async (origin: string, requests = 1) => {
   let time = STARTED;
+  let left = requests;
 
   return verifyRelease("new", origin, 10, {
     now: () => time,
@@ -252,18 +253,19 @@ export const checkOnce = async (origin: string) => {
       try {
         return await fetch(address, init);
       } finally {
-        time += 10_000;
+        left -= 1;
+        time += left === 0 ? 10_000 : 0;
       }
     },
   });
 };
 
 export const verify = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
-  new Promise<{ code: number | string | null; output: string }>((resolve) => {
+  new Promise<{ code: number | string | null; stdout: string; stderr: string }>((resolve) => {
     const options = { cwd: folder, env: { ...process.env, ...env } };
 
     execFile(process.execPath, [SCRIPT, ...args], options, (error, stdout, stderr) => {
-      resolve({ code: error === null ? 0 : (error.code ?? null), output: stdout + stderr });
+      resolve({ code: error === null ? 0 : (error.code ?? null), stdout, stderr });
     });
   });
 

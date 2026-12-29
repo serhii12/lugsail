@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { VERIFY_AGENT } from "../../hosting/cloudflare/verify-agent.ts";
 import {
   agents,
+  checkOnce,
   listen,
   ORIGIN,
   readyAs,
@@ -69,6 +70,16 @@ describe("the first page and its styles", () => {
   });
 });
 
+it("does not follow a page that sends the visitor away", async () => {
+  const page = { status: 302, headers: { location: STYLES } };
+
+  expect(await checkOnce(await serve({ version: "new" }, { page }), 2)).toMatchObject({
+    verdict: "not ready",
+    lastProblem: "/ gave HTTP 302",
+    asked: [{ status: 200 }, { status: 302 }],
+  });
+});
+
 const CHALLENGE = { status: 403, type: "text/html", headers: { "cf-mitigated": "challenge" } };
 
 describe("a challenge by the edge", () => {
@@ -86,18 +97,22 @@ describe("a challenge by the edge", () => {
     });
   });
 
-  it.each<[string, Site, string]>([
-    ["/", { page: CHALLENGE }, "/ and its stylesheet were"],
-    [STYLES, { styles: CHALLENGE }, `${STYLES} was`],
-  ])("of %s gives one warning on the screen", async (_path, site, what) => {
-    const origin = await serve({ version: "new" }, site);
-    const { code, output } = await verify(["new", "--origin", origin]);
+  it.each<[string, Site, string, ReadonlyArray<string>]>([
+    ["/", { page: CHALLENGE }, "/ and its stylesheet were", ["/", "the stylesheet of /"]],
+    [STYLES, { styles: CHALLENGE }, `${STYLES} was`, [STYLES]],
+  ])(
+    "of %s gives one warning, and the file says what was not checked",
+    async (_path, site, what, notChecked) => {
+      const origin = await serve({ version: "new" }, site);
+      const { code, stdout, stderr } = await verify(["new", "--origin", origin]);
 
-    expect(code).toBe(0);
-    expect(output).toContain(`Warning: ${what} not checked, because the edge challenged`);
-    expect(output).toContain("the country or the network of this machine");
-    expect(output.split("Warning").length).toBe(2);
-  });
+      expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+      expect(stdout).toContain(`Warning: ${what} not checked, because the edge challenged`);
+      expect(stdout).toContain("the country or the network of this machine");
+      expect(stdout.split("Warning").length).toBe(2);
+      expect(JSON.parse(savedText())).toMatchObject({ verdict: "ready", notChecked });
+    },
+  );
 
   it("fails at the health address, which our rules let through", async () => {
     const { status, headers } = CHALLENGE;
@@ -142,29 +157,29 @@ const goodAt = (milliseconds: number) => ({
   problem: null,
 });
 
-describe("the saved file", () => {
-  it("has each request with its status and time, and the verdict", async () => {
-    const { check, pauses } = scripted([readyAs("old"), readyAs("new")]);
-    const result = await check(20);
+it("reports each request with its status and time, and the verdict", async () => {
+  const { check, pauses } = scripted([readyAs("old"), readyAs("new")]);
+  const result = await check(20);
 
-    const state = { path: HEALTH, contentType: "application/json" };
+  const state = { path: HEALTH, contentType: "application/json" };
 
-    expect(pauses).toEqual([2_000]);
-    expect(result).toEqual({
-      version: "new",
-      origin: ORIGIN,
-      verdict: "ready",
-      lastProblem: null,
-      notChecked: [],
-      asked: [
-        { ...goodAt(0), ...state, problem: 'wrong version, "old" is running' },
-        { ...goodAt(2_500), ...state },
-        { ...goodAt(3_000), path: "/", contentType: "text/html" },
-        { ...goodAt(3_500), path: STYLES, contentType: "text/css" },
-      ],
-    });
+  expect(pauses).toEqual([2_000]);
+  expect(result).toEqual({
+    version: "new",
+    origin: ORIGIN,
+    verdict: "ready",
+    lastProblem: null,
+    notChecked: [],
+    asked: [
+      { ...goodAt(0), ...state, problem: 'wrong version, "old" is running' },
+      { ...goodAt(2_500), ...state },
+      { ...goodAt(3_000), path: "/", contentType: "text/html" },
+      { ...goodAt(3_500), path: STYLES, contentType: "text/css" },
+    ],
   });
+});
 
+describe("the saved file", () => {
   it("is there after a failure too, also when no answer came", async () => {
     const origin = `http://127.0.0.1:${await listen(createSocketServer())}`;
 
@@ -177,6 +192,17 @@ describe("the saved file", () => {
       lastProblem: problem,
       asked: [{ status: null, contentType: null, problem }],
     });
+  });
+
+  it.each(["/", "/a/path"])("has only the origin of an address that ends in %s", async (path) => {
+    const origin = await serve({ version: "new" });
+
+    expect(await verify(["new", "--origin", `${origin}${path}`])).toEqual({
+      code: 0,
+      stdout: `Version new is ready at ${origin}${path}.\n`,
+      stderr: "",
+    });
+    expect(JSON.parse(savedText())).toMatchObject({ origin });
   });
 
   it("holds no secret of the environment, no cookie and no other header", async () => {
