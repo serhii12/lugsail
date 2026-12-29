@@ -35,7 +35,7 @@ const WORDS: Record<Database | Host, RegExp> = {
     /postgres|\bpg\b|\bpg_|sql-pg|psql|pgbouncer|hyperdrive|pooler|docker compose|compose\.yaml|database_owner|planetscale|supabase|\bneon\b|bypassrls|row[ -]level|intenant|onestep/iu,
   // Not the bare word: the bot check is Cloudflare's, and it can stand in front of any server.
   cloudflare:
-    /cloudflare:|@cloudflare\/|cloudflare\.config|(?<!\w)\.cloudflare\b|hosting\/cloudflare|cloudflareTracing|hyperdrive|miniflare|workerd|wrangler|\bcf (?:d1|deploy|exec|workers)\b|\bWorkers?\b/u,
+    /cloudflare:|@cloudflare\/|cloudflare\.config|(?<!\w)\.cloudflare\b|hosting\/cloudflare|cloudflareTracing|[Hh]yperdrive|HYPERDRIVE|Cloudflare Workflows|miniflare|workerd|wrangler|\bcf (?:d1|deploy|exec|workers)\b|\bWorkers?\b/u,
   "own-server": /own[- ]server|slipway|kamal|node-server|dockerfile/iu,
 };
 
@@ -235,6 +235,15 @@ describe.each(PROJECTS)("a new project on %s with %s", (on, database) => {
     expect(guide.split("### Database passwords").length - 1).toBe(database === "d1" ? 0 : 1);
     expect(guide.split("pg_terminate_backend").length - 1).toBe(database === "d1" ? 0 : 1);
     expect(guide.includes("DATABASE_OWNER_URL")).toBe(on === "cloudflare" && database !== "d1");
+  });
+
+  it("says only on Cloudflare that a slow step waits for the timer", () => {
+    const record = files.get("docs/adr/0004-one-job-runner-on-a-table.md") ?? "";
+
+    expect(record).toContain("no dashboard.");
+    expect(record.includes("a slow step waits for the next run of the timer")).toBe(
+      on === "cloudflare",
+    );
   });
 
   it("names nothing in its docs that does not exist", () => {
