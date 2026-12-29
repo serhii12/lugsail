@@ -1,5 +1,5 @@
 import { type InvalidateQueryFilters, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { isApiError, writeOptions } from "./api.ts";
 import type { PageUser } from "./page-user.ts";
@@ -10,7 +10,8 @@ interface Write<Input, Output> {
   readonly send: (input: Input, options: ReturnType<typeof writeOptions>) => Promise<Output>;
   // The queries that show what the write changed.
   readonly refresh: InvalidateQueryFilters;
-  // After the refresh, also when that failed. Never for a user who is no longer the one of the page.
+  // After the refresh, also when that failed. Never after the person left the page, or for a user who
+  // is no longer the one of the page.
   readonly onSaved?: (data: Output) => void;
 }
 
@@ -107,11 +108,23 @@ export const useWrite = <Input, Output>(write: Write<Input, Output>) => {
   const { unsure, end, now, mutateAsync } = useSending(write);
   const hasChanged = useSyncExternalStore(pageUser.subscribe, pageUser.hasChanged);
   const inFlight = useRef<Promise<void> | null>(null);
+  const isOnPage = useRef(false);
+
+  // Not `useEffect`: its cleanup can run a moment after the page is gone.
+  useLayoutEffect(() => {
+    // Here and not only at the start, because Strict Mode runs the cleanup once before the real setup.
+    isOnPage.current = true;
+
+    return () => {
+      isOnPage.current = false;
+    };
+  }, []);
 
   const run = async (intent: Intent<Input>): Promise<void> => {
     const ended = await mutateAsync(intent);
 
-    if (ended.status === "saved") {
+    // `mutateAsync` also resolves after the page is gone, and the user can change just before it does.
+    if (ended.status === "saved" && isOnPage.current && !pageUser.hasChanged()) {
       onSaved?.(ended.data);
     }
   };

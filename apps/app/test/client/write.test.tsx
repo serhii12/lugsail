@@ -301,6 +301,19 @@ describe("a page whose user changed", () => {
     expect(page.saved).not.toHaveBeenCalled();
   });
 
+  it("does not go on when the change comes after the last answer", async () => {
+    // The library waits for this between the end of the write and the page.
+    page.queryClient.getMutationCache().config.onSuccess = page.nextUser;
+
+    const { ended } = await page.start();
+
+    await act(() => ended);
+
+    expect(page.pageUser.hasChanged()).toBe(true);
+    expect(page.saved).not.toHaveBeenCalled();
+    expect(await page.namesOnServer()).toEqual(["Acme"]);
+  });
+
   it("shows nothing of what was saved before", async () => {
     await page.click("Make");
     await page.ends("saved");
