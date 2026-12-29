@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import cloudflareConfig from "../../cloudflare.config.ts";
+import { settingNotes } from "../../hosting/cloudflare/deploy-rules.ts";
 import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
+import { SIGN_IN, TRACE_SAMPLE_RATE } from "../../settings.ts";
 import { activeDatabase } from "../support/adapter.ts";
 import { copyApp } from "../support/app-copy.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
@@ -83,7 +85,12 @@ const check = () =>
   });
 
 it("passes an account with Workers Paid", async () => {
-  expect(await check()).toEqual({ status: 0, output: "Ready to deploy.\n" });
+  const notes = settingNotes(SIGN_IN, TRACE_SAMPLE_RATE).map(finished);
+
+  expect(await check()).toEqual({
+    status: 0,
+    output: [...notes, "Ready to deploy.", ""].join("\n"),
+  });
 });
 
 it("prints what a person has to look at, and stops nothing", async () => {

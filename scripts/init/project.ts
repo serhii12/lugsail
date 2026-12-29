@@ -82,10 +82,21 @@ interface PartList {
 const readList = (template: Files, path: string): PartList =>
   JSON.parse(template.get(path)?.bytes.toString() ?? '{"packages":[]}');
 
+// Neon bills for the time that the database is awake, and a run each minute never lets it sleep.
+const withHourlyJobs = (settings: string): string => {
+  const hourly = settings.replace(/(?<=\bJOB_SCHEDULE: .* = )"every-minute"/u, '"hourly"');
+
+  if (hourly === settings) {
+    throw new Error("apps/app/settings.ts has no JOB_SCHEDULE to set to hourly.");
+  }
+
+  return hourly;
+};
+
 // The template keeps the root files of a project in this folder.
 const ROOT_FOLDER = /^own-server\//u;
 
-export const projectFrom = (template: Files, { name, on, database }: Answers): Files => {
+export const projectFrom = (template: Files, { name, on, database, host }: Answers): Files => {
   const removed = {
     database: database === "d1" ? "postgres" : "d1",
     host: on === "cloudflare" ? "own-server" : "cloudflare",
@@ -132,6 +143,8 @@ export const projectFrom = (template: Files, { name, on, database }: Answers): F
       text = withoutPackages(text, packages);
     } else if (/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml)$/u.test(path)) {
       text = editManifest(path, text);
+    } else if (path === "apps/app/settings.ts" && host === "neon") {
+      text = withHourlyJobs(text);
     }
 
     return text === "" && bytes.length > 0 ? undefined : Buffer.from(rename(text, name, title));

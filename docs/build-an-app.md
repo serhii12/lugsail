@@ -29,8 +29,8 @@ You pick a host and a database when you make the project. The code of your produ
 | First deploy         | `docs/deploy.md`                                                 | `own-server/docs/deploy.md`                                                   |
 | Who deploys          | The CI workflow, after you set `DEPLOY_ENABLED`                  | A workflow of Slipway, after you move and pin its files                       |
 | Secrets              | In the `production` environment on GitHub. The deploy sends them | In Infisical, and named in `config/deploy.yml` and `.kamal/secrets`           |
-| What starts jobs     | A cron trigger each minute, and a run after a change             | A timer in the server process each minute, and a run after a change           |
-| A long step of a job | Over 25 seconds, it waits for the next minute                    | It starts at once. A deploy cuts it off after 18 seconds, and it starts again |
+| What starts jobs     | A cron trigger each minute or hour, and a run after a change     | A timer in the server process each minute, and a run after a change           |
+| A long step of a job | Over 25 seconds, it waits for the cron trigger                   | It starts at once. A deploy cuts it off after 18 seconds, and it starts again |
 | Limits on calls      | Counted by Cloudflare, apart at each of its locations            | Counted in the memory of the process. A restart or a deploy starts from zero  |
 
 `docs/database.md` helps you choose the database.

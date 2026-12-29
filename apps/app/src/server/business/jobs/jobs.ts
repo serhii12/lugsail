@@ -26,7 +26,7 @@ export interface Step {
   // At most 64 KB of JSON. Schema.Null when there is nothing.
   readonly output: Schema.ConstraintCodec<unknown, Schema.Json>;
   // At most 10 minutes. A step that is cut off counts as a failed try. On Cloudflare, a step with a
-  // limit above 25 seconds starts up to a minute late.
+  // limit above 25 seconds waits for the schedule.
   readonly timeoutMs: number;
 }
 
