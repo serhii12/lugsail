@@ -145,6 +145,7 @@ echo "$SECRETS" > "${product.app}/path"; exit ${exitCode}`,
 describe("the deploy job", () => {
   it("runs only the one command to deploy, after the install", () => {
     expect(deploy.steps.flatMap(({ run }) => (run === undefined ? [] : [run]))).toEqual([
+      expect.stringMatching(/^echo "store=\$\(pnpm store path\)".*\necho "cache=.*\n$/u),
       "pnpm install --frozen-lockfile",
       COMMAND,
     ]);
@@ -152,6 +153,7 @@ describe("the deploy job", () => {
       "actions/checkout",
       "pnpm/action-setup",
       "actions/setup-node",
+      "actions/cache/restore",
       "actions/upload-artifact",
     ]);
   });
