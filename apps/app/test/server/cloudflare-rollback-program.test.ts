@@ -170,7 +170,7 @@ describe("with a config that may be broken", () => {
       const bodies = holdVersions("other-name");
 
       try {
-        const origin = await serve([{ version: older }], { certificate });
+        const origin = await serve({ version: older }, { certificate });
 
         product.write(file, `${whole}\nthrow new Error("planted-fault");\n`);
 
