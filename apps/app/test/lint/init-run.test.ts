@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,9 +11,9 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { cloneTemplate, commit, git, newFolder, runInit, snapshot, textsIn } from "./init-copy.ts";
+import { cloneTemplate, commit, copyOf, git, newFolder, runInit, snapshot } from "./init-copy.ts";
 
 const D1: ReadonlyArray<string> = ["acme", "--db", "d1", "--yes"];
 
@@ -130,7 +130,7 @@ it.each([
   const target = join(newFolder(), "acme");
 
   expect(runInit(clone, ["acme", ...flags, "--yes", "--to", target])).toMatchObject({ status: 0 });
-  expect(textsIn(target).get("apps/app/settings.ts")).toContain(`= "${schedule}";`);
+  expect(readFileSync(join(target, "apps/app/settings.ts"), "utf8")).toContain(`= "${schedule}";`);
 });
 
 describe("a target", () => {
@@ -141,7 +141,7 @@ describe("a target", () => {
     symlinkSync(join(folder, "real"), join(folder, "link"));
 
     expect(runInit(clone, [...D1, "--to", join(folder, "link/acme")])).toMatchObject({ status: 0 });
-    expect(textsIn(join(folder, "real/acme")).get("package.json")).toContain('"acme"');
+    expect(readFileSync(join(folder, "real/acme/package.json"), "utf8")).toContain('"acme"');
   });
 
   it("that leads into the template through a link is refused", () => {
@@ -281,28 +281,24 @@ fs.rmdirSync = (path, ...rest) => {
     expect([...snapshot(target).keys()].map((path) => basename(path))).toEqual(["mine.md"]);
   });
 
-  it("changes nothing in the template when it is killed", async () => {
+  it("changes nothing in the template when it is killed", () => {
     const target = join(newFolder(), "acme");
 
-    const child = spawn(process.execPath, ["scripts/init.ts", ...D1, "--to", target], {
-      cwd: clone,
-      env: { ...process.env, ...gitWithInit("sleep 5; exit 9") },
-      stdio: "ignore",
-    });
+    const { signal, error } = runInit(
+      clone,
+      [...D1, "--to", target],
+      gitWithInit("kill -KILL $PPID; exit 0"),
+    );
 
-    const ended = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
-
-    await vi.waitFor(() => expect(existsSync(join(target, "vite.config.ts"))).toBe(true));
-    child.kill("SIGKILL");
-
-    expect(await ended).toBe("SIGKILL");
+    expect({ signal, error }).toEqual({ signal: "SIGKILL", error: undefined });
+    expect(existsSync(join(target, "vite.config.ts"))).toBe(true);
     expect(snapshot(clone)).toEqual(untouched);
   });
 });
 
 describe("a template that is not clean", () => {
   it("is refused with a changed file, and not with a new one", () => {
-    const changed = cloneTemplate();
+    const changed = copyOf(clone);
     const target = join(newFolder(), "acme");
 
     writeFileSync(join(changed, "draft.txt"), "mine");
@@ -321,7 +317,7 @@ describe("a template that is not clean", () => {
   });
 
   it("is refused with a link in it", () => {
-    const linked = cloneTemplate();
+    const linked = copyOf(clone);
 
     symlinkSync("../README.md", join(linked, "docs/linked.md"));
     commit(linked);
@@ -335,7 +331,7 @@ describe("a template that is not clean", () => {
 });
 
 it("does not write the index of Git when a file only has a new date", () => {
-  const touched = cloneTemplate();
+  const touched = copyOf(clone);
 
   utimesSync(join(touched, "AGENTS.md"), 1, 1);
 

@@ -71,6 +71,14 @@ export const cloneTemplate = (): string => {
   return clone;
 };
 
+export const copyOf = (clone: string): string => {
+  const copy = join(newFolder(), "template");
+
+  cpSync(clone, copy, { recursive: true, preserveTimestamps: true });
+
+  return copy;
+};
+
 export const snapshot = (folder: string): ReadonlyMap<string, string> =>
   new Map(
     readdirSync(folder, { recursive: true, withFileTypes: true }).flatMap((entry) => {
@@ -96,13 +104,17 @@ export const runInit = (
   args: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv = {},
 ) => {
-  const { status, stdout, stderr } = spawnSync(process.execPath, ["scripts/init.ts", ...args], {
-    cwd: clone,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 10_000,
-  });
+  const { status, signal, error, stdout, stderr } = spawnSync(
+    process.execPath,
+    ["scripts/init.ts", ...args],
+    {
+      cwd: clone,
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10_000,
+    },
+  );
 
-  return { status, output: stdout + stderr };
+  return { status, signal, error, output: stdout + stderr };
 };
