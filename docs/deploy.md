@@ -486,6 +486,17 @@ It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as environment varia
 
 With no commit, it lists the commits that you can roll back to. With one, it shows what is live now, what will be live, and the migrations that the live release has and the older commit does not. When Git cannot tell, it says so. Then it asks for a `yes`. `--yes` skips the question. After it, one version of that commit answers every visitor, and `deploy:verify` checks that. If the check fails, so does the command, and nothing proves which release answers.
 
+**When `cloudflare.config.ts` or `settings.ts` is broken,** the command stops with exit code 2. Give it the two values that it reads there, and it loads neither file:
+
+```sh
+vp run rollback <commit> --worker <name> --origin <https://...>
+```
+
+- The name is `production.name` in `apps/app/cloudflare.config.ts` of a good commit. The Cloudflare dashboard shows it too, under **Workers & Pages**.
+- The origin is `PRODUCTION_ORIGIN` in `apps/app/settings.ts` of a good commit. It is also `origin` in `deploy-verify.json`, the record of the last deploy.
+
+The other way out is a clean checkout of the last good commit: run `pnpm install` and the rollback there.
+
 Then revert the bad commit on `main`, or the next push deploys it again. Do not roll back while the pipeline deploys. Nothing stops the two from crossing.
 
 It changes nothing when:
