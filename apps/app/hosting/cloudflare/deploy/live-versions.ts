@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 
 import { type CfFailure, tryCf } from "../../../database/cloudflare-make.ts";
-import type { Values } from "../../deploy.ts";
 import { askCf } from "../cf.ts";
 import type { Version, CloudVersions } from "./cloud.ts";
 
@@ -81,13 +80,11 @@ const NOT_LISTED = "cf could not list the versions of the Worker.";
 
 const readVersions = async (
   worker: string,
-  values: Values,
-  cf: string,
+  askOne: (args: ReadonlyArray<string>) => Promise<Asked>,
 ): Promise<ReadonlyArray<Version>> => {
   // Undefined when Cloudflare says that there is no such Worker.
   const list = async (what: string, ...more: ReadonlyArray<string>) => {
-    const args = ["workers", what, "list", "--worker", worker, ...more];
-    const asked = await ask(askCf(values, args, cf));
+    const asked = await askOne(["workers", what, "list", "--worker", worker, ...more]);
 
     if (!asked.ok && asked.status !== 404) {
       throw new Error(`${NOT_LISTED} ${asked.says}`);
@@ -118,15 +115,15 @@ const readVersions = async (
 
 const SECRETS_CHANGED = 10_220;
 
-export const liveVersions = (worker: string, cf: string): CloudVersions => ({
-  versions: (values) => readVersions(worker, values, cf),
+export const liveVersions = (worker: string, cf: string, cwd?: string): CloudVersions => ({
+  versions: (values) => readVersions(worker, (args) => ask(askCf(values, args, cf, cwd))),
 
   putLive: async (id, checks, values) => {
     const versions = JSON.stringify([{ version_id: id, percentage: 100 }]);
     const create = ["workers", "deployments", "create", "--worker", worker];
     const all = ["--strategy", "percentage", "--versions", versions];
     const bypass = checks === "bypassed" ? ["--bypass-deployment-checks"] : [];
-    const asked = await ask(askCf(values, [...create, ...all, ...bypass], cf));
+    const asked = await ask(askCf(values, [...create, ...all, ...bypass], cf, cwd));
 
     if (asked.ok) {
       return { kind: "live" };
