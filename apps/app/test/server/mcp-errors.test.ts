@@ -100,7 +100,6 @@ it("says which door and which action it was, and nothing that the caller sent", 
     "action.outcome": "ok",
   });
 
-  // The SDK writes no line of its own.
   expect(warned).not.toHaveBeenCalled();
 
   const token = headers.authorization.slice("Bearer ".length);
@@ -154,7 +153,6 @@ it.each(ERAS)(
         await call(
           "buy_result",
           { text: "hello", idempotencyKey },
-          // A good token does not pay for anything.
           { era, env: STRIPE_ENV, headers },
         ),
       );
@@ -168,7 +166,6 @@ it.each(ERAS)(
     expect(JSON.stringify(unpaid)).not.toContain(session?.client_reference_id);
     expect(events.last()).toMatchObject({ status: 200, error_type: "payment-required" });
 
-    // The same order over HTTP.
     expect((await askIn(await buy(idempotencyKey))).payAt).toBe(unpaid.value.payment.payAt);
     stripe.pay(unpaid.value.payment.payAt);
 

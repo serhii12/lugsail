@@ -31,7 +31,6 @@ it("shows which statement was slow and failed", async () => {
   const [statement, ...others] = spans.filter(({ attributes }) => "db.query.text" in attributes);
 
   expect(others).toEqual([]);
-  // The code that Postgres gives to RAISE EXCEPTION.
   expect(statement).toMatchObject({
     error: "P0001",
     attributes: { "db.system.name": "postgresql" },

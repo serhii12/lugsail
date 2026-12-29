@@ -5,7 +5,6 @@ import { expect, it } from "vite-plus/test";
 
 const ASK = join(import.meta.dirname, "../../hosting/ask.ts");
 
-// Asks in a program of its own, with a piped input. Each end can say that it is a terminal.
 const askWith = (typed: string, { input, output }: Readonly<Record<"input" | "output", boolean>>) =>
   JSON.parse(
     spawnSync(
@@ -37,8 +36,7 @@ it.each([
 
 // only: cloudflare
 
-// Asks for a secret in the same way. `modes` says what readline told the terminal, and what stood there by
-// then: a terminal that is not in raw mode repeats each key by itself.
+// A terminal that is not in raw mode repeats each key by itself.
 const askSecretWith = (typed: string, isTerminal: boolean, isShownOnTerminal = isTerminal) =>
   JSON.parse(
     spawnSync(
@@ -95,8 +93,6 @@ it("takes Ctrl-C for no answer, shows nothing and gives the terminal back", () =
   });
 });
 
-// If not, the shell would show nothing of what the person types next. The input breaks in the next tick,
-// which is before Node can see that it is at its end.
 it.each([
   ["askSecret", "the output breaks", `output.write = () => { throw new Error("broken"); };`],
   [

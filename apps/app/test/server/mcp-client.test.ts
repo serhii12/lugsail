@@ -1,5 +1,3 @@
-// The official client, which starts with nothing but the origin. It talks to the app and to a fake
-// sign-in provider in this process, and never to the network.
 import {
   Client,
   type OAuthClientProvider,
@@ -19,7 +17,6 @@ const REDIRECT = "https://agents.example/callback";
 
 const { issuer } = PROVIDER;
 
-// What the client learns at the provider, and the tokens that it gives.
 const discovery = {
   issuer,
   authorization_endpoint: new URL("/authorize", issuer).href,
@@ -38,7 +35,6 @@ const setUp = () => {
   });
 
   const asked: string[] = [];
-  // Each page of the provider that the client sent the person to.
   const pages: URL[] = [];
 
   const giveToken = async (form: URLSearchParams) => {
@@ -119,7 +115,6 @@ it.each([
 
     expect(tools.map(({ name }) => name)).toContain("rename_tenant");
 
-    // Nobody signed in yet. The action ran and found nothing.
     const order = await client.callTool({ name: "read_order", arguments: { id: "a".repeat(43) } });
 
     expect(order.isError).toBe(true);
@@ -152,7 +147,6 @@ it.each([
         arguments: { tenantId, name: "Kites", version: 1 },
       });
 
-    // The token may only read, so the client asks the person for more.
     await expect(rename()).rejects.toThrow(UnauthorizedError);
     expect(pages.at(-1)?.searchParams.get("scope")).toBe("read write");
     await transport.finishAuth(new URLSearchParams({ code: "two" }));

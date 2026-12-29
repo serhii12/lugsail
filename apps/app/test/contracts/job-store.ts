@@ -64,7 +64,6 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>) =>
 
       expect((await race(one)).filter(Option.isSome)).toHaveLength(1);
 
-      // A time when no job of another test runs.
       const later = NOW + 365 * 24 * 60 * MINUTE;
 
       await run((store) => store.add(Array.from({ length: 8 }, () => job(many))));
@@ -141,7 +140,6 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>) =>
     });
 
     it("hands out a job that nobody knows only when it was due long ago", async () => {
-      // Before the jobs of all other tests.
       const due = 1_000;
       const added = job(crypto.randomUUID(), { now: due });
 
@@ -178,7 +176,6 @@ export const jobStoreContract = (services: () => Layer.Layer<JobStore>) =>
       );
 
       expect(early).toEqual(Option.none());
-      // The 23 hours still count from the first claim, so a job never goes back and forth for ever.
       expect(Option.getOrNull(again ?? Option.none())).toMatchObject({
         tries: 1,
         firstTriedAt: NOW,

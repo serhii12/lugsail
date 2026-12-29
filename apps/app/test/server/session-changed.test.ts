@@ -15,7 +15,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// The router, queries and fetch of the real page, with the cookie that the browser has right now.
 const openPage = async (user: string) => {
   const { send, signedIn, idOf, runs } = setup();
   const browser = { session: await signedIn(user, "session") };

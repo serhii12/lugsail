@@ -2,39 +2,23 @@ import type { Verdict } from "../../hosting/cloudflare/deploy-api.ts";
 import type { Cloud, Database, Version } from "../../hosting/cloudflare/deploy/cloud.ts";
 
 export type Fault =
-  // Cloudflare refuses to make the database.
   | "make"
-  // It makes the database, and its answer is lost.
   | "after-make"
-  // The migration fails and changes nothing.
   | "migrate"
-  // Cloudflare refuses the upload.
   | "ship"
-  // The version is live, and then the domain or the cron fails.
   | "after-ship"
-  // The same, and the version has lost its tag.
   | "untagged"
-  // The upload fails, and then Cloudflare does not answer.
   | "silence"
-  // Cloudflare refuses to put a version back.
   | "put"
-  // It puts it back, and no answer comes.
   | "after-put"
-  // It half puts it back: another version answers now, and not the right one.
   | "wrong-put"
-  // It refuses until its checks are bypassed, because a secret changed.
   | "secrets"
-  // It refuses for that reason with the bypass too.
   | "secrets-always";
 
 export interface MemoryCloud extends Cloud {
-  // Every call that changes the account, in order.
   readonly writes: ReadonlyArray<string>;
-  // Somebody else deploys: these are the versions now.
   readonly setVersions: (versions: ReadonlyArray<Version>) => void;
-  // The commit of each upload.
   readonly shipped: ReadonlyArray<string>;
-  // Undefined repairs it.
   readonly breakAt: (fault: Fault | undefined) => void;
 }
 
@@ -42,11 +26,9 @@ interface Start {
   readonly database: Database;
   readonly address?: Verdict;
   readonly versions?: ReadonlyArray<Version>;
-  // What an Error of Cloudflare says, for a test of what comes back.
   readonly says?: string;
 }
 
-// An account in memory, for tests of the Cloudflare target.
 export const memoryCloud = ({
   database,
   address = { problems: [], notes: [] },
@@ -75,7 +57,6 @@ export const memoryCloud = ({
     breakAt: (next) => {
       fault = next;
     },
-    // A made one stays missing, because the ID in the commit is the old one.
     findDatabase: () =>
       Promise.resolve({
         ...database,

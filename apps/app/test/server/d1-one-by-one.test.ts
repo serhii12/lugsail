@@ -13,7 +13,6 @@ import { userNamed } from "../support/people.ts";
 
 const sent: string[] = [];
 
-// The way of a terminal, which notes what it would send.
 const db = (): D1OneByOne => ({
   prepare: (sql) => {
     const all = async () => {
@@ -34,7 +33,6 @@ describe("every other method of a store", () => {
   const session = { idHash: "x", userId: userNamed("ana"), createdAt: 1, lastSeenAt: 1 };
   const browser = { sessionHash: null, idHashes: [] };
 
-  // A new method does not compile until it is here.
   const ofSessions: Others<SessionStoreContract, "removeSome" | "removeAttempts"> = {
     saveAttempt: (store) =>
       store.saveAttempt(

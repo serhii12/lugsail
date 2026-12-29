@@ -42,7 +42,6 @@ export const requestsTo = (
       { ...testEnv(), ...settings, ...env },
     );
 
-  // The ID that the app gave the caller of these headers. Fails the test when it lets nobody in.
   const whoIs = async (headers: Readonly<Record<string, string>>): Promise<UserId> => {
     const response = await send("/api/v1/me", { headers });
 
@@ -51,11 +50,9 @@ export const requestsTo = (
     return decodeMe(await jsonOf(response)).userId;
   };
 
-  // The same by the name that the provider has for them, with a token.
   const idOf = async (user: string): Promise<UserId> =>
     whoIs({ authorization: `Bearer ${await sign(user)}` });
 
-  // One new browser that goes through the whole sign-in. `answer` is where that ends.
   const signIn = async (user: string) => {
     const jar = cookieJar();
 
@@ -76,7 +73,6 @@ export const requestsTo = (
     return { answer, jar };
   };
 
-  // The headers of a page in a browser, or of software, after a real sign-in or with a real token.
   const signedIn = async (user: string, how: SignIn): Promise<Record<string, string>> => {
     if (how === "token") {
       return { authorization: `Bearer ${await sign(user)}` };

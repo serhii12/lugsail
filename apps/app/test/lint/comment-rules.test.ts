@@ -32,7 +32,6 @@ const above = (comment: string, code = "const a = b;") => `${comment}\n${code}`;
 
 const tester = ruleTester();
 
-// No rule may report or change any of these.
 const NEVER_REPORTED = [
   above("/* eslint-disable\n * -----\n * no-console\n * no-alert\n */"),
   above(

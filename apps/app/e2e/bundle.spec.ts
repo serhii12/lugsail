@@ -25,6 +25,5 @@ test("the server carries the database adapter that package.json picks, and no ot
 
   expect(adapters.find(({ name }) => name === picked)).toMatchObject({ found: 3, of: 3 });
   expect(adapters.filter(({ name, found }) => name !== picked && found > 0)).toEqual([]);
-  // The dev passwords are in the scripts and the local binding, never in the code of the server.
   expect(bundle.includes("dev-only")).toBe(false);
 });

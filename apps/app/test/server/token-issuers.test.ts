@@ -18,7 +18,6 @@ const quay = await fakeIssuer({
   scopes: { read: "read", write: "write" },
 });
 
-// Has a good key at the address of quay, for another algorithm than the settings say.
 const quayWithOtherKey = await fakeIssuer({ ...quay.provider, idTokenAlgorithm: "ES256" });
 
 const stranger = await fakeIssuer({ ...PROVIDER, issuer: "https://stranger.test/" });

@@ -14,7 +14,6 @@ import { signToken, testApp } from "../support/server.ts";
 
 const ROUNDS = 20;
 
-// Holds each exchange of a code until two are there, so that both callbacks end together.
 const inPairs = (fetcher: Fetcher): Fetcher => {
   let first: (() => void) | undefined;
 
@@ -40,7 +39,6 @@ const openBrowser = (services: ServicesFactory) => {
   const { send, idOf } = requestsTo(createApp({ ...dependencies, services }), idp);
   const jar = cookieJar();
 
-  // Sent now, with the cookies of now. The browser gets the answer later.
   const start = () => send("/auth/login", { headers: { cookie: jar.header() } });
 
   const comeBack = async (login: Response) => {
@@ -79,7 +77,6 @@ const startsInTurn = async ({ jar, start, comeBack }: Browser) => {
   return Promise.all(logins.map(comeBack));
 };
 
-// The answer to the second start arrives when the first callback is already on its way.
 const startsOverlap = async ({ jar, start, comeBack }: Browser) => {
   const [first, second] = await Promise.all([start(), start()]);
 
@@ -109,12 +106,9 @@ const runRound = async (services: ServicesFactory, race: typeof startsInTurn) =>
 
 export interface RacedDatabase {
   readonly services: ServicesFactory;
-  // The stores under `Auth` of these services.
   readonly authStores: Layer.Layer<IdentityStore | SessionStore>;
 }
 
-// The same database, but nobody goes on until this many calls found no user. So all of them miss, and
-// all of them then make one.
 const missTogether = ({ services, authStores }: RacedDatabase, calls: number): ServicesFactory => {
   const allMissed = Promise.withResolvers<void>();
   let missed = 0;
@@ -172,8 +166,7 @@ const firstCalls = async (database: RacedDatabase) => {
   return { ids: ids.filter((id) => id === ids[0]).length, tenants: tenants.length };
 };
 
-// Many requests run at once, so a failure alone does not say which one the server could not answer, or
-// why. The log does.
+// A failure alone does not say which request the server could not answer, or why. The log does.
 const withServerErrors = async <A>(rounds: () => Promise<A>): Promise<A> => {
   const events = captureEvents();
 
@@ -187,7 +180,6 @@ const withServerErrors = async <A>(rounds: () => Promise<A>): Promise<A> => {
   }
 };
 
-// Every adapter runs these same tests, on its real database.
 export const signInRaceContract = (database: () => RacedDatabase) => {
   describe("two sign-ins that end at the same moment in one browser", () => {
     it.each([

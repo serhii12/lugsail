@@ -10,7 +10,6 @@ import { secretNames } from "../../hosting/cloudflare/deploy-rules.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
-// Each one of the first part starts a real program.
 vi.setConfig({ testTimeout: 30_000 });
 
 const Texts = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number]));
@@ -44,7 +43,6 @@ const deployStep = deploy.steps.find(({ run }) => run === COMMAND);
 
 const declared = secretNames(cloudflareConfig({ mode: "production", isPreview: false }).worker.env);
 
-// Every secret that a setting can turn on.
 const names = [
   "AUTH_CLIENT_SECRET",
   "TURNSTILE_SECRET_KEY",
@@ -53,7 +51,6 @@ const names = [
   "STRIPE_WEBHOOK_SECRET",
 ] as const;
 
-// The real command, with what the step gives it.
 describe("the deploy step", () => {
   let api: CloudflareApi;
   let product: Product;
@@ -76,7 +73,6 @@ describe("the deploy step", () => {
       env: { CI: "true", GITHUB_ACTIONS: "true", ...env },
     });
 
-  // Copies the file with the secrets out, and ends as `cf` would.
   const recordUpload = (exitCode: number) => {
     product.onCf(
       "deploy",
@@ -113,7 +109,6 @@ echo "$SECRETS" > "${product.app}/path"; exit ${exitCode}`,
   });
 
   it("changes nothing when a secret has no value", async () => {
-    // GitHub gives an empty text for a secret that nobody set.
     const { status, output } = await runDeployStep({
       CLOUDFLARE_API_TOKEN: "",
       ...Object.fromEntries(names.map((name) => [name, ""])),
@@ -182,7 +177,6 @@ describe("the deploy job", () => {
     expect(checkout?.with).toMatchObject({ "fetch-depth": 0 });
   });
 
-  // A job with a status function such as always() also runs after a job that failed.
   it("waits for the one check that needs every other job, and does not run after a failure", () => {
     expect(deploy.needs).toBe("checks-passed");
     expect(deploy.if).toContain("vars.DEPLOY_ENABLED == 'true'");

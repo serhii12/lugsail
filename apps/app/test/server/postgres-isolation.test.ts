@@ -30,7 +30,6 @@ const ANA = newUserId();
 
 const POLICY = "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid";
 
-// What a tenant table looks like. No real one exists yet.
 const NOTES = [
   "CREATE TABLE notes (tenant_id uuid NOT NULL, body text NOT NULL)",
   "ALTER TABLE notes ENABLE ROW LEVEL SECURITY",
@@ -55,7 +54,6 @@ afterAll(async () => {
   await database.dispose();
 });
 
-// One request: its own client, through the pooler, as the app role.
 const request = <T, E>(
   program: Effect.Effect<T, E, SqlClient>,
 ): Promise<Exit.Exit<T, E | SqlError>> =>
@@ -129,7 +127,6 @@ describe("tenant isolation, as the app role", () => {
   it("refuses a write that does not go through the wrapper for writes", async () => {
     const write = SqlClient.use((sql) => sql`INSERT INTO notes VALUES (${A}, 'unchecked')`);
 
-    // 25006 is read_only_sql_transaction.
     expect(JSON.stringify(await request(as(A, write)))).toContain('"code":"25006"');
     expect(JSON.stringify(await request(asUser(ANA, write)))).toContain('"code":"25006"');
   });

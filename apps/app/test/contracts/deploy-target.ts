@@ -7,15 +7,12 @@ import type { DeployTarget, Released, Runner, Step, Values } from "../../hosting
 
 interface Rig {
   readonly target: DeployTarget;
-  // Everything that a release needs.
   readonly values: Values;
-  // Every write to the account of the host, in order, by the kind of its step. A rollback is no step.
+  // A rollback is no step.
   readonly writes: () => ReadonlyArray<Step["kind"] | "roll-back">;
-  // The commit of each build that the host was given.
   readonly shipped: () => ReadonlyArray<string>;
-  // The next runs meet this fault. "none" repairs the host. "half-done": the build is live, and what the
-  // host does after that fails. "lost-make": the missing thing is made, and nobody hears of it.
-  // "roll-back": the host refuses to put an older release back.
+  // "none" repairs the host. "half-done": the build is live, and what the host does after that
+  // fails. "lost-make": the missing thing is made, and nobody hears of it.
   readonly breakAt: (
     fault:
       | "make"
@@ -29,13 +26,9 @@ interface Rig {
   ) => void;
 }
 
-// A host whose app is ready, with one migration to run.
 export type RigWith = (state: {
-  // A setting that a person must fix.
   readonly problem?: string;
-  // Something that the app needs is not there yet, and the host can make it.
   readonly missing?: boolean;
-  // Every text of the host holds this value, which is one of the secrets.
   readonly leaks?: string;
 }) => Rig;
 
@@ -98,7 +91,6 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
       expect(writes()).toEqual([]);
     });
 
-    // A host can go on in the same run, or stop because a person has to save what it made.
     it("makes a missing thing for a person, and says whether it went out", async () => {
       const { target, values, writes, shipped } = rigWith({ missing: true });
       const { steps } = await target.plan(values);
@@ -269,7 +261,6 @@ export const deployTargetContract = (host: string, rigWith: RigWith): void => {
         back,
       ].map((answer) => JSON.stringify(answer));
 
-      // Objects too, with all that they hold.
       const printed = spies.map(({ mock }) => inspect(mock.calls, { depth: null }));
 
       vi.restoreAllMocks();

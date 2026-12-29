@@ -25,7 +25,6 @@ const REMOVE: Sent = { method: "DELETE" };
 const recording = (actions: Readonly<Record<string, Action>>) =>
   Object.values(actions).flatMap(({ name, records }) => (records === undefined ? [] : [name]));
 
-// What the records say of software that works in a tenant, on every database.
 export const tenantsSoftwareContract = (database: () => Database) =>
   describe("software in a tenant", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
@@ -34,7 +33,6 @@ export const tenantsSoftwareContract = (database: () => Database) =>
       [ana, bob, cleo, zoe] = await newPeople(database());
     });
 
-    // Every action that records, in an order that works, with the user who calls it.
     const callsOn = (id: string): ReadonlyArray<readonly [string, string, string, Sent]> => [
       ["rename_tenant", ana, `/${id}`, { method: "PATCH", json: { name: "New", version: 1 } }],
       ["add_member", ana, `/${id}/members`, post({ userId: bob, role: "admin" })],
@@ -68,13 +66,11 @@ export const tenantsSoftwareContract = (database: () => Database) =>
         "member.left",
       ];
 
-      // Software may not add or remove an owner, so it leaves no row there.
       expect(await rowsOf("token")).toEqual(names.map(by(CLIENT)));
       expect(await rowsOf("session")).toEqual(
         [...names, "member.added", "member.removed"].map(by(null)),
       );
 
-      // A new action that records needs a call here.
       expect(new Set(["create_tenant", ...callsOn("").map(([name]) => name)])).toEqual(
         new Set([...recording(tenantActions), ...recording(memberActions)]),
       );
@@ -103,7 +99,6 @@ export const tenantsSoftwareContract = (database: () => Database) =>
 
       const [mine] = await tenantsOf(bob);
 
-      // The page from the start made it, and not the one before.
       expect(await database().audit(mine?.id ?? "")).toEqual([by(CLIENT)("tenant.created")]);
     });
 

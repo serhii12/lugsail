@@ -8,11 +8,9 @@ import type { ShopParts } from "../support/shop.ts";
 
 const address = () => `${crypto.randomUUID()}@reader.example`;
 
-// How the app hears of a payment when nobody looks at the page.
 export const newsContract = (
   open: (parts?: Pick<ShopParts, "sendMail">) => ReturnType<typeof openPurchases>,
 ) => {
-  // Apart, so that the clock of these tests is not the clock of the others in the file.
   describe("when Stripe or the buyer comes later", () => {
     const { goTo } = ownTimes();
 
@@ -21,7 +19,6 @@ export const newsContract = (
     });
 
     describe("the webhook", () => {
-      // The poster is bought with no input at all.
       it.each(["results", "posters"] as const)(
         "alone makes and mails the %s when the tab was closed",
         async (thing) => {
@@ -54,7 +51,6 @@ export const newsContract = (
         const { ask, readResult, runJobs, savedStatus, stripe, tell } = open();
         const { id, payAt } = await ask();
 
-        // It says completed and paid, but Stripe says that the money went back since.
         const session = stripe.pay(payAt);
 
         stripe.refund(session, 1200);
@@ -114,7 +110,6 @@ export const newsContract = (
         const { bought, jobOf, mailsFor, runJobs, statusOf, stripe, sync } = open();
         const early = await bought();
 
-        // Before the first step of its job.
         const dispute = stripe.dispute(early.session, "needs_response");
 
         await sync(early.session.id);
@@ -129,7 +124,6 @@ export const newsContract = (
         const refund = stripe.refund(late.session, 1200);
 
         await sync(late.session.id);
-        // Far beyond the time that a step has for all of its tries.
         goTo(3 * 24 * 60);
         await runJobs();
         expect([mailsFor(early.id), await jobOf(early.id)]).toEqual([0, "waiting"]);
@@ -147,7 +141,6 @@ export const newsContract = (
         expect([await statusOf(late.id), await jobOf(late.id)]).toEqual(["paid", "done"]);
       });
 
-      // The refund comes after a runner took the job, and before its step reads the order.
       it("gives nothing to a step that runs while the payment goes, and lets it wait", async () => {
         const { bought, outcomeInJob, stripe, sync } = open();
         const { id, session } = await bought();
@@ -195,7 +188,6 @@ export const newsContract = (
     });
 
     describe("a job whose runner went silent", () => {
-      // The hold lifts after 30 hours, far beyond the time that a step has.
       it.each([30, 54])("is made when the next runner comes after %i hours", async (hours) => {
         const { bought, dieInStep, jobOf, mailsFor, runJobs, stripe, sync } = open();
         const { id, session } = await bought();
@@ -242,7 +234,6 @@ export const newsContract = (
         const refund = stripe.refund(session, 1200);
 
         await sync(session.id);
-        // Its lease is over by then.
         goTo(10);
         refund.status = "failed";
         await sync(session.id);

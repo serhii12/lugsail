@@ -11,7 +11,6 @@ import { createD1 } from "../support/d1.ts";
 import { requestsTo } from "../support/requests.ts";
 import { testApp } from "../support/server.ts";
 
-// Each one starts the real command, in a project on D1.
 vi.setConfig({ testTimeout: 30_000 });
 
 let database: Awaited<ReturnType<typeof createD1>>;
@@ -133,7 +132,6 @@ it.each([
 
   for (const { status, stdout, stderr, output } of ended) {
     expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
-    // One line, so there was no question.
     expect(stderr.startsWith(reason) && stderr.indexOf("\n") === stderr.length - 1).toBe(true);
     expect(output).not.toContain(SECRETS.CLOUDFLARE_API_TOKEN);
   }

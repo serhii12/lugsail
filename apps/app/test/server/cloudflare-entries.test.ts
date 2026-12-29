@@ -14,7 +14,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const HOSTING = join(import.meta.dirname, "../../hosting/cloudflare");
 
-// One run of the cron trigger in the real Worker, with every setting empty and no database behind it.
 const linesOfOneTick = async (entry: string) => {
   const lines: string[] = [];
 
@@ -52,7 +51,6 @@ const linesOfOneTick = async (entry: string) => {
     // The log can arrive after the answer.
     await vi.waitFor(() => expect(lines.join("\n")).toContain("job_outcome"), 10_000);
   } finally {
-    // Also waits for the lines that are still on their way.
     await miniflare.dispose();
   }
 
@@ -61,7 +59,6 @@ const linesOfOneTick = async (entry: string) => {
 
 const on = (isOn: boolean, name: string) => (isOn ? [name] : []);
 
-// Each part that is on has to be in the check, or a job could start with half of its settings.
 it.each([
   {
     entry: "entry.ts",

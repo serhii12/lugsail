@@ -22,7 +22,6 @@ const finished = (text: string) =>
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
-// Has the form of a real one where the check looks at it.
 const SECRETS = {
   AUTH_CLIENT_SECRET: "secret",
   TURNSTILE_SECRET_KEY: "secret",
@@ -34,7 +33,6 @@ const SECRETS = {
 let app: string;
 let api: CloudflareApi;
 
-// An app with finished settings, on an account where everything is right.
 beforeEach(async () => {
   app = copyApp();
 
@@ -42,7 +40,6 @@ beforeEach(async () => {
     writeFileSync(join(app, file), finished(readFileSync(join(app, file), "utf8")));
   }
 
-  // The database has checks and tests of its own.
   writeFileSync(
     join(app, `database/${activeDatabase}/cloudflare/deploy.ts`),
     `export const deployOf = () => ({
@@ -53,7 +50,7 @@ beforeEach(async () => {
 });\n`,
   );
 
-  // The check of the migrations asks Git. A hook sets GIT_DIR, so none of its environment goes along.
+  // A hook sets GIT_DIR, so none of its environment goes along.
   execFileSync("git", ["init", "--quiet"], { cwd: app, env: { PATH: process.env["PATH"] } });
 
   api = await startCloudflareApi();
@@ -72,7 +69,7 @@ afterEach(async () => {
   rmSync(app, { recursive: true, force: true });
 });
 
-// The real command. Not a synchronous one, because the API answers from this process.
+// Not a synchronous one, because the API answers from this process.
 const check = () =>
   new Promise<{ status: number | string | null | undefined; output: string }>((resolve) => {
     execFile(

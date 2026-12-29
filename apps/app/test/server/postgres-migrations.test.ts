@@ -88,7 +88,6 @@ describe("migrate", () => {
     const two = { name: "0006_two.sql", sql: "CREATE TABLE two (n int); SELECT missing FROM two;" };
 
     await expect(migrate(url, [...before, one, two])).rejects.toThrow("0005_one.sql: BEGIN");
-    // The bad file is the last one, so a check of each file in turn would come too late.
     await expect(
       migrate(url, [...before, { name: "0005_two.sql", sql: "CREATE TABLE two (n int);" }, one]),
     ).rejects.toThrow("0005_one.sql: BEGIN");
@@ -113,7 +112,6 @@ describe("migrate", () => {
     expect(await count((sql) => sql`SELECT quoted(), cased() FROM a$b$ WHERE n = 2`)).toBe(1);
   });
 
-  // No rule of ours finds this one. Postgres refuses it, because the file runs in our transaction.
   it("keeps nothing of a file that commits inside a DO block", async () => {
     const fresh = `${name}_commit`;
 

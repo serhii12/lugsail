@@ -20,7 +20,6 @@ import { PLACEHOLDERS } from "../../scripts/placeholders.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { askFastCf, runFastCf } from "../support/cloudflare-cf.ts";
 
-// Each one starts the real `cf`, some of them many times.
 vi.setConfig({ testTimeout: 30_000 });
 
 const ID = "5b0c6a1e-7d3f-4c52-9a86-0f1e2d3c4b5a";
@@ -39,7 +38,6 @@ describe("the production D1 ID", () => {
     await expect(database.migrate({}, () => {})).rejects.toThrow("The production D1 ID is empty.");
   });
 
-  // Or a release would make a second database next to the one that a person meant.
   it.each(["harbor-db", "", "0", "00000000000000000000000000000000"])(
     "is wrong, and not missing, when it is %j",
     async (id) => {
@@ -92,11 +90,9 @@ it("names a file that never ran on a local database, as the check of a copy asks
   }
 }, 30_000);
 
-// The real `cf` command for wiring, and an in-process stand-in for the rest, against a fake Cloudflare API.
 describe("a deploy to D1", () => {
   let api: CloudflareApi;
   let printed: string[];
-  // How many requests Cloudflare had when each line was printed.
   let askedBefore: number[];
 
   beforeAll(async () => {
@@ -137,7 +133,6 @@ describe("a deploy to D1", () => {
     );
   };
 
-  // What Cloudflare answers when each file runs, and what the database holds after that.
   const answerMigrations = (applied: ReadonlyArray<{ readonly name: string }>) => {
     api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
     answerRows("sqlite_master", ["d1_migrations"]);
@@ -147,7 +142,6 @@ describe("a deploy to D1", () => {
     );
   };
 
-  // A new database has no table of migrations.
   const answerNew = () => {
     answerRows("sqlite_master", []);
   };
@@ -198,7 +192,6 @@ describe("a deploy to D1", () => {
 
     await deployOf(ID).migrate(api.env, print);
 
-    // Printed before the first request that can write, so it is in the log also when a migration breaks.
     expect(printed[0]).toContain("time-travel restore");
     expect(api.asked().slice(0, askedBefore[0]).at(-1)).toMatch(/bookmark$/u);
     expect(
@@ -237,7 +230,6 @@ describe("a deploy to D1", () => {
 
     answerNew();
 
-    // The first line comes right before the first file runs.
     const run = deployOf(ID).migrate(api.env, () => {
       answerMigrations(others);
       api.answer(

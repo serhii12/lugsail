@@ -38,7 +38,6 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
       "test/server/x.test.ts",
       'import { a } from "../../src/server/business/auth/internal/stores/sql.ts";',
     ),
-    // A script may read the files of a folder.
     from("scripts/x.ts", "const a = import(path);"),
     from("test/server/x.test.ts", "const a = import(path);"),
     from("scripts/x.ts", 'import.meta.glob("../src/*.ts");'),
@@ -144,7 +143,6 @@ new RuleTester().run("layers/imports", plugin.rules["imports"]!, {
     refused("foundation", FOUNDATION, 'type A = import("../app/env.ts").AppEnv;'),
     refused("foundation", FOUNDATION, 'import { a } from "#database/composition";'),
     refused("language", LANGUAGE, 'import { a } from "../server/foundation/ids.ts";'),
-    // Backticks hide the path from every import rule, also from the ones for the client.
     refused("backticks", FOUNDATION, "const a = import(`../business/auth/auth.ts`);"),
     refused("backticks", "src/client/x.ts", "const a = import(`effect`);"),
     ...[

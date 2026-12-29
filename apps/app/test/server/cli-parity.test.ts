@@ -8,7 +8,6 @@ import { ioFor, sending } from "../support/cli.ts";
 import { assertStatus } from "../support/http.ts";
 import { memoryServices, signToken, testDependencies, testEnv } from "../support/server.ts";
 
-// One app, called as an agent does, from /api/openapi.json alone, and as the page does.
 const openBoth = async () => {
   const rows: Rows = { tenants: new Map(), members: new Map(), events: [] };
   const services = memoryServices(undefined, undefined, rows);
@@ -99,7 +98,6 @@ describe("an agent with the document alone and the typed client", () => {
 
     assertStatus(response, 409);
 
-    // Each request has a trace of its own.
     expect(exitCode).toBe(1);
     expect({ ...answer, traceId: "" }).toEqual({ ...(await response.json()), traceId: "" });
     expect(answer.code).toBe("version-conflict");

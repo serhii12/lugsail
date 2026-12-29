@@ -30,7 +30,6 @@ const TOPIC = "Marked-Topic";
 
 const OFF = { signIn: false, botCheck: false, email: false, payments: false };
 
-// The line of each run that did not start, because the release was not ready.
 const held = (events: ReturnType<typeof captureEvents>) =>
   events
     .text()
@@ -67,7 +66,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The app on Cloudflare, with a report that anyone may order. The AI step may take two minutes.
 const start = (
   sessions = memorySessionStore(),
   answer: Effect.Effect<string, StepFailed> = Effect.succeed("Marked answer"),
@@ -77,7 +75,6 @@ const start = (
   const ai = Layer.succeed(Ai)({ ask: () => answer });
   const probe = Layer.succeed(DatabaseProbe)({ check });
 
-  // The probe of the test comes last, so it takes the place of the one that memoryServices gives.
   const services = Layer.merge(
     Layer.mergeAll(memoryServices(sessions)(), memoryReports(), ai),
     probe,
@@ -117,7 +114,6 @@ const start = (
   };
 
   return {
-    // `extra` changes the settings of the release that takes the order.
     order: async (extra: Partial<HostEnv> = {}) => {
       const response = await app.request(
         "/api/public/reports",
@@ -157,7 +153,6 @@ describe("jobs on Cloudflare", () => {
     await tick();
     expect(await see(jobId)).toMatchObject({ status: "done", step: null });
 
-    // One line for each step, and nothing in it that a caller sent, that a step made, or that opens the job.
     expect(events.text()).toContain('"job_step":"ask_ai"');
     expect([TOPIC, "Marked answer", jobId].filter((text) => events.text().includes(text))).toEqual(
       [],
@@ -186,7 +181,6 @@ describe("jobs on Cloudflare", () => {
     await tick();
     expect(runs()).toEqual([1, 1, 1, 1]);
     expect(events.text()).toContain('"error_name":"TypeError"');
-    // It is tried again, so nobody has to look yet.
     expect(events.errors()).toEqual([]);
 
     vi.setSystemTime(Date.UTC(2026, 11, 26, 10, 0));

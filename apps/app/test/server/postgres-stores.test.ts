@@ -63,7 +63,6 @@ signInRaceContract(() => ({
   ),
 }));
 
-// Each role that a host may give the command.
 describe.each(["app", "owner"] as const)("as the %s role", (role) => {
   signOutEveryoneContract(() => ({
     services,
@@ -88,7 +87,6 @@ it("takes other sessions in place of those that a cleanup removes at the same mo
       SELECT 'raced-' || i, 'ana', now(), now() FROM generate_series(1, 6) i`,
   );
 
-  // The two that a step of two would pick.
   const ended = await duringTransaction(
     database.app,
     (sql) => sql`DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions LIMIT 2)`,
@@ -126,7 +124,6 @@ it("ends sessions within the time limit while Postgres still thinks that there a
 
 idempotencyStoreContract(() => postgresIdempotencyStore.pipe(Layer.provide(client())));
 
-// One after another on one connection, as in psql.
 const runEach = (url: string, statements: string) =>
   withConnection(url, (sql) =>
     Effect.forEach(

@@ -61,7 +61,6 @@ describe("the program of the own server", () => {
 
     expect([up?.status, api?.status, page?.status, missing?.status]).toEqual([200, 200, 200, 404]);
     expect(await version?.json()).toEqual({ sha: COMMIT });
-    // Longer than a proxy waits before it uses a connection again.
     expect(up?.headers.get("keep-alive")).toBe("timeout=65");
     expect(await page?.text()).toContain('lang="es"');
   });
@@ -74,7 +73,6 @@ describe("the program of the own server", () => {
     const order = await postTo(origin, "tools/call", { name: "read_order", arguments: { id } });
 
     expect(await (await postTo(origin, "tools/list")).text()).toContain('"read_order"');
-    // The database looked for it, and there is none.
     expect(await readResult(order)).toMatchObject({ isError: true, value: { code: "not-found" } });
   });
 
@@ -152,13 +150,11 @@ describe("the program of the own server", () => {
       });
     });
 
-    // The server has the request once it asks for the rest of it.
     const asked = new Promise((resolve) => {
       request.once("continue", () => resolve("asked"));
     });
 
     request.flushHeaders();
-    // `status` fails when there is no connection, so this does not wait for nothing.
     expect(await Promise.race([asked, status])).toBe("asked");
 
     child.kill("SIGTERM");
@@ -270,7 +266,6 @@ describe("the program of the own server", () => {
     expect(none.stdout()).toBe("");
     expect(none.output()).toContain("No job ID came on stdin");
 
-    // The input ends after the ID, so nobody can say yes.
     const unanswered = async (typed: string) => {
       const nobody = startWith(typed, "run-job-again", env);
 

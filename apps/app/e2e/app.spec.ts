@@ -1,5 +1,3 @@
-// The app in a real browser. The public pages have their own file. Every test also fails on any console error or CSP violation,
-// so the strict CSP (no inline script or style, Trusted Types) is proven on every page.
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 
 import { SIGN_IN } from "../settings.ts";
@@ -8,8 +6,8 @@ import { userIdOf } from "./user-id.ts";
 
 const problems = new Map<Page, string[]>();
 
-// Chrome logs every failed response as a console error. This one is expected: the client asks
-// who is signed in before anyone is.
+// Chrome logs every failed response. This one is expected: the client asks who is signed in before
+// anyone is.
 const isSignedOutAnswer = (message: ConsoleMessage): boolean =>
   message.text().includes("the server responded with a status of 401") &&
   new URL(message.location().url).pathname === "/api/v1/me";
@@ -79,7 +77,6 @@ test("signs in through the IdP and returns to the page it started on", async ({ 
 
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
-  // The name that the provider has for this person.
   await expect(page.getByText("e2e-user")).toHaveCount(0);
 });
 
@@ -101,7 +98,6 @@ test("reloads a deep link (SPA fallback)", async ({ page }) => {
 
   await expect(page).toHaveURL("/home");
   await expect(page.getByText(`Signed in as ${await userIdOf(page)}`)).toBeVisible();
-  // The name that the provider has for this person.
   await expect(page.getByText("e2e-user")).toHaveCount(0);
 });
 
@@ -114,7 +110,6 @@ test("signs out, and a copy of the old cookie stops working", async ({
 
   const session = (await context.cookies()).find((cookie) => cookie.name === SESSION);
 
-  // A separate client with only the copied cookie: the browser's own jar is not used.
   const replay = await playwright.request.newContext({
     baseURL: "http://localhost:4173",
     extraHTTPHeaders: { cookie: `${SESSION}=${session?.value ?? ""}` },

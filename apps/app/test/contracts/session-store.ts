@@ -24,8 +24,6 @@ const runWith =
   <A, E>(program: Effect.Effect<A, E, SessionStore>): Promise<A> =>
     Effect.runPromise(Effect.provide(program, services()));
 
-// Every adapter runs these same tests. `services` is read late, because a real database is
-// opened in beforeAll.
 export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) =>
   describe("session store", () => {
     const withSessions = runWith(services);
@@ -230,7 +228,6 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
           const store = yield* SessionStore;
           const names = Array.from({ length: 25 }, (_each, index) => `some-${index}`);
 
-          // What the tests before this one left.
           yield* store.removeSome(1_000);
           yield* store.removeAttempts;
 
@@ -297,11 +294,9 @@ export const sessionStoreContract = (services: () => Layer.Layer<SessionStore>) 
 export interface SessionDatabase {
   readonly services: ServicesFactory;
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
-  // How this database writes the time of now.
   readonly now: string;
 }
 
-// The type of the store cannot hold such a row, but a release before our own user IDs saved them.
 export const oldSessionContract = (database: () => SessionDatabase) =>
   it("counts a session with the ID of a provider as none, and removes it", async () => {
     const { services, run, now } = database();

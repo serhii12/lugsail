@@ -20,7 +20,6 @@ const PARTS = [
 // A lint test puts such a file into src/ for a moment. It can be gone again before it is copied.
 const isPlanted = (path: string): boolean => basename(path).startsWith("-planted-");
 
-// What the deploy check reads, in a folder of its own, so that a test can change it. The test removes it.
 export const copyApp = (): string => {
   const app = mkdtempSync(join(tmpdir(), "deploy-check-"));
 

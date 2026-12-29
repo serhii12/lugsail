@@ -45,11 +45,9 @@ export const moveTo = (status: Move["status"]): Move => ({
 
 type Columns = Readonly<Record<string, string | number | null>>;
 
-// With the rights of the app, and past every rule of the store.
 export interface RawOrders {
   readonly set: (id: PublicId, columns: Columns) => Promise<void>;
   readonly remove: (id: PublicId) => Promise<void>;
-  // With the rights of whoever owns the tables.
   readonly setAsOwner: (id: PublicId, columns: Columns) => Promise<void>;
 }
 
@@ -59,7 +57,6 @@ interface Tools {
   readonly found: (id: PublicId) => Promise<SavedOrder>;
 }
 
-// What the database itself refuses, past the store.
 export const orderDatabaseContract = (raw: RawOrders, { run, inStatus, found }: Tools) =>
   describe("which the database guards", () => {
     it.each<[string, OrderStatus, Columns]>([

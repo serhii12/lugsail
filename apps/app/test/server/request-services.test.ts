@@ -16,7 +16,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// Records when a request opens and closes its services.
 const tracked = (
   log: string[],
   probe: Effect.Effect<"ready">,

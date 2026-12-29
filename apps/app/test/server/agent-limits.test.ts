@@ -7,7 +7,6 @@ import { APP_ORIGIN, signToken, testEnv } from "../support/server.ts";
 
 const MOST = 2;
 
-// Counts like the one of a host, and keeps the keys that it was given.
 const limiterOf = () => {
   const counts = new Map<string, number>();
 
@@ -26,7 +25,6 @@ const limiterOf = () => {
 
 const { send, signedIn, idOf } = setup();
 
-// A new token each time, as an agent gets one every few minutes.
 const tokenOf = async (client: string | undefined, user = "ana") => ({
   authorization: `Bearer ${await signToken(user, { claims: { client_id: client, jti: crypto.randomUUID() } })}`,
 });
@@ -125,7 +123,6 @@ it("counts each message to the MCP door by address, before it reads the token", 
   expect([await askWithBadToken(), await askWithBadToken(), await askWithBadToken()]).toEqual([
     401, 401, 429,
   ]);
-  // The same count as for the API.
   expect(address.keys()).toEqual(["ip:192.0.2.7"]);
 });
 
@@ -144,7 +141,6 @@ it("counts a public action by network over HTTP, and by client at the MCP door",
   const asTool = async (headers: Readonly<Record<string, string>>) =>
     (await mcpTo(send).call("read_result", { id }, { headers, ...more })).status;
 
-  // With a token or without one, over HTTP it is one count, and the door adds to it only without one.
   expect([await overHttp(token), await overHttp(address)]).toEqual([404, 404]);
   expect([await overHttp(token), await asTool(address)]).toEqual([429, 429]);
   expect([await asTool(doorToken), await asTool(doorToken)]).toEqual([200, 200]);

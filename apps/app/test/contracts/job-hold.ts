@@ -22,7 +22,6 @@ const LEASE = 90_000;
 
 const HoldRow = Schema.Struct({
   status: JobStatus,
-  // Not every database has booleans.
   held: Schema.Union([Schema.Boolean, Schema.Literals([0, 1])]),
   leaseUntil: Schema.NullOr(Schema.Number),
   tries: Schema.Int,
@@ -37,12 +36,9 @@ export const decodeHoldRow = (...found: Parameters<typeof decodeRow>) => {
   return { ...row, held: Boolean(held) };
 };
 
-// What the contract of the store does not show.
 export interface HoldTools {
-  // As the store of a feature does it, with `jobs/start`.
   readonly hold: (id: PublicId, now: number) => Promise<void>;
   readonly letGo: (id: PublicId, now: number) => Promise<void>;
-  // The row as it is saved. `tries` and `firstTriedAt` are of the step that is next.
   readonly read: (id: PublicId) => Promise<ReturnType<typeof decodeHoldRow>>;
 }
 
@@ -57,7 +53,6 @@ const EVENTS: ReadonlyArray<JobEvent> = [
   "run-again",
 ];
 
-// A way to each state. Each one spends a try, so that a let-go that gives it back shows.
 const WAYS: Readonly<Record<JobState, ReadonlyArray<JobEvent>>> = {
   waiting: ["claim", "step-ended"],
   "on-hold": ["claim", "step-ended", "put-on-hold"],
@@ -90,14 +85,12 @@ const triesAfter = (state: JobState, event: JobEvent, tries: number): number => 
   return event === "claim" && HOLD_MOVES[state].claim !== undefined ? tries + 1 : tries;
 };
 
-// A job of one step, and what can happen to it. The clock moves only when the lease runs out.
 const newOne = (store: JobStoreContract, tools: HoldTools) => {
   const name = crypto.randomUUID();
   const added = job(name, { steps: [{ name: "ask", timeoutMs: LEASE - LEASE_MARGIN_MS }] });
   let now = NOW;
   let runner: Held | null = null;
 
-  // By the runner that had the job last, also when it lost it.
   const record = (move: JobMove) =>
     runner === null ? Effect.succeed(false) : store.record(runner, move, now);
 
@@ -207,7 +200,6 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
           const { happen, id, last } = yield* newOne(store, tools);
           const row = Effect.promise(() => tools.read(id));
 
-          // The second try fails, so the tries and the first try are both worth keeping.
           yield* Effect.forEach(
             ["claim", "lease-ran-out", "claim", "job-failed", "put-on-hold"] as const,
             (step) => happen[step](),
@@ -252,7 +244,6 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
       expect(held).toBe(true);
     });
 
-    // The runner was silent for longer than its lease, on the third try, and answers after the let-go.
     it.each<[string, (now: number) => JobMove]>([
       ["success", () => ({ to: "done" })],
       ["failure", (now) => ({ to: "retry", at: now })],
@@ -282,7 +273,6 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
           const isSaved = yield* record(move(now()));
           const after = yield* row;
 
-          // Nobody takes the job for a while.
           yield* happen["lease-ran-out"]();
           yield* happen.claim();
 
@@ -299,7 +289,6 @@ export const jobHoldContract = (services: () => Layer.Layer<JobStore>, tools: Ho
         isSaved: false,
         after: seen.before,
       });
-      // The same job and step, so its key is the same. The 23 hours count from this claim.
       expect(seen.next).toMatchObject({
         id: seen.silent?.id,
         step: "ask",

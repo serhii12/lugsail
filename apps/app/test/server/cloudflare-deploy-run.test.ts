@@ -6,7 +6,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
-// Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const PLANS = "/subscriptions?per_page=50";
@@ -25,7 +24,6 @@ beforeAll(async () => {
   };
 });
 
-// An account that says "not found" to each question that a test does not answer.
 beforeEach(() => {
   api.reset();
   product.reset();
@@ -35,7 +33,6 @@ const names = () => product.calls().map((call) => call.split(" ")[0]);
 
 const NO_ACCOUNT = { CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" };
 
-// `--yes` must not get past a problem.
 it.each(["deploy-run", "deploy-check"] as const)(
   "%s names what is missing, and goes no further",
   async (script) => {
@@ -156,7 +153,6 @@ describe("a deploy that names its commit", () => {
 });
 
 describe("a deploy that does not end well", () => {
-  // Such as Ctrl-C, or a run on GitHub that somebody cancels.
   it.each(["INT", "TERM"])("leaves no secret on the disk after the signal %s", async (signal) => {
     const temporary = mkdtempSync(join(product.app, "node_modules/tmp-"));
 
@@ -194,7 +190,6 @@ exit 1`,
       expect(status).toBe(1);
       expect(names()).toEqual(["build", "migrate", "deploy", "verify"]);
       expect(output).toContain("The stand-in check is ready.");
-      // Last, so that the good news of the check is not the end of it.
       expect(output.trim().split("\n").at(-1)).toMatch(/cron.+before you try again/u);
     },
   );
@@ -244,7 +239,6 @@ describe("what a deploy shows and hands on", () => {
     expect(product.envOf("build")).not.toContain("planted");
   });
 
-  // The secrets of the Worker go in a file, and the ones of the database to its driver.
   it("gives cf the account and no other secret, and git none at all", async () => {
     const { status } = await product.run("deploy-run", { args: ["--yes"] });
 

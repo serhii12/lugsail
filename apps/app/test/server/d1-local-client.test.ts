@@ -17,8 +17,8 @@ afterAll(async () => {
   await local.dispose();
 });
 
-// Miniflare frees what a proxy stands for once Node collects the proxy, also while a call that names it is on
-// its way. With 1,500 calls at once, hundreds failed. So many calls would take the ports of other tests.
+// Miniflare can free a proxy while a call that names it is on its way. A test of that needs so many
+// calls that it takes the ports of other tests.
 it("hands out no statement that is a proxy of Miniflare", () => {
   const statement = local.db.prepare("SELECT ?1");
 

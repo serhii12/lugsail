@@ -4,7 +4,6 @@ import { edgeRules, fateOf } from "../../hosting/cloudflare/edge.ts";
 
 const host = "app.example.com";
 
-// Both settings on, so that every rule is asked.
 const RULES = edgeRules(
   { name: "harbor", domains: [host] },
   { challengeCountries: ["SG"], challengeNetworks: [64_496] },

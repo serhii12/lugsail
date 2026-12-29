@@ -2,8 +2,8 @@ import { Option, Schema } from "effect";
 
 import type { CloudflareApi } from "./cloudflare-api.ts";
 
-// What the stand-in asks of a handler. Taken from the one type that every project has, so that a project
-// without D1 exports nothing that it does not use.
+// From the type that every project has, so that a project without D1 has no export that it does not
+// use.
 type Serve = Parameters<CloudflareApi["serve"]>[1];
 
 type Asked = Parameters<Serve>[0];
@@ -33,10 +33,8 @@ type Query = Option.Option.Value<ReturnType<typeof decodeQuery>>;
 export interface D1Rest {
   readonly sent: () => ReadonlyArray<Query>;
   readonly forget: () => void;
-  // The SQL still runs, and each answer says this about the rows that it changed.
   readonly claim: (meta: { readonly changes?: number }) => void;
-  // Runs this before the next request with this text in its SQL. What it returns is the answer, and then the
-  // SQL does not run.
+  // What it returns is the answer, and then the SQL does not run.
   readonly before: (text: string, run: () => Promise<Served | undefined>) => void;
 }
 
@@ -55,7 +53,6 @@ const refusalOf = (
   return contentType === "application/json" ? undefined : { status: 415 };
 };
 
-// The `query` address of D1 over REST. It runs the SQL on this local database.
 export const serveD1 = (
   api: CloudflareApi,
   id: string,

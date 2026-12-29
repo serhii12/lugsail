@@ -16,7 +16,6 @@ type Change = () => Promise<void>;
 const withStore = (change: (store: MemberStoreContract) => Partial<MemberStoreContract>) =>
   Layer.effect(MemberStore)(Effect.map(MemberStore, (store) => ({ ...store, ...change(store) })));
 
-// Lets something happen between the check of the middleware and the write of the store.
 const openRacing = (database: Database) => {
   const changes = new Map<string, Change>();
 
@@ -33,12 +32,10 @@ const openRacing = (database: Database) => {
 
   return {
     ...openApp(database, racing),
-    // Runs with the next request to this tenant.
     during: (tenantId: string, change: Change) => void changes.set(tenantId, change),
   };
 };
 
-// Who may change what, on every database.
 export const tenantsAccessContract = (database: () => Database) =>
   describe("access to tenants and members", () => {
     let [ana, bob, cleo, zoe] = ["", "", "", ""];
@@ -95,10 +92,8 @@ export const tenantsAccessContract = (database: () => Database) =>
         const app = openRacing(database());
         const { as, create, add, during } = app;
 
-        // In this one Bob stays an owner, which must not help him in the others.
         await create(bob, "Other");
 
-        // What an admin may do too.
         const shared = [
           ["", { method: "PATCH", json: { name: "Mine", version: 1 } }],
           ["/members", { method: "POST", json: { userId: zoe, role: "member" } }],
@@ -141,7 +136,6 @@ export const tenantsAccessContract = (database: () => Database) =>
 
         expect(codes).toEqual(writes.map(() => (now === "nobody" ? "not-found" : "forbidden")));
       },
-      // Dozens of requests, which one database at a time answers slowly on a busy machine.
       20_000,
     );
 
@@ -162,7 +156,6 @@ export const tenantsAccessContract = (database: () => Database) =>
         await add(ana, id, zoe, "owner");
       });
 
-      // The store says no to the first one, and the gate to the second.
       expect(await codeOf(await as(zoe, `/${id}/leave`, leave))).toBe("forbidden");
       expect(await codeOf(await as(zoe, `/${id}/leave`, leave))).toBe("forbidden");
       expect(await membersOf(ana, id)).toEqual([

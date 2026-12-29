@@ -13,7 +13,6 @@ test("pay on the page of Stripe, watch it being made, and see it with no reload"
   const heading = page.getByRole("heading", { level: 1 });
 
   await expect(heading).toHaveText("Being made");
-  // Only a page that was not loaded again still has it.
   await page.evaluate(() => Object.assign(globalThis, { stayed: true }));
   await expect(heading).toHaveText("Print for Ana", { timeout: 20_000 });
   expect(await page.evaluate(() => "stayed" in globalThis)).toBe(true);

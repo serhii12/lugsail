@@ -38,7 +38,6 @@ it.each(ERAS)("asks a client of %s for a token, and says where to get it", async
     asked,
   ]);
 
-  // A write names both rights, so that a client which asks for just these can still read.
   const write = await call("rename_board", { tenantId: TENANT, name: "a" }, { era });
 
   expect(await challengeIn(write)).toEqual([
@@ -112,7 +111,6 @@ it("answers a token that may only read with a 403 that names both scopes", async
 
 const INPUT = { tenantId: TENANT, name: "a" };
 
-// The official client throws on a plain 403, and then the model never sees the code.
 it.each([
   [
     "client-required",
@@ -193,7 +191,6 @@ it("says in its metadata which address the token is for, and who gives it", asyn
 
   expect(await metadataFor(PROVIDER)).toEqual(metadata);
   expect(await metadataFor(PROVIDER, SECOND)).toEqual({ ...metadata, authorization_servers: both });
-  // Nobody knows yet at which provider the client signs in.
   expect(await metadataFor(PROVIDER, OTHER)).toEqual({ ...unnamed, authorization_servers: both });
   expect(await metadataFor({ ...PROVIDER, scopes: null })).toEqual(unnamed);
 

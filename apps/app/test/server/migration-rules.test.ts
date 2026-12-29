@@ -6,7 +6,6 @@ import { migrationProblems } from "../../scripts/migration-rules.ts";
 
 const ADD = "ALTER TABLE login_attempts ADD COLUMN";
 
-// The release that runs during a deploy knows neither the statement nor what it adds.
 describe("migrationProblems", () => {
   it.each([
     `${ADD} extra text UNIQUE`,

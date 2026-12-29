@@ -98,7 +98,6 @@ describe("a page made from data", () => {
     expect((await openWith(`?id=${RESULT_ID}&utm_source=mail`)).status).toBe(200);
   });
 
-  // Cloudflare keeps the path of every request in its traces, and only drops the query string.
   it.each(["/:id", "/*", "/of/:id/more"])(
     "stops the start-up with a value in the path: %s",
     (path) => {

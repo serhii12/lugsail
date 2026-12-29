@@ -32,14 +32,12 @@ const actions = {
 interface Case {
   readonly work?: Effect.Effect<{ readonly text: string }, Refused<"full">>;
   readonly check?: Effect.Effect<boolean>;
-  // The database refuses to save an answer, but not that there is none.
   readonly isFull?: boolean;
   readonly hasLittleTime?: boolean;
 }
 
 const HI = Effect.succeed({ text: "hi" });
 
-// What the gate did to the key after the claim, and what a second call with it gets at once.
 const keyAfter = async ({ work = HI, check, isFull = false, hasLittleTime = false }: Case) => {
   const did: string[] = [];
   const runs = { count: 0 };

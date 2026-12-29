@@ -34,7 +34,6 @@ afterEach(() => {
   rmSync(app, { recursive: true, force: true });
 });
 
-// The real command, in a copy of the app that has a public action that costs money.
 const check = (botCheck: boolean) => {
   const settings = readFileSync(join(app, "settings.ts"), "utf8");
 
@@ -65,7 +64,6 @@ it("refuses a public action that costs money, but only while the check against b
 
   const on = check(true);
 
-  // Still not ready, for other reasons, so the check did run.
   expect(on.stderr).toContain("Not ready to deploy");
   expect(on.stderr).not.toContain(problem);
 });

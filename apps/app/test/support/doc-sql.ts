@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 const ACCOUNTS = join(import.meta.dirname, "../../../../docs/accounts.md");
 
-// What the guide says for one database only. A project has one, and then no marks for it.
 const textFor = (part: string | undefined): string => {
   const text = readFileSync(ACCOUNTS, "utf8");
 
@@ -14,7 +13,6 @@ const textFor = (part: string | undefined): string => {
   return parts.length === 0 ? text : parts.join("\n");
 };
 
-// The one SQL block of docs/accounts.md that holds all of these texts, with its holes filled in.
 export const accountsSql = (
   marks: ReadonlyArray<string>,
   holes: Readonly<Record<string, string>>,

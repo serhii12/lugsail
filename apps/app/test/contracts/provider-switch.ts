@@ -30,11 +30,9 @@ const as = (provider: SignInProvider, registration: SignInProvider["registration
 
 export interface OwnedDatabase {
   readonly services: ServicesFactory;
-  // As the role that owns the tables.
   readonly runAsOwner: (statement: string) => Promise<ReadonlyArray<object>>;
 }
 
-// The same app and rows all the way. Only the list of providers changes, as with each deploy.
 const openSwitch = ({ services }: OwnedDatabase) => {
   const { dependencies, idps } = testApp(undefined, undefined, [old, next]);
   const app = createApp({ ...dependencies, services });
@@ -68,7 +66,6 @@ const openSwitch = ({ services }: OwnedDatabase) => {
 
 type Pair = readonly [userId: string, subject: string];
 
-// As docs/accounts.md says to write an ID with an apostrophe.
 const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 const ISSUERS = { "<issuer of A>": old.provider.issuer, "<issuer of B>": next.provider.issuer };
@@ -86,7 +83,6 @@ const link = (...pairs: ReadonlyArray<Pair>) => withPairs("INSERT INTO", pairs);
 const wrongPairs = (...pairs: ReadonlyArray<Pair>) => withPairs("AS wrong", pairs);
 const missingPeople = () => accountsSql(["AS missing"], ISSUERS);
 
-// An ID at a provider can hold an apostrophe.
 const newPerson = () => {
   const run = crypto.randomUUID();
 
@@ -108,7 +104,6 @@ export const providerSwitchContract = (database: () => OwnedDatabase) => {
     return [...mine].filter((one) => text.includes(JSON.stringify([column, one])));
   };
 
-  // The users of these pairs that the check of the guide lists.
   const wrongOf = async (...pairs: ReadonlyArray<Pair>) =>
     listed(wrongPairs(...pairs), "user_id", new Set(pairs.map(([userId]) => userId)));
 
@@ -169,7 +164,6 @@ export const providerSwitchContract = (database: () => OwnedDatabase) => {
       expect(await listed(missingPeople(), "user_id", [userId])).toEqual([]);
       expect(await both.next.byToken(atNext)).toBe(userId);
 
-      // Both linked: the browser is at the new one, and nobody new gets in anywhere.
       const flipped = deploy(next.provider, as(old.provider, "linked"));
       const again = await flipped.next.signIn(atNext);
 

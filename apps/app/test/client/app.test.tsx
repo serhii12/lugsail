@@ -1,4 +1,3 @@
-// The UI, end to end in process.
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -70,7 +69,6 @@ describe("signed in", () => {
 
     await eventually(() => expect(container.querySelector("h1")?.textContent).toBe("Home"));
     expect(container.querySelector("main")?.textContent).toContain(`Signed in as ${userId}`);
-    // The app shows its own ID, and never the one that the provider has.
     expect(container.textContent).not.toContain("ana");
   });
 
@@ -93,7 +91,6 @@ describe("signed in", () => {
   });
 });
 
-// What a browser sends when a person comes back to a tab.
 const comeBack = () =>
   act(async () => {
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));

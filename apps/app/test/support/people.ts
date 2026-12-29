@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 
 import { UserId } from "../../src/server/foundation/ids.ts";
 
-// The same user for the same name, for a test where nobody signs in. After a sign-in, only the app
-// knows the ID: ask `idOf` of requests.ts.
+// Only where nobody signs in. After a sign-in, only the app knows the ID: ask `idOf` of
+// requests.ts.
 export const userNamed = (name: string): UserId => {
   const hex = createHash("sha256").update(name).digest("hex");
 

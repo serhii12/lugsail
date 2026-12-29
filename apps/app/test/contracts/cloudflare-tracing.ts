@@ -6,7 +6,6 @@ type Spans = Awaited<ReturnType<Traced["spansOf"]>>;
 
 const ACTION = "ask_around";
 
-// The names from a span up to the request.
 const pathOf = (spans: Spans, id: string | null): ReadonlyArray<string> => {
   const span = spans.find((one) => one.id === id);
 
@@ -29,7 +28,6 @@ export const cloudflareTracingContract = (traced: () => Traced) =>
       const statements = spans.filter(({ attributes }) => "db.query.text" in attributes);
       const call = spans.find(({ attributes }) => attributes["server.address"] === "other.test");
 
-      // The claim and the answer of the key, and what the probe asks.
       expect(statements.length).toBeGreaterThanOrEqual(3);
       expect(statements.map(({ id }) => pathOf(spans, id).slice(-2))).toEqual(
         statements.map(() => [ACTION, "POST"]),

@@ -31,7 +31,6 @@ export const holdToolsOn = (db: Db): HoldTools => ({
     ),
 });
 
-// The first statement of a rerun, when the second one never came.
 export const resetStepOn =
   (db: Db) =>
   async (seen: FailedJob): Promise<void> => {
@@ -41,7 +40,6 @@ export const resetStepOn =
 export const failedJobsOn = (db: Db) => {
   const inStore = runWith(() => d1JobStore(db()));
 
-  // Takes the job once, and fails for good.
   const fail = ({ name }: ReturnType<typeof job>): Promise<void> =>
     inStore((store) =>
       Effect.gen(function* () {
@@ -51,7 +49,6 @@ export const failedJobsOn = (db: Db) => {
       }),
     );
 
-  // Whether a runner takes it a second from now.
   const canBeTaken = async ({ name }: ReturnType<typeof job>): Promise<boolean> =>
     Option.isSome(
       await inStore((store) => store.claim(claimOf(name, { now: Date.now() + 1_000 }))),

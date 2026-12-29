@@ -33,7 +33,6 @@ describe("the rate limiter of the own server", () => {
     now = 30_000;
     await limit({ key: "b" });
     now = 60_000;
-    // Starts the second time of `a`. Now `b` is the oldest, and goes when a fourth key comes.
     await limit({ key: "a" });
     await limit({ key: "c" });
     await limit({ key: "d" });

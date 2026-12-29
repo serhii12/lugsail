@@ -16,7 +16,6 @@ const openFor = async (provider: SignInProvider, signsAs = provider.idTokenAlgor
   return { ...requestsTo(createApp(dependencies), idp, settings, issuer.signToken), issuer };
 };
 
-// What each sign-in provider of the settings must be able to do, against a fake issuer made from it.
 export const signInContract = (name: string, given: SignInProvider) =>
   describe(`sign-in at ${name}`, () => {
     const provider: SignInProvider = { ...given, registration: "open" };

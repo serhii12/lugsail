@@ -10,10 +10,8 @@ export const NAME = `GitHub deploys of ${REPO}`;
 // Its signs look different in JSON and in a URL.
 export const MADE = { id: "new-id", value: 'marker"of/the+new token' };
 
-// Every form of it that a text can have.
 const FORMS = [MADE.value, encodeURIComponent(MADE.value), JSON.stringify(MADE.value).slice(1, -1)];
 
-// The checks of `gh`, in order.
 export const CHECKED = ["gh --version", "gh auth status", "gh repo view", "gh api --hostname"];
 
 export const DONE = [...CHECKED, "gh variable set", "create", "verify", "gh secret set", "verify"];
@@ -62,7 +60,6 @@ const GROUPS = [
   group("id-scripts", "Workers Scripts Write"),
   group("id-scripts-read", "Workers Scripts Read"),
   group("id-routes", "Workers Routes Write", ZONE_SCOPE),
-  // The same name for something else.
   group("id-routes-other", "Workers Routes Write", "com.cloudflare.api.user"),
   // only: d1
   group("id-d1", "D1 Write"),
@@ -78,32 +75,23 @@ type Options = NonNullable<Parameters<Product["run"]>[1]>;
 
 export interface TokenRun {
   readonly product: Product;
-  // Runs the command. Throws when a secret is in what it shows, or goes to a program or a call that it is not for.
+  // Throws when a secret is in what it shows, or goes to a program or a call that it is not for.
   readonly start: (options?: Options) => ReturnType<Product["run"]>;
   readonly account: string;
-  // What the stand-in does for this command, in Bash, before its own answer.
   readonly onGh: Gh["on"];
   readonly ghCalls: Gh["calls"];
   readonly groups: Group[];
-  // The tokens of the account.
   readonly tokens: Token[];
-  // The bodies of the calls that make a token.
   readonly created: Schema.Json[];
-  // What changed something or asked `gh`, in order: `gh secret set`, `create`, `verify`, `delete <id>`.
   readonly log: () => ReadonlyArray<string>;
-  // From now on this step gets that HTTP status.
   readonly fail: (step: Step, status: number) => void;
-  // What Cloudflare gives for a new token, and for the question whether it works.
-  // `verifiedAgain` is for the look after GitHub has it. `deleted` is the whole body, with HTTP 200.
   readonly answers: {
     made: Schema.Json;
     verified: Schema.Json;
     verifiedAgain: Schema.Json;
     deleted: string | undefined;
   };
-  // Another zone of the account.
   readonly addZone: (name: string) => void;
-  // Resets the fake account, product, git remotes and gh state for the next test.
   readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
@@ -114,7 +102,6 @@ const PAGE = 50;
 
 const decodeBody = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
-// The real command, with a Cloudflare account and a `gh` that keep what they get.
 export const startTokenRun = async (database: string): Promise<TokenRun> => {
   const api = await startCloudflareApi();
   const product = createProduct(api.env, database);
@@ -158,7 +145,6 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
   const orFailure = (step: Step, result: () => Schema.Json) => {
     const status = failures.get(step);
 
-    // Cloudflare can say anything in an error, so this one says the token that it was asked with.
     return status === undefined
       ? { status: 200, result: result() }
       : {
@@ -217,7 +203,6 @@ export const startTokenRun = async (database: string): Promise<TokenRun> => {
 
     serveDelete(MADE.id);
 
-    // An account answers with an empty list for a zone that it does not have.
     api.answer(`&account.id=${account}`, []);
     addZone(ZONE.name, ZONE.id);
   };

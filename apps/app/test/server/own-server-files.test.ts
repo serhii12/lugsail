@@ -57,12 +57,9 @@ describe("the files of the build", () => {
     ["/nothing", 404, "missing"],
     ["/es/deep/nothing", 404, "falta"],
     ["/%zz", 404, "missing"],
-    // A part that cannot be decoded does not take the folder away.
     ["/es/%zz", 404, "falta"],
-    // Decoded one time only.
     ["/blog/ink.%256dd", 404, "missing"],
     ["/.vite/manifest.json", 404, "missing"],
-    // The parser of an address takes out the plain forms. A coded slash stays.
     ["/../secret.txt", 404, "missing"],
     ["/%2e%2e/secret.txt", 404, "missing"],
     ["/..%2fsecret.txt", 404, "missing"],

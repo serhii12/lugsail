@@ -45,7 +45,6 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-// A `cf` that records what it got.
 const recordingCf = (exitCode: number): string => {
   const cf = join(folder, "cf");
 
@@ -124,7 +123,6 @@ const refusal = (status: number, ...errors: ReadonlyArray<{ code: number; messag
 const CHANGED = { code: 10_220, message: "The following secrets have changed: A_KEY" };
 const GONE = { code: 10_064, message: "The bucket is gone." };
 
-// The real `cf` command, against a server here in place of Cloudflare.
 describe("the versions of the Worker", () => {
   const cloud = liveCloud(parts);
 
@@ -190,7 +188,6 @@ describe("the versions of the Worker", () => {
     ).rejects.toThrow("cf could not list the versions");
   });
 
-  // What Cloudflare got, and whether it came with the bypass.
   const heardWith = (answer: () => { status: number; result?: string; raw?: string }) => {
     const heard: { force: boolean; method: string | undefined; body: unknown }[] = [];
 
@@ -261,7 +258,6 @@ describe("the versions of the Worker", () => {
 
     expect((await cloud.versions(api.env)).map(({ id }) => id)).toEqual(["newest", "older"]);
 
-    // Without the numbers, only Cloudflare can know.
     api.answer(VERSIONS, [
       { id: "b", ...tag },
       { id: "a", number: 3, ...tag },

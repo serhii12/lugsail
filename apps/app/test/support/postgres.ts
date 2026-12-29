@@ -24,8 +24,7 @@ export const createPostgres = async () => {
   };
 };
 
-// A transaction with the settings of a tenant scope and no check of its own, to see what the database
-// itself refuses. An empty tenant is what `asUser` sets.
+// With no check of its own, to see what the database itself refuses.
 export const withSettings = <A, E, R>(
   { tenantId, userId }: Pick<TenantScope, "userId"> & { readonly tenantId: TenantId | "" },
   program: Effect.Effect<A, E, R>,
@@ -45,8 +44,8 @@ export const asSuperuser = (url: string, statements: ReadonlyArray<string>): Pro
     Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true }),
   );
 
-// Starts the calls one after another while a transaction with `first` is open, each when the one before it
-// ended or waits for a lock. Then the transaction ends. So the order never depends on who is faster.
+// Each call starts when the one before it ended or waits for a lock, so the order never depends on
+// who is faster.
 export const duringTransaction = async <A>(
   url: string,
   first: (sql: SqlClient) => Effect.Effect<unknown, SqlError>,
@@ -134,7 +133,6 @@ export const findKeyIn =
       }),
     );
 
-// Ways in which the app role can be unsafe.
 const UNSAFE_KINDS = [
   "bypass",
   "createrole",
@@ -147,8 +145,8 @@ const UNSAFE_KINDS = [
   "column_references",
 ];
 
-// One role of each kind, and one more that can only become it. `name` is a prefix that no other
-// test uses, short enough for the 63 characters of a Postgres name.
+// `name` is a prefix that no other test uses, short enough for the 63 characters of a Postgres
+// name.
 export const createUnsafeRoles = async (superuser: string, name: string) => {
   const roles = UNSAFE_KINDS.map((kind) => `${name}_${kind}`);
   const members = roles.map((role) => `${role}_member`);
@@ -207,7 +205,6 @@ export const tablesWithoutScope = (url: string): Promise<ReadonlyArray<string>> 
     ),
   );
 
-// Tables that hold rows of a tenant, and `tenants` itself, that the database does not keep apart.
 export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>> =>
   withConnection(url, (sql) =>
     Effect.map(
@@ -232,8 +229,8 @@ export const tablesWithoutPolicy = (url: string): Promise<ReadonlyArray<string>>
     ),
   );
 
-// Postgres makes no index for a foreign key, so without one a delete of the parent reads the whole child.
-// A unique index on a part of the columns is enough: it finds one row at most.
+// Without one, a delete of the parent reads the whole child. A unique index on a part of the
+// columns is enough.
 export const foreignKeysWithoutIndex = (url: string): Promise<ReadonlyArray<string>> =>
   withConnection(url, (sql) =>
     Effect.map(

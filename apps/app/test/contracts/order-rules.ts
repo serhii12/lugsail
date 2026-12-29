@@ -17,7 +17,6 @@ import { moveTo, newJob, newOrder, NOW } from "./order-database.ts";
 
 const SOLD = { buy_result: ready.buyResult.action, buy_poster: ready.buyPoster.action };
 
-// The buyer paid first, but for the two statuses that never had a payment.
 const WAYS: Readonly<Record<OrderStatus, ReadonlyArray<Exclude<OrderStatus, "open">>>> = {
   open: [],
   paid: ["paid"],
@@ -36,13 +35,11 @@ const follow = (store: OrderStoreContract, id: PublicId, status: OrderStatus, na
     }),
   );
 
-// `erase` is what the owner runs. Null for a store that is not a database, which takes an order that is
-// erased from the start.
+// Null for a store that is not a database, which takes an order that is erased from the start.
 export const orderRulesContract = (
   services: () => Layer.Layer<OrderStore | JobStore>,
   erase: ((id: PublicId) => Promise<void>) | null,
 ) => {
-  // What an order in this status gives to a reader and to its job.
   const answersOf = (status: OrderStatus, change: Partial<NewOrder> = {}, isErased = false) =>
     Effect.gen(function* () {
       const store = yield* OrderStore;
@@ -68,7 +65,6 @@ export const orderRulesContract = (
         inJob: yield* readPaidInJob(sold, order.id).pipe(
           Effect.match({ onSuccess: () => "made", onFailure: ({ outcome }) => outcome }),
         ),
-        // Whether a runner gets the job that the order started.
         runs: Option.isSome(yield* JobStore.use((jobs) => jobs.claim(claimOf(name, { now: NOW })))),
       };
     }).pipe(
@@ -87,7 +83,6 @@ export const orderRulesContract = (
     async (status, answers) => {
       expect(await answersOf(status)).toEqual(answers);
 
-      // Erased input is not found in any status, and its job ends.
       expect(await answersOf(status, {}, true)).toMatchObject({
         reader: "not-found",
         inJob: "give-up",

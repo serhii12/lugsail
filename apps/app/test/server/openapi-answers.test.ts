@@ -18,7 +18,6 @@ import { newShop } from "../support/shop.ts";
 
 type Case = readonly [name: string, status: number, response: Response];
 
-// The answers with another status than the case says, or that the document describes in another way.
 const wrongOf = async (shop: Hono<AppEnv>, cases: ReadonlyArray<Case>) => {
   const document = await readPublished(shop);
 
@@ -145,7 +144,6 @@ class Label extends Schema.Class<Label>("Label")({
 
 const Tag = Text.annotate({ identifier: "Tag" });
 
-// Two schemas with one name. A reader must not take one for the other.
 const Item = Schema.Struct({ text: Text }).annotate({ identifier: "Item" });
 const OtherItem = Schema.Struct({ size: Schema.Int }).annotate({ identifier: "Item" });
 

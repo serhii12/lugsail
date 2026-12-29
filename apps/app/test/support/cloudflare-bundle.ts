@@ -6,7 +6,6 @@ const APP_DIR = join(import.meta.dirname, "../..");
 
 export const MAIN = "main.js";
 
-// Builds one Worker in memory, for Miniflare. `input` is a file of the app, or a module of a plugin.
 export const bundleWorker = async (input: string, plugins: PluginOption[], migration: string) => {
   const built = await build({
     configFile: false,

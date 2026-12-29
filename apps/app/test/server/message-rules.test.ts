@@ -28,7 +28,6 @@ describe("the check of the message files", () => {
   it("finds every key that is missing, unknown, empty or impossible to read", () => {
     const problems = problemsIn("ja", { a: "x", b: "x" }, { a: "x", c: "x", d: {}, "e.f": "x" });
 
-    // In the order of the checks: names first, then what is missing, then what is unknown.
     expect(problems.map((problem) => /"([^"]+)"/u.exec(problem)?.[1])).toEqual([
       "d",
       "e.f",

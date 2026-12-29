@@ -25,34 +25,26 @@ export interface Asked {
 
 export interface OnceCase<R> {
   readonly ready: Ready<Action, R>;
-  // Lets this user call, and first makes what the action needs. An action in a tenant gets a new
-  // tenant each time, or the one of `beside`.
   readonly call: (user: User, beside: Call | null) => Effect.Effect<Call, never, R>;
   readonly input: Input;
-  // Every field of the input, optional ones too, each with another value than in `input`.
   readonly other: Input;
-  // How many things the action has made so far, as the stores know it.
   readonly effects: (call: Call) => Effect.Effect<number, never, R>;
-  // How many things it has done at other services so far. Leave it out when it calls none.
   readonly outside?: () => number;
-  // What gets each refusal that the action declares, except for idempotency-key-reused.
+  // Except for idempotency-key-reused.
   readonly refused: Readonly<Record<string, Effect.Effect<Asked, never, R>>>;
 }
 
 interface KeyTable {
   readonly table: string;
   readonly rows: number;
-  // True when an index refuses a second row with the same key.
   readonly isUnique: boolean;
 }
 
-// Every table of the database that holds this key.
 export type FindKey = (key: string) => Promise<ReadonlyArray<KeyTable>>;
 
 const changeGate = (change: (store: IdempotencyContract) => IdempotencyContract) =>
   Layer.effect(IdempotencyStore)(IdempotencyStore.use((store) => Effect.succeed(change(store))));
 
-// As if every claim had lapsed or expired, so each call runs, also a repeated one.
 export const forgetsKeys = changeGate(() => ({
   claim: () => Effect.sync(() => ({ state: "claimed", claimId: crypto.randomUUID() })),
   complete: () => Effect.void,
@@ -71,7 +63,6 @@ const afterTheLapse = changeGate((store) => ({
     store.claim(owner, key, fingerprint, now + CLAIM_LAPSE_MS),
 }));
 
-// Gives each call its own services, as each request has.
 export const runWith =
   <R>(services: () => Layer.Layer<R>) =>
   <A, E>(program: Effect.Effect<A, E, R>): Promise<A> =>
@@ -106,7 +97,6 @@ const refusalsOf = <R>({ name, refuses }: Action, refused: OnceCase<R>["refused"
   return Object.entries(refused);
 };
 
-// An action with a price runs no store of its own. The orders of the payments keep its key.
 export const onceWithoutContract = (
   actions: Iterable<Action>,
   cases: ReadonlyArray<{ readonly ready: { readonly action: Action } }>,
@@ -120,8 +110,8 @@ export const onceWithoutContract = (
   );
 };
 
-// What every `once` action and its stores must hold. `services` is read late, because a real
-// database is opened in beforeAll. `findKey` is null for stores that are not a database.
+// `services` is read late, because a real database is opened in beforeAll. `findKey` is null for
+// stores that are not a database.
 export const onceContract = <R>(
   { ready, call, input, other, effects, outside, refused }: OnceCase<R>,
   services: () => Layer.Layer<NoInfer<R> | IdempotencyStore>,
@@ -180,7 +170,6 @@ export const onceContract = <R>(
       expect(await made()).toEqual(ONE);
     });
 
-    // Nothing changes in between. After a change, the answer shows the thing as it is by then.
     it("has one effect when the gate forgot the key, and answers with what is saved now", async () => {
       const { made, sendVia } = await start();
 
@@ -263,7 +252,6 @@ export const onceContract = <R>(
         const answer = await bob.sendVia(forgetsKeys);
 
         expect(answer).not.toEqual(REUSED);
-        // Refused, or something of their own.
         expect((await bob.made()).saved).toBe(isRefusal(answer) ? 1 : 2);
       },
     );

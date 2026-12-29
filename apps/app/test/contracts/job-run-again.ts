@@ -40,7 +40,6 @@ const declared = declare({
   },
 });
 
-// The job with a second step that a test can break. It keeps what each step was called with.
 const probe = () => {
   const works: Array<string> = [];
   const sends: Array<{ readonly key: string; readonly made: string }> = [];
@@ -83,7 +82,6 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
     const run = runIn(services);
     const { goTo } = ownTimes();
 
-    // The first step is done, and the second one failed right now.
     const failed = async () => {
       const name = crypto.randomUUID();
       const added = job(name, { now: Date.now() });
@@ -214,7 +212,6 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
       expect(await tools.read(id)).toEqual(before);
       expect(before).toMatchObject({ status: "failed", held: true, tries: 1 });
 
-      // The money is there again, so a person may.
       await tools.letGo(id, Date.now());
       expect(await run(runJobAgain(seen))).toMatchObject({ outcome: "started" });
     });
@@ -273,7 +270,6 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
       expect(ended.map(({ outcome }) => outcome).toSorted()).toEqual(["not-failed", "started"]);
     });
 
-    // The real runner, with its own rule of 23 hours.
     const failedProbe = async () => {
       const { runJobs, ...rest } = probe();
 
@@ -314,7 +310,6 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
       });
       await runJobs();
 
-      // The same key both times, and the first step ran once.
       const sent = { key: `send_probe/send_it/${id}`, made: "worked out" };
 
       expect(await tools.read(id)).toMatchObject({ status: "done" });
@@ -331,7 +326,6 @@ export const jobRunAgainContract = (services: () => Layer.Layer<JobStore>, tools
 
       const before = await tools.read(id);
 
-      // The same step, with the same first try.
       expect(before).toMatchObject({ status: "failed", firstTriedAt: first.firstTriedAt });
       expect(await run(runJobAgain(second))).toEqual({ outcome: "not-failed" });
       expect(await tools.read(id)).toEqual(before);

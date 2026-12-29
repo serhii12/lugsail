@@ -1,5 +1,3 @@
-// Shared fixtures for HTTP tests: a fake issuer with real keys and signed tokens, a fake host.
-// Only storage is swapped, through Effect layers. Nothing is mocked.
 import { Effect, Layer } from "effect";
 
 import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
@@ -46,7 +44,6 @@ const issuer = await fakeIssuer(PROVIDER);
 
 export const { signToken } = issuer;
 
-// Fresh in-memory stores per call, so tests never share state.
 export const memoryServices = (
   sessions: Layer.Layer<SessionStore> = memorySessionStore(),
   idempotency: Layer.Layer<IdempotencyStore> = memoryIdempotencyStore(),
@@ -64,8 +61,6 @@ export const memoryServices = (
   return () => services;
 };
 
-// Fresh stores and a fresh IdP per call. `slow` can delay the calls to the IdP. Which of the issuers
-// the app takes is a setting: AUTH_PROVIDERS.
 export const testApp = (
   sessions?: Layer.Layer<SessionStore>,
   slow: (fetcher: IdpFetcher) => IdpFetcher = (fetcher) => fetcher,
@@ -77,7 +72,6 @@ export const testApp = (
 
   const idps = new Map([[issuers[0].provider.issuer, idp], ...others]);
   const fetcher = slow(fetcherOf(idps));
-  // As in production: one for each issuer, which remembers what it learned.
   const providers = new Map<string, IdentityProvider>();
 
   const dependencies: AppDependencies = {

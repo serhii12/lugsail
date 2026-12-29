@@ -20,7 +20,6 @@ const build = (posts: Readonly<Record<string, string>> = {}) =>
     isElsewhere: (address) => address === "/home" || address === TAKEN,
   });
 
-// Name and value of each Open Graph tag.
 const cardIn = (html = "") =>
   Object.fromEntries(
     [...html.matchAll(/<meta property="og:([^"]+)" content="([^"]*)"/gu)].map(

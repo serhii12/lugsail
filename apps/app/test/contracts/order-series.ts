@@ -5,7 +5,6 @@ import type { NewJob } from "../../src/server/business/jobs/jobs.ts";
 import type { OrderStoreContract } from "../../src/server/business/orders/store.ts";
 import { newJob } from "./order-database.ts";
 
-// Jobs that ask the same thing again. payments-repair.ts holds how many there may be.
 export const orderSeriesContract = (
   run: <A, E>(use: (store: OrderStoreContract) => Effect.Effect<A, E>) => Promise<A>,
   started: (jobs: ReadonlyArray<NewJob>) => Promise<ReadonlyArray<NewJob>>,

@@ -1,9 +1,6 @@
 import { Schema } from "effect";
 import { hc } from "hono/client";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
-// The browser's contract with the server: the typed Hono client against the real app.
-// Each test checks the runtime answer and, with expectTypeOf, the type the client sees.
-// If a route changes its input or output, these tests stop compiling.
 import type { Metric } from "web-vitals";
 
 import { call, createApi } from "../../src/client/api.ts";

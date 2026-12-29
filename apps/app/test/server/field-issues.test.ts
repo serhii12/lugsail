@@ -42,7 +42,6 @@ it("names every bad field, with the limit that a person can use", () => {
   );
 
   expect(fieldIssues(issue).toSorted((a, b) => a.field.localeCompare(b.field))).toEqual([
-    // "0 or more" would be wrong.
     { field: "above", code: "invalid" },
     { field: "between", code: "out-of-range", params: { min: 0, max: 1 } },
     { field: "deep.gone", code: "required" },

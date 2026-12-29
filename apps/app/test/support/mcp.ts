@@ -1,4 +1,3 @@
-// Sends one message to the MCP door, as a client of each of the two protocols writes it.
 import { Schema } from "effect";
 
 import { jsonOf } from "./http.ts";
@@ -40,7 +39,6 @@ export const messageOf = (method: string, params: Params = {}, era: Era = "2026"
       };
 };
 
-// The same to a program that really runs.
 export const postTo = (origin: string | URL, method: string, params?: Params, era?: Era) => {
   const { headers, json } = messageOf(method, params, era);
 
@@ -85,7 +83,6 @@ interface ToolResult {
   };
 }
 
-// What a model reads: the status of HTTP, whether it is an error, and the one text as JSON.
 export const readResult = async (response: Response) => {
   const { result } = await jsonOf<ToolResult>(response);
   const [first, ...others] = result.content;
@@ -102,7 +99,6 @@ export const readResult = async (response: Response) => {
   };
 };
 
-// A token for the door, and not for the API.
 export const tokenFor = async (
   user: string,
   origin: string,

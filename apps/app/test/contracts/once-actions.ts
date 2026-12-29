@@ -40,7 +40,6 @@ const owner: OnceCase<AppServices>["call"] = (user, beside) => {
     : Effect.as(join(membership, by, user, "owner"), callBy(user, membership));
 };
 
-// Someone who was an owner when the gate looked, and has this role by now.
 const formerOwner = (role: Role | null, input: Asked["input"]) =>
   Effect.gen(function* () {
     const [by, user] = [userCalled(crypto.randomUUID()), userCalled(crypto.randomUUID())];
@@ -86,7 +85,6 @@ const countMembers: OnceCase<AppServices>["effects"] = ({ caller: { user, member
 const MEMBER = { userId: userNamed("bob"), role: "member" };
 const OWNER = { userId: userNamed("bob") };
 
-// Every `once` action of the product. Each database runs all of them through the contract.
 export const onceActions: ReadonlyArray<OnceCase<AppServices>> = [
   {
     ready: tenants.createTenant,

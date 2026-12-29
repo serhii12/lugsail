@@ -63,7 +63,6 @@ const startSignedIn = async (services: ServicesFactory) => {
   const subject = `person|${crypto.randomUUID()}`;
   const { jar } = await signIn(subject);
 
-  // What one more request asks of the identities.
   const lookupsOf = async (headers: Readonly<Record<string, string>>) => {
     const before = spans.length;
     const { status } = await send("/api/v1/me", { headers });
@@ -81,7 +80,6 @@ const startSignedIn = async (services: ServicesFactory) => {
 
 export interface TracedDatabase {
   readonly services: ServicesFactory;
-  // Makes every new claim of a key fail, with the key in the error.
   readonly refuseClaims: () => Promise<void>;
 }
 
@@ -141,7 +139,6 @@ export const tracingContract = (database: () => TracedDatabase) => {
       const [, session = ""] = new RegExp(`${SESSION}=([^;]+)`, "u").exec(jar.header()) ?? [];
       const { host } = new URL(PROVIDER.issuer);
 
-      // Each part of a token too, because its claims are only encoded.
       const secrets = [good, refused, ...good.split("."), ...refused.split(".")];
 
       expect(session).toHaveLength(43);

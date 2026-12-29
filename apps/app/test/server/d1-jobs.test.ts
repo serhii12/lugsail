@@ -87,7 +87,6 @@ describe("the two statements that run a job again, sent one by one", () => {
       expect(await read()).toMatchObject({ status: "failed", tries: 0 });
       expect(await claimed()).toBe(false);
 
-      // A person looks once more, and says yes.
       const looked = Option.getOrThrow(await inStore((store) => store.look(id)));
 
       expect(looked.firstTriedAt).toBe(window === "kept" ? NOW : null);

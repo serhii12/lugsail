@@ -55,19 +55,13 @@ export const STRIPE_ENV = {
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface ShopParts {
-  // Of one database, so that an order starts its job there.
   readonly stores: Layer.Layer<OrderStore | JobStore>;
-  // The names of the events of an order, oldest first.
   readonly events?: (id: PublicId) => Promise<ReadonlyArray<string>>;
-  // Can lose or hold an answer of Stripe.
   readonly between?: (fetcher: Fetcher) => Fetcher;
-  // The store of the gate for the keys.
   readonly keys: Layer.Layer<IdempotencyStore>;
   readonly botCheck?: AppDependencies["botCheck"];
-  // False for an app where nobody signs in.
   readonly hasSignIn?: boolean;
   readonly tracing?: AppDependencies["tracing"];
-  // Takes the place of Resend.
   readonly sendMail?: Send;
 }
 
@@ -128,7 +122,6 @@ export const openShop = ({
       STRIPE_ENV,
     );
 
-  // As the first step of a job gets what was paid for.
   const outcomeInJob = (id: string) =>
     withEnv(
       (env) =>
@@ -184,14 +177,12 @@ export const openShop = ({
           stores,
         ),
       ),
-    // Takes the job that is due, as a runner that is never heard of again.
     dieInStep: (name: string, now: number) =>
       Effect.runPromise(
         JobStore.use((store) =>
           store.claim({ names: [name], fitsMs: 60_000, maxRunning: 1_000, now, anyDueBefore: 0 }),
         ).pipe(Effect.map(Option.isSome), Effect.provide(stores)),
       ),
-    // The status of the job that makes what was paid for.
     jobOf: async (id: string) =>
       Effect.runPromise(
         Effect.gen(function* () {
@@ -207,13 +198,11 @@ export const openShop = ({
         }).pipe(Effect.provide(stores)),
       ),
     eventsOf: async (id: string) => events?.(PublicId.make(id)),
-    // As Stripe tells the app that something happened.
     tell: async (...news: Parameters<typeof stripe.event>) => {
       const { body, signature } = await stripe.event(...news);
 
       return post(body, { "stripe-signature": signature });
     },
-    // How many mails link to the page of this order.
     mailsFor: (id: string) =>
       resend.mails.filter(({ mail }) => mail.text.includes(`/r?id=${id}`)).length,
     readOrder: (id: string) => send(`/api/public/orders?id=${id}`),
@@ -228,6 +217,5 @@ export const openShop = ({
   };
 };
 
-// A new shop with nothing in it.
 export const newShop = (parts: Partial<ShopParts> = {}) =>
   openShop({ stores: memoryShop(), keys: memoryIdempotencyStore(), ...parts });

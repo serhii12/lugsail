@@ -10,7 +10,6 @@ import {
   type TokenRun,
 } from "../support/cloudflare-token.ts";
 
-// Each one starts a real program. What can go wrong from the moment that the token is made.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let run: TokenRun;
@@ -54,7 +53,6 @@ it.each([
   expect(run.log()).toEqual([...CHECKED, "gh variable set", "create"]);
 });
 
-// The stand-in for `gh` also says the token that it got.
 const REFUSE = 'cat "$CALL-stdin" >&2; echo " HTTP 403" >&2; exit 1';
 
 const HANDOFFS: ReadonlyArray<readonly [string, () => void, number]> = [
@@ -166,7 +164,6 @@ it.each([
   expect(run.log()).toEqual(DONE);
 });
 
-// HTTP 200, and no word that the token is gone.
 describe.each([
   ["success: false", '{"success":false,"errors":[],"messages":[],"result":null}'],
   ["HTML", "<html>Please wait</html>"],

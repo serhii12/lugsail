@@ -21,7 +21,6 @@ beforeEach(async () => {
 
   const config = join(app, "cloudflare.config.ts");
 
-  // A project has a name of its own already, so this replaces whatever is there.
   const text = readFileSync(config, "utf8").replace(
     /(?<=production: \{\s+name: )"[^"]*"/u,
     '"harbor"',
@@ -35,7 +34,7 @@ afterEach(async () => {
   rmSync(app, { recursive: true, force: true });
 });
 
-// The real command. Not a synchronous one, because the API answers from this process.
+// Not a synchronous one, because the API answers from this process.
 const run = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = api.env) =>
   new Promise<{ status: number | string | null | undefined; output: string }>((resolve) => {
     execFile(

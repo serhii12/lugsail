@@ -26,7 +26,6 @@ const appAt = (...domains: ReadonlyArray<string>) => ({ name: "harbor", domains 
 const BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
 const OFF = { challengeCountries: [], challengeNetworks: [] };
 
-// Both settings on, so that every rule is asked.
 const RULES = edgeRules(appAt(HOST), {
   challengeCountries: ["SG", "TR"],
   challengeNetworks: [64_496],
@@ -82,7 +81,6 @@ const ADDRESSES = [
     ...PAGES,
     ...APP_PATTERNS.map(filled),
     ...WELL_KNOWN,
-    // The random part of a built file can hold any letter and a dash.
     "/assets/x-Bwp-3xYz.js",
   ]),
 ];
@@ -96,7 +94,6 @@ const blockedBy = (when: string): ReadonlyArray<string> => {
   return ADDRESSES.filter((path) => kindAt(path, CALLERS.browser, list) !== "passes");
 };
 
-// Each quoted word of a list, as a path that the list looks for.
 const probesOf = (list: string) =>
   [...list.matchAll(/"([^"]+)"/gu)].flatMap(([, word = ""]) => [
     word,
@@ -158,7 +155,6 @@ describe("the addresses of the app", () => {
     }
   });
 
-  // Or Cloudflare refuses a script or a webhook before our rules can let it through.
   it("skip Browser Integrity Check where machines call, and nowhere else", () => {
     const skipped = ADDRESSES.filter((path) => {
       const fate = fateOf(RULES, { host: HOST, path, ...CALLERS.browser });
@@ -250,7 +246,6 @@ describe("the two shared lists", () => {
     );
   });
 
-  // What our rule leaves out on purpose.
   it.each([
     ["first", (path: string) => path === "/api/openapi.json"],
     ["second", (path: string) => path.startsWith("/blog/") || path.includes("wp-")],

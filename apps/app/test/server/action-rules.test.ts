@@ -10,7 +10,6 @@ import {
 
 const Text = Schema.String.check(Schema.isMaxLength(80));
 
-// Two actions may not share a name, so each test makes one of its own.
 let made = 0;
 
 const newAction = (changes: Partial<Action> = {}): Action => {

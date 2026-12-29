@@ -16,30 +16,20 @@ export const madeText = (id: string) => `${JSON.stringify({ id }, null, 2)}\n`;
 export interface D1Deploy {
   readonly api: CloudflareApi;
   readonly product: Product;
-  // The path of the search for the name of this app.
   readonly list: string;
-  // Switches this test to the real `cf` binary instead of the fast stand-in.
   readonly realCf: () => void;
-  // The text of made.json.
   readonly saved: () => string;
   readonly commitId: (id: string) => void;
-  // The search finds this database.
   readonly exists: (id?: string, name?: string) => void;
-  // The database ID is there, and has no table yet.
   readonly answerNew: () => void;
-  // A person who says yes.
   readonly deploy: () => ReturnType<Product["run"]>;
-  // The first two words of each program that ran.
   readonly names: () => ReadonlyArray<string>;
   readonly creates: () => ReadonlyArray<string>;
-  // What the command says about a database that has the name already.
   readonly found: () => string;
   readonly start: () => void;
   readonly stop: () => Promise<void>;
 }
 
-// The real deploy commands with D1. One copy of the app and one stand-in API server for all tests
-// of a file: each test starts with a reset account and with no ID.
 export const createD1Deploy = async (): Promise<D1Deploy> => {
   const api = await startCloudflareApi();
   const product = createProduct(api.env, "d1");
@@ -52,7 +42,6 @@ export const createD1Deploy = async (): Promise<D1Deploy> => {
   const commitId = (id: string) => {
     product.write(MADE, madeText(id));
     product.git("add", "--all");
-    // Nothing changes when the copy has this ID already.
     product.git("commit", "--quiet", "--allow-empty", "--message", "id");
   };
 
@@ -76,7 +65,6 @@ export const createD1Deploy = async (): Promise<D1Deploy> => {
       api.answer(`/d1/database/${ID}`, { uuid: ID, name: product.worker });
       api.answer(`/d1/database/${ID}/query`, [{ results: [], success: true, meta: {} }]);
       answerRows("sqlite_master", []);
-      // The first migration makes the table that says what ran.
       api.when(`/d1/database/${ID}/query`, () => {
         answerRows("sqlite_master", ["d1_migrations"]);
         answerRows(

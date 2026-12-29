@@ -1,4 +1,3 @@
-// More than one tab, and more than one person, in one browser.
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 import { SIGN_IN } from "../settings.ts";
@@ -6,7 +5,6 @@ import { userIdOf } from "./user-id.ts";
 
 test.skip(SIGN_IN === null, "Sign-in is off");
 
-// Where the IdP asks this user to sign in. The attempt is open until a tab goes there.
 const startSignIn = async (context: BrowserContext, user: string): Promise<string> => {
   const login = await context.request.get("/auth/login?returnTo=/home", { maxRedirects: 0 });
   const idp = new URL(login.headers()["location"] ?? "");
@@ -16,7 +14,6 @@ const startSignIn = async (context: BrowserContext, user: string): Promise<strin
   return idp.href;
 };
 
-// The user ID that the server knows now, once the page shows it.
 const homeOf = async (page: Page): Promise<string> => {
   await expect(page).toHaveURL("/home");
 
@@ -46,7 +43,7 @@ test("finishes two sign-ins that were open at once, then tells the old tab about
 
   expect(adamId).not.toBe(olgaId);
 
-  // What the browser sends when a person comes back to a tab. Headless tabs are always visible.
+  // Headless tabs are always visible, so no real event comes.
   await old.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
   );
@@ -57,7 +54,6 @@ test("finishes two sign-ins that were open at once, then tells the old tab about
   await old.getByRole("button", { name: "Reload the page" }).click();
   expect(await homeOf(old)).toBe(adamId);
 
-  // The same person at the provider is the same user, also after someone else.
   await old.goto(await startSignIn(context, "olga"));
   expect(await homeOf(old)).toBe(olgaId);
 });

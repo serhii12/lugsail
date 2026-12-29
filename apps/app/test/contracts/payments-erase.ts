@@ -15,7 +15,6 @@ type Run = (statement: string) => Promise<ReadonlyArray<object>>;
 
 const GUIDE = readFileSync(join(import.meta.dirname, "../../../../docs/launch.md"), "utf8");
 
-// The four commands of the guide, as an owner copies them. An apostrophe is written twice.
 const commandsFor = (inGuide: RegExp, address: string) => {
   const found = [...GUIDE.matchAll(inGuide)].map(([, command = ""]) =>
     command.replaceAll(String.raw`\"`, '"').replaceAll("<address>", address.replaceAll("'", "''")),
@@ -43,27 +42,22 @@ const TABLES = [
 
 const dumpWith = async (run: Run) => JSON.stringify(await Promise.all(TABLES.map(run)));
 
-// The address as a whole, and not the longer one that ends with it.
 const holds = (dump: string, address: string) =>
   dump.includes(`"${address}`) || dump.includes(String.raw`\"${address}`);
 
 interface Tools {
-  // Finds the commands for this database in the guide.
   readonly inGuide: RegExp;
   readonly stores: () => Layer.Layer<OrderStore | JobStore>;
   readonly open: (
     parts: Partial<Pick<ShopParts, "sendMail" | "stores">>,
   ) => ReturnType<typeof openPurchases>;
-  // With the rights of whoever owns the tables.
   readonly run: Run;
 }
 
-// Mails are refused for good, so every job keeps the address that it was for.
 const refusing = {
   sendMail: async () => Response.json({ name: "validation_error" }, { status: 422 }),
 };
 
-// One buyer paid with the address. Another one only typed it, and paid with an address of their own.
 const openTwoBuyers = async ({ inGuide, open, run }: Tools) => {
   const shop = open(refusing);
   const { askIn, buy, runJobs, stripe, sync } = shop;
@@ -81,7 +75,6 @@ const openTwoBuyers = async ({ inGuide, open, run }: Tools) => {
 
   const paid = await order(gone, "hello");
   const naming = await order(stays, gone);
-  // The job of a poster takes nothing of what was typed, so it holds the address of its buyer only.
   const poster = await order(stays, gone, "posters");
   const other = await order(`x${gone}`, `x${gone}`);
 
@@ -141,7 +134,6 @@ export const eraseContract = (tools: Tools) =>
       expect(await shop.jobOf(naming.id)).toBe(jobOfNaming);
       expect(await run(`SELECT id FROM jobs WHERE cause = '${paid.id}'`)).toEqual([]);
 
-      // Stripe still has the address, and gives it with every answer.
       await shop.tell("refund.created", shop.stripe.refund(paid.session, 1200));
       await runJobs();
       expect(await shop.savedStatus(paid.id)).toBe("refunded");
@@ -181,7 +173,6 @@ export const eraseContract = (tools: Tools) =>
     it("stays gone when the owner clears it while they ask for their links", async () => {
       let clear: (() => Promise<void>) | null = null;
 
-      // After the addresses were read, and before a mail is added.
       const stores = Layer.effect(OrderStore)(
         Effect.map(OrderStore, (store) => ({
           ...store,

@@ -10,13 +10,11 @@ import { ownTimes } from "../support/own-time.ts";
 import type { openPurchases } from "../support/purchases.ts";
 import type { ShopParts } from "../support/shop.ts";
 
-// All eight tries of a job that starts at this minute. Each is after the longest wait before it.
 const allTries = (start: number) =>
   [0, 1, 3, 9, 43, 179, 579, 1374].map((minutes) => start + minutes);
 
 const broken = () => Response.json({ error: { type: "api_error" } }, { status: 500 });
 
-// How often the repair asks Stripe about one refund or dispute.
 export const repairContract = (
   open: (
     parts?: Partial<Pick<ShopParts, "between" | "stores">>,
@@ -30,7 +28,6 @@ export const repairContract = (
       vi.restoreAllMocks();
     });
 
-    // Counts the reads of a session and the jobs that asked, and can take Stripe down.
     const watched = (parts: Partial<Pick<ShopParts, "stores">> = {}) => {
       const events = captureEvents();
       const reads = { count: 0 };
@@ -61,7 +58,6 @@ export const repairContract = (
           ),
         );
 
-      // Each job that ran a step has a line with its ID.
       const asks = () =>
         new Set(
           events
@@ -71,7 +67,6 @@ export const repairContract = (
             .map((line) => /"job_ref":"([^"]+)"/u.exec(line)?.[1]),
         ).size;
 
-      // The repair starts a job at this minute, and finds nothing more until all tries of that job failed.
       const failFrom = async (start: number) => {
         isDown = true;
         await runAt([start]);
@@ -87,7 +82,6 @@ export const repairContract = (
         setDown: (value: boolean) => {
           isDown = value;
         },
-        // The first is how many jobs asked, and the second how often they did.
         asked: () => [asks(), reads.count],
         forget: () => {
           reads.count = 0;
@@ -156,7 +150,6 @@ export const repairContract = (
       const real = stores();
       const taken = new Set<PublicId>();
 
-      // Only the log names a job otherwise, and only with the start of its ID.
       const noting = Layer.effect(JobStore)(
         JobStore.use((store) =>
           Effect.succeed({
@@ -180,7 +173,6 @@ export const repairContract = (
       shop.forget();
       change(shop, "refund", order);
       await shop.failFrom(31);
-      // The newer one starts, fails once and waits.
       await shop.runAt([1411]);
       expect(shop.asked()).toEqual([2, 9]);
 
@@ -199,7 +191,6 @@ export const repairContract = (
       await shop.runAt([1412]);
       expect(await shop.savedStatus(order.id)).toBe("refunded");
 
-      // Both asked. The one that lost to the other asked once more.
       const asked = shop.asked();
 
       expect(asked[0]).toBe(2);
@@ -230,7 +221,6 @@ export const repairContract = (
         await shop.failFrom(2791);
         expect(shop.asked()).toEqual([3, 24]);
         shop.setDown(false);
-        // Stripe still lists the refund for two more hours.
         await shop.runAt([4171, 4231]);
         expect([await shop.savedStatus(order.id), shop.asked()]).toEqual(["paid", [3, 24]]);
         change(shop, "dispute", order);

@@ -1,6 +1,3 @@
-// Browser sign-in, end to end in process: the app, the real OIDC client, a fake IdP.
-// Covers the attacks the design exists to stop: login CSRF, callback replay, open
-// redirects, cross-site writes with a session cookie, and use after logout.
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";
@@ -16,7 +13,6 @@ afterEach(() => {
 
 const SAME_ORIGIN = { "sec-fetch-site": "same-origin" };
 
-// The sign-out form of a page that was loaded for this user.
 const signOutFrom = (user?: string): RequestInit => ({
   method: "POST",
   headers: SAME_ORIGIN,
@@ -33,7 +29,6 @@ const browser = () => {
     const headers = new Headers(init.headers);
     const cookies = jar.header();
 
-    // A test can send its own cookie header, for example to replay an old cookie.
     if (cookies !== "" && !headers.has("cookie")) {
       headers.set("cookie", cookies);
     }
@@ -49,7 +44,6 @@ const browser = () => {
     return response;
   };
 
-  // The user signs in at the IdP and the IdP sends the browser back.
   const signIn = async (subject: string, returnTo = "/home") => {
     const login = await visit(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`);
     const back = idp.approve(new URL(login.headers.get("location") ?? ""), subject);
@@ -57,7 +51,6 @@ const browser = () => {
     return visit(`${back.pathname}${back.search}`);
   };
 
-  // A tab that is at the IdP. It comes back when the user is done there.
   const openTab = async (returnTo: string) => {
     const login = await visit(`/auth/login?returnTo=${returnTo}`);
 
@@ -116,7 +109,6 @@ describe("a start of a sign-in", () => {
   });
 });
 
-// Hono reads these names, and throws when it has to write them.
 describe("a cookie name that this app never makes", () => {
   it.each([
     [
@@ -156,7 +148,6 @@ describe("callback", () => {
     const login = await attacker.visit("/auth/login");
     const back = attacker.idp.approve(new URL(login.headers.get("location") ?? ""), "mallory");
 
-    // The victim follows the attacker's callback link. It has no matching login cookie.
     const response = await victim.visit(`${back.pathname}${back.search}`);
 
     expect(response.headers.get("location")).toBe("/signin?error=failed");
@@ -170,7 +161,6 @@ describe("callback", () => {
     const cookie = jar.header();
     const callback = await visit(`${back.pathname}${back.search}`);
 
-    // The browser forgets the attempt. A copy of its cookies does not help either.
     expect(jar.header()).not.toContain(LOGIN);
     expect(callback.headers.get("location")).toBe("/");
 
@@ -179,7 +169,6 @@ describe("callback", () => {
     expect(replay.headers.get("location")).toBe("/signin?error=expired");
   });
 
-  // Without the ID, sign-out could not find the other sessions of this browser.
   it("refuses a browser that lost its ID", async () => {
     const { visit, idp } = browser();
     const login = await visit("/auth/login");
@@ -249,7 +238,6 @@ describe("sign-in in two tabs", () => {
     expect(await finish("ana")).toBe("/one");
   });
 
-  // Browsers keep about 50 cookies for a site, and may drop the session when there are more.
   it("forgets the oldest ones that nobody finished, so at most ten stay", async () => {
     const { visit } = browser();
     const names = Array.from({ length: 12 }, (_, i) => `${LOGIN}_${String(i).padStart(43, "a")}`);
@@ -282,8 +270,8 @@ describe("a second sign-in", () => {
 });
 
 describe("session cookie on the API", () => {
-  // No route under /api/v1 writes yet. The check runs before routing, so a write that passes
-  // it reaches the 404 for an unknown route, and a refused one stops at 403.
+  // No route under /api/v1 writes yet, so a write that passes the check ends in a 404, and a
+  // refused one in a 403.
   it("lets a same-origin write through", async () => {
     const { visit, signIn, idOf } = browser();
 
@@ -319,8 +307,6 @@ describe("session cookie on the API", () => {
 
     await signIn("ana");
 
-    // Seven hours in, another site sends a write. Two hours later the session is nine hours
-    // idle, one more than the limit.
     vi.setSystemTime(7 * HOUR);
 
     const refused = await visit("/api/v1/me", {
@@ -345,7 +331,6 @@ describe("session cookie on the API", () => {
     expect(logout.status).toBe(303);
     expect(logout.headers.get("clear-site-data")).toBe('"storage"');
 
-    // A stolen copy of the old cookie is now worthless.
     const reuse = await visit("/api/v1/me", { headers: { cookie: cookieBeforeLogout } });
 
     expect(reuse.status).toBe(401);

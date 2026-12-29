@@ -2,8 +2,6 @@ import { Schema } from "effect";
 import { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 
-// The full HTTP stack in process: middleware order, real signed tokens, validation and error
-// bodies. Only the storage is swapped, through layers.
 import type { HostEnv, RateLimiter } from "../../hosting/host.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { validQuery } from "../../src/server/app/decode.ts";

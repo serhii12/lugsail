@@ -162,7 +162,6 @@ describe("the check against bots", () => {
     expect(events.last()).toMatchObject({ bot_check: "unreachable" });
   });
 
-  // Pages of the site send no token. Software has a user behind it, who can be stopped.
   it("spares software with a good token, and nobody else", async () => {
     const { make, asked } = setup(says({ ...PASSED, success: false }));
     const software = { ...newKey(), authorization: `Bearer ${await signToken("ana")}` };

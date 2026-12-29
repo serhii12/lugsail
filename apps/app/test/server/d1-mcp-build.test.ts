@@ -20,12 +20,10 @@ let miniflare: Miniflare;
 let origin: URL;
 let config: { readonly compatibilityDate: string; readonly compatibilityFlags?: string[] };
 
-// A project on D1 asks for no API of Node, but from the date 2026-08-04 on, the runtime gives them anyway:
-// https://developers.cloudflare.com/workers/configuration/compatibility-flags/
-// So they are shut off here, or the test would not see that some code needs one.
+// From the date 2026-08-04 on, the runtime gives the APIs of Node anyway. So they are shut off
+// here, or the test would not see that some code needs one.
 const WITHOUT_NODE = ["no_nodejs_compat", "no_nodejs_compat_v2"];
 
-// The real build of a project on D1, in the runtime that it gets there.
 beforeAll(async () => {
   copy = copyApp();
 
@@ -103,7 +101,6 @@ it.each(ERAS)("has the MCP door with no API of Node, for a client of %s", async 
 
   expect(result.tools.map(({ name }) => name)).toContain("read_order");
 
-  // The database looked for it, and there is none.
   const call = { name: "read_order", arguments: { id: "a".repeat(43) } };
   const order = await postTo(origin, "tools/call", call, era);
 

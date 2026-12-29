@@ -1,4 +1,3 @@
-// /assets/*: a real file passes through untouched, a missing one is a 404 problem body.
 import { describe, expect, it } from "vite-plus/test";
 
 import type { HostEnv } from "../../hosting/host.ts";
@@ -14,7 +13,6 @@ const assetsServing = (
     Promise.resolve(
       new Response(body, {
         status,
-        // What the host sends: its own default cache header.
         headers: { "content-type": contentType, "cache-control": "public, max-age=0" },
       }),
     ),

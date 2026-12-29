@@ -59,7 +59,6 @@ orderStoreContract(
   },
   {
     set,
-    // D1 has one role for everything.
     setAsOwner: set,
     remove: async (id) => {
       await database.db.prepare("DELETE FROM orders WHERE id = ?1").bind(id).run();
@@ -71,7 +70,6 @@ failedJobsHoldContract(stores, {
   files: migrationFiles(),
   run: async (statement) => (await database.db.prepare(statement).all()).results,
   no: "0",
-  // Two steps, and the first one is done.
   refused: { says: "its order is not paid", step: { tries: 0, first_tried_at: null } },
   roles: {
     "the one role": () => ({

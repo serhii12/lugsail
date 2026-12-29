@@ -9,32 +9,24 @@ import type { ShopParts } from "../support/shop.ts";
 
 type Rows = ReadonlyArray<object>;
 
-// One command after the other, on one connection. Gives the rows of each.
 type Run = (statements: ReadonlyArray<string>) => Promise<ReadonlyArray<Rows>>;
 
 const GUIDE = readFileSync(join(import.meta.dirname, "../../../../docs/operations.md"), "utf8");
 
 interface Tools {
-  // Finds the commands for this database in the guide.
   readonly inGuide: RegExp;
-  // How many commands the guide has for this database, so that none gets lost. Without the one that ends
-  // connections, because the guide of the template has it for each host.
+  // Without the one that ends connections, because the guide of the template has it for each host.
   readonly commands: number;
   readonly open: (parts: Pick<ShopParts, "sendMail">) => ReturnType<typeof openPurchases>;
-  // Each role that an owner may use for the commands about one user.
   readonly roles: Readonly<Record<string, Run>>;
-  // The one that sees every row, as the admin of the database does.
   readonly admin: Run;
-  // In one transaction, past every policy.
   readonly seed: Run;
-  // This moment, as the database keeps it.
   readonly now: string;
 }
 
 const fill = (statement: string, values: Readonly<Record<string, string>>): string =>
   statement.replaceAll(/<([a-z-]+)>/gu, (_hole, name: string) => values[name] ?? `no ${name}`);
 
-// Mails are refused for good, so every job keeps the address that it was for.
 const refusing = {
   sendMail: async () => Response.json({ name: "validation_error" }, { status: 422 }),
 };
@@ -43,7 +35,6 @@ const ISSUER = "https://idp.example/";
 
 const quote = (values: ReadonlyArray<string>) => values.map((value) => `'${value}'`).join(", ");
 
-// Ana owns a team and added Bob to it. Bob has a team of his own.
 const openTwoPeople = async ({ seed, now }: Tools) => {
   const [ana, bob] = [crypto.randomUUID(), crypto.randomUUID()];
   const [ofAna, ofBob] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -72,7 +63,6 @@ export const operationsContract = (tools: Tools) =>
   describe("the commands of the operations guide", () => {
     const { admin, commands, inGuide, open, roles } = tools;
 
-    // Each block of commands, as an owner copies it.
     const blocks = [...GUIDE.matchAll(inGuide)].map(([, block = ""]) =>
       block
         .replaceAll(String.raw`\"`, '"')
@@ -89,7 +79,6 @@ export const operationsContract = (tools: Tools) =>
       vi.restoreAllMocks();
     });
 
-    // The one command that has this text.
     const withText = (text: string): string => {
       const found = all.filter((statement) => statement.includes(text));
 
@@ -101,7 +90,6 @@ export const operationsContract = (tools: Tools) =>
     const runOne = async (statement: string, values: Readonly<Record<string, string>>) =>
       (await admin([fill(statement, values)]))[0];
 
-    // All that the guide runs for one user: the blocks up to the one about what others did.
     const aboutUser = blocks.filter((block) => {
       const text = block.join("\n");
 
@@ -198,7 +186,6 @@ export const operationsContract = (tools: Tools) =>
 
       expect(whose).toEqual(new Set(["paid by this address", "look who it is for"]));
 
-      // A step of another buyer's order is never called theirs.
       const ofBob = steps.filter((row) => JSON.stringify(row).includes(bob));
 
       expect(ofBob.length).toBeGreaterThan(0);

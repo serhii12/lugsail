@@ -16,7 +16,6 @@ type Answer = (asked: AskedAi, turn: number) => Effect.Effect<string, StepFailed
 export const see = (jobId: PublicId) =>
   JobStore.use((store) => store.find(jobId)).pipe(Effect.map(Option.getOrThrow));
 
-// Orders a report, and plays a schedule that looks for due work every second at first, then every minute.
 export const startReports = (answer: Answer) => {
   const asked: AskedAi[] = [];
   const ended: StepEnd[] = [];

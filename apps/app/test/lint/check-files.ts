@@ -32,7 +32,6 @@ const CONFIG = {
   fmt: { printWidth: 100 },
 };
 
-// A folder outside the repo with only the comment rules on, and the real `vp` to run in it.
 export const openSampleFolder = () => {
   const folder = mkdtempSync(join(tmpdir(), "comment-rules-"));
 

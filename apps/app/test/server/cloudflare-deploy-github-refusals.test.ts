@@ -3,7 +3,6 @@ import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { asGithubShows, RULESET_FILE, setUp, WANTED } from "../support/cloudflare-github-state.ts";
 import { type GithubRun, startGithubRun } from "../support/cloudflare-github.ts";
 
-// Each one starts a real program. When it stops, and what GitHub has then.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const POLICIES = "/environments/production/deployment-branch-policies";
@@ -153,10 +152,8 @@ it.each([
 
   expect({ status: wrong.status, stdout: wrong.stdout }).toEqual({ status: 1, stdout: "" });
   expect(wrong.stderr).toContain(`The organisation locks ${name}, and it is not right.`);
-  // The steps after it ran.
   expect(run.writes().at(-1)).toBe(PINNING);
 
-  // The organisation sets it between the look and the write.
   run.refuse(at, { ...LOCKED, first: fix });
 
   const right = await run.start();
@@ -236,7 +233,6 @@ it.each([
     ],
     deployment_branch_policy: null,
   };
-  // It says yes, and keeps only the timer.
   run.refuse("PUT /environments/production", {
     status: 200,
     message: "",

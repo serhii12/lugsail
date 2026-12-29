@@ -4,7 +4,6 @@ import { readAnswers, readFlags } from "../../../../scripts/init/answers.ts";
 import { withoutPackages } from "../../../../scripts/init/lockfile.ts";
 import { keepParts } from "../../../../scripts/init/markers.ts";
 
-// Types these lines one after the other, and records what was asked.
 const person = (...lines: string[]) => {
   const asked: string[] = [];
 
@@ -39,7 +38,6 @@ describe("the questions", () => {
       ["acme-notes", "", "D1", ""],
       ["acme-notes", "--db", "d1"],
     ],
-    // Your own server runs Postgres, so nothing asks for a database.
     [
       ["acme-notes", "own-server", ""],
       ["acme-notes", "--on", "own-server"],

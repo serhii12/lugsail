@@ -16,7 +16,6 @@ import {
   ZEROS,
 } from "../support/d1-deploy.ts";
 
-// Each one starts real programs, some of them many times.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let rig: D1Deploy;
@@ -29,7 +28,6 @@ beforeAll(async () => {
 
 beforeEach(() => rig.start());
 
-// Whatever broke, the next run finds the database by its name.
 const expectNoSecond = async () => {
   const { status, output } = await rig.deploy();
 
@@ -146,7 +144,6 @@ describe("a make step that breaks off", () => {
   it("leaves the old file whole and the ID on the screen when it is killed in the save", async () => {
     const fifo = join(rig.product.app, `${MADE}.new`);
 
-    // A pipe that nobody reads holds the save between its two parts.
     execFileSync("mkfifo", [fifo]);
 
     try {
@@ -164,7 +161,6 @@ describe("a make step that breaks off", () => {
   it("shows why Cloudflare refused, and no secret", async () => {
     rig.realCf();
     rig.api.fail(CREATE, 403);
-    // Nothing was made.
     rig.api.when(CREATE, () => rig.api.answer(rig.list, []));
     rig.product.onCf(
       "d1",
@@ -194,7 +190,6 @@ describe("a make step that breaks off", () => {
         }),
       }),
     );
-    // Nothing was made.
     rig.api.when(CREATE, () => rig.api.answer(rig.list, []));
 
     const { status, output } = await rig.deploy();
@@ -212,7 +207,6 @@ describe("a make step that breaks off", () => {
     expect(rig.product.envOf("d1")).not.toContain("marked");
   });
 
-  // The secrets of the Worker go in a file, and the ones of the database to its driver.
   it("gives cf the account and no other secret, and git none at all", async () => {
     rig.commitId(ID);
     rig.answerNew();

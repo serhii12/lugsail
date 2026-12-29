@@ -48,7 +48,6 @@ describe("the OpenAPI document", () => {
       buy_result: [{}, { bearer: [] }],
       read_order: [{}],
     });
-    // With no sign-in, a token does nothing for anyone.
     expect(await securityIn(off)).toMatchObject({ buy_result: [{}], read_order: [{}] });
     expect(JSON.stringify(await readPublished(off))).not.toContain('"bearer"');
   });

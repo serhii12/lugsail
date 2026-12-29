@@ -25,7 +25,6 @@ describe("IDs", () => {
     expect(isUserId(id)).toBe(true);
     expect(
       [
-        // Each of these could be mistaken for a caller with no account.
         "",
         "anyone",
         "null",

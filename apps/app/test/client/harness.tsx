@@ -1,8 +1,3 @@
-// UI test harness. The real app: router, query cache, typed client. The client's fetch goes
-// to the real server app in process, with in-memory stores. So a UI test also proves the
-// UI and the API agree.
-//
-// Rendering uses createRoot and act directly, so the tests need no extra library.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
@@ -22,17 +17,14 @@ import { signToken, testDependencies, testEnv } from "../support/server.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// The API answers 503 while `down` is true. Retries are off, so the error shows at once.
 export interface Outage {
   down: boolean;
   says?: string;
-  // Someone signed out in another tab.
   signedOut?: boolean;
   // An answer that the server gave now reaches the page only after this.
   late?: Promise<void> | undefined;
 }
 
-// Signed in as `user` with a Bearer token, or signed out with null.
 export const renderApp = async (
   path: string,
   user: string | null,
@@ -110,7 +102,6 @@ export const renderApp = async (
   return {
     container,
     router,
-    // The ID of the user that `renderApp` got.
     userId: user === null ? "" : await me(),
     unmount: () => {
       act(() => root.unmount());
@@ -119,7 +110,6 @@ export const renderApp = async (
   };
 };
 
-// Waits until the check passes, letting React and pending requests settle between tries.
 export const eventually = async (check: () => void, timeoutMs = 3_000): Promise<void> => {
   const deadline = Date.now() + timeoutMs;
 

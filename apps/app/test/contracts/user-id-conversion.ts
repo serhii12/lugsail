@@ -11,25 +11,18 @@ import { requestsTo } from "../support/requests.ts";
 import { testApp } from "../support/server.ts";
 
 export interface OldDatabase {
-  // Its name in the marks of the guide.
   readonly part: string;
   readonly services: ServicesFactory;
-  // Past every rule of the app role and of the row security.
   readonly run: (statement: string) => Promise<ReadonlyArray<object>>;
-  // As the role that owns the tables. Takes more than one statement where the guide has them.
   readonly runAsOwner: (statements: string) => Promise<ReadonlyArray<object>>;
-  // Adds a migration after the ones that are there.
   readonly convert: (sql: string) => Promise<ReadonlyArray<string>>;
   readonly addTenants: (own: string, shared: string) => Promise<void>;
-  // How this database writes the time of now.
   readonly now: string;
-  // And of a time that is far away.
   readonly later: string;
 }
 
 const [OWN, SHARED] = [crypto.randomUUID(), crypto.randomUUID()];
 
-// Not plain ASCII, so the new release takes it from no provider.
 const REFUSED = "old|zo\u00EB";
 
 const ENDED = ["sessions", "login_attempts", "idempotency_keys"] as const;
@@ -39,10 +32,9 @@ const addMember = (userId: string) =>
 
 const removeMember = (userId: string) => `DELETE FROM members WHERE user_id = '${userId}'`;
 
-// The one-time conversion of docs/accounts.md, on rows of a project that had users. Call it in a
-// `describe` of its own: every test there finds the database as it is after the conversion.
+// Call it in a `describe` of its own: every test there finds the database as it is after the
+// conversion.
 export const userIdConversionContract = (database: () => OldDatabase) => {
-  // Wrong until the set-up ran.
   let refused: ReadonlyArray<object> = [{}];
   let refusedLater: ReadonlyArray<object> = [{}];
   let before: ReadonlyArray<number> = [];
@@ -82,7 +74,7 @@ export const userIdConversionContract = (database: () => OldDatabase) => {
     refusedLater = await runAsOwner(block("AS refused"));
 
     await convert(conversion());
-    // Now, because the app clears what expired, and that would hide a row that stayed.
+    // The app clears what expired, and that would hide a row that stayed.
     after = await rowsToEnd();
   }, 30_000);
 

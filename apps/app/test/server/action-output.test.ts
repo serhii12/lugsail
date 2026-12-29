@@ -23,7 +23,6 @@ interface Answer {
   readonly id: string | Answer;
 }
 
-// Reaches the same schema again, but now as an ID.
 const Hidden: Schema.Codec<string | Answer> = Schema.Union([
   Text,
   Schema.Struct({ id: Schema.suspend(() => Hidden) }),
@@ -103,7 +102,6 @@ describe("an action for anyone", () => {
     ["id", Schema.Struct({ id: Schema.Int })],
     ["id", Schema.Struct({ id: Schema.Literals(["1", "2"]) })],
     ["id", Hidden],
-    // Both orders: the walk must not skip a schema that it saw at another path.
     ["id", Schema.Struct({ id: Text, text: Text })],
     ["id", Schema.Struct({ text: Text, id: Text })],
   ])("may not answer with a guessable %s", (name, output) => {

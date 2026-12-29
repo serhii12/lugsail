@@ -1,4 +1,3 @@
-// The wide event: one log line per request, with the pattern of the route that matched.
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createApp } from "../../src/server/app/app.ts";

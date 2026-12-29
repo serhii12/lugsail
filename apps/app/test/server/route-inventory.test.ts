@@ -6,8 +6,6 @@ import { codesWithoutText } from "../support/route-inventory.ts";
 
 const boards = Object.values(actions);
 
-// The routes against the actions are checked by the manifest, at start-up and in manifest.test.ts.
-// This file checks the texts and the stores of the actions.
 it("finds an action code whose text is missing, a group or waits for a value", () => {
   const texts = { fine: "Taken.", group: { a: "Taken." }, open: "{name} is taken." };
 

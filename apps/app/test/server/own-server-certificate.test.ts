@@ -32,13 +32,11 @@ const connect = async (ca: string | undefined, mode = "require") => {
     DATABASE_CA: ca,
   });
 
-  // The listener closes after the start of the protocol, so this never works to the end.
   await withConnection(databaseUrl, (sql) => sql`SELECT 1`, databaseCa).catch(() => undefined);
 
   return { plain: listener.plain(), encrypted: listener.encrypted() };
 };
 
-// The pool of the server itself, and not the connection of a script.
 const serveOn = async (ca: string) => {
   listener = await startPostgresListener(server);
 

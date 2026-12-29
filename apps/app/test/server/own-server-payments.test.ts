@@ -69,7 +69,6 @@ const order = async () => {
   return problem.payment;
 };
 
-// The schedule never starts here, so only the webhook can have started the jobs.
 it("makes and mails what was paid for as soon as the webhook comes", async () => {
   const { id, payAt } = await order();
 

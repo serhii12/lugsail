@@ -53,7 +53,6 @@ describe("what the database itself refuses, as the app role", () => {
 
   const [ana, bob, zoe] = [newUserId(), newUserId(), newUserId()];
 
-  // Ana is in both tenants, so a policy that opens her own rows must not open B while she works in A.
   beforeAll(async () => {
     await asSuperuser(database.superuser, [
       `WITH made AS (INSERT INTO tenants (id, name) VALUES ('${A}', 'A'), ('${B}', 'B') RETURNING id),

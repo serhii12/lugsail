@@ -32,7 +32,6 @@ const Traces = Schema.fromJsonString(
 
 const decodePort = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }));
 
-// Takes traces over HTTP, as an OpenTelemetry collector does, and keeps them.
 export const startCollector = async () => {
   const bodies: string[] = [];
   const paths = new Set<string | undefined>();

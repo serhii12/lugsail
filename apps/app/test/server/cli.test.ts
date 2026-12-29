@@ -209,7 +209,6 @@ describe("the command line", () => {
   });
 });
 
-// The app behind a plain Node server, so that the command runs over a real socket.
 const answer = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
   const chunks: Buffer[] = [];
   const headers = new Headers();

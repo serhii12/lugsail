@@ -3,7 +3,6 @@ import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { GH_LOGIN, NOT_FOR_GH, REPO } from "../support/cloudflare-gh.ts";
 import { CHECKED, DATABASES, startTokenRun, type TokenRun } from "../support/cloudflare-token.ts";
 
-// Each one starts a real program. What the command asks `gh`, and what it gives to it.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let run: TokenRun;
@@ -19,7 +18,6 @@ beforeEach(() => run.reset());
 const linesOf = (values: Readonly<Record<string, string>>): Array<string> =>
   Object.entries(values).map(([name, value]) => `${name}=${value}`);
 
-// The number is how many checks of `gh` ran.
 it.each([
   ["--version", 'echo "gh version 2.24.3 (2023-03-09)"; exit 0', "gh is too old.", 1],
   ["--version", 'echo "gh version 1.99.0 (2021-01-01)"; exit 0', "gh is too old.", 1],

@@ -42,7 +42,6 @@ export const identityStoreContract = (services: () => Layer.Layer<IdentityStore>
       const noSlash = { ...here, issuer: "https://login.harbor.example" };
       const otherCase = { ...here, subject: here.subject.toUpperCase() };
 
-      // One after another, so that each one can see the rows before it.
       const users = [
         await userOf(here, true),
         await userOf(there, true),

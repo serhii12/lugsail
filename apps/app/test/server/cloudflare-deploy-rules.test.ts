@@ -55,7 +55,6 @@ const withEnv = (env: Partial<Record<keyof typeof ENV, { type: string; value?: s
 
 type Changes = Readonly<Record<string, Schema.Json | undefined>>;
 
-// Each place in the list gets the same mistake once, because a check of the first one is not enough.
 const withProviders = (first: Changes, second: Changes = {}) =>
   withEnv({
     AUTH_PROVIDERS: text(
@@ -73,7 +72,6 @@ describe("the production settings", () => {
     expect(settingProblems(worker).join("\n")).not.toContain("redactQueryString");
   });
 
-  // The browser tests get a higher limit. `cf` takes no Worker with a space in its name.
   it("keep their request limits, and only a mode that nobody can deploy has higher ones", () => {
     const [live, e2e] = (["production", "e2e"] as const).map(
       (mode) => cloudflareConfig({ mode, isPreview: false }).worker,

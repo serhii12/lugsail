@@ -40,8 +40,6 @@ afterEach(async () => {
 const SENDER = { from: "hello@mail.harbor.example", replyTo: null };
 const accepted = () => Response.json({ id: "sent" });
 
-// A container of the app. Every address of its API wakes the jobs, as an action does after a change. Null
-// is for a release that sends no mail.
 const container = (send: Send | null) => {
   const server = openServer({
     program: {
@@ -102,7 +100,6 @@ const statusesOf = async (ids: ReadonlyArray<PublicId>) =>
 const inDatabase = <A>(use: (sql: SqlClient) => Effect.Effect<A, SqlError>): Promise<A> =>
   withConnection(database.owner, use);
 
-// As if the wait before the next try was over.
 const skipWait = () =>
   inDatabase((sql) => sql`UPDATE jobs SET run_after = now() - interval '1 second'`);
 
@@ -117,7 +114,6 @@ describe("two containers on one database, as in a deploy", () => {
     const senders = new Set<string>();
     const keys: string[] = [];
 
-    // Nobody goes on before each of the two holds a mail, so neither can do all the work.
     const sendAs =
       (name: string): Send =>
       async (_url, init) => {
@@ -151,8 +147,7 @@ describe("two containers on one database, as in a deploy", () => {
 
     old.startJobs();
     await until(() => expect(events.text()).toContain('"job_code":"mail-is-off"'));
-    // The old one takes no more work, as when a deploy stops it. A run that goes on could take the step
-    // again, and put it back for a minute.
+    // A run that goes on could take the step again, and put it back for a minute.
     await old.finishJobs();
     await skipWait();
     container(send).startJobs();
@@ -195,7 +190,6 @@ describe("the jobs of the own server", () => {
   });
 });
 
-// Resend that holds each mail until `go`, and says how many it holds.
 const slowResend = () => {
   const go = Promise.withResolvers<void>();
   const signals: Array<AbortSignal | undefined> = [];

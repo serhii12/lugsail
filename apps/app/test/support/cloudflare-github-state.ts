@@ -26,7 +26,6 @@ interface Policy {
   readonly type: string;
 }
 
-// What GitHub holds. A test changes it at will.
 export interface Held {
   repo: Fields;
   rulesets: Array<Fields & { readonly id: number }>;
@@ -54,7 +53,6 @@ const decodeChecks = Schema.decodeUnknownSync(
   ),
 );
 
-// A check that any app may report has no ID of an app.
 const checksIn = (parameters: Fields): Fields =>
   parameters["required_status_checks"] === undefined
     ? {}
@@ -64,7 +62,6 @@ const checksIn = (parameters: Fields): Fields =>
         ),
       };
 
-// As the docs show a ruleset that was made with less: with an ID, defaults and another order.
 export const asGithubShows = (body: Fields, id = 7): Fields & { readonly id: number } => {
   const rules = decodeRules(body["rules"]);
 
@@ -101,7 +98,6 @@ export const asGithubShows = (body: Fields, id = 7): Fields & { readonly id: num
   };
 };
 
-// The ruleset of the project, with other parameters in one of its rules.
 export const withRule = (type: string, change: Fields) =>
   asGithubShows({
     ...WANTED,
@@ -119,7 +115,6 @@ const SCANNING_OFF = {
 
 const NO_BRANCHES = { protected_branches: false, custom_branch_policies: true };
 
-// All as it has to be.
 export const setUp = (held: Held): void => {
   held.rulesets = [asGithubShows(WANTED)];
   held.environment = { protection_rules: [], deployment_branch_policy: NO_BRANCHES };
@@ -139,7 +134,6 @@ export const MISSING = { status: 404, body: { message: "Not Found" } };
 
 export type Answer = { readonly status: number; readonly body?: Schema.Json };
 
-// The rules that a PUT of an environment makes. One that the body does not name is gone.
 const rulesFrom = (body: Fields): Schema.Json => [
   ...(body["wait_timer"] === undefined
     ? []
@@ -298,7 +292,6 @@ export const answersOf = (held: Held) => {
   ]);
 };
 
-// Nothing is set in it.
 export const newRepo = (): Held => ({
   repo: {
     private: false,

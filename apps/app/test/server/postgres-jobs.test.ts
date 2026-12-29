@@ -25,7 +25,6 @@ import { asSuperuser, createPostgres, duringTransaction } from "../support/postg
 
 let database: Awaited<ReturnType<typeof createPostgres>>;
 
-// One connection for all of them, because each new one costs time. It opens at the first statement.
 const superuser = ManagedRuntime.make(
   Layer.unwrap(Effect.sync(() => Layer.orDie(postgresClient(database.superuser)))),
 );
@@ -82,8 +81,8 @@ jobHoldContract(jobStore, holdTools);
 
 jobRunAgainContract(jobStore, holdTools);
 
-// Starts the claims one after another while another transaction holds `rows`, each when the one before it
-// ended or waits for a lock. So the outcome never depends on who is faster.
+// Each claim starts when the one before it ended or waits for a lock, so the outcome never depends
+// on who is faster.
 const claimWhileHeld = (rows: string, claims: ReadonlyArray<Claim>) =>
   superuser
     .runPromise(
@@ -155,7 +154,6 @@ describe("two claims at once on Postgres", () => {
   it("count the free places one after the other", async () => {
     const { first, claim } = await twoJobs(0);
 
-    // The first claim took its job by then, and cannot finish.
     const { found } = await claimWhileHeld(`SELECT 1 FROM job_steps WHERE job_id = '${first.id}'`, [
       claim(),
       claim(),
@@ -202,7 +200,6 @@ describe("a let-go and a late answer at once on Postgres", () => {
 
     const isAnswerFirst = first === "the answer";
 
-    // Both wait for the job, in this order.
     const ended = await duringTransaction<boolean | string>(
       database.superuser,
       (sql) => sql`SELECT 1 FROM jobs WHERE id = ${added.id} FOR UPDATE`,

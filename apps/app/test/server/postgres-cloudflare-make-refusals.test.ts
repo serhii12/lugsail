@@ -20,7 +20,6 @@ import {
   ZEROS,
 } from "../support/postgres-cloudflare-deploy.ts";
 
-// One test starts the real `cf` binary.
 vi.setConfig({ testTimeout: 30_000 });
 
 const WORKER = "harbor";
@@ -146,7 +145,6 @@ const step = async (
   return lines.join("\n");
 };
 
-// What Cloudflare answers to the create call. It makes nothing.
 const refuse = (status: number, code?: number, message?: string) => {
   api.serve(CREATE, () =>
     Promise.resolve({
@@ -161,7 +159,6 @@ const refuse = (status: number, code?: number, message?: string) => {
   );
 };
 
-// A full page.
 const FULL = Array.from({ length: 100 }, () => ({ id: OTHER_ID, name: "marked" }));
 
 describe("no second config", () => {
@@ -270,7 +267,6 @@ describe("a make step that does not end well", () => {
     [400, 2014, "Marked reason", "The host has no database with that name."],
     [403, 10_000, "Marked reason", "Give the API token Hyperdrive Write."],
     [400, 2015, "Marked reason", "nothing was made. Fix that"],
-    // `cf` can leave out the message or the code.
     [400, 2016, undefined, "its test query failed"],
     [400, undefined, "Marked reason", "nothing was made. Fix that"],
   ])("says what to do after %i with the code %j and %j", async (status, code, message, hint) => {

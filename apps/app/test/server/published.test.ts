@@ -15,7 +15,6 @@ const app = createApp(testDependencies());
 
 const DOCUMENTS = ["/api/openapi.json", "/api/actions.md"] as const;
 
-// Whether each document names the action, for an app with this way to take payments.
 const showLinks = async (payments: ReturnType<typeof stripePayments> | null) => {
   const own = createApp({ ...testDependencies(), payments });
 
@@ -53,7 +52,6 @@ describe("both public documents", () => {
       for (const one of texts) {
         expect(one).toContain("buy_result");
 
-        // The title, the page, the way back and the job of the prices in the shop, and who asked.
         for (const secret of ["Ticket", "Poster", "/r?id=", "/posters?all=1", "backTo", "makes"]) {
           expect(one).not.toContain(secret);
         }
@@ -134,7 +132,6 @@ describe("the Markdown list of the actions", () => {
       ...Object.entries(STATUS),
       ...[...own, "version-conflict"].map((code) => [code, 409]),
     ]);
-    // Nothing here runs the actions of tenants, so their codes are not here.
     expect(await headingsOf(newShop().app)).toEqual([
       ...Object.entries(STATUS),
       ["not-paid", 409],

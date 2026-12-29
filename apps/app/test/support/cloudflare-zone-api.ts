@@ -24,11 +24,8 @@ type Raw = typeof Sent.Type;
 
 export interface ZoneApi extends Bench {
   readonly env: Readonly<Record<string, string>>;
-  // Method and path after the ID of the zone.
   readonly asked: () => ReadonlyArray<string>;
-  // The body of each write.
   readonly sent: () => ReadonlyArray<Raw>;
-  // From now on, one of the two reads gets this answer. The other still works.
   readonly answerTo: (read: "zone" | "rules", status: number, body: string) => void;
   readonly stop: () => Promise<void>;
 }
@@ -56,7 +53,6 @@ const refOf = (rule: Raw): string => decodeRef(rule).ref;
 const isEntryPoint = (body: Raw): boolean =>
   body["kind"] === "zone" && body["phase"] === "http_request_firewall_custom";
 
-// Undefined when the request may go on.
 const statusFor = (fault: Fault | undefined, authorization = ""): number | undefined => {
   if (authorization !== `Bearer ${EDGE_TOKEN}` || fault === "denied") {
     return 403;
@@ -77,7 +73,6 @@ const ofPerson = (made: string | EdgeRule): Raw =>
         enabled: true,
       };
 
-// The part of the Rulesets API that the edge uses, for one Free zone that keeps its rules.
 export const startZoneApi = async ({
   name = "example.com",
   active = true,
@@ -124,7 +119,6 @@ export const startZoneApi = async ({
     return method === "DELETE" ? rules.filter((rule) => rule["id"] !== id) : undefined;
   };
 
-  // Undefined for an address that does not exist.
   const listAfter = (request: string, body: Raw): ReadonlyArray<Raw> | undefined => {
     const [method = "", path = ""] = request.split(" ");
     const id = path.split("/").at(-1) ?? "";
@@ -146,7 +140,6 @@ export const startZoneApi = async ({
     } else if (fault === "read-only") {
       answer(response, 403, null, "no right");
     } else if (fault === "refuses") {
-      // Some services repeat what they were sent.
       answer(response, 400, null, `not valid, with ${EDGE_TOKEN}`);
     } else if (wanted.length > Math.max(paid ? PAID_ROOM : FREE_ROOM, rules.length)) {
       answer(response, 400, null, "too many rules");

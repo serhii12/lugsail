@@ -16,8 +16,7 @@ import {
 } from "./cloudflare-github-state.ts";
 import { createProduct, type Product, SECRETS } from "./cloudflare-product.ts";
 
-// What the real `gh api` does with its flags, its input and an error. Uses curl instead of spawning Node
-// for every API call (~6ms vs ~65ms). $CALL is where the stand-in for `gh` keeps what it got.
+// With curl, because a start of Node for each call takes ten times as long.
 const forwardWith = (base: string) => `
 method=GET; host=""; input=""; path=""; headers=()
 shift
@@ -47,7 +46,6 @@ exit 0
 `;
 
 interface Asked {
-  // Such as `PUT /environments/production`, after the path of the repo.
   readonly request: string;
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly body: string;
@@ -57,7 +55,6 @@ interface Refusal {
   readonly status: number;
   readonly message: string;
   readonly errors?: ReadonlyArray<Schema.Json>;
-  // What changes at GitHub at that moment.
   readonly first?: () => void;
 }
 
@@ -65,20 +62,16 @@ export interface GithubRun {
   readonly product: Product;
   readonly gh: Gh;
   readonly held: Held;
-  // Runs the command. Throws when a secret is in what it shows, or when `gh` gets a wrong environment.
+  // Throws when a secret is in what it shows, or when `gh` gets a wrong environment.
   readonly start: (options?: Parameters<Product["run"]>[1]) => ReturnType<Product["run"]>;
   readonly asked: () => ReadonlyArray<Asked>;
-  // Each write that GitHub got, in order, also a refused one.
   readonly writes: () => ReadonlyArray<string>;
   readonly refuse: (request: string, refusal: Refusal) => void;
-  // From now on GitHub says yes to this one and does nothing.
   readonly forget: (request: string) => void;
-  // Resets the repo, product and stand-in state so one harness can serve a whole file.
   readonly reset: () => void;
   readonly stop: () => Promise<void>;
 }
 
-// The real command, with a `gh` in front of a GitHub that keeps what it gets. The repo is new: nothing is set.
 export const startGithubRun = async (): Promise<GithubRun> => {
   const product = createProduct({});
   const gh = createGh();

@@ -56,7 +56,6 @@ const writes: ReadonlyArray<readonly [string, Write]> = [
   ],
 ];
 
-// With its own connection, as each request has.
 const claim = (url: string, now: number) =>
   Effect.runPromise(
     IdempotencyStore.use((store) => store.claim(ana, "key-00001", "fp", now)).pipe(
@@ -64,7 +63,6 @@ const claim = (url: string, now: number) =>
     ),
   );
 
-// A host may set this for every transaction that does not name its level.
 describe.each(["repeatable read", "serializable"])("a role whose default is %s", (level) => {
   let database: Awaited<ReturnType<typeof createPostgres>>;
 

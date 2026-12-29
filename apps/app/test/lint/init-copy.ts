@@ -53,13 +53,11 @@ export const commit = (folder: string): void => {
   git(folder, "commit", "--quiet", "--no-gpg-sign", "--message", "Change");
 };
 
-// The files as they are now, also the ones that nobody committed yet.
 export const templateFiles = (): ReadonlyArray<string> =>
   git(REPO, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter((path) => path !== "" && existsSync(join(REPO, path)));
 
-// A commit of the template, in a folder of its own, because the script writes beside it.
 export const cloneTemplate = (): string => {
   const clone = join(newFolder(), "template");
 
@@ -73,7 +71,6 @@ export const cloneTemplate = (): string => {
   return clone;
 };
 
-// Every file with its bytes and mode, the ones of Git too.
 export const snapshot = (folder: string): ReadonlyMap<string, string> =>
   new Map(
     readdirSync(folder, { recursive: true, withFileTypes: true }).flatMap((entry) => {
@@ -93,7 +90,7 @@ export const textsIn = (folder: string): ReadonlyMap<string, string> =>
       .map((path) => [path, readFileSync(join(folder, path), "utf8")]),
   );
 
-// The input is closed, as for an agent or in CI. A script that waits runs into the limit.
+// The input is closed, so a script that waits runs into the limit.
 export const runInit = (
   clone: string,
   args: ReadonlyArray<string>,

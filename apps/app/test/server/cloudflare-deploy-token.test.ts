@@ -17,7 +17,6 @@ import {
   ZONE,
 } from "../support/cloudflare-token.ts";
 
-// Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 const [{ database, right } = { database: "", right: "" }] = DATABASES;
@@ -69,7 +68,6 @@ it.each(DATABASES)("makes the token for $database and hands it to GitHub", async
       expect(stderr).toContain(text);
     }
 
-    // The value is in no file of the project. The search itself has to work.
     const search = (text: string) =>
       spawnSync("grep", ["-rlF", "--exclude-dir=node_modules", text, single.product.app], {
         encoding: "utf8",

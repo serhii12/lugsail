@@ -185,7 +185,6 @@ describe("the stop, 23 hours after the first try", () => {
 
     expect(asked).toHaveLength(1);
     expect(view).toMatchObject({ status: "failed", failure: "too-late" });
-    // The log still says why it had to wait.
     expect(ended.at(-1)).toMatchObject({ outcome: "failed", code: "ai-busy" });
   });
 });
@@ -241,7 +240,6 @@ describe("a step that does not end", () => {
 
         yield* runDueJobs([reportJob], { ...BUDGET, atMost: 1 });
 
-        // Takes the job and never says how it went.
         yield* Effect.forEach(Array.from({ length: turns - 1 }).keys(), (turn) =>
           Effect.andThen(
             store.claim({
@@ -298,7 +296,6 @@ describe("a claim that comes back late", () => {
     const early = await play(
       Effect.gen(function* () {
         yield* order;
-        // Enough for the 120 seconds of ask_ai when it is claimed, and too little 2 seconds later.
         yield* runDueJobs([reportJob], { ...BUDGET, atOnce: 1, forMs: 123 * SECOND }).pipe(
           Effect.provide(slow),
         );

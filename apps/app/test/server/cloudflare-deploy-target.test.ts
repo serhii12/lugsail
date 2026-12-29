@@ -166,7 +166,6 @@ describe("the Cloudflare target", () => {
   });
 });
 
-// The newest first. Two deploys had the commit "good".
 const VERSIONS = [
   { id: "v4", commit: "bad", live: true },
   { id: "v3", commit: "good", live: false },
@@ -233,7 +232,6 @@ describe("a rollback on Cloudflare", () => {
       const says = `${SECRETS_SAY}, planted-value`;
       const cloud = memoryCloud({ database: READY, versions: VERSIONS, says });
 
-      // Only the first list comes.
       const versions = vi
         .fn<typeof cloud.versions>()
         .mockResolvedValueOnce(VERSIONS)

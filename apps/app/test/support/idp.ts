@@ -1,4 +1,3 @@
-// Fake issuers for in-process tests. Same implementation as the e2e mode uses.
 import { Redacted, type Schema } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
@@ -24,13 +23,10 @@ export const CLIENT = "harbor-cli";
 interface TokenChanges {
   readonly issuer?: string;
   readonly audience?: string | string[];
-  // Null for a token that never ends.
   readonly expiresIn?: string | null;
-  // Over the client and the scopes that a token has here. With undefined, the token lacks the claim.
   readonly claims?: Readonly<Record<string, Schema.Json | undefined>>;
 }
 
-// Its keys stay the same, so that its tokens work in every app of a test file.
 export const fakeIssuer = async (provider: SignInProvider) => {
   const alg = provider.idTokenAlgorithm;
   const keys = await generateKeyPair(alg);
@@ -39,7 +35,6 @@ export const fakeIssuer = async (provider: SignInProvider) => {
   return {
     provider,
     jwks,
-    // An access token for the API, of software that may read and write.
     signToken: (
       subject: string,
       { issuer, audience, expiresIn = "5m", claims = {} }: TokenChanges = {},
@@ -57,7 +52,6 @@ export const fakeIssuer = async (provider: SignInProvider) => {
         keys.privateKey,
       );
     },
-    // The sign-in pages, with no sign-in under way.
     open: () =>
       createFakeIdp({
         provider,
@@ -84,7 +78,6 @@ export const keysOf =
 
 type OpenIdp = ReturnType<FakeIssuer["open"]>;
 
-// Sends each call of the server to the issuer whose address it has.
 export const fetcherOf =
   (idps: ReadonlyMap<string, OpenIdp>): Fetcher =>
   (url, init) => {

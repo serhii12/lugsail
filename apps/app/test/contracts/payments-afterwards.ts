@@ -3,8 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { openPurchases } from "../support/purchases.ts";
 import type { Fetcher, ShopParts } from "../support/shop.ts";
 
-// Holds the answers of Stripe from when `start` is called. Each call of `next` waits for one more
-// reading, and gives what lets it go.
 const holding = () => {
   const held: Array<PromiseWithResolvers<void>> = [];
   const waiting: Array<PromiseWithResolvers<void>> = [];
@@ -43,12 +41,10 @@ const holding = () => {
   };
 };
 
-// What Stripe says once the buyer has paid, in whichever order it arrives.
 export const afterwardsContract = (
   open: (parts?: Pick<ShopParts, "between">) => ReturnType<typeof openPurchases>,
 ) =>
   describe("a paid order", () => {
-    // Both ask Stripe about the same open order. One before the refund, and one after it.
     it.each([
       ["older", [0, 1]],
       ["newer", [1, 0]],
@@ -86,7 +82,6 @@ export const afterwardsContract = (
       },
     );
 
-    // The newer answer is what the order already says, so it changes nothing.
     it.each([
       ["paid", "refunded", 409],
       ["refunded", "paid", 200],

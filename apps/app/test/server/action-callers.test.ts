@@ -33,7 +33,6 @@ const actions = {
   }),
 };
 
-// Each answers with everything it was told about its caller.
 const ready = implement(actions, {
   look: ({ caller }) => Effect.succeed({ caller: JSON.stringify(caller) }),
   list: ({ caller }) => Effect.succeed({ caller: JSON.stringify(caller) }),
@@ -43,7 +42,6 @@ const ready = implement(actions, {
 
 type Which = keyof typeof ready;
 
-// Calls each action by its own name, because a union of actions has no one type.
 const executeOf = (which: Which, call: Call, input: Schema.Json) =>
   ({
     look: () => execute(ready.look, call, input),
@@ -91,7 +89,6 @@ const SCOPE = "insufficient-scope";
 const CLIENT = "client-required";
 
 const EXPECTED = {
-  //                                    look   list   edit  drop
   "nobody signed in": ["ran", NO, NO, NO],
   "a place in the tenant but no user": ["ran", NO, NO, NO],
   "a session outside the tenant": ["ran", "ran", OUT, OUT],

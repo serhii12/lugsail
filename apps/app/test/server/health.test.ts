@@ -19,7 +19,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// `answer` is what the database says to each probe, in order.
 const setup = (answer: (probe: number) => Promise<State>) => {
   const services = memoryServices();
   let probes = 0;
@@ -102,14 +101,12 @@ it("asks the database once for ten checks at the same moment on a new instance",
   expect(probes()).toBe(1);
 });
 
-// What a host may do when a caller goes away: nothing of its request ever runs again.
 const askAndGoAway = async (ask: () => Promise<number>) => {
   void ask();
   await vi.advanceTimersByTimeAsync(10);
 
   const now = Date.now();
 
-  // It also sets the clock back.
   vi.clearAllTimers();
   vi.setSystemTime(now);
 };
@@ -151,7 +148,6 @@ it("probes again when the first one is lost with its request", async () => {
 it("answers at its limit, and tells the query that hangs to end without waiting for it", async () => {
   let isTold = false;
 
-  // A query whose cancel the database never confirms.
   const probe = Layer.succeed(DatabaseProbe)({
     check: Effect.never.pipe(
       Effect.onInterrupt(() =>

@@ -18,7 +18,6 @@ CALLS.push(["hyperdrive", ["hyperdrive", "list", "--page", "1", "--pages", "9"]]
 CALLS.push(["d1", ["d1", "list", "--name", "harbor", "--pages", "9"]]);
 // end
 
-// A wrong flag in a deploy command must not pass only because the stand-in is not the real `cf`.
 it.each(CALLS)(
   "the stand-in for cf refuses a flag of %s that it does not know",
   async (_, args) => {

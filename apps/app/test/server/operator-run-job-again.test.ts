@@ -16,7 +16,6 @@ const COMMAND = "run-job-again";
 const HOUR = 60 * 60_000;
 const WARNING = /A mail of it can go out twice/u;
 
-// One job that failed, with its first try this long ago. The person types these lines.
 const setup = async (typed: (id: string) => ReadonlyArray<string>, { hoursAgo = 1 } = {}) => {
   const rows: JobRows = new Map();
   const services = Layer.merge(memorySessionStore(), memoryJobStore(rows));
@@ -69,7 +68,6 @@ it("shows the job, asks, and runs it after a typed yes", async () => {
     new RegExp(`Job ${ref}, send_probe\\. It is not on hold.*step ask, at 20.*Type yes: $`, "su"),
   );
   expect(asked()).not.toMatch(WARNING);
-  // Whoever has the whole ID can read the job, and the input can hold an address.
   expect(stdout + stderr + asked()).not.toContain(id);
   expect(stdout + stderr + asked()).not.toContain("ana@");
 });

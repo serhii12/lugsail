@@ -49,7 +49,6 @@ const routes = {
 const joinAt = (path: string, method: "GET" | "POST", name: keyof typeof routes) =>
   manifestOf(new Hono<AppEnv>().route(path, signedInArea(signIn).on(method, "/", routes[name])));
 
-// The API, and a page outside of it.
 it.each(["/api/v1/visit", "/visit"])("a GET of %s runs only what changes nothing", (path) => {
   for (const name of ["record", "repeat", "count", "clear"] as const) {
     expect(() => joinAt(path, "GET", name)).toThrow(

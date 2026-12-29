@@ -34,7 +34,6 @@ const actions = {
 
 const runs = { names: 0 };
 
-// What the next run of name_card answers with.
 const next = { name: "" };
 
 const ready = implement(actions, {
@@ -47,7 +46,6 @@ const ready = implement(actions, {
     }),
 });
 
-// A retry that finds an answer from before the action changed.
 const retry = (answer: string) =>
   Effect.runPromiseExit(
     execute(ready.count, callFrom("http", "session", "owner"), {}).pipe(
@@ -77,7 +75,6 @@ describe("a saved answer", () => {
   });
 });
 
-// Refuses to save an answer, as a database does with one that is too large.
 const fullStore = Layer.effect(IdempotencyStore)(
   IdempotencyStore.use((store) =>
     Effect.succeed<IdempotencyContract>({
@@ -109,7 +106,6 @@ describe("an action that ran, but whose answer is lost", () => {
 
     const first = await send();
 
-    // Now a retry could take over the key, if nothing said that the action ran.
     vi.setSystemTime(CLAIM_LAPSE_MS);
 
     expect([first, await send()].map(Exit.isFailure)).toEqual([true, true]);

@@ -2,7 +2,6 @@ import { beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { createProduct, type Product, SECRETS } from "../support/cloudflare-product.ts";
 
-// Each one starts a real program.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 60_000 });
 
 let product: Product;

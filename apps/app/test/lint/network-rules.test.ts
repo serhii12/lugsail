@@ -7,7 +7,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 
-// Each one is a raw network call in the client. The lint must refuse every one of them.
 const PLANTED = [
   ["a bare fetch to the API", 'export const load = () => fetch("/api/v1/me");'],
   ["fetch on window", 'export const load = () => window.fetch("/api/v1/me");'],
@@ -16,8 +15,8 @@ const PLANTED = [
   ["a socket", 'export const open = () => new WebSocket("wss://example.test/socket");'],
 ] as const;
 
-// As JSON, so that each finding is one line with its message and its help. The format for people differs
-// from one machine to the next, and one of them leaves the help out.
+// As JSON, because the format for people differs from one machine to the next, and one of them
+// leaves the help out.
 const lint = (...files: ReadonlyArray<string>) =>
   spawnSync("pnpm", ["exec", "vp", "lint", "--format=json", ...files], {
     cwd: REPO,
@@ -29,8 +28,8 @@ const PLACES = ["src/client/routes", "src/site"];
 describe("the lint of the client and the site", () => {
   it.each(PLACES)("refuses every raw network call in %s", (place) => {
     const files = PLANTED.map(([name, source], index) => {
-      // The dash in front keeps the file out of the route tree, and the copy of the app leaves it out, so
-      // a test that builds or copies the app at the same moment does not see it.
+      // The dash keeps the file out of the route tree, and the copy of the app leaves it out, so a
+      // test that runs at the same moment does not see it.
       const file = join(REPO, "apps/app", place, `-planted-network-${process.pid}-${index}.ts`);
 
       writeFileSync(file, `${source}\n`);

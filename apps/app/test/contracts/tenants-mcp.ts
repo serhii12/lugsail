@@ -8,7 +8,6 @@ import { type Database, newPeople, openApp } from "../support/tenants-app.ts";
 
 const refusedWith = (code: string) => ({ isError: true, value: { code } });
 
-// What the MCP door does in a tenant, on every database. The gate and the stores decide, as for /api.
 export const tenantsMcpContract = (database: () => Database) =>
   describe("an agent at the MCP door", () => {
     let [ana, bob, zoe] = ["", "", ""];
@@ -17,7 +16,6 @@ export const tenantsMcpContract = (database: () => Database) =>
       [ana, bob, zoe] = await newPeople(database());
     });
 
-    // Before the answer ends, or a database that closes with the request would lose the row.
     it.each(ERAS)(
       "changes a tenant and is named in its records, as a client of %s",
       async (era) => {

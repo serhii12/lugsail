@@ -5,9 +5,7 @@ const ISSUER = "https://login.harbor.example/";
 type Run = (statement: string) => Promise<ReadonlyArray<object>>;
 
 export interface IdentityDatabase {
-  // With the rights of the app.
   readonly run: Run;
-  // Whether this database can keep the app from writing `link_note`.
   readonly keepsLinksFromApp: boolean;
 }
 
@@ -29,7 +27,6 @@ const insert = ({
     : `INSERT INTO identities (issuer, subject, user_id, link_note)
        VALUES ('${issuer}', '${subject}', '${userId}', '${note}')`;
 
-// What the database itself refuses, whatever the code of the app does.
 export const identityDatabaseContract = (database: () => IdentityDatabase) => {
   const isTaken = (statement: string): Promise<boolean> =>
     database()

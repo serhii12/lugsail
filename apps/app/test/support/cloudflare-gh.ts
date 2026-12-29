@@ -12,10 +12,8 @@ import { delimiter, join } from "node:path";
 
 export const REPO = "harbor-owner/harbor-app";
 
-// The login that the shell holds for `gh`.
 export const GH_LOGIN = { GH_TOKEN: "planted-gh-token", GITHUB_TOKEN: "planted-github-token" };
 
-// What `gh` must not get.
 export const NOT_FOR_GH = {
   GH_DEBUG: "api",
   DEBUG: "1",
@@ -23,7 +21,6 @@ export const NOT_FOR_GH = {
   GH_REPO: "other-owner/other-app",
 };
 
-// Records each start, and answers as the real one does. A script in $HERE/on-<command> comes first.
 const GH = (folder: string, log: string) => `#!/bin/bash
 HERE="${folder}"
 CALL="$HERE/call-$(ls "$HERE" | grep -c -- '-args$')"
@@ -41,7 +38,6 @@ case "$1 $2" in
 esac
 `;
 
-// Keeps its environment. The real one is behind it on the path.
 const GIT = (folder: string) => `#!/bin/bash
 env > "${folder}/git-env"
 PATH="\${PATH#*:}" exec git "$@"
@@ -54,23 +50,16 @@ interface GhCall {
 }
 
 export interface Gh {
-  // For a command that starts `gh`: the stand-in comes first on the path.
   readonly env: Readonly<Record<string, string>>;
-  // What the stand-in does for this command, in Bash, before its own answer.
   readonly on: (command: string, script: string) => void;
   readonly calls: () => ReadonlyArray<GhCall>;
-  // The first two words of each start, in order, and the lines of `note`.
   readonly log: () => ReadonlyArray<string>;
   readonly note: (line: string) => void;
-  // What is wrong after a run: a login of `gh` in `shown` or in an argument, or a start of `gh` with a wrong
-  // environment. `secrets` are the ones that `gh` must not get, and that `shown` must not have.
   readonly leaks: (shown: string, secrets: ReadonlyArray<string>) => ReadonlyArray<string>;
-  // Clears recorded calls, hooks and logs so the next test starts fresh.
   readonly reset: () => void;
   readonly remove: () => void;
 }
 
-// A `gh` that keeps what it gets.
 export const createGh = (): Gh => {
   const folder = mkdtempSync(join(tmpdir(), "gh-"));
   const notes = mkdtempSync(join(tmpdir(), "gh-log-"));

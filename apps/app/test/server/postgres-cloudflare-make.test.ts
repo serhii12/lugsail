@@ -17,7 +17,6 @@ import {
   ZEROS,
 } from "../support/postgres-cloudflare-deploy.ts";
 
-// Each one starts real programs.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 let rig: PostgresDeploy;
@@ -25,7 +24,6 @@ let rig: PostgresDeploy;
 beforeAll(async () => {
   rig = await createPostgresDeploy();
 
-  // Runs at the end, and only when the line above went well.
   return () => rig.stop();
 });
 
@@ -71,7 +69,6 @@ describe("the first deploy with Hyperdrive", () => {
       },
     ]);
     expect(rig.saved()).toBe(madeText(ID));
-    // No build, no migration, no upload and no commit.
     expect(rig.calls()).toHaveLength(1);
     expect(rig.product.git("status", "--porcelain")).toBe(`M ${MADE}`);
   });
@@ -120,7 +117,6 @@ describe("the first deploy with Hyperdrive", () => {
     expect(rig.product.envsOf("cf")).not.toContain("DATABASE_OWNER_URL");
   });
 
-  // Such as a terminal window that is closed.
   it.each(["HUP"])("leaves no password on the disk after the signal %s", async (signal) => {
     rig.product.onCf(
       "hyperdrive",
@@ -130,12 +126,10 @@ describe("the first deploy with Hyperdrive", () => {
     const { status, output } = await rig.deploy();
 
     expect(status).toBeNull();
-    // It was there. `afterEach` looks whether it is gone.
     expect(rig.calls().at(-1)).toMatch(/^\/.*\/hyperdrive\.json$/u);
     expect(output).not.toContain("Planted");
   });
 
-  // Exit code 2 says that nobody was there.
   it.each([
     ["the answer no", { typed: "no" }, 1],
     ["no answer to --yes, which is only for a release", { args: ["--yes"] }, 2],
@@ -183,14 +177,12 @@ describe("the first deploy with Hyperdrive", () => {
     });
 
     expect(status).toBe(2);
-    // With no empty line in between.
     expect(stdout).toMatch(/does not show: \n$/u);
     expect(stderr).toBe("Nothing was typed, so nothing was made. Nothing was deployed.\n");
     expectNothing();
   });
 
   it("asks for the password also when the shell has one, and does not even read that", async () => {
-    // A value that was read would be hidden in the address.
     const { output } = await rig.deploy({ env: { APP_ROLE_PASSWORD: "localhost" } });
 
     expect(output).toContain("- host: localhost\n");
@@ -237,8 +229,6 @@ describe("a first deploy that does not make a config", () => {
     expectNothing();
   });
 
-  // A second look right before the make step also stops this. Only the missing question for the password
-  // shows that the first look did.
   it("makes nothing when a file changes while it asks, and does not ask for the password", async () => {
     const { status, output } = await rig.deploy({
       atQuestion: () => rig.product.write("settings.ts", "export {};\n"),
