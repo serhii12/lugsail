@@ -37,6 +37,8 @@ gh run rerun --job <job-id>
 
 Take the newest run. If the third command prints nothing, that run did not deploy, so take the one before it.
 
+After a rollback with the workflow, a deploy from before it stops. Then push a new commit to `main` instead, such as the revert of the bad one.
+
 <!-- end -->
 
 <!-- only: own-server -->

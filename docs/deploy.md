@@ -490,7 +490,11 @@ Give the full SHA of the commit. It asks nothing more, unless the environment ha
 
 **One queue.** The workflow and the `deploy` job wait for each other, so they never cross. The queue does not cover a rollback from your own machine or the dashboard. Before one of those, look on the **Actions** tab that no deploy runs or waits.
 
-A deploy that waits behind the rollback still runs after it, and puts its own commit live. Cancel it on the **Actions** tab if you do not want that.
+**A deploy from before the rollback stops.** The first step of the `deploy` job looks for a rollback. The job fails, with a link to that rollback, when one is not finished, or ended after the CI run of the deploy was made. A rollback that failed or was cancelled counts too, because it can have changed what is live. When GitHub gives no clear answer, the job fails as well, and you can run it again.
+
+After a rollback, running an old deploy again does not help: it stays blocked. Wait until the rollback is finished, then push a new commit, such as a revert. That one deploys. A commit that you pushed while the rollback still ran is blocked too, so push one more.
+
+This step does not see a rollback from your own machine or the dashboard. After one of those, cancel each deploy that waits on the **Actions** tab, and do not run an old one again.
 
 The workflow runs only from `main`, with the code of `main`. Started on another branch, its job is skipped. The branch rule of the environment `production`, which `vp run deploy:github` sets, is the second guard: it also stops a branch that changes the workflow file. When `cloudflare.config.ts` or `settings.ts` is broken there, it changes nothing. Then roll back from your own machine, with the two flags below.
 
