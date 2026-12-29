@@ -2,19 +2,27 @@ import { Effect, Layer, Schema } from "effect";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { CRON } from "../../cloudflare.config.ts";
 import { cloudflareJobs } from "../../hosting/cloudflare/jobs.ts";
 import { releaseCheck } from "../../hosting/cloudflare/release-check.ts";
 import type { HostEnv } from "../../hosting/host.ts";
+import { JOB_SCHEDULE } from "../../settings.ts";
 import { publicArea } from "../../src/server/app/areas.ts";
 import { serveJson } from "../../src/server/app/door.ts";
 import type { AppEnv } from "../../src/server/app/env.ts";
 import { createJobRunner, readyJobs } from "../../src/server/app/jobs.ts";
 import { jobRoutes } from "../../src/server/app/routes/jobs.ts";
 import { createShell } from "../../src/server/app/shell.ts";
-import { action, implement } from "../../src/server/business/action/action.ts";
+import { action, implement, noInput } from "../../src/server/business/action/action.ts";
 import { SessionStore } from "../../src/server/business/auth/auth.ts";
 import { memorySessionStore } from "../../src/server/business/auth/internal/stores/memory.ts";
-import { JobWake, newJob, StepFailed } from "../../src/server/business/jobs/jobs.ts";
+import {
+  implementJob,
+  job,
+  JobWake,
+  newJob,
+  StepFailed,
+} from "../../src/server/business/jobs/jobs.ts";
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import {
   DatabaseProbe,
@@ -36,6 +44,17 @@ const held = (events: ReturnType<typeof captureEvents>) =>
     .split("\n")
     .filter((line) => line.includes('"job_outcome":"not-ready"'));
 
+const keepNote = job({
+  name: "keep_note",
+  does: "Keep a note, in a step that fits in the run after a request.",
+  input: noInput,
+  steps: { keep: { output: Schema.Null, timeoutMs: 25_000 } },
+});
+
+const noteJob = implementJob(keepNote, { keep: () => Effect.succeed(null) });
+
+const jobsHere = [...readyJobs, reportJob, noteJob];
+
 const { startReport } = implement(
   {
     startReport: action({
@@ -51,9 +70,10 @@ const { startReport } = implement(
     startReport: (_call, { topic }) =>
       Effect.gen(function* () {
         const reportId = newPublicId();
-        const added = newJob(makeReport, { reportId, topic }, { cause: reportId, now: Date.now() });
+        const from = { cause: reportId, now: Date.now() };
+        const added = newJob(makeReport, { reportId, topic }, from);
 
-        yield* JobStore.use((store) => store.add([added]));
+        yield* JobStore.use((store) => store.add([added, newJob(keepNote, {}, from)]));
         yield* JobWake.use((wake) => wake.soon);
 
         return { jobId: added.id };
@@ -83,7 +103,7 @@ const start = (
   const host = { services: () => services, email: null, payments: null, tracing: null };
 
   const jobs = cloudflareJobs({
-    run: createJobRunner(host, [...readyJobs, reportJob]),
+    run: createJobRunner(host, jobsHere),
     isReady: releaseCheck(host.services, OFF),
   });
 
@@ -207,7 +227,7 @@ describe("jobs on Cloudflare", () => {
     const broken = Layer.effectDiscard(Effect.die(new TypeError("no")));
     const services = () => Layer.mergeAll(memoryServices()(), memoryReports(), ai, broken);
     const host = { services, email: null, payments: null, tracing: null };
-    const run = createJobRunner(host, [...readyJobs, reportJob]);
+    const run = createJobRunner(host, jobsHere);
 
     await runOnce(run);
 
@@ -272,5 +292,79 @@ describe("jobs on Cloudflare", () => {
     const host = { services: memoryServices(), email: null, payments: null, tracing: null };
 
     expect(() => createJobRunner(host, readyJobs)).toThrow("make_report");
+  });
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const MIDNIGHT = Date.UTC(2026, 11, 26);
+
+const hourlyTick = (hour: number): number =>
+  MIDNIGHT + hour * HOUR + Number(CRON.hourly.split(" ")[0]) * MINUTE;
+
+const periodic = readyJobs.flatMap(({ job: { name, everyMinutes } }) =>
+  everyMinutes === undefined ? [] : [{ name, everyMinutes }],
+);
+
+describe("jobs that wake up each hour", () => {
+  it("run each job that starts itself once in its period, also when a tick is early or late", async () => {
+    const events = captureEvents();
+    const { tick } = start();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    const tickAt = Effect.fn(function* (hour: number) {
+      vi.setSystemTime(hourlyTick(hour) + (hour % 2 === 0 ? 1 : -1) * 10 * MINUTE);
+      yield* Effect.promise(() => Promise.resolve(tick()));
+    });
+
+    await Effect.runPromise(Effect.forEach(Array.from({ length: 48 }).keys(), tickAt));
+
+    const mine = periodic.filter(
+      ({ name, everyMinutes }) => name !== "repair_orders" && everyMinutes >= 60,
+    );
+
+    const runs = (name: string) => events.text().split(`"job_name":"${name}"`).length - 1;
+
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.map(({ name }) => [name, runs(name)])).toEqual(
+      mine.map(({ name, everyMinutes }) => [name, (48 * 60) / everyMinutes]),
+    );
+  });
+
+  it("start a new job right after the answer, and try a step again on the next tick", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: hourlyTick(9) - 20 * MINUTE });
+
+    const events = captureEvents();
+    const busy = new StepFailed({ outcome: "retry", code: "ai-busy" });
+    let turn = 0;
+
+    const { order, see, kicked, tick } = start(
+      memorySessionStore(),
+      Effect.suspend(() => {
+        turn += 1;
+
+        return turn === 1 ? Effect.fail(busy) : Effect.succeed("Marked answer");
+      }),
+    );
+
+    const { jobId } = await order();
+
+    await kicked();
+    expect(events.text()).toMatch(/"job_name":"keep_note".*"job_outcome":"done"/u);
+
+    vi.setSystemTime(hourlyTick(9));
+    await tick();
+    expect(await see(jobId)).toMatchObject({ status: "waiting", step: "ask_ai" });
+
+    vi.setSystemTime(hourlyTick(10));
+    await tick();
+    expect(await see(jobId)).toMatchObject({ status: "done" });
+  });
+
+  it("are never too rare for a job that starts itself", () => {
+    const minutes = JOB_SCHEDULE === "hourly" ? 60 : 1;
+
+    expect(periodic.filter(({ everyMinutes }) => everyMinutes < minutes)).toEqual([]);
   });
 });

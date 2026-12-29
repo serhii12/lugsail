@@ -12,6 +12,7 @@ import { type Mode, modeOf, ORIGINS } from "./hosting/modes.ts";
 import {
   BOT_CHECK,
   EMAIL,
+  JOB_SCHEDULE,
   PAYMENTS,
   SIGN_IN,
   TELEMETRY_EXPORT,
@@ -81,6 +82,12 @@ const paymentBindings = (on: boolean, target: Mode) => {
 const exportTo = (names: ReadonlyArray<string> | null) =>
   names === null ? {} : { destinations: [...names] };
 
+// Not on the hour: a period of a job starts there, so a run that comes a moment early would miss it.
+export const CRON: Readonly<Record<typeof JOB_SCHEDULE, string>> = {
+  "every-minute": "* * * * *",
+  hourly: "30 * * * *",
+};
+
 export const observabilityWith = (
   { logs, traces }: typeof TELEMETRY_EXPORT,
   traceRate = TRACE_SAMPLE_RATE,
@@ -145,7 +152,7 @@ export default defineConfig(({ mode }) => {
       domains: settings.domains,
       workersDev: false,
       previewUrls: false,
-      triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+      triggers: [triggers.scheduled({ schedule: CRON[JOB_SCHEDULE] })],
       // One limit for requests and for the cron trigger. Workers Free refuses a Worker with a CPU
       // limit.
       limits: { cpuMs: 30_000, subrequests: 1_000 },

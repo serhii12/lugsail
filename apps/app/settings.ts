@@ -69,6 +69,10 @@ export const TELEMETRY_EXPORT: Readonly<Record<"traces" | "logs", ReadonlyArray<
 // The share of requests with a trace, from 0 to 1. Logs and Issues always get every request.
 export const TRACE_SAMPLE_RATE: number = 0.1;
 
+// How often the jobs wake up. "hourly" lets a database sleep that bills for its time awake, but
+// then a retry, or a step with a limit above 25 seconds, can wait an hour.
+export const JOB_SCHEDULE: "every-minute" | "hourly" = "every-minute";
+
 export interface EdgeSettings {
   // Codes of two letters, such as DE.
   readonly challengeCountries: ReadonlyArray<string>;

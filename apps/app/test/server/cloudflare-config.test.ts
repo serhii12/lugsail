@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import cloudflareConfig, { rateLimitNamespace } from "../../cloudflare.config.ts";
+import cloudflareConfig, { CRON, rateLimitNamespace } from "../../cloudflare.config.ts";
 import { settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { JOB_SCHEDULE } from "../../settings.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
@@ -11,6 +12,11 @@ const namespacesOf = (app: string) => LIMITERS.map((limiter) => rateLimitNamespa
 
 it("gives a run 30 seconds of CPU time", () => {
   expect(worker.limits).toEqual({ cpuMs: 30_000, subrequests: 1_000 });
+});
+
+it("wakes the jobs up as often as settings.ts says, each minute or each hour", () => {
+  expect(CRON).toEqual({ "every-minute": "* * * * *", hourly: "30 * * * *" });
+  expect(worker.triggers).toEqual([expect.objectContaining({ schedule: CRON[JOB_SCHEDULE] })]);
 });
 
 describe("the namespaces of the rate limits", () => {
