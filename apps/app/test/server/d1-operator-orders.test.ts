@@ -7,6 +7,7 @@ import { d1JobStore } from "../../src/server/business/jobs/internal/stores/d1.ts
 import { JobStore } from "../../src/server/business/jobs/store.ts";
 import { d1OrderStore } from "../../src/server/business/orders/internal/stores/d1.ts";
 import { OrderStore } from "../../src/server/business/orders/store.ts";
+import { newPublicId } from "../../src/server/foundation/ids.ts";
 import { claimOf } from "../contracts/job-store.ts";
 import { newOrder } from "../contracts/order-database.ts";
 import { type CloudflareApi, startCloudflareApi } from "../support/cloudflare-api.ts";
@@ -74,8 +75,8 @@ const claimSync = () =>
     Effect.runPromise,
   );
 
-const halfAdded = async () => {
-  const id = await orderWithSession();
+const halfAdded = async (given?: string) => {
+  const id = given ?? (await orderWithSession());
 
   rest.before(COMPLETE, async () => ({ status: 503 }));
   expect(await syncOrder(id)).toEqual({
@@ -121,17 +122,45 @@ describe("the two requests that add the job of an order", () => {
     expect(await claimSync()).not.toBeNull();
   });
 
-  it("leave the half-added job of another order as it was", async () => {
-    const half = await halfAdded();
-    const id = await orderWithSession();
+  // One sorts before the order and one after it, so that each end of the series is held.
+  it("leave the half-added jobs of the orders around it as they were", async () => {
+    const made = [await orderWithSession(), await orderWithSession(), await orderWithSession()];
+    const [low = "", id = "", high = ""] = made.toSorted();
+
+    await halfAdded(low);
+    await halfAdded(high);
 
     expect(await syncOrder(id)).toMatchObject({ exitCode: 0 });
-    expect(await jobsOf(half)).toEqual([{ status: "waiting", steps: 0 }]);
+    expect(await jobsOf(low)).toEqual([{ status: "waiting", steps: 0 }]);
+    expect(await jobsOf(high)).toEqual([{ status: "waiting", steps: 0 }]);
     expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 1 }]);
     expect(await claimSync()).toMatchObject({
       input: JSON.stringify({ kind: "checkout-session", id: `cs_${id}` }),
     });
     expect(await claimSync()).toBeNull();
+  });
+
+  it("give no step to a job of another name with a cause of the same series", async () => {
+    const id = await orderWithSession();
+    const other = newPublicId();
+
+    await database.db
+      .prepare(
+        `INSERT INTO jobs (id, name, cause, input, run_after, created_at)
+         VALUES (?1, 'another_job', ?2, '{}', 0, 0)`,
+      )
+      .bind(other, `operator/cs_${id}/by-hand`)
+      .run();
+
+    expect(await syncOrder(id)).toMatchObject({ exitCode: 0 });
+    expect(await jobsOf(id)).toEqual([{ status: "waiting", steps: 1 }]);
+    expect(
+      await database.db
+        .prepare("SELECT count(*) AS steps FROM job_steps WHERE job_id = ?1")
+        .bind(other)
+        .first(),
+    ).toEqual({ steps: 0 });
+    await database.db.prepare("DELETE FROM jobs WHERE id = ?1").bind(other).run();
   });
 
   it("give no step to a half-added job that a person ended by hand", async () => {
