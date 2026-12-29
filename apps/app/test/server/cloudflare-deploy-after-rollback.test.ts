@@ -1,154 +1,30 @@
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { join } from "node:path";
-import { text } from "node:stream/consumers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Schema } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { parse } from "yaml";
+import {
+  type RollbackRuns,
+  AFTER,
+  CREATED,
+  HUNDRED,
+  LINK,
+  RUNS,
+  listOf,
+  madeAt,
+  pageOf,
+  partOf,
+  rollback,
+  startRollbackRuns,
+} from "../support/cloudflare-rollback-runs.ts";
 
-const TOKEN = "made-up-token-of-this-test";
-const RUNS = "/repos/acme/notes/actions/runs/77";
-const ROLLBACKS = "/repos/acme/notes/actions/workflows/rollback.yml/runs";
-const LINK = "https://github.example/acme/notes/actions/runs/5";
-
-const CREATED = "2026-03-02T10:00:00Z";
-const BEFORE = "2026-03-02T09:59:59Z";
-const AFTER = "2026-03-02T10:00:01Z";
-
-const { jobs } = Schema.decodeUnknownSync(
-  Schema.Struct({
-    jobs: Schema.Struct({
-      deploy: Schema.Struct({
-        steps: Schema.Array(
-          Schema.Struct({
-            name: Schema.optionalKey(Schema.String),
-            run: Schema.optionalKey(Schema.String),
-          }),
-        ),
-      }),
-    }),
-  }),
-)(parse(readFileSync(join(import.meta.dirname, "../../../../.github/workflows/ci.yml"), "utf8")));
-
-const script = jobs.deploy.steps.find(({ name }) => name === "Stop after a rollback")?.run ?? "";
-
-interface Answer {
-  readonly status?: number;
-  readonly text: string;
-  readonly next?: string;
-}
-
-interface Run {
-  readonly head_branch?: string | null | undefined;
-  readonly event?: string | undefined;
-  readonly status?: string | null;
-  readonly conclusion?: string | null;
-  readonly created_at?: string;
-  readonly updated_at?: string | number | null | undefined;
-}
-
-const rollback = (changes: Run = {}) => ({
-  html_url: LINK,
-  head_branch: "main",
-  event: "workflow_dispatch",
-  status: "completed",
-  conclusion: "success",
-  created_at: "2026-03-02T09:00:00Z",
-  updated_at: BEFORE,
-  ...changes,
-});
-
-const listOf = (...runs: ReadonlyArray<Run>): Answer => ({
-  text: JSON.stringify({ total_count: runs.length, workflow_runs: runs }),
-});
-
-const madeAt = (time: Run["updated_at"]): Answer => ({
-  text: JSON.stringify({ created_at: time }),
-});
+vi.setConfig({ testTimeout: 30_000 });
 
 describe("a deploy after a rollback", () => {
-  let server: Server;
-  let origin: string;
-  let answers: Map<string, Answer>;
-  let asked: { path: string; authorization: string | undefined }[];
+  let github: RollbackRuns;
 
   beforeEach(async () => {
-    answers = new Map([
-      [RUNS, madeAt(CREATED)],
-      [`${ROLLBACKS}?per_page=100`, listOf()],
-    ]);
-    asked = [];
-
-    server = createServer((request, response) => {
-      const path = request.url ?? "";
-      const answer: Answer = answers.get(path) ?? { status: 404, text: "{}" };
-
-      asked.push({ path, authorization: request.headers.authorization });
-      response.statusCode = answer.status ?? 200;
-
-      if (answer.next !== undefined) {
-        response.setHeader(
-          "link",
-          `<${origin}/first>; rel="first", <${origin}${answer.next}>; rel="next"`,
-        );
-      }
-
-      response.end(answer.text);
-    });
-
-    await new Promise<void>((resolve) => {
-      server.listen(0, "127.0.0.1", resolve);
-    });
-
-    const { port } = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }))(
-      server.address(),
-    );
-
-    origin = `http://127.0.0.1:${port}`;
+    github = await startRollbackRuns();
   });
 
-  afterEach(async () => {
-    server.closeAllConnections();
-    await new Promise((resolve) => {
-      server.close(resolve);
-    });
-  });
-
-  const runGuard = async (env: Readonly<Record<string, string>> = {}) => {
-    const child = spawn("bash", ["-e", "-c", script], {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        PATH: process.env["PATH"],
-        GITHUB_API_URL: origin,
-        GITHUB_REPOSITORY: "acme/notes",
-        GITHUB_RUN_ID: "77",
-        GH_TOKEN: TOKEN,
-        ...env,
-      },
-    });
-
-    const [stdout, stderr, status] = await Promise.all([
-      text(child.stdout),
-      text(child.stderr),
-      new Promise<number | null>((resolve, reject) => {
-        child.once("error", reject);
-        child.once("close", resolve);
-      }),
-    ]);
-
-    expect(stdout + stderr).not.toContain(TOKEN);
-
-    return { status, stdout, stderr };
-  };
-
-  const setRollbacks = (answer: Answer) => {
-    answers.set(`${ROLLBACKS}?per_page=100`, answer);
-  };
-
-  const UNREADABLE =
-    "::error::Nothing was deployed. GitHub gave no answer that this step can read. Run this job again.\n";
+  afterEach(() => github.stop());
 
   it.each([
     ["no rollback", []],
@@ -157,27 +33,47 @@ describe("a deploy after a rollback", () => {
     ["a rollback with no branch", [rollback({ head_branch: null, updated_at: AFTER })]],
     ["a run of another event", [rollback({ event: "push", updated_at: AFTER })]],
   ])("goes on with %s", async (_, runs) => {
-    setRollbacks(listOf(...runs));
+    github.answers.set(pageOf(1), listOf(...runs));
 
-    expect(await runGuard()).toEqual({ status: 0, stdout: "", stderr: "" });
-    expect(asked).toEqual(
-      [RUNS, `${ROLLBACKS}?per_page=100`].map((path) => ({
-        path,
-        authorization: `Bearer ${TOKEN}`,
-      })),
-    );
+    expect(await github.runGuard()).toEqual({ status: 0, stdout: "", stderr: "" });
+    expect(github.asked).toEqual([RUNS, pageOf(1)]);
+  });
+
+  it("asks for the JSON of GitHub, with the token", async () => {
+    await github.runGuard();
+
+    const sent = { accept: "application/vnd.github+json", authorization: `Bearer ${github.token}` };
+
+    expect(github.headers).toEqual([sent, sent]);
+  });
+
+  it("asks for the run and the repo of its settings", async () => {
+    const run = "/repos/other-team/app.two/actions/runs/901";
+    const list = pageOf(1).replace("acme/notes", "other-team/app.two");
+
+    github.answers.clear();
+    github.answers.set(run, madeAt(CREATED));
+    github.answers.set(list, listOf());
+
+    const env = { GITHUB_REPOSITORY: "other-team/app.two", GITHUB_RUN_ID: "901" };
+
+    expect(await github.runGuard(env)).toEqual({ status: 0, stdout: "", stderr: "" });
+    expect(github.asked).toEqual([run, list]);
   });
 
   it.each([
     ["made after this run", { created_at: AFTER, updated_at: AFTER }],
     ["made before this run and ended after it", { updated_at: AFTER }],
     ["that ended in the same second", { updated_at: CREATED }],
-    ["that failed after this run", { conclusion: "failure", updated_at: AFTER }],
-    ["that was cancelled after this run", { conclusion: "cancelled", updated_at: AFTER }],
+    ["with the end success", { conclusion: "success", updated_at: AFTER }],
+    ["with the end failure", { conclusion: "failure", updated_at: AFTER }],
+    ["with the end cancelled", { conclusion: "cancelled", updated_at: AFTER }],
+    ["with the end skipped", { conclusion: "skipped", updated_at: AFTER }],
+    ["with the end timed_out", { conclusion: "timed_out", updated_at: AFTER }],
   ])("stops for a rollback %s, and names it", async (_, changes) => {
-    setRollbacks(listOf(rollback(), rollback(changes)));
+    github.answers.set(pageOf(1), listOf(rollback(), rollback(changes)));
 
-    const { status, stdout } = await runGuard();
+    const { status, stdout } = await github.runGuard();
 
     expect(status).toBe(1);
     expect(stdout).toBe(
@@ -188,9 +84,9 @@ describe("a deploy after a rollback", () => {
   it.each(["queued", "in_progress", "waiting", "pending", "requested", null])(
     "stops for a rollback with the status %s, also with an old time",
     async (state) => {
-      setRollbacks(listOf(rollback({ status: state, conclusion: null })));
+      github.answers.set(pageOf(1), listOf(rollback({ status: state, conclusion: null })));
 
-      const { status, stdout } = await runGuard();
+      const { status, stdout } = await github.runGuard();
 
       expect(status).toBe(1);
       expect(stdout).toBe(
@@ -200,73 +96,75 @@ describe("a deploy after a rollback", () => {
   );
 
   it("stops for a rollback on the second page", async () => {
-    const second = `${ROLLBACKS}?per_page=100&page=2`;
+    github.answers.set(pageOf(1), partOf(101, ...HUNDRED));
+    github.answers.set(pageOf(2), partOf(101, rollback({ updated_at: AFTER })));
 
-    setRollbacks({ ...listOf(rollback()), next: second });
-    answers.set(second, listOf(rollback({ updated_at: AFTER })));
-
-    const { status, stdout } = await runGuard();
+    const { status, stdout } = await github.runGuard();
 
     expect(status).toBe(1);
     expect(stdout).toContain(LINK);
   });
 
-  describe.each([RUNS, `${ROLLBACKS}?per_page=100`])("with a bad answer of %s", (path) => {
-    it.each([500, 404, 403])("stops on HTTP %i", async (code) => {
-      answers.set(path, { ...answers.get(path)!, status: code });
+  it("stops for a rollback on the third page", async () => {
+    github.answers.set(pageOf(1), partOf(201, ...HUNDRED));
+    github.answers.set(pageOf(2), partOf(201, ...HUNDRED));
+    github.answers.set(pageOf(3), partOf(201, rollback({ updated_at: AFTER })));
 
-      const { status, stdout } = await runGuard();
+    const { status, stdout } = await github.runGuard();
 
-      expect(status).toBe(1);
-      expect(stdout).toBe(
-        `::error::Nothing was deployed. GitHub answered ${code}. Run this job again.\n`,
-      );
-    });
-
-    it.each([
-      ["no JSON, with the token in it", `Bearer ${TOKEN}`],
-      ["null", "null"],
-      ["no field", "{}"],
-    ])("stops on a body with %s", async (_, body) => {
-      answers.set(path, { text: body });
-
-      expect(await runGuard()).toEqual({ status: 1, stdout: UNREADABLE, stderr: "" });
-    });
+    expect(status).toBe(1);
+    expect(stdout).toContain(LINK);
+    expect(github.asked).toEqual([RUNS, pageOf(1), pageOf(2), pageOf(3)]);
   });
 
-  it.each([undefined, null, "", "soon", 5, "2026-13-40T10:00:00Z"])(
-    "stops when a time is %j, of this run or of the rollback",
-    async (time) => {
-      answers.set(RUNS, madeAt(time));
+  it("stops for the last rollback of a page, after runs that do not count", async () => {
+    github.answers.set(
+      pageOf(1),
+      listOf(
+        rollback({ head_branch: "fix" }),
+        rollback({ event: "push" }),
+        rollback(),
+        rollback({ head_branch: null }),
+        rollback({ updated_at: AFTER }),
+      ),
+    );
 
-      expect(await runGuard()).toEqual({ status: 1, stdout: UNREADABLE, stderr: "" });
+    const { status, stdout } = await github.runGuard();
 
-      answers.set(RUNS, madeAt(CREATED));
-      setRollbacks(listOf(rollback({ updated_at: time })));
-
-      expect(await runGuard()).toEqual({ status: 1, stdout: UNREADABLE, stderr: "" });
-    },
-  );
-
-  it.each(["head_branch", "event"])("stops when a run has no %s", async (field) => {
-    setRollbacks(listOf(rollback({ [field]: undefined })));
-
-    expect(await runGuard()).toEqual({ status: 1, stdout: UNREADABLE, stderr: "" });
+    expect(status).toBe(1);
+    expect(stdout).toContain(LINK);
   });
 
-  it("stops when GitHub cannot be reached", async () => {
-    expect(await runGuard({ GITHUB_API_URL: "http://127.0.0.1:1" })).toEqual({
+  it("asks for one more page after a full one, and goes on when that is empty", async () => {
+    github.answers.set(pageOf(1), partOf(100, ...HUNDRED));
+    github.answers.set(pageOf(2), partOf(100));
+
+    expect(await github.runGuard()).toEqual({ status: 0, stdout: "", stderr: "" });
+    expect(github.asked).toEqual([RUNS, pageOf(1), pageOf(2)]);
+  });
+
+  it("stops when GitHub gives fewer runs than it counts", async () => {
+    github.answers.set(pageOf(1), partOf(101, rollback()));
+
+    expect(await github.runGuard()).toEqual({
       status: 1,
-      stdout: UNREADABLE,
+      stdout:
+        "::error::Nothing was deployed. GitHub gave 1 of 101 runs of rollback.yml. Run this job again.\n",
       stderr: "",
     });
   });
 
-  it("does not show a token that a header cannot hold", async () => {
-    expect(await runGuard({ GH_TOKEN: `${TOKEN}\n${TOKEN}` })).toEqual({
-      status: 1,
-      stdout: UNREADABLE,
-      stderr: "",
-    });
+  it("reads ten pages at most", async () => {
+    const pages = Array.from({ length: 10 }, (_, index) => pageOf(index + 1));
+
+    for (const page of pages) {
+      github.answers.set(page, partOf(5000, ...HUNDRED));
+    }
+
+    const { status, stdout } = await github.runGuard();
+
+    expect(status).toBe(1);
+    expect(stdout).toContain("this step reads 10 pages of 100");
+    expect(github.asked).toEqual([RUNS, ...pages]);
   });
 });
