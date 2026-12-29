@@ -52,7 +52,7 @@ const readFlags = (args: ReadonlyArray<string>) => {
       ({ index, inlineValue }) => index === at || (inlineValue === false && index + 1 === at),
     );
 
-  // Not from `values`: a flag with no value is `true` there.
+  // In `values`, a flag with no value is `true`.
   const valueOf = (name: string): string =>
     ours.findLast((token) => token.name === name)?.value ?? "";
 
