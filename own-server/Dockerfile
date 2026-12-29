@@ -24,7 +24,6 @@ WORKDIR /app
 ENV NODE_ENV=production
 # One file of code, the files for the browser and the migrations. No node_modules.
 COPY --link --from=build --chown=1000:1000 /src/apps/app/dist/app ./
-# The user `node` of the image.
 USER 1000:1000
 EXPOSE 3000
 # Last, so a new commit changes only this layer.

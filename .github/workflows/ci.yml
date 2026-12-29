@@ -1,22 +1,6 @@
-# One pipeline for the app (server + client).
+# `vp` comes with the first install, so that one uses pnpm.
 #
-#   static  -> check:static-all (format, lint, tsc, Effect, React Doctor, messages, migrations, knip),
-#              route tree, secrets, audit, SBOM
-#   test    -> sharded unit and integration tests
-#   browser -> e2e build, bundle budget, Playwright
-#   checks-passed -> fails unless every job above passed
-# only: cloudflare
-#   deploy  -> main only, and only when the repo variable DEPLOY_ENABLED is true:
-#              `vp run deploy`, the command that a person runs too
-# end
-#
-# The first install uses pnpm, because `vp` comes with it. After that, `pnpm exec vp` runs the
-# project's own copy.
-#
-# Node comes from .node-version, because the runner's own is older.
-#
-# Actions are pinned by commit SHA and the gitleaks image by digest. A moved tag cannot change
-# what runs here.
+# Actions are pinned by commit SHA and the gitleaks image by digest, so a moved tag changes nothing.
 name: ci
 
 on:
@@ -80,7 +64,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # Reads the pnpm version from packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -108,9 +91,7 @@ jobs:
           pnpm exec vp run routes
           git diff --exit-code -- src/client/routeTree.gen.ts
 
-      # Reads the task list from check:static-all in root vite.config.ts so no future check:*
-      # task is missed, times format/lint/typecheck separately, and runs with bail: false so
-      # one failure never hides another.
+      # From the task list of check:static-all, so that no new check is missed.
       - name: Static checks (per-stage time limits)
         timeout-minutes: 4
         env:
@@ -234,7 +215,6 @@ jobs:
         timeout-minutes: 1
         run: pnpm exec vp pm audit --level high
 
-      # `vp` has no command for this.
       - name: Software bill of materials
         timeout-minutes: 1
         run: pnpm sbom --sbom-format cyclonedx --sbom-type application --out sbom.cdx.json
@@ -326,9 +306,8 @@ jobs:
         run: pnpm exec vp run -r types
       # end
 
-      # Pull requests targeting a non-main branch run only tests affected by the diff,
-      # plus repo-wide tests that read files outside the module import graph.
-      # Pull requests targeting main and pushes to main always run the full test suite.
+      # Only for a pull request to another branch than main: the tests that the diff affects, and
+      # those that read files outside of the import graph.
       - name: Tests (affected, shard ${{ matrix.shard }}/3)
         id: affected-tests
         timeout-minutes: 3
@@ -802,9 +781,8 @@ jobs:
         run: node scripts/init/check-copy.ts --on ${{ matrix.on }} --db postgres --only e2e
   # end
 
-  # The one check that `main` requires. See .github/rulesets/main.json.
-  # On pull requests targeting another branch, tests are filtered to affected files,
-  # so this job publishes a distinct check name and can never satisfy the `main` rule.
+  # `main` requires this check: .github/rulesets/main.json. A pull request to another branch runs
+  # fewer tests, so the name differs there and can never satisfy that rule.
   checks-passed:
     name: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'checks-passed (affected)' || 'checks-passed' }}
     if: always()
@@ -853,9 +831,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Checks, builds, migrates, uploads and waits for the new version, and stops at the first that fails.
-      # hosting/cloudflare/deploy-run.ts holds the order. Exit code 2 means that a person has to make a
-      # database first.
+      # Exit code 2 means that a person has to make a database first.
       - name: Deploy
         working-directory: apps/app
         run: pnpm exec vp run deploy --yes "${GITHUB_SHA}"
@@ -873,7 +849,7 @@ jobs:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
 
-      # What the new version answered. There is no file when the deploy stopped before the upload.
+      # There is no file when the deploy stopped before the upload.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

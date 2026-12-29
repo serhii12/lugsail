@@ -26,14 +26,12 @@ permissions:
 
 # One version of each dependency for the whole repo. Bump here, never in a package.json.
 catalog:
-  # Toolchain
   typescript: 7.1.2
   vite-plus: 1.12.0
   vite: "npm:@voidzero-dev/vite-plus-core@8.4.5000"
   "@effect/tsgo": 0.80.0
   "@types/node": 26.6.12
   knip: 6.58.0
-  # Server
   cf: 1.4.0
   "@cloudflare/vite-plugin": 2.2.3
   miniflare: 5.20261217.1
@@ -44,7 +42,6 @@ catalog:
   jose: 6.3.1
   oauth4webapi: 3.8.9
   "@modelcontextprotocol/server": 2.6.0
-  # Client
   react: 19.3.1
   react-dom: 19.3.1
   "@types/react": 19.3.4
@@ -62,25 +59,19 @@ catalog:
   babel-plugin-react-compiler: 1.0.0
   web-vitals: 6.2.3
   use-intl: 4.16.2
-  # Posts. Only the build uses them.
   markdown-it: 15.2.1
   yaml: 2.9.1
-  # Client tests
   "@playwright/test": 1.66.1
   happy-dom: 21.0.4
   react-doctor: 0.9.23
-  # Checks the message files. It never reaches the browser or the server.
   "@formatjs/icu-messageformat-parser": 3.5.23
-  # Checks real answers against the published JSON Schemas, in tests only.
   ajv: 8.20.0
-  # Calls the MCP door as a real client, in tests only.
   "@modelcontextprotocol/client": 2.6.0
 
 # Every plugin loads the Vite copy that Vite+ ships.
 overrides:
   vite@*: "catalog:"
 
-# Newest versions chosen on 26 Dec 2026, before they were 3 days old. Exact versions only.
 # Safe to delete this whole list after 29 Dec 2026.
 minimumReleaseAgeExclude:
   - "@effect/tsgo-darwin-arm64@0.80.0"

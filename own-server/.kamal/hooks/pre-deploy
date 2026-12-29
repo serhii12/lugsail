@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
 # Copied from Slipway (see LICENSE-slipway) and changed for this app.
 #
-# Kamal runs this after the server pulled the new image and before the new
-# container starts. It runs the image's migrate command as <db>_owner, in a
-# container of its own, so the serving app never holds the owner URL.
-#
-# Docker runs on the server over Tailscale SSH. `-e DATABASE_URL` with no
-# value copies the variable from this process, so the owner URL is in no
-# command line on either machine and in no log.
+# It migrates in a container of its own, so the serving app never holds the owner URL.
+# `-e DATABASE_URL` with no value keeps that URL out of every command line and log.
 set -euo pipefail
 
-# The command of the image that applies every pending migration and exits.
 migrate_command="migrate"
 
 if [ "${KAMAL_COMMAND:-}" = rollback ]; then
@@ -28,7 +22,7 @@ if [ -z "${DATABASE_CA:-}" ]; then
 fi
 read -r -a cmd <<<"$migrate_command"
 
-# Kamal is a Ruby gem, so Ruby is on every machine that runs this hook.
+# Kamal is a Ruby gem, so Ruby is there.
 if ! read -r image host user < <(ruby -ryaml -e '
   c = YAML.load_file("config/deploy.yml")
   puts [ "#{c.dig("registry", "server")}/#{c["image"]}", c.dig("accessories", "backup", "host"), c.dig("ssh", "user") || "root" ].join(" ")
@@ -37,8 +31,7 @@ if ! read -r image host user < <(ruby -ryaml -e '
   exit 1
 fi
 
-# The tailnet already authenticates the peer, so trusting the first host
-# key seen over it is safe.
+# The tailnet authenticates the peer, so trusting the first host key over it is safe.
 install -m 0700 -d ~/.ssh
 ssh-keygen -F "$host" >/dev/null 2>&1 || ssh-keyscan -T 15 "$host" >>~/.ssh/known_hosts 2>/dev/null
 

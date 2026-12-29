@@ -1,7 +1,6 @@
 # Copied from Slipway (see LICENSE-slipway) and changed for this app. It runs only from
 # .github/workflows/: docs/deploy.md says when to move it there.
-# Monthly proof that the newest nightly backup restores. The drill fails
-# when that dump is older than 26 hours.
+# The drill fails when the newest dump is older than 26 hours.
 name: restore-drill
 
 on:

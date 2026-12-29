@@ -26,7 +26,7 @@ registry:
   username: <owner>
   password: [KAMAL_REGISTRY_PASSWORD]
 
-# CI builds and pushes the image. Kamal still needs the target arch.
+# CI builds the image. Kamal still needs the target arch.
 builder:
   arch: amd64
 
@@ -37,8 +37,7 @@ proxy:
   # The app finds the address of the visitor in X-Forwarded-For: see
   # apps/app/hosting/own-server/caller-address.ts.
   forward_headers: true
-  # Automatic Let's Encrypt works for one server only. An Origin CA certificate
-  # works on any number, and Cloudflare Full (strict) accepts it.
+  # Automatic Let's Encrypt works for one server only. An Origin CA certificate works on any number.
   ssl:
     certificate_pem: CLOUDFLARE_ORIGIN_CERT
     private_key_pem: CLOUDFLARE_ORIGIN_KEY
@@ -59,9 +58,8 @@ env:
     OTEL_EXPORTER_OTLP_ENDPOINT: http://platform-otel:4318
     OTEL_SERVICE_NAME: lugsail
   secret:
-    # <db>_app on the server's shared Postgres, platform-db, with sslmode=require.
-    # It may only read and write rows. Migrations run as <db>_owner in
-    # .kamal/hooks/pre-deploy, so the owner URL never reaches this container.
+    # <db>_app on platform-db, with sslmode=require. It may only read and write rows. The owner URL
+    # never reaches this container: only .kamal/hooks/pre-deploy has it.
     - DATABASE_URL
     # The certificate of platform-db. The app checks it.
     - DATABASE_CA
@@ -74,9 +72,7 @@ env:
     # - STRIPE_SECRET_KEY
     # - STRIPE_WEBHOOK_SECRET
 
-# The database itself is in the server's platform service. scripts/app-database.sh
-# makes it. kamal deploy does not boot or update accessories. README, "Adopt
-# Slipway", boots this one once.
+# kamal deploy does not boot or update accessories. README, "Adopt Slipway", boots this one once.
 accessories:
   backup:
     # pin-slipway.sh writes the SHA and digest.
@@ -109,7 +105,5 @@ accessories:
         - HC_PING_URL
         - HC_DRILL_URL
     options:
-      # supercronic, psql, pg_dump, age and rclone. A 414 MB database with 300
-      # tables peaked at 84 MiB for the backup and 114 MiB for the restore drill.
-      # docs/design.md, "How many apps fit on one server", has the numbers.
+      # A 414 MB database with 300 tables peaked at 114 MiB, for the restore drill.
       memory: 128m

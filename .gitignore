@@ -17,9 +17,7 @@ sbom*.json
 *.pem
 *.key
 
-# Test output
 playwright-report/
 test-results/
 
-# Local specs, tickets and review files
 .scratch/
