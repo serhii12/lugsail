@@ -25,6 +25,7 @@ const BUILD = {
   "site/view-10000001.js": "hashed view",
   "site/deep/view-10000001.js": "nested view",
   "site/view-1000001.js": "seven characters",
+  "site/view-10000001": "no extension",
   "assets/x.js": "x",
   "assets/x-10000001.js": "hashed x",
   ".vite/manifest.json": "private",
@@ -119,6 +120,7 @@ describe("the files of the build", () => {
     ["/assets/x-10000001.js", 200, "public, max-age=31536000, immutable"],
     ["/assets/x.js", 200, "public, max-age=0, must-revalidate"],
     ["/site/view-1000001.js", 200, "public, max-age=0, must-revalidate"],
+    ["/site/view-10000001", 200, "public, max-age=0, must-revalidate"],
     ["/site/view.js", 200, "public, max-age=0, must-revalidate"],
     ["/site/view-missing1.js", 404, "public, max-age=0, must-revalidate"],
   ])("at %s answer %i with the cache rule %j", async (address, status, cache) => {
