@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { act, Fragment, startTransition, StrictMode, useState } from "react";
+import { act, startTransition, useState } from "react";
 import { expect, vi } from "vite-plus/test";
 
 import { call, createApi, type Fetcher } from "../../src/client/api.ts";
@@ -154,20 +154,18 @@ const Site = (props: PartProps) => {
 
 export const openWritePage = async ({ isStrict = false } = {}) => {
   const page = await newPage();
-  const Mode = isStrict ? StrictMode : Fragment;
 
   // With the list on the page, so that a write has something to refresh.
   const { container, unmount } = await renderPart(
-    <Mode>
-      <Site
-        fetcher={page.fetcher}
-        pageUser={page.pageUser}
-        input={page.input}
-        onSaved={page.saved}
-        keep={(kept) => page.kept.push(kept)}
-      />
-    </Mode>,
+    <Site
+      fetcher={page.fetcher}
+      pageUser={page.pageUser}
+      input={page.input}
+      onSaved={page.saved}
+      keep={(kept) => page.kept.push(kept)}
+    />,
     page.queryClient,
+    isStrict,
   );
 
   const said = () => container.querySelector("p")?.textContent.split("|") ?? [];
