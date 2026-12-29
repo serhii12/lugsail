@@ -121,6 +121,18 @@ it.each(["cloudflare", "own-server"])("makes a root `dev` that runs a file, on %
   expect(existsSync(join(target, "apps/app", file))).toBe(true);
 });
 
+it.each([
+  ["hourly", ["--db", "postgres", "--host", "neon"]],
+  ["every-minute", ["--db", "postgres", "--host", "planetscale"]],
+  ["every-minute", ["--db", "postgres"]],
+  ["every-minute", ["--db", "d1"]],
+])("wakes the jobs up %s with %j", (schedule, flags) => {
+  const target = join(newFolder(), "acme");
+
+  expect(runInit(clone, ["acme", ...flags, "--yes", "--to", target])).toMatchObject({ status: 0 });
+  expect(textsIn(target).get("apps/app/settings.ts")).toContain(`= "${schedule}";`);
+});
+
 describe("a target", () => {
   it("that is empty is used, also through a linked parent", () => {
     const folder = newFolder();

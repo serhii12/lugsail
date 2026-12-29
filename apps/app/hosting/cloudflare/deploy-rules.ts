@@ -29,7 +29,7 @@ interface ProductionSettings {
   readonly observability?: Switch & {
     readonly issues?: Switch | undefined;
     readonly redactQueryString?: boolean;
-    readonly traces?: Export;
+    readonly traces?: Export & { readonly headSamplingRate?: number };
     readonly logs?: Export;
   };
 }
@@ -93,6 +93,12 @@ const exportProblem = ({ destinations, persist }: Export = {}): string => {
     : "";
 };
 
+// Without a rate, Cloudflare keeps every trace.
+const rateProblem = (rate: number | undefined): string =>
+  rate !== undefined && Number.isFinite(rate) && rate >= 0 && rate <= 1
+    ? ""
+    : "must be a number from 0 to 1";
+
 const queryProblem = (observability: ProductionSettings["observability"]): string =>
   observability?.redactQueryString === true
     ? ""
@@ -111,6 +117,7 @@ const observabilityProblems = (observability: ProductionSettings["observability"
       issues?.enabled === true ? "" : "must be true, or no alert tells you about a failure",
     ],
     ["observability.redactQueryString", queryProblem(observability)],
+    ["observability.traces.headSamplingRate", rateProblem(traces?.headSamplingRate)],
     ["observability.traces.destinations", exportProblem(traces)],
     ["observability.logs.destinations", exportProblem(logs)],
   ] as const;
@@ -161,10 +168,21 @@ export const settingProblems = (settings: ProductionSettings): ReadonlyArray<str
   ];
 };
 
-export const settingNotes = (providers: typeof SIGN_IN): ReadonlyArray<string> =>
-  (providers ?? []).flatMap(({ issuer, scopes }) =>
+const CHEAP_TRACE_RATE = 0.1;
+
+export const settingNotes = (
+  providers: typeof SIGN_IN,
+  traceRate: number,
+): ReadonlyArray<string> => [
+  ...(providers ?? []).flatMap(({ issuer, scopes }) =>
     scopes === null ? [`Scopes are off for ${issuer}: each of its tokens may write.`] : [],
-  );
+  ),
+  ...(traceRate > CHEAP_TRACE_RATE
+    ? [
+        `TRACE_SAMPLE_RATE is ${traceRate}, above ${CHEAP_TRACE_RATE}: traces are billed by volume, and no spending limit covers them.`,
+      ]
+    : []),
+];
 
 export const secretNames = (env: Bindings): ReadonlyArray<string> =>
   Object.entries(env).flatMap(([name, { type }]) => (type === "secret" ? [name] : []));
