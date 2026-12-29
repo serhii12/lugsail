@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,13 +103,18 @@ export const listen = async (server: Listening): Promise<number> => {
 export interface Site {
   readonly page?: File;
   readonly styles?: File;
+  // For localhost. Without it, the site is plain http.
+  readonly certificate?: { readonly key: string; readonly cert: string };
 }
 
 export const agents = new Set<string | undefined>();
 
 const HIDDEN = { cookie: "planted-cookie", header: "planted-header" };
 
-export const serve = async (answers: ReadonlyArray<Answer>, { page, styles }: Site = {}) => {
+export const serve = async (
+  answers: ReadonlyArray<Answer>,
+  { page, styles, certificate }: Site = {},
+) => {
   let count = 0;
 
   const files = new Map([
@@ -125,7 +131,7 @@ export const serve = async (answers: ReadonlyArray<Answer>, { page, styles }: Si
     ],
   ]);
 
-  const server = createServer((request, response) => {
+  const handle: RequestListener = (request, response) => {
     agents.add(request.headers["user-agent"]);
 
     const file = files.get(request.url ?? "");
@@ -161,9 +167,11 @@ export const serve = async (answers: ReadonlyArray<Answer>, { page, styles }: Si
 
     count += 1;
     void reply();
-  });
+  };
 
-  return `http://127.0.0.1:${await listen(server)}`;
+  return certificate === undefined
+    ? `http://127.0.0.1:${await listen(createServer(handle))}`
+    : `https://localhost:${await listen(createTlsServer(certificate, handle))}`;
 };
 
 export const verify = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>

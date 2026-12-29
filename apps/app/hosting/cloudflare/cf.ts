@@ -56,8 +56,10 @@ export const askCf = async (
   values: Values,
   args: ReadonlyArray<string>,
   cf = CF,
+  cwd?: string,
 ): Promise<string> => {
   const { stdout } = await promisify(execFile)(cf, args, {
+    cwd,
     env: cfEnv(values),
     timeout: 30_000,
     maxBuffer: 16 * 1_024 * 1_024,
