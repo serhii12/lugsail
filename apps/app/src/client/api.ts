@@ -47,8 +47,16 @@ const secondsToWait = ({ headers }: Pick<Response, "headers">): number | undefin
   return /^\d+$/u.test(value) ? Number(value) : undefined;
 };
 
+// Every route answers with JSON or an empty 204. A proxy or the login page of a network may not.
+const isOurs = ({ status, headers }: Pick<Response, "status" | "headers">): boolean =>
+  status === 204 || /^application\/json\b/iu.test(headers.get("content-type") ?? "");
+
 export const call = async <R extends ClientResponse<unknown>>(pending: Promise<R>) => {
   const response = await pending;
+
+  if (response.ok && !isOurs(response)) {
+    throw new ApiError(response.status, null, undefined);
+  }
 
   try {
     return await parseResponse(response);

@@ -95,7 +95,7 @@ const DOCS = join(import.meta.dirname, "../../../../docs");
 const linesOf = (text: string): string => text.replaceAll(/^\s+/gmu, "").trim();
 
 it("shows only code in the guides that compiles", () => {
-  const compiled = [import.meta.filename, join(import.meta.dirname, "../client/write.test.tsx")]
+  const compiled = [import.meta.filename, join(import.meta.dirname, "../client/write-page.tsx")]
     .map((path) => linesOf(readFileSync(path, "utf8")))
     .join("\n");
 

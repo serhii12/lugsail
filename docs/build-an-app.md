@@ -167,30 +167,34 @@ The limits on calls stop bursts. They are no cap on what you spend. For that, yo
 
 ## Call an action from a page
 
-Use `useWrite` from `src/client/write.ts` for everything that changes data. It makes the idempotency key, sends one request for a double click, and loads the changed data again. `api` and `pageUser` come from `Route.useRouteContext()`.
+Use `useWrite` from `src/client/write.ts` for everything that changes data. It makes the idempotency key, sends one request for a double click, and loads the changed data again. `api` and `pageUser` come from `Route.useRouteContext()`, and `call` from `src/client/api.ts`.
 
 ```tsx
-const { submit, retry, status, error, refreshError } = useWrite({
+const { submit, retry, status, data, error, refreshError } = useWrite({
   pageUser,
-  send: (name: string, options) => call(api.v1.tenants.$post({ json: { name } }, options)),
+  send: (tenant: { name: string }, options) =>
+    call(api.v1.tenants.$post({ json: tenant }, options)),
   refresh: { queryKey: ["tenants"] },
+  onSaved,
 });
 ```
 
-`submit` and `retry` never throw, so call them in the `action` of a form. React then empties the fields that it does not control, also after a refusal. `status` says what to show:
+Call `submit(input)` in the `action` of a form. React then empties the fields that it does not control, also after a refusal. `status` says what to show:
 
-| Status    | What happened                                                              | What to show                                      |
-| --------- | -------------------------------------------------------------------------- | ------------------------------------------------- |
-| `idle`    | Nothing yet                                                                | The form                                          |
-| `pending` | The write or the refresh is on its way. Another `submit` does nothing      | A button that is off                              |
-| `saved`   | The server did it. With a `refreshError`, only the page still has old data | The new data, or that the page needs a reload     |
-| `refused` | The server said no, with a code in `error`                                 | The text of the code, and the form                |
-| `unsure`  | No clear answer came, or the server said to try again later                | A button that calls `retry`, in place of the form |
+| Status    | What happened                                                                | What to show                                      |
+| --------- | ---------------------------------------------------------------------------- | ------------------------------------------------- |
+| `idle`    | Nothing yet                                                                  | The form                                          |
+| `pending` | The write or the refresh is on its way. Another `submit` does nothing        | A button that is off                              |
+| `saved`   | The server did it. With a `refreshError`, only the page still has old data   | The new data, or that the page needs a reload     |
+| `refused` | The server said no, with a code in `error`. After a `retry`, the data is new | The text of the code, and the form                |
+| `unsure`  | No clear answer came, or the server said to try again later                  | A button that calls `retry`, in place of the form |
 
-- `retry` sends the same input with the same key, so the server does not do the work twice. It does nothing in any other status.
-- `submit` always makes a new key. After `unsure`, it could do the work a second time.
+- `data` is what the server answered, such as the new ID, and is there only while `saved`. To go to another page, use `onSaved(data)`, which is optional. It runs after the refresh, also when the person has left the page by then.
+- `retry` sends the same input with the same key, so the server does not do the work twice. After `unsure`, `submit` does nothing until a `retry` ends in another status.
+- Take every field that you send from `input`, never from other state of the page. Otherwise a retry sends another body, and the server refuses it. The hook keeps a copy of `input`, so it must be plain data.
+- `useProblemText` from `src/client/error-text.ts` gives the text of a refusal, from the `problem` of an `ApiError`. A 4xx in the shape of our problems is final, also with a code that the page does not know.
 - When `error` is an `ApiError` with `retryAfterSeconds`, wait that long before `retry`.
-- For a priced action, add `"x-pay-with": "checkout"` to `options.headers`. The answer 402 is `refused`, and `error` has the link to pay.
+- For a priced action, hand on `{ ...options, headers: { ...options.headers, "x-pay-with": "checkout" } }`. Without the first part, the call has no time limit. The answer 402 is `refused`, and `error` has the link to pay.
 
 ## Logic that the browser and the server share
 
