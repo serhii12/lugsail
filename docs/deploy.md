@@ -493,7 +493,7 @@ vp run rollback <commit> --worker <name> --origin <https://...>
 ```
 
 - The name is `production.name` in `apps/app/cloudflare.config.ts` of a good commit. The Cloudflare dashboard shows it too, under **Workers & Pages**.
-- The origin is `PRODUCTION_ORIGIN` in `apps/app/settings.ts` of a good commit. It is also `origin` in `deploy-verify.json`, the record of the last deploy.
+- The origin is `PRODUCTION_ORIGIN` in `apps/app/settings.ts` of a good commit. It is also `origin` in the record that `deploy:verify` saved for the last deploy, as step 8 says.
 
 The other way out is a clean checkout of the last good commit: run `pnpm install` and the rollback there.
 
