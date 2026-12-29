@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { SERVER_PATHS } from "../../hosting/host.ts";
 import { copyApp } from "../support/app-copy.ts";
 
 const APP = join(import.meta.dirname, "../..");
@@ -121,19 +122,24 @@ describe("the files of a production build on Cloudflare", () => {
           expect(file.text).not.toBe("the Worker ran");
         }
 
-        const missing = await ask("/assets/index-missing1.js");
+        const none = ["/assets/index-missing1.js", "/assets/api/v1/me"];
 
-        expect(missing).toMatchObject({
-          status: 404,
-          headers: {
-            ...safe,
-            "cache-control": "public, max-age=0, must-revalidate",
-            "content-type": expect.stringContaining("text/html"),
-          },
-        });
-        expect(missing.text).not.toBe("the Worker ran");
+        for (const missing of await Promise.all(none.map(ask))) {
+          expect(missing).toMatchObject({
+            status: 404,
+            headers: {
+              ...safe,
+              "cache-control": "public, max-age=0, must-revalidate",
+              "content-type": expect.stringContaining("text/html"),
+            },
+          });
+          expect(missing.text).not.toBe("the Worker ran");
+        }
 
-        expect((await ask("/api/v1/me")).text).toBe("the Worker ran");
+        const server = SERVER_PATHS.filter((path) => path !== "/assets/*");
+        const answers = await Promise.all(server.map((path) => ask(path.replace("*", "v1/me"))));
+
+        expect(answers.map(({ text }) => text)).toEqual(server.map(() => "the Worker ran"));
       } finally {
         await miniflare.dispose();
       }

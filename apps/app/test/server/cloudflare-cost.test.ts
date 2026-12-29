@@ -2,8 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import cloudflareConfig, { observabilityWith } from "../../cloudflare.config.ts";
 import { matcherOf } from "../../hosting/addresses.ts";
-import { withAssetCache } from "../../hosting/cloudflare/asset-cache-plugin.ts";
 import { settingNotes, settingProblems } from "../../hosting/cloudflare/deploy-rules.ts";
+import { SERVER_PATHS } from "../../hosting/host.ts";
 import { TELEMETRY_EXPORT } from "../../settings.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
@@ -51,12 +51,10 @@ describe("the files of the build", () => {
     expect(startsWorker("/api/v1/me")).toBe(true);
   });
 
-  it("have a cache rule each, up to the 100 rules that Cloudflare reads", () => {
-    const files = Array.from({ length: 150 }, (_, index) => `assets/x-${10_000_000 + index}.js`);
-    const text = withAssetCache("/*\n  X-A: b\n", ["assets/plain.js", "index.html", ...files]);
-    const rules = text.split("\n").filter((line) => line.startsWith("/"));
-
-    expect(rules).toEqual(["/*", ...files.slice(0, 99).map((name) => `/${name}`)]);
+  it("are the only address of the server that does not start it", () => {
+    expect(SERVER_PATHS.filter((path) => !worker.assets.runWorkerFirst.includes(path))).toEqual([
+      "/assets/*",
+    ]);
   });
 });
 
