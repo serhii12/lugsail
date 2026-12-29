@@ -165,6 +165,33 @@ On your own server, the deploy guide has the first deploy. The secrets of this e
 
 The limits on calls stop bursts. They are no cap on what you spend. For that, you have the bot check and the payment.
 
+## Call an action from a page
+
+Use `useWrite` from `src/client/write.ts` for everything that changes data. It makes the idempotency key, sends one request for a double click, and loads the changed data again. `api` and `pageUser` come from `Route.useRouteContext()`.
+
+```tsx
+const { submit, retry, status, error, refreshError } = useWrite({
+  pageUser,
+  send: (name: string, options) => call(api.v1.tenants.$post({ json: { name } }, options)),
+  refresh: { queryKey: ["tenants"] },
+});
+```
+
+`submit` and `retry` never throw, so call them in the `action` of a form. React then empties the fields that it does not control, also after a refusal. `status` says what to show:
+
+| Status    | What happened                                                              | What to show                                      |
+| --------- | -------------------------------------------------------------------------- | ------------------------------------------------- |
+| `idle`    | Nothing yet                                                                | The form                                          |
+| `pending` | The write or the refresh is on its way. Another `submit` does nothing      | A button that is off                              |
+| `saved`   | The server did it. With a `refreshError`, only the page still has old data | The new data, or that the page needs a reload     |
+| `refused` | The server said no, with a code in `error`                                 | The text of the code, and the form                |
+| `unsure`  | No clear answer came, or the server said to try again later                | A button that calls `retry`, in place of the form |
+
+- `retry` sends the same input with the same key, so the server does not do the work twice. It does nothing in any other status.
+- `submit` always makes a new key. After `unsure`, it could do the work a second time.
+- When `error` is an `ApiError` with `retryAfterSeconds`, wait that long before `retry`.
+- For a priced action, add `"x-pay-with": "checkout"` to `options.headers`. The answer 402 is `refused`, and `error` has the link to pay.
+
 ## Logic that the browser and the server share
 
 Sometimes both sides need the same rule, such as a total that the page shows and the server checks. The browser may not import server code, and lint stops it. So put the rule in a third place that both can import.

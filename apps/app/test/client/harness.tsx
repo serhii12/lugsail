@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { createApi, type Fetcher } from "../../src/client/api.ts";
@@ -25,13 +25,38 @@ export interface Outage {
   late?: Promise<void> | undefined;
 }
 
+// One component on its own, with what main.tsx puts around the app.
+export const renderPart = async (part: ReactNode, queryClient = createQueryClient()) => {
+  const catalog = await loadCatalog("en");
+  const container = document.createElement("div");
+
+  document.body.appendChild(container);
+
+  const root = createRoot(container);
+
+  await act(async () => {
+    root.render(
+      <LanguageProvider first={catalog}>
+        <QueryClientProvider client={queryClient}>{part}</QueryClientProvider>
+      </LanguageProvider>,
+    );
+  });
+
+  return {
+    container,
+    unmount: () => {
+      act(() => root.unmount());
+      container.remove();
+    },
+  };
+};
+
 export const renderApp = async (
   path: string,
   user: string | null,
   outage?: Outage,
   hasSignIn = true,
 ) => {
-  const catalog = await loadCatalog("en");
   const server = createApp(testDependencies());
   const authorization = user === null ? null : `Bearer ${await signToken(user)}`;
 
@@ -74,21 +99,7 @@ export const renderApp = async (
 
   const router = createAppRouter({ queryClient, api, pageUser, hasSignIn }, history);
 
-  const container = document.createElement("div");
-
-  document.body.appendChild(container);
-
-  const root = createRoot(container);
-
-  await act(async () => {
-    root.render(
-      <LanguageProvider first={catalog}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </LanguageProvider>,
-    );
-  });
+  const view = await renderPart(<RouterProvider router={router} />, queryClient);
 
   const me = async (): Promise<string> => {
     const headers = { authorization: authorization ?? "" };
@@ -99,15 +110,7 @@ export const renderApp = async (
     return Schema.decodeUnknownSync(Principal)(await jsonOf(response)).userId;
   };
 
-  return {
-    container,
-    router,
-    userId: user === null ? "" : await me(),
-    unmount: () => {
-      act(() => root.unmount());
-      container.remove();
-    },
-  };
+  return { ...view, router, userId: user === null ? "" : await me() };
 };
 
 export const eventually = async (check: () => void, timeoutMs = 3_000): Promise<void> => {

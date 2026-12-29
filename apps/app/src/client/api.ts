@@ -19,6 +19,14 @@ export type Api = ReturnType<typeof createApi>;
 
 export const pageApi = (pageUser: PageUser): Api => createApi("/api", pageUser.send(fetch));
 
+// Must be longer than LONGEST_REQUEST_MS in app/deadline.ts, or a page stops before the server does.
+const WRITE_MS = 25_000;
+
+export const writeOptions = (idempotencyKey: string) => ({
+  headers: { "idempotency-key": idempotencyKey },
+  init: { signal: AbortSignal.timeout(WRITE_MS) },
+});
+
 export class ApiError extends Error {
   override readonly name = "ApiError";
 
