@@ -19,6 +19,14 @@ export type Api = ReturnType<typeof createApi>;
 
 export const pageApi = (pageUser: PageUser): Api => createApi("/api", pageUser.send(fetch));
 
+// Must be longer than LONGEST_REQUEST_MS in app/deadline.ts, or a page stops before the server does.
+const WRITE_MS = 25_000;
+
+export const writeOptions = (idempotencyKey: string) => ({
+  headers: { "idempotency-key": idempotencyKey },
+  init: { signal: AbortSignal.timeout(WRITE_MS) },
+});
+
 export class ApiError extends Error {
   override readonly name = "ApiError";
 
@@ -39,8 +47,16 @@ const secondsToWait = ({ headers }: Pick<Response, "headers">): number | undefin
   return /^\d+$/u.test(value) ? Number(value) : undefined;
 };
 
+// Every route answers with JSON or an empty 204. A proxy or the login page of a network may not.
+const isOurs = ({ status, headers }: Pick<Response, "status" | "headers">): boolean =>
+  status === 204 || /^application\/json\b/iu.test(headers.get("content-type") ?? "");
+
 export const call = async <R extends ClientResponse<unknown>>(pending: Promise<R>) => {
   const response = await pending;
+
+  if (response.ok && !isOurs(response)) {
+    throw new ApiError(response.status, null, undefined);
+  }
 
   try {
     return await parseResponse(response);
