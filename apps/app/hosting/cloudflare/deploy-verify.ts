@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 
 import { Option, Schema } from "effect";
 
-import { PRODUCTION_ORIGIN } from "../../settings.ts";
 import { VERIFY_AGENT } from "./verify-agent.ts";
 
 // A first deploy also waits for the certificate of the new domain.
@@ -26,7 +25,8 @@ const { positionals, values } = parseArgs({
 const [expected = ""] = positionals;
 const limit = Number(values["limit"] ?? DEFAULT_LIMIT_SECONDS);
 
-const origin = String(values["origin"] ?? PRODUCTION_ORIGIN);
+// A rollback gives the origin when settings.ts is broken.
+const origin = String(values["origin"] ?? (await import("../../settings.ts")).PRODUCTION_ORIGIN);
 
 const decodeReady = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ status: Schema.Literal("ready"), version: Schema.String })),
