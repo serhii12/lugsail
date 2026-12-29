@@ -254,6 +254,9 @@ export const openWritePage = async ({ isStrict = false } = {}) => {
 
   const listed = () => [...container.querySelectorAll("li")].map((li) => li.textContent);
 
+  // A refresh joins a first read that still runs, and `reading.count` would not show it.
+  await eventually(() => expect(listed()).toHaveLength(1));
+
   return { ...page, unmount, said, ends, click, keep, start, leave, changeUser, listed };
 };
 
