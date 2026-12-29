@@ -5,9 +5,10 @@ import { commentUnits } from "../../anti-slop/shared/comments.ts";
 const PROCESS = [
   /\b(?:acceptance (?:checks?|criteria)|review findings?|fix rounds?|the reviewers?|the review (?:said|found|asked))\b/iu,
   /\btickets?\s+[A-Z]?\d+[a-z]?\b/iu,
-  // A bare ID can also be a storage service or a point on a curve, so it needs a word before it.
-  /\b(?:findings?|fix(?:es|ed)|clos(?:es|ed))\s+[SP]\d{1,2}\b/iu,
-  /\([SP]\d{1,2}\)|^[SP]\d{1,2}\.?$/u,
+  // S3 is the storage service, never a finding. Another bare ID can be a point on a curve, so it needs
+  // a word before it.
+  /\b(?:findings?|fix(?:es|ed)|clos(?:es|ed))\s+(?:P|S(?!3\b))\d{1,2}\b/iu,
+  /\((?:P|S(?!3\b))\d{1,2}\)|^(?:P|S(?!3\b))\d{1,2}\.?$/u,
 ];
 
 export const noProcessCommentsRule = defineRule({
