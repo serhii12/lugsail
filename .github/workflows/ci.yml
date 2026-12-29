@@ -1,7 +1,5 @@
 # `vp` comes with the first install, so that one uses pnpm.
 #
-# A slow cache never fails a job, and only a push to main saves it.
-#
 # Actions are pinned by commit SHA and the gitleaks image by digest, so a moved tag changes nothing.
 name: ci
 
@@ -972,22 +970,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - name: Find the folders of pnpm
-        id: pnpm
-        timeout-minutes: 1
-        run: |
-          echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-          echo "cache=$(pnpm cache path)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: pnpm-cache
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: |
-            ${{ steps.pnpm.outputs.store }}
-            ${{ steps.pnpm.outputs.cache }}
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', '.node-version') }}
 
+      # No cache: jobs without the secrets write it, and this one holds them.
       - run: pnpm install --frozen-lockfile
 
       # Exit code 2 means that a person has to make a database first.

@@ -12,10 +12,13 @@ const ROOT = join(import.meta.dirname, "../../../..");
 const Fields = Schema.Record(Schema.String, Schema.Unknown);
 
 const Step = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
   uses: Schema.optionalKey(Schema.String),
   run: Schema.optionalKey(Schema.String),
   if: Schema.optionalKey(Schema.String),
+  "continue-on-error": Schema.optionalKey(Schema.Unknown),
+  "timeout-minutes": Schema.optionalKey(Schema.Unknown),
   with: Schema.optionalKey(Fields),
 });
 
@@ -27,6 +30,7 @@ const decodeWorkflow = Schema.decodeUnknownSync(
       Schema.String,
       Schema.Struct({
         permissions: Schema.optionalKey(Schema.Unknown),
+        strategy: Schema.optionalKey(Schema.Unknown),
         steps: Schema.optionalKey(Schema.Array(Step)),
       }),
     ),
@@ -50,6 +54,12 @@ const jobs = files.flatMap(({ name, workflow }) =>
 
 const allSteps = jobs.flatMap(({ steps }) => steps);
 const ciSteps = Object.values(ci.jobs).flatMap(({ steps = [] }) => steps);
+
+const INSTALLS = /pnpm install|check-copy/u;
+
+const FIND_FOLDERS = `echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+echo "cache=$(pnpm cache path)" >> "$GITHUB_OUTPUT"
+`;
 
 const FOLDERS = "${{ steps.pnpm.outputs.store }}\n${{ steps.pnpm.outputs.cache }}\n";
 
@@ -81,21 +91,47 @@ describe("the cache of pnpm", () => {
     expect(saves[0]?.uses).toMatch(/^actions\/cache\/save@/u);
   });
 
-  it("is restored before each install, and holds nothing else", () => {
-    const installing = jobs.filter(({ steps }) =>
-      steps.some(({ run = "" }) => /pnpm install|check-copy/u.test(run)),
+  it("is saved right after the install, before any check can fail", () => {
+    const { steps = [] } = ci.jobs["static"] ?? {};
+    const install = steps.findIndex(({ run = "" }) => INSTALLS.test(run));
+    const save = steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/save@"));
+
+    expect(install).toBeGreaterThan(-1);
+    expect(steps.slice(install + 1, save).map(({ name }) => name)).toEqual(["Check setup time"]);
+  });
+
+  it("never fails a job, and never holds one up", () => {
+    const steps = allSteps.filter(({ uses }) => uses?.startsWith("actions/cache"));
+
+    expect(steps).not.toEqual([]);
+
+    for (const step of steps) {
+      expect(step).toMatchObject({
+        "continue-on-error": true,
+        "timeout-minutes": expect.any(Number),
+      });
+    }
+  });
+
+  it("is restored before each install but the one of the deploy, and holds nothing else", () => {
+    const installing = jobs.filter(
+      ({ job, steps }) =>
+        job !== "ci.yml deploy" && steps.some(({ run = "" }) => INSTALLS.test(run)),
     );
 
     expect(installing).not.toEqual([]);
 
     for (const { job, steps } of installing) {
       const restore = steps.findIndex(({ uses }) => uses?.startsWith("actions/cache/restore@"));
-      const install = steps.findIndex(({ run = "" }) => /pnpm install|check-copy/u.test(run));
+      const install = steps.findIndex(({ run = "" }) => INSTALLS.test(run));
+      const find = steps.findIndex(({ id }) => id === "pnpm");
 
-      expect({ job, isBefore: restore !== -1 && restore < install }).toEqual({
+      expect({ job, inOrder: find !== -1 && find < restore && restore < install }).toEqual({
         job,
-        isBefore: true,
+        inOrder: true,
       });
+      expect(steps[find]?.run).toBe(FIND_FOLDERS);
+      expect(steps[restore]?.id).toBe("pnpm-cache");
       expect(steps[restore]?.with).toEqual({
         path: FOLDERS,
         key: "pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', '.node-version') }}",
@@ -106,10 +142,25 @@ describe("the cache of pnpm", () => {
 
 describe("the weekly audit", () => {
   it("runs each week and by hand, and may only read", () => {
-    expect(audit.on).toEqual({ schedule: [{ cron: "0 9 * * 1" }], workflow_dispatch: null });
+    expect(audit.on).toEqual({ schedule: [{ cron: "17 9 * * 1" }], workflow_dispatch: null });
     expect(audit.permissions).toEqual({ contents: "read" });
     expect(Object.values(audit.jobs).filter((job) => "permissions" in job)).toEqual([]);
     expect(auditText).not.toMatch(/\bsecrets\./u);
+  });
+
+  it("reads the whole history, keeps no login, and puts no expression in a script", () => {
+    const steps = Object.values(audit.jobs).flatMap(({ steps: own = [] }) => own);
+
+    const checkouts = Object.entries(audit.jobs).map(([job, { steps: own = [] }]) => [
+      job,
+      own.find(({ uses }) => uses?.startsWith("actions/checkout@"))?.with,
+    ]);
+
+    expect(Object.fromEntries(checkouts)).toEqual({
+      dependencies: { "persist-credentials": false },
+      secrets: { "persist-credentials": false, "fetch-depth": 0 },
+    });
+    expect(steps.filter(({ run = "" }) => run.includes("${{"))).toEqual([]);
   });
 
   it.each(["Audit dependencies", "Scan for committed secrets"])("does %s as CI does", (name) => {
@@ -118,6 +169,34 @@ describe("the weekly audit", () => {
 
     expect(find(ciSteps)).toBeDefined();
     expect(find(Object.values(audit.jobs).flatMap(({ steps = [] }) => steps))).toBe(find(ciSteps));
+  });
+});
+
+const namesWithout = (step: RegExp, needsIt: (job: (typeof ci.jobs)[string]) => boolean) => {
+  const needing = Object.entries(ci.jobs).filter(([, job]) => needsIt(job));
+
+  expect(needing).not.toEqual([]);
+
+  return needing.flatMap(([name, { steps = [] }]) =>
+    steps.some(({ name: title = "" }) => step.test(title)) ? [] : [name],
+  );
+};
+
+describe("the setup of a job in CI", () => {
+  it("is timed in every job with a limit for its queue", () => {
+    expect(
+      namesWithout(/^Check setup time$/u, ({ steps = [] }) =>
+        steps.some(({ name }) => name === "Check queue time"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("gets Chromium in every job that runs the browser tests", () => {
+    expect(
+      namesWithout(/^Install Chromium$/u, ({ strategy, steps = [] }) =>
+        /\be2e\b/u.test(JSON.stringify([strategy, steps.map(({ run }) => run)])),
+      ),
+    ).toEqual([]);
   });
 });
 
