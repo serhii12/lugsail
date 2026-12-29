@@ -20,6 +20,7 @@ const Step = Schema.Struct({
   uses: Schema.optionalKey(Schema.String),
   run: Schema.optionalKey(Schema.String),
   if: Schema.optionalKey(Schema.String),
+  "working-directory": Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Texts),
   with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 });
@@ -169,21 +170,35 @@ describe("the rollback workflow", () => {
     expect(workflow.jobs.rollback.permissions).toBeUndefined();
   });
 
+  it("runs only from main, with no function that skips the condition", () => {
+    expect(job.if).toBe("github.ref == 'refs/heads/main'");
+    expect(job.if).not.toMatch(/\b(?:always|failure|cancelled|success)\s*\(/u);
+  });
+
+  it("pins every action to a full commit SHA", () => {
+    const used = job.steps.flatMap(({ uses }) => uses ?? []);
+
+    expect(used).toHaveLength(3);
+    expect(used.filter((uses) => !/^[^@]+@[0-9a-f]{40}$/u.test(uses))).toEqual([]);
+  });
+
   it("puts no expression in a script, and checks out no commit of an input", () => {
     expect(job.steps.filter(({ run }) => run?.includes("${{"))).toEqual([]);
-    expect(job.steps[0]?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/u);
+    expect(job.steps[0]?.uses).toMatch(/^actions\/checkout@/u);
     expect(job.steps[0]?.with).toEqual({ "persist-credentials": false, "fetch-depth": 0 });
   });
 
-  it("gives the token to the rollback alone", () => {
+  it("runs in the app, and gives the token to the rollback alone", () => {
     const others = job.steps.filter((step) => step !== command);
 
-    expect(command?.env).toMatchObject({
+    expect(command?.["working-directory"]).toBe("apps/app");
+    expect(command?.env).toEqual({
       COMMIT: "${{ inputs.commit }}",
       OLD_SECRETS: "${{ inputs.old_secrets && '--old-secrets' || '' }}",
       CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+      CLOUDFLARE_ACCOUNT_ID: "${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
     });
-    expect(JSON.stringify([workflow.env, job.env, others])).not.toMatch(/\bsecrets\b/u);
+    expect(JSON.stringify([workflow.env, job.env, others])).not.toMatch(/\bsecrets\b/iu);
   });
 
   it.each([

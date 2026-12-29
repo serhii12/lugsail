@@ -492,7 +492,7 @@ Give the full SHA of the commit. It asks nothing more, unless the environment ha
 
 A deploy that waits behind the rollback still runs after it, and puts its own commit live. Cancel it on the **Actions** tab if you do not want that.
 
-The workflow runs the code of `main`. When `cloudflare.config.ts` or `settings.ts` is broken there, it changes nothing. Then roll back from your own machine, with the two flags below.
+The workflow runs only from `main`, with the code of `main`. Started on another branch, its job is skipped. The branch rule of the environment `production`, which `vp run deploy:github` sets, is the second guard: it also stops a branch that changes the workflow file. When `cloudflare.config.ts` or `settings.ts` is broken there, it changes nothing. Then roll back from your own machine, with the two flags below.
 
 ## From your own machine
 
