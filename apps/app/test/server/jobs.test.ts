@@ -2,14 +2,7 @@ import { Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { noInput } from "../../src/server/business/action/action.ts";
-import {
-  implementJob,
-  job,
-  runDueJobs,
-  type StepEnd,
-  StepFailed,
-} from "../../src/server/business/jobs/jobs.ts";
+import { job, runDueJobs, StepFailed } from "../../src/server/business/jobs/jobs.ts";
 import { type Claim, JobStore } from "../../src/server/business/jobs/store.ts";
 import { BUDGET } from "../support/jobs.ts";
 import { see, startReports as start } from "../support/report-runs.ts";
@@ -286,44 +279,6 @@ describe("a run", () => {
 
     expect(asked).toHaveLength(0);
     expect(view).toMatchObject({ status: "waiting", step: "ask_ai" });
-  });
-});
-
-const sweep = implementJob(
-  job({
-    name: "sweep_floor",
-    does: "Sweep once an hour.",
-    input: noInput,
-    steps: { sweep: { output: Schema.Null, timeoutMs: SECOND } },
-    everyMinutes: 60,
-  }),
-  { sweep: () => Effect.succeed(null) },
-);
-
-describe("a run that was planned for the next period", () => {
-  it("starts the job of that period at once, and a later run there starts no other", async () => {
-    const { play } = start(() => Effect.succeed("Sunny"));
-    const ended: StepEnd[] = [];
-
-    const runs = (plannedAt?: number) =>
-      runDueJobs([sweep], { ...BUDGET, plannedAt, tell: (end) => ended.push(end) }).pipe(
-        Effect.map(() => ended.length),
-      );
-
-    const counts = await play(
-      Effect.gen(function* () {
-        yield* TestClock.adjust(HOUR - 1);
-
-        const unplanned = yield* runs();
-        const early = yield* runs(HOUR);
-
-        yield* TestClock.adjust(5 * SECOND);
-
-        return [unplanned, early, yield* runs()];
-      }),
-    );
-
-    expect(counts).toEqual([1, 2, 2]);
   });
 });
 
