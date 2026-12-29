@@ -70,6 +70,37 @@ it("runs one deployment with cf, then the check, and builds and migrates nothing
   }
 }, 30_000);
 
+it("runs on GitHub only when a person started the workflow, and needs --yes there", async () => {
+  const product = createProduct({ CLOUDFLARE_ACCOUNT_ID: "account" });
+
+  try {
+    const older = product.git("rev-parse", "HEAD");
+    const tag = JSON.stringify({ "workers/tag": older });
+
+    product.live("v1");
+    product.setVersions(`[{"id":"v1"},{"id":"v0","annotations":${tag}}]`);
+
+    const start = (env: Readonly<Record<string, string>>, ...args: ReadonlyArray<string>) =>
+      product.run("rollback", { args: [older, ...args], env: { CI: "true", ...env } });
+
+    const byHand = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch" };
+
+    const refused = await Promise.all([
+      start({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push" }, "--yes"),
+      start({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule" }, "--yes"),
+      start({ GITHUB_EVENT_NAME: "workflow_dispatch" }, "--yes"),
+      start(byHand),
+    ]);
+
+    expect(refused.map(({ status }) => status)).toEqual([1, 1, 1, 2]);
+    expect(product.calls()).toEqual([]);
+    expect(await start(byHand, "--yes")).toMatchObject({ status: 0 });
+    expect(product.calls()).toHaveLength(2);
+  } finally {
+    product.remove();
+  }
+}, 30_000);
+
 describe("with a config that may be broken", () => {
   const VERIFY = "hosting/cloudflare/deploy-verify.ts";
 
