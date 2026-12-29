@@ -65,6 +65,16 @@ it.each([
     },
     "with who may bypass it could not be read",
   ],
+  [
+    "the login may not see the Dependabot alerts",
+    refuseRead("/vulnerability-alerts", 403, "Resource not accessible"),
+    "may not see the settings",
+  ],
+  [
+    "GitHub cannot say whether the Dependabot alerts are on",
+    refuseRead("/vulnerability-alerts", 502, "Bad"),
+    "GitHub did not show Dependabot alerts.",
+  ],
   ["GitHub is down", refuseRead("/actions/permissions", 502, "Bad"), "GitHub did not show"],
   [
     "the ruleset of the project cannot be read",
@@ -82,7 +92,7 @@ it.each([
 });
 
 it.each([
-  ["a typed yes", { typed: "yes" }, 0, 6],
+  ["a typed yes", { typed: "yes" }, 0, 7],
   ["another answer", { typed: "no" }, 1, 0],
   ["nobody there", {}, 2, 0],
   ["a wrong argument", { args: ["--force", "--yes"] }, 2, 0],
@@ -185,10 +195,23 @@ it("deletes no branch when main could not be added", async () => {
   expect(run.held.policies).toHaveLength(1);
 });
 
+it("says why when GitHub refuses to turn the Dependabot alerts on", async () => {
+  setUp(run.held);
+  run.held.alerts = false;
+  run.refuse("PUT /vulnerability-alerts", { status: 403, message: "Must have admin rights" });
+
+  const { status, stderr } = await run.start();
+
+  expect(status).toBe(1);
+  expect(stderr).toContain("Must have admin rights");
+  expect(run.held.alerts).toBe(false);
+});
+
 it.each([
   ["PUT /rulesets/7", "the ruleset main"],
   [`DELETE ${POLICIES}/11`, "the environment production"],
   ["PATCH ", "secret scanning and push protection"],
+  ["PUT /vulnerability-alerts", "Dependabot alerts"],
   [WORKFLOW, "the rights of GITHUB_TOKEN"],
   [PINNING, "the pinning of actions"],
 ])("sees that %s did not stick", async (request, name) => {

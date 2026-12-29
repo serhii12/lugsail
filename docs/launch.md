@@ -60,6 +60,7 @@ The list below is for both hosts. Where they differ, it says so. For Cloudflare,
 <!-- only: own-server -->
 
 - [ ] On your own server, every secret has a value in Infisical, and its name is in `config/deploy.yml` and `.kamal/secrets`. `deploy:check` cannot see them. After the deploy, ask `/api/health/ready`: it answers 503 when one is empty. **You do this.** `/up` stays 200 then, so the deploy does not fail.
+- [ ] On your own server, no command sets up the repo on GitHub. Turn on [Dependabot alerts](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-dependabot-alerts) by hand: open the settings of the repo, then Advanced Security. **You do this.**
 
 <!-- end -->
 

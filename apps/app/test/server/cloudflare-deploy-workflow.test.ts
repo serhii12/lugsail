@@ -156,6 +156,14 @@ describe("the deploy job", () => {
     ]);
   });
 
+  it("takes nothing from the cache, which jobs without the secrets write", () => {
+    expect(
+      deploy.steps.filter(
+        ({ uses = "", with: input = {} }) => uses.startsWith("actions/cache") || "cache" in input,
+      ),
+    ).toEqual([]);
+  });
+
   it("gives every secret to that command, and to no other step", () => {
     expect(names).toEqual(expect.arrayContaining([...declared]));
     expect(deployStep?.env).toMatchObject(

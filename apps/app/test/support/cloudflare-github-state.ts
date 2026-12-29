@@ -31,6 +31,7 @@ export interface Held {
   rulesets: Array<Fields & { readonly id: number }>;
   environment: Fields | undefined;
   policies: Policy[];
+  alerts: boolean;
   workflow: Fields;
   actions: Fields;
 }
@@ -126,6 +127,7 @@ export const setUp = (held: Held): void => {
       secret_scanning_push_protection: { status: "enabled" },
     },
   };
+  held.alerts = true;
   held.workflow = { default_workflow_permissions: "read", can_approve_pull_request_reviews: false };
   held.actions = { enabled: true, allowed_actions: "all", sha_pinning_required: true };
 };
@@ -271,6 +273,21 @@ export const answersOf = (held: Held) => {
         return { status: 204 };
       },
     ],
+    [
+      "GET /vulnerability-alerts",
+      () =>
+        held.alerts
+          ? { status: 204 }
+          : { status: 404, body: { message: "Vulnerability alerts are disabled." } },
+    ],
+    [
+      "PUT /vulnerability-alerts",
+      () => {
+        held.alerts = true;
+
+        return { status: 204 };
+      },
+    ],
     ["GET /actions/permissions/workflow", () => ({ status: 200, body: held.workflow })],
     [
       "PUT /actions/permissions/workflow",
@@ -302,6 +319,7 @@ export const newRepo = (): Held => ({
   rulesets: [],
   environment: undefined,
   policies: [],
+  alerts: false,
   workflow: RIGHTS,
   actions: {
     enabled: true,
