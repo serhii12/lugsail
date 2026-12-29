@@ -20,6 +20,7 @@ const FOUNDATION = "src/server/foundation/x.ts";
 const LANGUAGE = "src/language/x.ts";
 const BINDING = "database/any/binding.ts";
 const FEATURE = "src/server/business/auth/internal/service.ts";
+const NESTED = `src/client/apps/x/${FEATURE}`;
 
 const REFUSED_IN_EVERY_CHECKOUT = [
   ["host", FEATURE, 'import { a } from "../../../../../hosting/cloudflare/state.ts";'],
@@ -55,6 +56,8 @@ ruleTester().run("layers/imports", plugin.rules["imports"]!, {
     from("test/server/x.test.ts", "const a = import(path);"),
     from("scripts/x.ts", 'import.meta.glob("../src/*.ts");'),
     from("src/client/x.ts", "const a = import.meta.env;"),
+    from(NESTED, 'import { a } from "../../../app/problem.ts";'),
+    from(NESTED, 'import { a } from "../../orders/internal/ready.ts";'),
     ...[...CHECKOUTS, OTHER_APP].flatMap((place) => [
       { ...from("", "const a = import(path);"), ...place("scripts/x.ts") },
       { ...from("", PRIVATE_FROM_TEST), ...place("test/server/x.test.ts") },

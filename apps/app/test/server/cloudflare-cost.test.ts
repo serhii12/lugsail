@@ -55,6 +55,7 @@ describe("the files of the build", () => {
     expect(SERVER_PATHS.filter((path) => !worker.assets.runWorkerFirst.includes(path))).toEqual([
       "/assets/*",
     ]);
+    expect(worker.assets.runWorkerFirst.filter((path) => !SERVER_PATHS.includes(path))).toEqual([]);
   });
 });
 

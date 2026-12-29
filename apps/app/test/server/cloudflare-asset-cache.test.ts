@@ -22,7 +22,7 @@ const buildWith = async (count: number) => {
 
           this.emitFile({ type: "asset", fileName: "_headers", source });
 
-          for (const fileName of ["assets/plain.js", ...files]) {
+          for (const fileName of ["assets/plain.js", "top-10000000.js", ...files]) {
             this.emitFile({ type: "asset", fileName, source: "" });
           }
         },
