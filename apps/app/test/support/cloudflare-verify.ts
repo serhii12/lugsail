@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect, Layer, Schema } from "effect";
-import { afterEach, beforeEach, expect } from "vite-plus/test";
+import { afterEach, beforeEach } from "vite-plus/test";
 
+import { verifyRelease } from "../../hosting/cloudflare/deploy-verify.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import { DatabaseProbe } from "../../src/server/foundation/database-probe.ts";
 import { memoryServices, testDependencies, testEnv } from "./server.ts";
 
-const SCRIPT = join(import.meta.dirname, "../../hosting/cloudflare/deploy-verify.ts");
+export const SCRIPT = join(import.meta.dirname, "../../hosting/cloudflare/deploy-verify.ts");
 
 let stop: (() => void) | undefined;
 
@@ -40,9 +41,11 @@ export interface Release {
   readonly secret?: string;
 }
 
-type Answer =
-  | Release
-  | { status: number; body: string; headers?: Readonly<Record<string, string>> };
+interface Answer {
+  readonly status: number;
+  readonly body: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
 
 interface File {
   readonly status?: number;
@@ -52,6 +55,13 @@ interface File {
 }
 
 export const STYLES = "/site/site-a1b2.css";
+
+const HEALTH = "/api/health/ready";
+
+export const readyAs = (version: string): Answer => ({
+  status: 200,
+  body: JSON.stringify({ status: "ready", version }),
+});
 
 const PAGE = `<!doctype html><html><head><link rel="canonical" href="https://app.example/"/><link rel="icon" href="data:,"/><link rel="stylesheet" href="${STYLES}"/></head></html>`;
 
@@ -103,21 +113,10 @@ export const listen = async (server: Listening): Promise<number> => {
 export interface Site {
   readonly page?: File;
   readonly styles?: File;
-  // For localhost. Without it, the site is plain http.
-  readonly certificate?: { readonly key: string; readonly cert: string };
 }
 
-export const agents = new Set<string | undefined>();
-
-const HIDDEN = { cookie: "planted-cookie", header: "planted-header" };
-
-export const serve = async (
-  answers: ReadonlyArray<Answer>,
-  { page, styles, certificate }: Site = {},
-) => {
-  let count = 0;
-
-  const files = new Map([
+const filesOf = ({ page, styles }: Site) =>
+  new Map([
     ["/", { status: 200, type: "text/html; charset=utf-8", body: PAGE, headers: {}, ...page }],
     [
       STYLES,
@@ -131,10 +130,22 @@ export const serve = async (
     ],
   ]);
 
-  const handle: RequestListener = (request, response) => {
-    agents.add(request.headers["user-agent"]);
+export const agents = new Set<string | undefined>();
 
-    const file = files.get(request.url ?? "");
+const HIDDEN = { cookie: "planted-cookie", header: "planted-header" };
+
+// The certificate is for localhost. Without it, the site is plain http.
+export const serve = async (
+  release: Release,
+  { certificate, ...site }: Site & { certificate?: { key: string; cert: string } } = {},
+) => {
+  const files = filesOf(site);
+  const answer = await answerAs(release, HEALTH);
+
+  const handle: RequestListener = ({ url = "", headers }, response) => {
+    agents.add(headers["user-agent"]);
+
+    const file = files.get(url);
 
     if (file !== undefined) {
       response.writeHead(file.status, {
@@ -148,30 +159,103 @@ export const serve = async (
       return;
     }
 
-    const answer = answers[Math.min(count, answers.length - 1)]!;
+    const { status, body } =
+      headers["cache-control"] === "no-cache" ? answer : readyAs("from-a-cache");
 
-    const reply = async () => {
-      const cached = request.headers["cache-control"] !== "no-cache";
-
-      const { status, body } =
-        "body" in answer
-          ? answer
-          : await answerAs(cached ? { ...answer, version: "cached" } : answer, request.url ?? "/");
-
-      response.writeHead(status, {
-        "content-type": "application/json",
-        ...("headers" in answer ? answer.headers : undefined),
-      });
-      response.end(body);
-    };
-
-    count += 1;
-    void reply();
+    response.writeHead(url === HEALTH ? status : 404, { "content-type": "application/json" });
+    response.end(body);
   };
 
   return certificate === undefined
     ? `http://127.0.0.1:${await listen(createServer(handle))}`
     : `https://localhost:${await listen(createTlsServer(certificate, handle))}`;
+};
+
+export const ORIGIN = "https://app.example";
+export const STARTED = Date.UTC(2026, 0, 1);
+export const REQUEST_MS = 500;
+
+const MOST_PAUSES = 50;
+
+// Each health check takes the next answer, and the last one stays. Only a request or a pause moves
+// this clock.
+export const scripted = (health: ReadonlyArray<Answer | Error>, site: Site = {}) => {
+  const files = filesOf(site);
+  const left = [...health];
+  const requests: Array<{ address: string; init: RequestInit }> = [];
+  const pauses: number[] = [];
+
+  let time = STARTED;
+
+  const answerTo = ({ pathname }: URL): Response => {
+    const file = files.get(pathname);
+
+    if (file !== undefined) {
+      const { status, type, body, headers } = file;
+
+      return new Response(body, { status, headers: { "content-type": type, ...headers } });
+    }
+
+    const answer = left.length > 1 ? left.shift() : left[0];
+
+    if (pathname !== HEALTH || answer === undefined) {
+      throw new Error(`No answer for ${pathname}`);
+    }
+
+    if (answer instanceof Error) {
+      throw answer;
+    }
+
+    const { status, body, headers } = answer;
+
+    return new Response(body, {
+      status,
+      headers: { "content-type": "application/json", ...headers },
+    });
+  };
+
+  const io = {
+    now: () => time,
+    sleep: async (milliseconds: number) => {
+      pauses.push(milliseconds);
+      time += milliseconds;
+
+      // A loop that never ends would also keep the time limit of the test from firing.
+      if (pauses.length > MOST_PAUSES) {
+        throw new Error("The check never gives up");
+      }
+    },
+    fetch: async (address: URL, init: RequestInit) => {
+      requests.push({ address: address.href, init });
+      time += REQUEST_MS;
+
+      return answerTo(address);
+    },
+  };
+
+  return {
+    requests,
+    pauses,
+    check: (limitSeconds = 300) => verifyRelease("new", ORIGIN, limitSeconds, io),
+  };
+};
+
+// The first request takes the whole limit on this clock, so one real request gets all the time that
+// production gives it, and none follows.
+export const checkOnce = async (origin: string) => {
+  let time = STARTED;
+
+  return verifyRelease("new", origin, 10, {
+    now: () => time,
+    sleep: () => Promise.reject(new Error("The check did not give up")),
+    fetch: async (address, init) => {
+      try {
+        return await fetch(address, init);
+      } finally {
+        time += 10_000;
+      }
+    },
+  });
 };
 
 export const verify = (args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>
@@ -186,11 +270,3 @@ export const verify = (args: ReadonlyArray<string>, env: Readonly<Record<string,
 export const resultFile = () => join(folder, "deploy-verify.json");
 
 export const savedText = () => readFileSync(resultFile(), "utf8");
-
-export const failure = async (origin: string): Promise<string> => {
-  const { code, output } = await verify(["new", "--origin", origin, "--limit", "1"]);
-
-  expect(code).toBe(1);
-
-  return output;
-};
