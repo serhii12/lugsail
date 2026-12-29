@@ -1,4 +1,3 @@
-// The Worker entry of the dev and e2e modes. The production entry is entry.ts, next to it.
 import { tracing } from "cloudflare:workers";
 
 import { liveServices } from "#database/cloudflare/composition";
@@ -32,8 +31,8 @@ const jobs = cloudflareJobs<Env>({
 
 const app = localApp<Env>({ ...host, wakeJobs: jobs.wake });
 
-// Explicit parameter types, no `satisfies`: Env is inferred from cloudflare.config.ts.
-// Checked in test/server/cloudflare-worker-types.test.ts instead.
+// No `satisfies`: Env is inferred from cloudflare.config.ts.
+// test/server/cloudflare-worker-types.test.ts checks the types.
 export default {
   scheduled: jobs.scheduled,
   fetch: (request: Request, env: Env, ctx: ExecutionContext): Promise<Response> =>

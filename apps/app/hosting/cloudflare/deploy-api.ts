@@ -1,10 +1,9 @@
 import { Option, Schema } from "effect";
 
-// What the checks before a deploy share: a question to Cloudflare, and the answer for a person.
 export interface Verdict {
   // Each one stops the deploy.
   readonly problems: ReadonlyArray<string>;
-  // What a person has to look at. The deploy goes on.
+  // The deploy goes on.
   readonly notes: ReadonlyArray<string>;
 }
 
@@ -14,8 +13,7 @@ export const refuse = (problem: string): Verdict => ({ problems: [problem], note
 
 export const tell = (note: string): Verdict => ({ problems: [], notes: [note] });
 
-// "denied" is a right that the token lacks. "outage" is a fault of Cloudflare or of the network, which
-// can be over in a minute.
+// "denied" is a right that the token lacks. "outage" can be over in a minute.
 type FailureKind = "denied" | "outage" | "other";
 
 const kindOf = (status: number): FailureKind => {
@@ -27,13 +25,10 @@ const kindOf = (status: number): FailureKind => {
 };
 
 interface Refusal {
-  // Of HTTP. Undefined when there was no answer.
   readonly status?: number | undefined;
-  // What Cloudflare wrote, or nothing.
   readonly says?: string;
 }
 
-// The message is a sentence for a person.
 export class CloudflareFailure extends Error {
   override readonly name = "CloudflareFailure";
   readonly kind: FailureKind;
@@ -67,7 +62,7 @@ interface Write {
   readonly body?: Schema.Json;
 }
 
-// Over HTTP, for what `cf` has no command or no short answer for. Throws only a CloudflareFailure.
+// Throws only a CloudflareFailure.
 export const askCloudflare = async (
   path: string,
   env: NodeJS.ProcessEnv,
@@ -95,7 +90,6 @@ export const askCloudflare = async (
     );
   }
 
-  // The time can also run out in the middle of an answer.
   return response.text().catch(() => {
     throw noAnswer();
   });

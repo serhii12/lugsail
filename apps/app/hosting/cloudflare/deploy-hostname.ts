@@ -17,7 +17,7 @@ const decodeDomains = Schema.decodeUnknownSync(
   ),
 );
 
-// The start of the note. The question to a person looks for it.
+// The question to a person looks for this start.
 export const hostnameNotChecked = (hostname: string): string =>
   `Not checked: whether ${hostname} is in use.`;
 

@@ -1,4 +1,3 @@
-// The Worker entry. Wiring only, no logic.
 import { tracing } from "cloudflare:workers";
 import { stripePayments } from "virtual:payments";
 

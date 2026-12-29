@@ -21,7 +21,6 @@ const decodeVersions = Schema.decodeUnknownSync(
     Schema.Array(
       Schema.Struct({
         id: Schema.String,
-        // Grows with each version.
         number: Schema.optionalKey(Schema.Number),
         annotations: Schema.optionalKey(
           Schema.Struct({ "workers/tag": Schema.optionalKey(Schema.String) }),
@@ -72,7 +71,6 @@ const ask = async (running: Promise<string>): Promise<Asked> => {
     return tried;
   }
 
-  // Without an answer of Cloudflare, `cf` itself says what is wrong, or nothing when its time ran out.
   const reasons = tried.errors.map(({ code, message }) => message ?? `Error ${code ?? "unknown"}.`);
   const says = (reasons.length > 0 ? reasons : lines).join(" ");
 
@@ -118,10 +116,8 @@ const readVersions = async (
   }
 };
 
-// Cloudflare refuses a version with this code when a secret changed since then.
 const SECRETS_CHANGED = 10_220;
 
-// Talks to Cloudflare through the `cf` command at this path.
 export const liveVersions = (worker: string, cf: string): CloudVersions => ({
   versions: (values) => readVersions(worker, values, cf),
 

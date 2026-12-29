@@ -8,7 +8,6 @@ import { refsOf } from "./rules.ts";
 interface Write {
   readonly what: keyof Changes;
   readonly ref: string;
-  // Undefined for one that goes.
   readonly rule: EdgeRule | undefined;
 }
 
@@ -37,7 +36,6 @@ const oursIn = (refs: Refs, { rules }: Held): OnZone => {
   };
 };
 
-// What has to change on the zone, so that it holds these rules.
 export const changesTo = ({ ours, edited }: OnZone, rules: ReadonlyArray<EdgeRule>): Changes => {
   const there = new Set([...edited, ...ours.map(({ ref }) => ref)]);
   const wanted = new Set(rules.map(({ ref }) => ref));
@@ -87,7 +85,6 @@ const attempt = async <Answer>(step: Promise<Answer>): Promise<Answer | Cloudfla
   }
 };
 
-// Undefined when the zone holds what was written, and every rule of a person is as it was.
 const wrongAfter = (
   refs: Refs,
   before: Held,
@@ -145,7 +142,7 @@ const send = (phase: Phase, held: Held, { ref, rule }: Write): Promise<void> => 
 export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone => {
   const refs = refsOf(app);
 
-  // Asks for the zone first, so that nobody reads or writes the rules of another one.
+  // The zone first, so that nobody reads or writes the rules of another one.
   const ask = async (): Promise<Look> => {
     const zone = await phase.zone();
 
@@ -168,7 +165,6 @@ export const zoneOn = (phase: Phase, { name: app, domains }: EdgeApp): EdgeZone 
     return found instanceof CloudflareFailure ? { why: stopOf(found) } : found;
   };
 
-  // One rule at a time, and a look at the zone after each.
   const run = async (
     { held, room }: Extract<Look, { held: Held }>,
     rules: ReadonlyArray<EdgeRule>,

@@ -3,13 +3,11 @@ import { hidden } from "../hide.ts";
 import type { CloudVersions } from "./cloud.ts";
 import { liveIds } from "./versions.ts";
 
-// What a release and a rollback share.
-
 type Tried<Answer> =
   | { readonly ok: true; readonly answer: Answer }
   | { readonly ok: false; readonly reason: string };
 
-// Runs one call to the account. What went wrong comes back with none of these secrets in it.
+// What went wrong comes back with none of these secrets in it.
 export const attemptFor =
   (secrets: ReadonlyArray<string>) =>
   async <Answer>(step: Promise<Answer>, values: Values): Promise<Tried<Answer>> => {
@@ -22,7 +20,7 @@ export const attemptFor =
     }
   };
 
-// The IDs of the versions that answer visitors, or undefined when nobody can tell.
+// Undefined when nobody can tell.
 export const readLive = async (
   cloud: CloudVersions,
   values: Values,

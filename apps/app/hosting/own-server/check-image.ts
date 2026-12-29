@@ -1,5 +1,3 @@
-// Builds the image and starts it as a deploy kit does: a superuser on an empty Postgres, and nothing
-// set but DATABASE_URL and PORT. Then runs it as production does.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -8,7 +6,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 const ROOT = join(import.meta.dirname, "../../../..");
 const POSTGRES = "postgres:18.7";
 
-// Every migration grants to this role.
 const APP_ROLE = "lugsail_app";
 
 const id = `image-check-${randomBytes(4).toString("hex")}`;
@@ -16,19 +13,16 @@ const [image, database, app] = [`${id}:test`, `${id}-db`, `${id}-app`];
 const commit = randomBytes(20).toString("hex");
 const password = randomBytes(12).toString("hex");
 
-// As Kamal runs it: see config/deploy.yml and .kamal/hooks/pre-deploy.
+// Must match config/deploy.yml and .kamal/hooks/pre-deploy.
 const LOCKED = ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true"];
 
-// All files, unpacked: about 184 MiB of Node and Alpine, and 3 MiB of the app.
 const MAX_IMAGE_KIB = 205 * 1024;
 
-// The build leaves these in /app, and nothing else.
 const APP_FILES = ["client", "main.js", "migrations"];
 
-// Names of source, tests and notes. The npm of the base image has none, except its node_modules.
 const SOURCE_NAMES = ["*.ts", "*.tsx", "*.test.*", "*.spec.*", ".git", ".scratch"];
 
-// Room for a slow pull. Without a limit, a command or a request that hangs holds the check for ever.
+// Without a limit, a command or a request that hangs holds the check for ever.
 const DOCKER_MS = 300_000;
 const BUILD_MS = 1_200_000;
 const ANSWER_MS = 5000;
@@ -86,7 +80,7 @@ const waitFor = async (
   }
 };
 
-// In the network of the database, so `localhost` leads there, and no port of this machine is taken.
+// In the network of the database, so no port of this machine is taken.
 const start = (options: ReadonlyArray<string>, url: string, ...command: ReadonlyArray<string>) =>
   docker(
     "run",

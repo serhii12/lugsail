@@ -19,7 +19,6 @@ const decodePlans = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Subscription) })),
 );
 
-// The most that one answer holds.
 const MOST = 50;
 
 const OVER: ReadonlySet<string | undefined> = new Set(["Cancelled", "Expired", "Failed"]);
@@ -29,9 +28,7 @@ export type PlanAnswer =
   | { readonly plan: "free" }
   | {
       readonly plan: "not-checked";
-      // A sentence for a person.
       readonly reason: string;
-      // True when Cloudflare is down or busy: nobody has to change a thing, only wait.
       readonly tryAgain: boolean;
     };
 
@@ -40,8 +37,7 @@ type Plan = (typeof Subscription.Type)["rate_plan"];
 const nameOf = (plan: Plan): string =>
   (plan?.public_name ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
-// The IDs are in Cloudflare's list of subscriptions for tenants. It gives no names, and says that it is
-// not complete.
+// Cloudflare says that its list of these IDs is not complete.
 const isPaid = (plan: Plan): boolean =>
   plan?.id === "WORKERS_PAID" || nameOf(plan) === "workers paid";
 
@@ -63,7 +59,7 @@ const notChecked = (reason: string, tryAgain = false): PlanAnswer => ({
   tryAgain,
 });
 
-// Whether the account has Workers Paid. Never throws.
+// Never throws.
 export const readPlan = async (env: NodeJS.ProcessEnv): Promise<PlanAnswer> => {
   const account = env["CLOUDFLARE_ACCOUNT_ID"] ?? "";
 

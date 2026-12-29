@@ -1,5 +1,3 @@
-// The command line of the image: `serve` answers requests, `migrate` applies new migrations, and
-// `sign-out-everyone` and `run-job-again` are for a person.
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -122,7 +120,6 @@ const act = async (args: ReadonlyArray<string>): Promise<void> => {
   process.exitCode = exitCode;
 };
 
-// `folder` has the files of the build: client/ and migrations/.
 export const main = async (program: Program, folder: string): Promise<void> => {
   const args = process.argv.slice(2);
   const [command = "serve"] = args;

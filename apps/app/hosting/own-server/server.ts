@@ -1,4 +1,3 @@
-// The app and its files behind one function, and the jobs, with one pool of database connections.
 import { Layer, ManagedRuntime } from "effect";
 
 import { servicesOn } from "../../database/postgres/composition.ts";
@@ -23,14 +22,10 @@ type HostDependencies = Pick<
   "services" | "email" | "payments" | "wakeJobs" | "tracing" | "callerAddress"
 >;
 
-// What differs between production and the local modes.
 export interface Program {
   readonly mode: Mode;
-  // What the local modes set in place of the environment, for requests and for jobs.
   readonly env?: Partial<HostEnv>;
-  // Null for an app that sends no mail.
   readonly email: EmailFactory | null;
-  // Null for an app that sells nothing.
   readonly payments: PaymentsHost | null;
   readonly jobs: ReadonlyArray<ReadyJob<Services>>;
   readonly appOn: (host: HostDependencies) => {
@@ -42,7 +37,6 @@ interface Parts {
   readonly program: Program;
   readonly settings: ServerSettings;
   readonly files: HostEnv["ASSETS"];
-  // Null when nothing collects traces.
   readonly tracing: OwnServerTracing | null;
 }
 
@@ -53,7 +47,7 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
     servicesOn(postgresClient(databaseUrl, { maxConnections: MAX_CONNECTIONS, ca: databaseCa })),
   );
 
-  // Every request gets the same services. Its own runtime closes at its end, and these stay.
+  // Its own runtime closes at the end of a request, and these stay.
   const shared = Layer.effectContext(services.contextEffect);
 
   const host = {
@@ -79,7 +73,6 @@ export const openServer = ({ program, settings, files, tracing }: Parts) => {
   });
 
   return {
-    // `peer` is the address of the other end of the connection.
     answer: async (request: Request, peer: string | undefined): Promise<Response> => {
       if (!isServerAddress(addressIn(request.url))) {
         return files.fetch(request);

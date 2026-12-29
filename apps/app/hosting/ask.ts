@@ -2,7 +2,6 @@ import { once } from "node:events";
 import { createInterface, type Interface } from "node:readline/promises";
 import type { Writable } from "node:stream";
 
-// Undefined when the input ends with no answer.
 const answerOf = async (terminal: Interface, question: string): Promise<string | undefined> => {
   try {
     return await Promise.race([
@@ -17,8 +16,7 @@ const answerOf = async (terminal: Interface, question: string): Promise<string |
   }
 };
 
-// One line from the person at the terminal. Undefined when nobody is there: the input then ends with no
-// answer, as in a script.
+// Undefined when nobody is there.
 export const askPerson = async (
   question: string,
   output: Writable,
@@ -30,8 +28,8 @@ export const askPerson = async (
     return undefined;
   }
 
-  // By itself, readline looks only at the output, and then repeats what comes from a file. A job ID must
-  // not show there. On a real terminal, the person sees what they type.
+  // By itself, readline looks only at the output, and then repeats what comes from a file. A job ID
+  // must not show there.
   const isTerminal = process.stdin.isTTY && "isTTY" in output && output.isTTY === true;
 
   return answerOf(
@@ -42,7 +40,7 @@ export const askPerson = async (
 
 // only: cloudflare
 
-// The same, and nothing of what the person types shows. What comes next starts on a line of its own.
+// The same, and nothing of what the person types shows.
 export const askSecret = async (
   question: string,
   output: Writable,
@@ -53,8 +51,8 @@ export const askSecret = async (
     return undefined;
   }
 
-  // As a terminal, readline takes each key itself, so the terminal does not repeat it. With no output,
-  // readline does not either. This looks only at the input, because the output can go to a file.
+  // As a terminal, readline takes each key itself, so the terminal does not repeat it. This looks
+  // only at the input, because the output can go to a file.
   const terminal = createInterface({ input: process.stdin, terminal: process.stdin.isTTY });
 
   try {

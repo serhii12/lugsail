@@ -1,5 +1,3 @@
-// Lets a deploy kit test the image with nothing but a superuser on an empty database. The app refuses
-// such a role, so this makes the owner role and the app role there, as production has them.
 import { randomBytes } from "node:crypto";
 
 import { Effect, Schema } from "effect";
@@ -42,8 +40,8 @@ const urlAs = (url: string, role: string, password: string): string => {
   return changed.href;
 };
 
-// Applies the migrations as the owner, and gives the URL of the app role. Undefined when the database
-// is anything else: the server then uses the URL that it has, and the readiness check judges the role.
+// A deploy kit tests the image with a superuser on an empty database, which the app refuses.
+// Undefined for any other database: the server then uses the URL that it has.
 export const smokeDatabase = async (
   url: string,
   files: ReadonlyArray<MigrationFile>,

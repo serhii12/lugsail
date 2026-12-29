@@ -16,11 +16,9 @@ interface Parts {
     readonly env: Parameters<typeof secretValues>[0];
   };
   readonly database: DatabaseDeploy;
-  // The names of the values that nothing may show.
+  // Nothing may show their values.
   readonly secrets: ReadonlyArray<string>;
-  // Shows a person what `cf` says, once the secrets are out.
   readonly print: Print;
-  // The path of the `cf` command.
   readonly cf: string;
 }
 

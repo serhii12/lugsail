@@ -2,8 +2,6 @@ import type { LocalMode } from "./modes.ts";
 
 export const FAKE_STRIPE = "https://stripe.e2e";
 
-// The local modes have a Stripe of their own, with a page where nobody pays with real money. The dev mode
-// talks to a sandbox when the shell has its key and signing secret: docs/deploy.md.
 export const localStripe = (mode: LocalMode, shell: NodeJS.ProcessEnv) => {
   const { STRIPE_SANDBOX_KEY: key = "", STRIPE_SANDBOX_WEBHOOK_SECRET: secret = "" } = shell;
 

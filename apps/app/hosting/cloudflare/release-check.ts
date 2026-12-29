@@ -10,8 +10,6 @@ import type { AppServices } from "../../src/server/app/services.ts";
 import { createWideEvent, emitError } from "../../src/server/foundation/telemetry.ts";
 import type { HostEnv } from "../host.ts";
 
-// For the jobs. A release whose newest migration did not run, or whose
-// settings are not whole, runs no job. Its jobs stay in the database for a ready release.
 export const releaseCheck =
   <E extends HostEnv>(services: (env: E) => Layer.Layer<AppServices>, on: Features) =>
   async (env: E): Promise<boolean> => {

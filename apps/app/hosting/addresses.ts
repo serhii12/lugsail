@@ -1,5 +1,3 @@
-// Which file an address leads to, among the files of the build. For the dev server, and for a host that
-// has no such rules of its own.
 export type Place =
   | { readonly status: 200 | 404; readonly name: string }
   | { readonly status: 307; readonly location: string };
@@ -11,8 +9,6 @@ type Names = Pick<ReadonlySet<string>, "has">;
 
 const HOLES = new Map([["*", ".*"]]);
 
-// Only `:name`, for one part of an address, and `*`, for anything, are open. Every other sign of a
-// pattern stands for itself.
 const matcherFor = (pattern: string): RegExp => {
   const parts = pattern
     .split(/(:\w+|\*)/u)
@@ -21,7 +17,6 @@ const matcherFor = (pattern: string): RegExp => {
   return new RegExp(`^${parts.join("")}$`, "u");
 };
 
-// Says whether an address fits one of the patterns.
 export const matcherOf = (patterns: ReadonlyArray<string>): ((address: string) => boolean) => {
   const matchers = patterns.map(matcherFor);
 
@@ -31,8 +26,7 @@ export const matcherOf = (patterns: ReadonlyArray<string>): ((address: string) =
 const pageFile = (address: string): string =>
   `${address.slice(1)}${address.endsWith("/") ? "index" : ""}.html`;
 
-// A page has one address, and the other ways to write it lead there. Cloudflare does the same with
-// "auto-trailing-slash". Undefined when there is no such file.
+// The same as Cloudflare does with "auto-trailing-slash".
 export const fileAt = (names: Names, address: string): Place | undefined => {
   const name = address.slice(1);
 
@@ -53,7 +47,6 @@ export const fileAt = (names: Names, address: string): Place | undefined => {
     : { status: 307, location };
 };
 
-// The nearest 404.html above the address.
 export const missingAt = (names: Names, address: string): Place => {
   const folders = address.split("/").slice(1, -1);
 

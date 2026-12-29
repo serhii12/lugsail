@@ -5,14 +5,12 @@ import { Option, Schema } from "effect";
 import { APP_DIR, childEnv } from "./cf.ts";
 import { Stop } from "./stop.ts";
 
-// The environment that the deploy job runs in.
 export const ENVIRONMENT = "production";
 
 // The first version that can set a variable of an environment.
 const OLDEST = { major: 2, minor: 25 };
 
 export interface Repo {
-  // Owner and name.
   readonly name: string;
   readonly isPrivate: boolean;
 }
@@ -24,13 +22,13 @@ interface Answer {
   readonly stderr: string;
 }
 
-// A login that the shell holds, as on a machine with no keyring. Only `gh` gets it, and no text may show it.
+// Only `gh` gets it, and no text may show it.
 export const GH_SECRETS = ["GH_TOKEN", "GITHUB_TOKEN"];
 
-// Where `gh` finds the login of the person. No GH_DEBUG, and nothing that points it at another repo or host.
+// No GH_DEBUG, and nothing that points `gh` at another repo or host.
 const LOGIN = [...GH_SECRETS, "GH_CONFIG_DIR", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"];
 
-// Starts `gh` itself, with no shell. What goes in on stdin is in no argument and in no environment.
+// With no shell. What goes in on stdin is in no argument and in no environment.
 export const runGh = (args: ReadonlyArray<string>, input = ""): Promise<Answer> =>
   new Promise((resolve) => {
     const running = execFile(
@@ -84,7 +82,6 @@ const withoutLogin = (address: string): string => {
   return url.href;
 };
 
-// Undefined when Git says no.
 const askGit = (args: ReadonlyArray<string>): Promise<string | undefined> =>
   new Promise((resolve) => {
     execFile("git", args, { cwd: APP_DIR, env: childEnv({}) }, (error, stdout) => {
@@ -103,7 +100,6 @@ const originUrl = async (): Promise<string> => {
   return withoutLogin(address);
 };
 
-// The top folder of the project, where `.github` is.
 export const projectRoot = async (): Promise<string> => {
   const root = await askGit(["rev-parse", "--show-toplevel"]);
 
@@ -114,7 +110,6 @@ export const projectRoot = async (): Promise<string> => {
   return root;
 };
 
-// The repo that `origin` points at, once `gh` can write to it.
 export const findRepo = async (): Promise<Repo> => {
   const version = await runGh(["--version"]);
 

@@ -53,11 +53,9 @@ const decodeWanted = Schema.decodeUnknownOption(Ruleset);
 
 export interface Wanted {
   readonly ruleset: Ruleset;
-  // All that the file says, for GitHub.
   readonly body: Readonly<Record<string, Schema.Json>>;
 }
 
-// The ruleset that the project wants.
 export const readWanted = async (): Promise<Wanted> => {
   const text = await readFile(join(await projectRoot(), FILE), "utf8").catch(() => {
     throw new Stop(`${FILE} is not there. It holds the rules for main.`);
@@ -104,8 +102,8 @@ const describeActor = ({
   return [type, ...(hasId ? [id ?? "with no ID"] : []), `(${mode})`].join(" ");
 };
 
-// GitHub adds parameters of its own to a rule, and those do not count. This one does: a person who turned it on
-// made the rule weaker.
+// GitHub adds parameters of its own to a rule, and those do not count. This one makes the rule
+// weaker.
 const WEAKER = "do_not_enforce_on_create";
 
 const isSameRule = (wanted: typeof Rule.Type, live: typeof Rule.Type): boolean => {
@@ -145,7 +143,6 @@ const compareTexts = (what: string, wanted: string, live: string): ReadonlyArray
 
 const refsOf = ({ conditions }: Ruleset) => conditions?.ref_name ?? { include: [], exclude: [] };
 
-// What a write would change, as lines for the person. None when the live ruleset is as the file says.
 export const compareRulesets = (
   wanted: Ruleset,
   live: Ruleset | undefined,

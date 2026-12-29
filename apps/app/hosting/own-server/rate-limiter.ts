@@ -8,11 +8,10 @@ interface Rule {
 
 interface Options {
   readonly now?: () => number;
-  // About 13 MB of memory at this size.
   readonly maxKeys?: number;
 }
 
-// Counts in this process only, so a restart forgets every count.
+// In this process only, so a restart forgets every count.
 export const memoryRateLimiter = (
   { limit, period }: Rule,
   { now = Date.now, maxKeys = 100_000 }: Options = {},

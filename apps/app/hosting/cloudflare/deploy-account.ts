@@ -6,15 +6,14 @@ import { type PlanAnswer, readPlan } from "./deploy-plan.ts";
 interface Target {
   readonly name: string;
   readonly domains: ReadonlyArray<string>;
-  // False for a Worker with no limits, which the Free plan takes too.
   readonly needsPaidPlan?: boolean;
 }
 
-// The start of the note. The question to a person looks for it.
+// The question to a person looks for this start.
 export const PLAN_NOT_CHECKED = "Not checked: whether the account has the Workers Paid plan.";
 
-// The one place that says what the plan means for a deploy. Cloudflare takes no CPU limit on the Free
-// plan, and says so only when it gets the Worker. By then the migrations ran.
+// Cloudflare takes no CPU limit on the Free plan, and says so only when it gets the Worker. By then
+// the migrations ran.
 const judgePlan = (answer: PlanAnswer): Verdict => {
   if (answer.plan === "paid") {
     return PASS;
@@ -35,7 +34,6 @@ const judgePlan = (answer: PlanAnswer): Verdict => {
       );
 };
 
-// What only the real account knows: whether it can take this Worker, at these hostnames.
 export const checkAccount = async (
   { name, domains, needsPaidPlan = true }: Target,
   env: NodeJS.ProcessEnv,

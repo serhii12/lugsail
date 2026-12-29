@@ -33,7 +33,6 @@ const decodeRepo = Schema.decodeUnknownOption(
   ),
 );
 
-// The repo, once the login is an admin of it. The other reads take their path from here, so that none comes first.
 const readRepo = async (name: string) => {
   const path = `repos/${name}`;
   const repo = readReply(await askGitHub("GET", path), decodeRepo, "the repo");
@@ -150,7 +149,7 @@ const scanningSetting = (repo: Repo): Setting => {
   };
 };
 
-// A write that the owning organisation can lock.
+// The owning organisation can lock it.
 const writeLockable = async (
   name: string,
   reply: Reply,
@@ -243,15 +242,13 @@ const pinningSetting = async (path: string): Promise<Setting> => {
     write: async () =>
       writeLockable(
         name,
-        // With which actions are allowed, as they are.
         await askGitHub("PUT", at, { ...live, enabled: true, sha_pinning_required: true }),
         async () => compare(await read()).length === 0,
       ),
   };
 };
 
-// Every setting, as GitHub has it now, in the order to write them. Writes nothing by itself. Throws a Stop when
-// the login or the repo cannot do this.
+// Writes nothing by itself. Throws a Stop when the login or the repo cannot do this.
 export const lookAtSettings = async (
   repo: string,
   wanted: Wanted,

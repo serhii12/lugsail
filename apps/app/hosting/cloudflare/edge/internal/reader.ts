@@ -10,7 +10,6 @@ const extensionOf = (path: string): string => {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
 
-  // A dot at the start makes a hidden file, not an extension.
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 };
 
@@ -52,7 +51,7 @@ class NotRead extends Error {
   }
 }
 
-// Each method reads one level of the grammar. `not` binds first, then `and`, then `or`.
+// `not` binds first, then `and`, then `or`.
 class Expression {
   readonly #tokens: ReadonlyArray<string>;
   #at = 0;
@@ -236,7 +235,6 @@ const matches = ({ when }: EdgeRule, request: EdgeRequest): boolean | NotRead =>
 
 const ENDS = { block: "blocked", challenge: "challenged" } as const;
 
-// What the rules do with one request. The first one that blocks or challenges it decides.
 export const fateOf = (rules: ReadonlyArray<EdgeRule>, request: EdgeRequest): Fate => {
   let browserCheck = true;
 

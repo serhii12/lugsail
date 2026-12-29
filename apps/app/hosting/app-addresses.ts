@@ -1,6 +1,5 @@
 import { CLIENT_ROUTES } from "../src/server/app/routes/client-routes.ts";
 
-// The address of a client route as a pattern: /_app/boards/$id is at /boards/:id.
 export const patternOf = (route: string): string =>
   route
     .split("/")

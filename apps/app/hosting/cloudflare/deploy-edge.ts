@@ -7,7 +7,6 @@ import { describeChanges, describeRule, describeStop } from "./deploy-edge-repor
 import { changesTo, edgeProblems, edgeRules, type EdgeZone, liveZone } from "./edge.ts";
 import { hidden } from "./hide.ts";
 
-// `vp run edge`: a person compares the rules of the repo with the zone, and puts them there.
 const { print: isPrint, put: isPut } = parseArgs({
   options: {
     print: { type: "boolean", default: false },

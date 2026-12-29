@@ -8,15 +8,14 @@ const HEADERS = ["Accept: application/vnd.github+json", "X-GitHub-Api-Version: 2
 // By itself, `gh` names no type for a body from stdin.
 const BODY = ["--header", "Content-Type: application/json", "--input", "-"];
 
-// The most that one page holds.
 const PAGE = 100;
 
 export interface Reply {
   readonly ok: boolean;
-  // Of HTTP, for a refusal. Undefined when there was no answer.
+  // Undefined when there was no answer.
   readonly status: number | undefined;
   readonly body: string;
-  // Why it was refused, for a person. It can hold anything, so the caller hides the secrets in it.
+  // It can hold anything, so the caller hides the secrets in it.
   readonly says: string;
 }
 
@@ -35,7 +34,6 @@ const decodeField = Schema.decodeUnknownOption(
   }),
 );
 
-// GitHub has three shapes for what is wrong. Empty for one that is none of them.
 const describeProblem = (error: Schema.Json): string =>
   decodeText(error).pipe(
     Option.orElse(() => Option.map(decodeMessage(error), ({ message }) => message)),
@@ -52,7 +50,6 @@ const detailsIn = (body: string): ReadonlyArray<string> =>
     onSome: ({ errors }) => errors.map(describeProblem).filter((text) => text !== ""),
   });
 
-// One call to the API of github.com, with the login of the person.
 export const askGitHub = async (
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
@@ -84,7 +81,6 @@ export const askGitHub = async (
 
 type Decode<Answer> = (body: string) => Option.Option<Answer>;
 
-// What GitHub answered. `what` names it in the sentence for the person.
 export const readReply = <Answer>(reply: Reply, decode: Decode<Answer>, what: string): Answer => {
   if (!reply.ok) {
     throw new Stop(`GitHub did not show ${what}. ${reply.says}`);
@@ -96,7 +92,6 @@ export const readReply = <Answer>(reply: Reply, decode: Decode<Answer>, what: st
   );
 };
 
-// Every item of a list that comes in pages.
 export const readPages = async <Item>(
   read: (query: string) => Promise<ReadonlyArray<Item>>,
   page = 1,
@@ -106,7 +101,6 @@ export const readPages = async <Item>(
   return items.length < PAGE ? items : [...items, ...(await readPages(read, page + 1))];
 };
 
-// One after the other. The first that throws ends it.
 export const inOrder = async <Item>(
   [first, ...rest]: ReadonlyArray<Item>,
   run: (item: Item) => Promise<void>,

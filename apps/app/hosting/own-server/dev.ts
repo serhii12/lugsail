@@ -5,7 +5,6 @@ import { openServer } from "./server.ts";
 
 const LOCAL_URL = appUrl("lugsail_dev");
 
-// For the dev server, which serves the files itself.
 export const openLocalServer = () => {
   const opened = openServer({
     program: local,

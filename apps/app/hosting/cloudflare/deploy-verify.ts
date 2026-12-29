@@ -12,8 +12,8 @@ const DEFAULT_LIMIT_SECONDS = 300;
 const PAUSE_MS = 2_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-// In the folder of the app, because every script runs there. The deploy job keeps it with its run, where
-// others can read it. So never put a header, a body or a value of the environment in it.
+// The deploy job keeps this file where others can read it. Never put a header, a body or a value of
+// the environment in it.
 const RESULT_FILE = "deploy-verify.json";
 
 const { positionals, values } = parseArgs({
@@ -53,10 +53,8 @@ const explain = (error: Error): string => {
 
 interface Answer {
   readonly status: number;
-  // Without its parameters, such as the charset.
   readonly contentType: string;
-  // Cloudflare answered in place of the app, to see whether a person asks:
-  // https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/
+  // Cloudflare answered in place of the app, to see whether a person asks.
   readonly isChallenge: boolean;
   readonly body: string;
 }
@@ -64,17 +62,14 @@ interface Answer {
 interface Asked {
   readonly at: string;
   readonly path: string;
-  // Both null when no answer came.
   readonly status: number | null;
   readonly contentType: string | null;
   readonly milliseconds: number;
-  // Null when the answer was good.
   readonly problem: string | null;
 }
 
 const asked: Asked[] = [];
 
-// What the edge kept from this script.
 const notChecked: string[] = [];
 
 const CHALLENGED = "not checked, the edge challenged it";
@@ -95,7 +90,6 @@ const read = async (address: URL): Promise<{ answer?: Answer; failure?: string }
       isChallenge: response.headers.get("cf-mitigated") === "challenge",
     };
 
-    // Nobody reads the text of another status.
     if (response.status !== 200) {
       await response.body?.cancel();
 
@@ -108,7 +102,6 @@ const read = async (address: URL): Promise<{ answer?: Answer; failure?: string }
   }
 };
 
-// `problemOf` gives undefined for a good answer.
 const ask = async (address: URL, problemOf: (answer: Answer) => string | undefined) => {
   const start = Date.now();
   const { answer, failure } = await read(address);
@@ -156,7 +149,6 @@ const fileProblem =
     return body.trim() === "" ? `${path} is empty` : undefined;
   };
 
-// The first stylesheet that a page takes from its own origin. The build puts a hash in its name.
 const stylesheetOf = (html: string, page: URL): URL | undefined =>
   (html.match(/<link\b[^>]*>/giu) ?? [])
     .flatMap((tag) => {
@@ -179,8 +171,8 @@ const stylesheetOf = (html: string, page: URL): URL | undefined =>
     })
     .find((address) => address.origin === page.origin);
 
-// Undefined means that the expected version is ready, and that its first page has its styles, or that the
-// edge let nobody look at them.
+// Undefined means that the expected version is ready and has its styles, or that the edge let
+// nobody look at them.
 const askAll = async (): Promise<string | undefined> => {
   const ready = await ask(new URL("/api/health/ready", origin), readyProblem);
 
@@ -218,7 +210,6 @@ const askAll = async (): Promise<string | undefined> => {
   return problem;
 };
 
-// Returns the last answer when the limit is reached first.
 const waitForVersion = async (): Promise<string | undefined> => {
   const answer = await askAll();
 

@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { childEnv } from "./cf.ts";
 import type { Version } from "./deploy/cloud.ts";
 
-// Undefined when Git says no.
 const git = (folder: string, ...args: ReadonlyArray<string>): string | undefined => {
   const { status, stdout } = spawnSync("git", args, {
     cwd: folder,
@@ -14,7 +13,7 @@ const git = (folder: string, ...args: ReadonlyArray<string>): string | undefined
   return status === 0 ? stdout.trim() : undefined;
 };
 
-// The full commit, or the text as it was typed when Git does not know it.
+// The text as it was typed when Git does not know it.
 export const fullCommit = (folder: string, typed: string): string =>
   git(folder, "rev-parse", "--verify", "--quiet", `${typed}^{commit}`) ?? typed;
 
@@ -34,8 +33,8 @@ const addedSince = (
     .filter((path) => path !== "");
 };
 
-// The migration files that a live version has and this commit does not. Undefined when Git cannot tell,
-// such as for a live version with no commit, or a commit that was never fetched.
+// Undefined when Git cannot tell, such as for a live version with no commit, or a commit that was
+// never fetched.
 export const newerMigrations = (
   folder: string,
   commit: string,
