@@ -107,15 +107,19 @@ it(
   "knows an interface file by its path",
   () => {
     const code = "// Tenants keep the data of customers apart.\n\nexport const a = 1;\n";
-    folder.write("business/tenants/tenants.ts", code);
-    folder.write("business/tenants/roles.ts", code);
-    folder.write("business/members/members.ts", "export const a = 1;\n");
+    folder.write("apps/app/src/server/business/tenants/tenants.ts", code);
+    folder.write("apps/app/src/server/business/tenants/roles.ts", code);
+    folder.write("apps/app/src/server/business/members/members.ts", "export const a = 1;\n");
 
-    const { output } = folder.vp("check", "business");
+    const { output } = folder.vp("check", "apps");
 
     expect(output).toContain("Found 2 errors");
-    expect(output).toMatch(/no-file-header-comment[^[]+\[business\/tenants\/roles\.ts/u);
-    expect(output).toMatch(/interface-opening[^[]+\[business\/members\/members\.ts/u);
+    expect(output).toMatch(
+      /no-file-header-comment[^[]+\[apps\/app\/src\/server\/business\/tenants\/roles\.ts/u,
+    );
+    expect(output).toMatch(
+      /interface-opening[^[]+\[apps\/app\/src\/server\/business\/members\/members\.ts/u,
+    );
   },
   TIMEOUT,
 );
