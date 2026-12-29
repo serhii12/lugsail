@@ -189,7 +189,7 @@ Call `submit(input)` in the `action` of a form. React then empties the fields th
 | `refused` | The server said no, with a code in `error`. After a `retry`, the data is new | The text of the code, and the form                |
 | `unsure`  | No clear answer came, or the server said to try again later                  | A button that calls `retry`, in place of the form |
 
-- `data` is what the server answered, such as the new ID, and is there only while `saved`. To go to another page, use `onSaved(data)`, which is optional. It runs after the refresh, also when the person has left the page by then.
+- `data` is what the server answered, such as the new ID, and is there only while `saved`. To go to another page, use `onSaved(data)`, which is optional. It runs after the refresh, also when that failed. It never runs after the person has left the page. The write and the refresh still finish then. A form that is only hidden when the write ends, by `<Activity>` or a Suspense fallback, gets it when it shows again. A route that stays on the page while its params change keeps the same form, so `onSaved` still runs there.
 - `retry` sends the same input with the same key, so the server does not do the work twice. After `unsure`, `submit` does nothing until a `retry` ends in another status.
 - Take every field that you send from `input`, never from other state of the page. Otherwise a retry sends another body, and the server refuses it. The hook keeps a copy of `input`, so it must be plain data.
 - `useProblemText` from `src/client/error-text.ts` gives the text of a refusal, from the `problem` of an `ApiError`. A 4xx in the shape of our problems is final, also with a code that the page does not know.

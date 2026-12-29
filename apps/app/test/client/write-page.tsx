@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { act } from "react";
+import { act, Activity, startTransition, Suspense, use, useState } from "react";
 import { expect, vi } from "vite-plus/test";
 
 import { call, createApi, type Fetcher } from "../../src/client/api.ts";
 import { createPageUser, type PageUser } from "../../src/client/page-user.ts";
+import { createQueryClient } from "../../src/client/query-client.ts";
 import { useWrite } from "../../src/client/write.ts";
 import { createApp } from "../../src/server/app/app.ts";
 import type { Tenant } from "../../src/server/business/tenants/tenants.ts";
@@ -34,6 +35,7 @@ const newPage = async () => {
   const server = createApp(testDependencies());
   const authorization = `Bearer ${await signToken("ana")}`;
   const pageUser = createPageUser();
+  const queryClient = createQueryClient();
   const ways: Array<Way> = [];
   const keys: Array<string | null> = [];
   const input: NewTenant = { name: "Acme" };
@@ -71,7 +73,23 @@ const newPage = async () => {
     return tenants.flatMap(({ name }) => (name === null ? [] : [name])).toSorted();
   };
 
-  return { fetcher, pageUser, ways, keys, input, kept, saved, reading, namesOnServer };
+  const nextUser = async () => {
+    await pageUser.send(() => Promise.resolve(problem(409, "session-changed")))("/a");
+  };
+
+  return {
+    fetcher,
+    pageUser,
+    queryClient,
+    ways,
+    keys,
+    input,
+    kept,
+    saved,
+    reading,
+    namesOnServer,
+    nextUser,
+  };
 };
 
 interface PartProps {
@@ -121,32 +139,70 @@ const Part = ({ fetcher, pageUser, input, onSaved, keep }: PartProps) => {
   );
 };
 
-export const openWritePage = async () => {
+const NEVER = new Promise<never>(() => {});
+
+const Loading = () => use(NEVER);
+
+const Site = (props: PartProps) => {
+  const [place, setPlace] = useState("here");
+
+  return (
+    <>
+      <Suspense fallback="Loading">
+        {place === "gone" ? (
+          <p>elsewhere</p>
+        ) : (
+          <Activity mode={place === "Activity" ? "hidden" : "visible"}>
+            <Part {...props} />
+          </Activity>
+        )}
+        {place === "Suspense" && <Loading />}
+      </Suspense>
+      <button type="button" onClick={() => setPlace("Activity")}>
+        Hide by Activity
+      </button>
+      <button type="button" onClick={() => setPlace("Suspense")}>
+        Hide by Suspense
+      </button>
+      <button type="button" onClick={() => setPlace("here")}>
+        Show
+      </button>
+      <button type="button" onClick={() => startTransition(() => setPlace("gone"))}>
+        Leave
+      </button>
+    </>
+  );
+};
+
+export const openWritePage = async ({ isStrict = false } = {}) => {
   const page = await newPage();
 
   // With the list on the page, so that a write has something to refresh.
   const { container, unmount } = await renderPart(
-    <Part
+    <Site
       fetcher={page.fetcher}
       pageUser={page.pageUser}
       input={page.input}
       onSaved={page.saved}
       keep={(kept) => page.kept.push(kept)}
     />,
+    page.queryClient,
+    isStrict,
   );
 
   const said = () => container.querySelector("p")?.textContent.split("|") ?? [];
 
   const ends = (status: string) => eventually(() => expect(said()[0]).toBe(status));
 
+  const button = (text: string) =>
+    [...container.querySelectorAll("button")].find(({ textContent }) => textContent === text);
+
   const click = (text: string, times = 1) =>
     act(async () => {
-      const button = [...container.querySelectorAll("button")].find(
-        ({ textContent }) => textContent === text,
-      );
+      const found = button(text);
 
       for (let time = 0; time < times; time += 1) {
-        button?.click();
+        found?.click();
       }
     });
 
@@ -162,14 +218,46 @@ export const openWritePage = async () => {
     return kept;
   };
 
-  const changeUser = () =>
-    act(async () => {
-      await page.pageUser.send(() => Promise.resolve(problem(409, "session-changed")))("/a");
+  const changeUser = () => act(page.nextUser);
+
+  // In an object, because the promise alone would be awaited here, before the test lets the write go.
+  const start = async () => {
+    const { submit } = await keep();
+    let ended = Promise.resolve();
+
+    await act(async () => {
+      ended = submit(page.input);
     });
+
+    return { ended };
+  };
+
+  // As the router leaves: in a transition, and without `act`, which runs every cleanup at once.
+  const leave = async (onGone: () => void) => {
+    const observer = new MutationObserver(() => {
+      if (said()[0] === "elsewhere") {
+        onGone();
+      }
+    });
+
+    observer.observe(container, { childList: true, subtree: true });
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+
+    try {
+      button("Leave")?.click();
+      await vi.waitFor(() => expect(said()[0]).toBe("elsewhere"));
+    } finally {
+      Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+      observer.disconnect();
+    }
+  };
 
   const listed = () => [...container.querySelectorAll("li")].map((li) => li.textContent);
 
-  return { ...page, unmount, said, ends, click, keep, changeUser, listed };
+  // A refresh joins a first read that still runs, and `reading.count` would not show it.
+  await eventually(() => expect(listed()).toHaveLength(1));
+
+  return { ...page, unmount, said, ends, click, keep, start, leave, changeUser, listed };
 };
 
 export const lost: Way = async (reach) => {

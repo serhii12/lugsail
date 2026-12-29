@@ -144,9 +144,12 @@ describe("a write that may have happened", () => {
     await page.ends("unsure");
     expect(page.listed()).not.toContain("Acme");
 
-    await page.click("Again");
+    const { retry } = await page.keep();
+
+    await act(() => retry());
     await page.ends("refused");
     expect(page.listed()).toContain("Acme");
+    expect(page.saved).not.toHaveBeenCalled();
   });
 
   it("ends by itself, later than the server does", async () => {
@@ -183,10 +186,17 @@ describe("a write that the server refuses", () => {
     [409, "already-member"],
     [422, "idempotency-key-reused"],
   ])("with %s %s is not sent again, and the next submit has a new key", async (status, code) => {
+    const readsBefore = page.reading.count;
+
     page.ways.push(says(status, code));
-    await page.click("Make");
+
+    const { ended } = await page.start();
+
+    await act(() => ended);
     await page.ends("refused");
     expect(page.said()[1]).toContain(code);
+    expect(page.reading.count).toBe(readsBefore);
+    expect(page.saved).not.toHaveBeenCalled();
 
     await page.click("Again");
     expect(page.keys).toHaveLength(1);
@@ -271,7 +281,9 @@ describe("a page whose user changed", () => {
 
       return answer(reach, signal);
     });
-    await page.click("Make");
+
+    const { ended } = await page.start();
+
     await page.ends("pending");
 
     const readsBefore = page.reading.count;
@@ -280,7 +292,8 @@ describe("a page whose user changed", () => {
     expect(page.pageUser.hasChanged()).toBe(true);
 
     await letGo();
-    await page.ends("idle");
+    // Not the status: it is "idle" as soon as the user changes, while the write still runs.
+    await act(() => ended);
 
     expect(page.said()).toEqual(["idle", "", "", ""]);
     expect(page.reading.count).toBe(readsBefore);
@@ -299,6 +312,19 @@ describe("a page whose user changed", () => {
     await page.ends("idle");
 
     expect(page.saved).not.toHaveBeenCalled();
+  });
+
+  it("does not go on when the change comes after the last answer", async () => {
+    // The library waits for this between the end of the write and the page.
+    page.queryClient.getMutationCache().config.onSuccess = page.nextUser;
+
+    const { ended } = await page.start();
+
+    await act(() => ended);
+
+    expect(page.pageUser.hasChanged()).toBe(true);
+    expect(page.saved).not.toHaveBeenCalled();
+    expect(await page.namesOnServer()).toEqual(["Acme"]);
   });
 
   it("shows nothing of what was saved before", async () => {
