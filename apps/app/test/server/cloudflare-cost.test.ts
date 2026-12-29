@@ -6,10 +6,14 @@ import { TELEMETRY_EXPORT } from "../../settings.ts";
 
 const { worker } = cloudflareConfig({ mode: "production", isPreview: false });
 
-const rateProblems = (rate: number) =>
-  settingProblems({ ...worker, observability: observabilityWith(TELEMETRY_EXPORT, rate) }).filter(
-    (problem) => problem.includes("headSamplingRate"),
+const problemsOf = (
+  observability: NonNullable<Parameters<typeof settingProblems>[0]["observability"]>,
+) =>
+  settingProblems({ ...worker, observability }).filter((problem) =>
+    problem.includes("headSamplingRate"),
   );
+
+const rateProblems = (rate: number) => problemsOf(observabilityWith(TELEMETRY_EXPORT, rate));
 
 describe("what the Worker may cost by default", () => {
   it("keeps every log and issue", () => {
@@ -39,6 +43,13 @@ describe("what the Worker may cost by default", () => {
 describe("the share of requests with a trace", () => {
   it.each([-0.1, 1.1, 10, Number.NaN, Number.POSITIVE_INFINITY])("may not be %s", (rate) => {
     expect(rateProblems(rate)).toEqual([
+      "The production setting observability.traces.headSamplingRate must be a number from 0 to 1.",
+    ]);
+  });
+
+  it("may not be missing, or Cloudflare keeps every trace", () => {
+    const { headSamplingRate: _, ...traces } = worker.observability.traces;
+    expect(problemsOf({ ...worker.observability, traces })).toEqual([
       "The production setting observability.traces.headSamplingRate must be a number from 0 to 1.",
     ]);
   });
