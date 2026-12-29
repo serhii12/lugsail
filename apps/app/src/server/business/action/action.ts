@@ -74,7 +74,8 @@ export interface Action {
   // Doing it twice is harmful, so every call needs an idempotency key. The gate can forget a key
   // and run the action again. So the store saves the key under a unique index, in the same step as
   // the change, and writes nothing when it is there. Call another service only after that step,
-  // with a key saved in the row.
+  // from the saved row and with a key saved in it. Before a second try, ask that service what the
+  // first did.
   readonly once?: true;
   // Each run costs money. A public call then passes the check against bots, if it is on.
   readonly costs?: true;

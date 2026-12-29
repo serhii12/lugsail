@@ -1,4 +1,4 @@
-// Says how a store sends statements to D1, and checks that D1 is ready.
+// Checks that D1 is ready, and declares the one-by-one client for the commands of a person over REST.
 
 import { Effect, Layer } from "effect";
 
