@@ -212,7 +212,7 @@ Do this once before the first sale. The tests use a fake Stripe, so only this sh
 
 ### Jobs
 
-Jobs run on a cron trigger, every minute. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
+Jobs run on a cron trigger, every minute or every hour, as `JOB_SCHEDULE` in `apps/app/settings.ts` says. They need the Workers Paid plan: the free plan gives a run 10 ms of CPU time and 50 calls, and Cloudflare refuses a Worker that sets a CPU limit, as this one does. So change the plan of the account before the first deploy.
 
 `deploy:check` refuses an account with no Workers Paid plan, before the migrations run. For that, the token needs Billing Read, which the one of step 4 does not have at the start. Without it, or for a Workers plan with a name that it does not know, the check prints "Not checked", and a person has to look. When Cloudflare is down or busy, the check stops the deploy. Then run it again later.
 
@@ -220,7 +220,7 @@ Cloudflare can take 15 minutes to start a new cron trigger after the first deplo
 
 ### Traces and logs in another tool (optional)
 
-Cloudflare keeps the logs and traces of every request. It can also send a copy to any tool that takes OpenTelemetry, such as Datadog, Grafana Cloud, Honeycomb, Sentry, Axiom or New Relic.
+Cloudflare keeps the logs of every request, and the traces of one in ten. `TRACE_SAMPLE_RATE` in `apps/app/settings.ts` changes that. It can also send a copy to any tool that takes OpenTelemetry, such as Datadog, Grafana Cloud, Honeycomb, Sentry, Axiom or New Relic.
 
 1. In the Cloudflare dashboard, under **Observability > Destinations**, add one destination for traces and one for logs. [Cloudflare's list](https://developers.cloudflare.com/observability/export/opentelemetry/) has the address for each tool. The keys of the tool stay in the dashboard.
 2. In `apps/app/settings.ts`, put their names in `TELEMETRY_EXPORT`, such as `{ traces: ["my-traces"], logs: ["my-logs"] }`. Leave `null` where the tool takes only one of the two. More than one name sends a copy to each.
@@ -228,7 +228,7 @@ Cloudflare keeps the logs and traces of every request. It can also send a copy t
 
 To change tools, change the destination or the name. To keep no copy at Cloudflare, set `persist` to `false` in `cloudflare.config.ts`. The deploy check refuses that when there is no destination.
 
-A log line has the ID of its trace in `host_trace_id`. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
+A log line has the ID of its trace in `host_trace_id`. It leads to a trace only when that one was kept. Cloudflare's own spans hold the path of each request and the address of each outside call. `redactQueryString` takes out the query, so never put a secret in a path.
 
 ## 3. Domain and names
 

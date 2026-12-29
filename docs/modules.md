@@ -90,11 +90,18 @@ The order saves the input, so put no personal data in it. The job starts in the 
 
 ## How jobs start
 
-One runner takes the jobs that are due from the `jobs` table. A schedule starts it every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step. A step may take 10 minutes at most.
+One runner takes the jobs that are due from the `jobs` table. A schedule starts it, by default every minute, and `JobWake` starts it after a request. Runs may overlap: each job goes to one of them. When a run is killed, another one takes its job over 30 seconds after the limit of the step. A step may take 10 minutes at most.
 
 <!-- only: cloudflare -->
 
-On Cloudflare, the schedule is a cron trigger, and work after a request ends after 30 seconds. So a step with a limit above 25 seconds waits for the next minute. Local development does not fire cron triggers, so `vp run dev` calls the runner every 10 seconds.
+On Cloudflare, the schedule is a cron trigger, and work after a request ends after 30 seconds. So a step with a limit above 25 seconds waits for the next run of the schedule. Local development does not fire cron triggers, so `vp run dev` calls the runner every 10 seconds.
+
+`JOB_SCHEDULE` in `settings.ts` makes the schedule hourly, for a database that bills for its time awake. It fits an app with little to do:
+
+- A job that a request starts still runs at once. But a retry waits for the next hour, and so does a step with a limit above 25 seconds.
+- A step that keeps failing gets about 7 tries before the stop at 23 hours, not 8.
+- One run does at most 100 steps. When more are due, the rest waits for another run.
+- Do not give a job an `everyMinutes` below 60. A test holds this.
 
 Not used, and why:
 
@@ -119,17 +126,17 @@ Our runner is one table and a few files in `business/jobs/`. Stay with it while 
 - It runs one step at a time for each job, in order. A step takes at most 10 minutes, and hands on at most 64 KB.
 - It tries a step up to 8 times, and starts no try later than 23 hours after the first.
 - It runs at most 20 jobs at once. `MAX_RUNNING_JOBS` changes that.
-- It looks for work every minute, and right after a change.
+- It looks for work on a schedule, by default every minute, and right after a change.
 
 <!-- only: cloudflare -->
 
-On Cloudflare, a cron trigger is what looks every minute.
+On Cloudflare, a cron trigger is the schedule. `JOB_SCHEDULE` can make it hourly.
 
 <!-- end -->
 
 <!-- only: own-server -->
 
-On your own server, a timer in the server process is what looks every minute.
+On your own server, a timer in the server process is the schedule, every minute.
 
 <!-- end -->
 

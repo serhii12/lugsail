@@ -26,6 +26,53 @@ A project has one of the two. Pick with `--db` when you make it. A project for y
 
 <!-- end -->
 
+## What an idle app costs
+
+Per month, with no visitors, so only the jobs run. The prices are from the linked pages, read on 29 December 2026. They leave out tax, the domain and every other service. Nobody measured this on a real account.
+
+<!-- only: cloudflare -->
+
+Workers Paid is [$5 for the whole account](https://developers.cloudflare.com/workers/platform/pricing/), and each app needs it. It includes 10 million requests and 30 million ms of CPU time. 20 apps with a run each minute make 864,000 runs. Assumption: a run takes less than 34 ms of CPU time, so nothing comes on top.
+
+<!-- end -->
+
+<!-- only: d1 -->
+
+| Setup              | 1 idle app | 20 idle apps |
+| ------------------ | ---------- | ------------ |
+| Cloudflare with D1 | $5         | $5           |
+
+D1 [bills for rows, not for hours](https://developers.cloudflare.com/d1/platform/pricing/), and the plan includes 25 billion rows read and 50 million written. Assumption: a run of the jobs reads about 100 rows and writes about 10, and all databases together stay under 5 GB.
+
+<!-- end -->
+
+<!-- only: cloudflare, postgres -->
+
+| Setup                                                | 1 idle app | 20 idle apps |
+| ---------------------------------------------------- | ---------- | ------------ |
+| Fixed price: PlanetScale PS-5, one node              | $10        | $105         |
+| A host that sleeps: Neon Launch, jobs every hour     | About $7   | About $37    |
+| The same host, jobs every minute, so it never sleeps | About $24  | About $387   |
+
+- **PlanetScale:** one PS-5 node is [$5](https://planetscale.com/docs/postgres/pricing), with 10 GB of disk and 10 GB of traffic out. No second node takes over when it fails. With that, it is $15.
+- **Neon:** Launch is [$0.106 for each CU-hour](https://neon.com/pricing), and $0.35 for each GB stored, which is not in the table. It [sleeps after 5 minutes](https://neon.com/docs/introduction/scale-to-zero) with no query. Assumption: 0.25 CU, and a month of 720 hours. The hourly row also assumes that each run keeps it awake for 5 minutes. That is 15 CU-hours, and the free plan has 100 for each project.
+- **It is not proved yet that a sleeping host really sleeps behind Hyperdrive,** which keeps connections open. Look at the hours in the bill of the host after the first days. If it does not sleep, the last row is what you pay.
+
+`JOB_SCHEDULE` in `apps/app/settings.ts` says how often the jobs look at the database: `"every-minute"` or `"hourly"`. With `"hourly"`, a retry on an idle app can wait up to an hour. A job that a request starts still runs at once, if its steps have limits of 25 seconds or less.
+
+<!-- end -->
+
+<!-- only: own-server -->
+
+| Setup                                       | 1 idle app | 20 idle apps |
+| ------------------------------------------- | ---------- | ------------ |
+| Your own server: Hetzner CPX12, in Helsinki | €9.99      | €199.80      |
+| Your own server: DigitalOcean Basic         | $12        | $240         |
+
+Both have 1 CPU and 2 GB of memory: [Hetzner](https://www.hetzner.com/cloud/regular-performance), where the same server is €11.99 in Germany, and [DigitalOcean](https://www.digitalocean.com/pricing/droplets). Assumption: 2 GB is enough for one idle app with its database, and each app has a server of its own. Nobody tried 20 apps on one server.
+
+<!-- end -->
+
 <!-- only: cloudflare, postgres -->
 
 ## Choose a Postgres host
