@@ -8,7 +8,6 @@ import type { FindRole } from "./middleware/membership.ts";
 
 export interface Guard {
   readonly problems: ReadonlyArray<string>;
-  // Null when the action asks for no role.
   readonly findRole: FindRole | null;
 }
 

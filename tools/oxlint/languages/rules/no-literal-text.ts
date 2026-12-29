@@ -14,7 +14,6 @@ const OTHER_ANSWER =
 
 const SHOWS_ITS_VALUE = /^<input\b[^]*\stype=\{?["'`](?:button|reset|submit)["'`]/u;
 
-// Empty for a number.
 const wordOf = (node: ESTree.Node): string => {
   switch (node.type) {
     case "Identifier":

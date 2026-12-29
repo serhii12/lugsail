@@ -3,7 +3,6 @@ import { Effect, Option } from "effect";
 import { OrderKeyReused } from "../../payments/payments.ts";
 import type { NewOrder, SavedOrder } from "../store.ts";
 
-// Apart from moves.ts, which only an app with payments carries.
 export const sessionOf = (
   found: Option.Option<Pick<SavedOrder, "checkoutSessionId">>,
 ): Effect.Effect<string> =>

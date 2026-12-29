@@ -83,7 +83,6 @@ export interface TracedDatabase {
   readonly refuseClaims: () => Promise<void>;
 }
 
-// `database` is read late, because a real database is opened in beforeAll.
 export const tracingContract = (database: () => TracedDatabase) => {
   describe("the spans of a sign-in", () => {
     it("have one read for a token of a known user, and none for a session", async () => {

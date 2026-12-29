@@ -54,7 +54,6 @@ const makeReport = job({
   },
 });
 
-// Null while a report is being made.
 const reports = new Map<PublicId, string | null>();
 
 const { orderReport, showReport } = implement(actions, {

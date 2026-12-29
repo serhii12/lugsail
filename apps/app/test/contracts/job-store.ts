@@ -47,7 +47,6 @@ export const runWith =
   <A>(program: (store: JobStoreContract) => Effect.Effect<A>): Promise<A> =>
     Effect.runPromise(Effect.provide(JobStore.use(program), services()));
 
-// `services` is read late, because a real database is opened in beforeAll.
 export const jobStoreContract = (services: () => Layer.Layer<JobStore>) =>
   describe("job store", () => {
     const run = runWith(services);

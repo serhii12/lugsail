@@ -53,7 +53,6 @@ export interface Looked {
   // The one that it waits on, works on or failed at.
   readonly step: string;
   readonly failedAt: number | null;
-  // Null when the step starts new.
   readonly firstTriedAt: number | null;
 }
 

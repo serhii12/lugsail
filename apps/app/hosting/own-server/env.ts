@@ -28,7 +28,6 @@ export interface ServerSettings {
   readonly databaseCa: string | undefined;
   readonly commit: string;
   readonly secrets: Secrets;
-  // Undefined when nothing collects traces.
   readonly collector: { readonly endpoint: string; readonly service: string } | undefined;
 }
 

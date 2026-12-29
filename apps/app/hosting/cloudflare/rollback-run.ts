@@ -12,7 +12,6 @@ const OLD_SECRETS = "--old-secrets";
 
 export interface Rollback {
   readonly worker: string;
-  // No text may show their values.
   readonly secrets: ReadonlyArray<string>;
   readonly cloud: CloudVersions;
   readonly folder: string;
@@ -20,7 +19,6 @@ export interface Rollback {
 }
 
 interface Asked {
-  // Empty when the person named none.
   readonly commit: string;
   readonly acceptsOldSecrets: boolean;
 }

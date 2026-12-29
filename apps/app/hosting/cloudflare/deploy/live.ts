@@ -16,7 +16,6 @@ interface Parts {
     readonly env: Parameters<typeof secretValues>[0];
   };
   readonly database: DatabaseDeploy;
-  // Nothing may show their values.
   readonly secrets: ReadonlyArray<string>;
   readonly print: Print;
   readonly cf: string;

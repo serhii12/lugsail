@@ -36,7 +36,6 @@ interface Plan {
   readonly worker: string;
   readonly versions: Versions;
   readonly goal: Version;
-  // Undefined when Git cannot tell.
   readonly newer: ReadonlyArray<string> | undefined;
   readonly acceptsOldSecrets: boolean;
 }

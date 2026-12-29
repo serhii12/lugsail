@@ -81,7 +81,7 @@ const decodeRecords = Schema.decodeUnknownOption(
   Schema.Array(Schema.Record(Schema.String, Schema.String)),
 );
 
-// Also with mistakes in them. None when the text is no such list.
+// Also with mistakes in them.
 const readRecords = (text = ""): ReadonlyArray<Written> => {
   const list = Option.getOrElse(decodeList(text), () => []);
   const records = decodeRecords(list.map(({ scopes: _scopes, ...record }) => record));

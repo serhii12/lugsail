@@ -12,7 +12,6 @@ import { afterwardsContract } from "./payments-afterwards.ts";
 import { newsContract } from "./payments-news.ts";
 import { repairContract } from "./payments-repair.ts";
 
-// The stores are read late, because a real database is opened in beforeAll.
 export const paymentsContract = (
   stores: () => Layer.Layer<OrderStore | JobStore>,
   keys: () => Layer.Layer<IdempotencyStore>,

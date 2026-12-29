@@ -10,7 +10,6 @@ interface App {
   readonly name: string;
   readonly problems: (values: Values) => ReadonlyArray<string>;
   readonly notes: ReadonlyArray<string>;
-  // No text may show their values.
   readonly secrets: ReadonlyArray<string>;
 }
 

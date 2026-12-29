@@ -65,7 +65,6 @@ export const Dispute = Schema.Struct({ id: Schema.String, status: DisputeStatus 
 
 export interface Reading {
   readonly session: CheckoutSession;
-  // Empty while nothing is paid.
   readonly refunds: ReadonlyArray<typeof Refund.Type>;
   readonly disputes: ReadonlyArray<typeof Dispute.Type>;
   // False when Stripe had more of them than we read.
@@ -93,7 +92,7 @@ const isOver = ({ status, payment_status, payment_intent }: CheckoutSession): bo
   (status === "expired" ||
     (status === "complete" && payment_intent !== null && FAILED.has(payment_intent.status)));
 
-// Null when Stripe does not call it paid. The only place that decides it.
+// The only place that decides whether a session is paid.
 export const paymentOf = (session: CheckoutSession): string | null =>
   isPaid(session) ? (session.payment_intent?.id ?? null) : null;
 

@@ -17,7 +17,6 @@ export class Refused<Code extends string = string> extends Data.TaggedError("Ref
   // For the log: a tenant that the caller may not see and one that does not exist have the same
   // code.
   readonly denied: boolean;
-  // Null when waiting does not help.
   readonly retryAfterSeconds: number | null;
   // The API leaves it out. Only a page says where to pay.
   readonly payFor: PublicId | null;

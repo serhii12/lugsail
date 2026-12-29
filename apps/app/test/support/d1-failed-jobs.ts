@@ -6,7 +6,6 @@ import { holdJob, releaseJob } from "../../src/server/business/jobs/start/d1.ts"
 import { decodeHoldRow, type HoldTools } from "../contracts/job-hold.ts";
 import { claimOf, held, job, runWith } from "../contracts/job-store.ts";
 
-// `db` is read late, because a real database is opened in beforeAll.
 type Db = () => D1Database;
 
 const jobWith = (id: string) => ({ find: "SELECT ?", values: [id] });

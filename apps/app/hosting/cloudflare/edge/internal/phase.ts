@@ -11,7 +11,6 @@ export interface HeldRule {
 }
 
 export interface Held {
-  // Undefined for a zone that never had a rule.
   readonly ruleset: string | undefined;
   readonly rules: ReadonlyArray<HeldRule>;
 }
@@ -19,7 +18,6 @@ export interface Held {
 interface Zone {
   readonly name: string;
   readonly active: boolean;
-  // Undefined when it is not known.
   readonly room: number | undefined;
 }
 

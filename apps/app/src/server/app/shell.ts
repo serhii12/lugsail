@@ -44,7 +44,6 @@ export interface AppDependencies<E extends HostEnv = HostEnv> extends HostParts 
   readonly botCheck: BotCheck | null;
   // Null when only the schedule runs jobs.
   readonly wakeJobs: WakeJobs<E> | null;
-  // Null when nothing collects traces.
   readonly tracing: HostTracing | null;
   // From what the host knows, and never from what a caller can write. Undefined when the host does
   // not know it.

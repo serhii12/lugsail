@@ -12,7 +12,6 @@ import type { JobStore } from "../src/server/business/jobs/store.ts";
 
 export interface Io {
   readonly args: ReadonlyArray<string>;
-  // Undefined when nobody is there.
   readonly ask: (question: string) => Promise<string | undefined>;
 }
 

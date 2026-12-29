@@ -8,7 +8,6 @@ import { Stop } from "./stop.ts";
 export interface Io {
   readonly args: ReadonlyArray<string>;
   readonly env: Values;
-  // Undefined when nobody is there.
   readonly ask: (question: string) => Promise<string | undefined>;
   // With no secret in it.
   readonly tell: (line: string) => void;

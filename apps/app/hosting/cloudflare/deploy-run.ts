@@ -33,7 +33,6 @@ const {
 const git = (...args: ReadonlyArray<string>): string =>
   execFileSync("git", args, { cwd: APP_DIR, encoding: "utf8", env: childEnv({}) }).trim();
 
-// Undefined when the files are not exactly that commit.
 const cleanCommit = (): string | undefined =>
   git("status", "--porcelain") === "" ? git("rev-parse", "HEAD") : undefined;
 

@@ -32,7 +32,6 @@ export interface OrderRows {
   readonly paymentId: (id: PublicId) => Promise<string | null>;
 }
 
-// `raw` is null for a store that is not a database.
 export const orderStoreContract = (
   services: () => Layer.Layer<OrderStore | JobStore>,
   rows: OrderRows,

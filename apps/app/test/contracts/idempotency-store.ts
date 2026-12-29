@@ -26,7 +26,6 @@ const runWith =
   <A>(program: (store: IdempotencyContract) => Effect.Effect<A>): Promise<A> =>
     Effect.runPromise(Effect.provide(IdempotencyStore.use(program), services()));
 
-// `services` is read late, because a real database is opened in beforeAll.
 export const idempotencyStoreContract = (services: () => Layer.Layer<IdempotencyStore>) =>
   describe("idempotency store", () => {
     let [ana, raj] = [newUserId(), newUserId()];

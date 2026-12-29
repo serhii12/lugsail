@@ -25,7 +25,6 @@ const OF_DATABASE: ReadonlyArray<{ readonly binding: string; readonly right: Rig
   // end
 ];
 
-// Undefined for a database that nobody wrote the right down for.
 export const rightsFor = (binding: string): ReadonlyArray<Right> | undefined => {
   const found = OF_DATABASE.find((each) => each.binding === binding);
 

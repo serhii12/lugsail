@@ -31,7 +31,6 @@ const MODES = {
   },
 };
 
-// The deploy job in .github/workflows/ci.yml must send each secret that is declared here.
 const signInBindings = (providers: typeof SIGN_IN, local: boolean) =>
   providers === null
     ? {}

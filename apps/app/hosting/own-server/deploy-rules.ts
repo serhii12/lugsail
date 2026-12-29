@@ -19,7 +19,6 @@ const decodeCaller = Schema.decodeUnknownSync(Caller);
 interface Settings {
   readonly origin: string;
   readonly signIn: typeof SIGN_IN;
-  // Null when there is no such file.
   readonly kamal: Schema.Json | null;
   // Null for one that is not turned on.
   readonly callers: Readonly<Record<string, Schema.Json | null>>;

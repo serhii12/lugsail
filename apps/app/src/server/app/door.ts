@@ -30,7 +30,6 @@ export interface Served {
 
 const served = new WeakMap<object, Served>();
 
-// Undefined when it is not made with `serve`.
 export const servedBy = ({ handler }: Pick<RouterRoute, "handler">): Served | undefined =>
   served.get(findTargetHandler(handler));
 

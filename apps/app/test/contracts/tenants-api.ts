@@ -20,7 +20,6 @@ const forgetsKeys = Layer.succeed(IdempotencyStore)({
 const statusesOf = (responses: ReadonlyArray<Response>) =>
   responses.map(({ status }) => status).toSorted((a, b) => a - b);
 
-// `database` is read late, because a real one is opened in beforeAll.
 export const tenantsApiContract = (database: () => Database) => {
   tenantsAccessContract(database);
   tenantsSoftwareContract(database);

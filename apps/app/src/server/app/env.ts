@@ -21,7 +21,6 @@ export interface AppEnv {
     tokenScopes?: SignInProvider["scopes"];
     // Unset when there is none.
     membership?: Membership;
-    // Null when the check is off.
     botCheck: BotCheck | null;
     runtime: ManagedRuntime.ManagedRuntime<Services, never>;
     // No new work starts after this time.

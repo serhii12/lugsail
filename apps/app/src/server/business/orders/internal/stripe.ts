@@ -269,7 +269,7 @@ const Named = Schema.Struct({ client_reference_id: Schema.NullOr(Schema.String) 
 
 const NOBODY = { client_reference_id: null };
 
-// Null for none. Reads no more, because the session may be of another shop.
+// Reads no more, because the session may be of another shop.
 export const orderNamedBy = (
   settings: StripeSettings,
   sessionId: string,

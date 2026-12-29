@@ -110,8 +110,7 @@ export const onceWithoutContract = (
   );
 };
 
-// `services` is read late, because a real database is opened in beforeAll. `findKey` is null for
-// stores that are not a database.
+// `findKey` is null for stores that are not a database.
 export const onceContract = <R>(
   { ready, call, input, other, effects, outside, refused }: OnceCase<R>,
   services: () => Layer.Layer<NoInfer<R> | IdempotencyStore>,

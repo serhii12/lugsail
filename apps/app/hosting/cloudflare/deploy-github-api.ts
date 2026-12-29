@@ -12,7 +12,6 @@ const PAGE = 100;
 
 export interface Reply {
   readonly ok: boolean;
-  // Undefined when there was no answer.
   readonly status: number | undefined;
   readonly body: string;
   // It can hold anything, so the caller hides the secrets in it.

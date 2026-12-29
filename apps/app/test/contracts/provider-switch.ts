@@ -89,7 +89,6 @@ const newPerson = () => {
   return { atOld: `old|o'hara|${run}`, atNext: `next|o'hara|${run}` };
 };
 
-// `database` is read late, because a real one is opened in beforeAll.
 export const providerSwitchContract = (database: () => OwnedDatabase) => {
   // Other tests leave rows in the same tables, so each one looks at its own only.
   const listed = async (

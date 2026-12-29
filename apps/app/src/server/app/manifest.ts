@@ -50,7 +50,6 @@ export interface ListedAction {
 }
 
 export interface Runnable extends Pick<Served, "ready" | "path" | "query"> {
-  // Null when the action asks for no role.
   readonly findRole: FindRole | null;
   readonly readOnly: boolean;
 }

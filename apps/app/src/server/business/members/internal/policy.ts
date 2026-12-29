@@ -12,7 +12,6 @@ const REMOVES_OWNER = ruleOf(actions.removeOwner);
 const LEAVES = ruleOf(actions.leaveTenant);
 
 interface Standing {
-  // Null when they are not in the tenant.
   readonly actor: Role | null;
   readonly role: Role | null;
   readonly isPersonal: boolean;
@@ -22,7 +21,7 @@ interface Standing {
 export interface Removal<Code extends string> {
   readonly rule: Rule;
   readonly takes: ReadonlyArray<Role>;
-  // Null when they may go. A store may say the same in SQL.
+  // A store may say the same in SQL.
   readonly whyNot: (standing: Standing) => Code | null;
 }
 

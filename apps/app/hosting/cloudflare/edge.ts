@@ -25,7 +25,6 @@ export interface EdgeRequest {
 }
 
 export type Fate =
-  // False when a rule turns off Browser Integrity Check for it.
   | { readonly kind: "passes"; readonly browserCheck: boolean }
   | { readonly kind: "blocked"; readonly by: string }
   | { readonly kind: "challenged"; readonly by: string }
