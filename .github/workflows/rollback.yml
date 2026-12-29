@@ -1,0 +1,53 @@
+# only: cloudflare
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA of the commit to go back to
+        required: true
+        type: string
+      old_secrets:
+        description: A secret changed since that commit, and its old value still works. Bring it back
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # The same group as the deploy job in ci.yml, so that the two never cross.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      # Never check out the commit of the input: its code would run with the deploy token.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The plan compares the migrations of the two commits.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Roll back
+        working-directory: apps/app
+        run: pnpm exec vp run rollback "$COMMIT" --yes ${OLD_SECRETS:+"$OLD_SECRETS"}
+        env:
+          COMMIT: ${{ inputs.commit }}
+          OLD_SECRETS: ${{ inputs.old_secrets && '--old-secrets' || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+# end

@@ -48,12 +48,17 @@ interface PersonCommand {
   // The login of `gh` always counts.
   readonly secrets: ReadonlyArray<string>;
   readonly notInPipeline: string;
+  // For a workflow of GitHub that a person started by hand.
+  readonly runsWhenDispatched?: boolean;
 }
+
+const isDispatched = (env: Values): boolean =>
+  env["GITHUB_ACTIONS"] === "true" && env["GITHUB_EVENT_NAME"] === "workflow_dispatch";
 
 // Every line that it tells has no secret in it.
 export const runForPerson = async (
   io: Io,
-  { name, secrets, notInPipeline }: PersonCommand,
+  { name, secrets, notInPipeline, runsWhenDispatched = false }: PersonCommand,
   act: (io: Io) => Promise<Ended>,
 ): Promise<Ended> => {
   const tell = (line: string): void => {
@@ -66,10 +71,16 @@ export const runForPerson = async (
     return ended(2);
   }
 
-  if (isPipeline(io.env)) {
+  if (isPipeline(io.env) && !(runsWhenDispatched && isDispatched(io.env))) {
     tell(`Only a person runs this, on their own machine. ${notInPipeline}`);
 
     return ended(1);
+  }
+
+  if (isPipeline(io.env) && !io.args.includes("--yes")) {
+    tell("Nobody can answer here, so nothing changed. Add --yes to run without a question.");
+
+    return ended(2);
   }
 
   return act({ ...io, tell }).catch((error: Error) => {

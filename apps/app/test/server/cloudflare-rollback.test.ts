@@ -212,14 +212,18 @@ It does not undo migrations, data,`);
     expect(writes).toEqual([]);
   });
 
-  it("never runs in a pipeline, and asks Cloudflare nothing there", async () => {
+  it.each([
+    [["--yes"], { CI: "true" }, 1],
+    [[], { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch" }, 2],
+  ])("asks Cloudflare and a person nothing with %j and %j", async (flags, env, code) => {
     const { exitCode, output, reads, writes } = await run({
-      args: [good, "--yes"],
-      env: { ...ENV, CI: "true" },
+      args: [good, ...flags],
+      env: { ...ENV, ...env },
+      typed: "yes",
     });
 
-    expect(exitCode).toBe(1);
-    expect(output).toContain("Only a person runs this");
+    expect(exitCode).toBe(code);
+    expect(output).toMatch(/^(?:Only a person runs this|Nobody can answer here).*$/u);
     expect(reads).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
   });

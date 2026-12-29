@@ -70,6 +70,52 @@ it("runs one deployment with cf, then the check, and builds and migrates nothing
   }
 }, 30_000);
 
+const envOf = (event: string) => ({
+  CI: "true",
+  GITHUB_ACTIONS: "true",
+  GITHUB_EVENT_NAME: event,
+});
+
+it("runs on GitHub only when a person started the workflow, and needs --yes there", async () => {
+  const product = createProduct({ CLOUDFLARE_ACCOUNT_ID: "account" });
+
+  try {
+    const older = product.git("rev-parse", "HEAD");
+    const tag = JSON.stringify({ "workers/tag": older });
+
+    product.live("v1");
+    product.setVersions(`[{"id":"v1"},{"id":"v0","annotations":${tag}}]`);
+
+    const byHand = envOf("workflow_dispatch");
+
+    const others = [
+      envOf("push"),
+      envOf("schedule"),
+      envOf("Workflow_Dispatch"),
+      envOf(" workflow_dispatch"),
+      envOf("workflow_dispatch_x"),
+      { ...byHand, GITHUB_ACTIONS: "" },
+    ];
+
+    const refused = await Promise.all(
+      others.map((env) => product.run("rollback", { args: [older, "--yes"], env })),
+    );
+
+    const typed = await product.run("rollback", { args: [older], env: byHand, typed: "yes" });
+
+    expect(refused.map(({ status }) => status)).toEqual(others.map(() => 1));
+    expect(typed).toMatchObject({ status: 2, stdout: "" });
+    expect(product.calls()).toEqual([]);
+
+    const done = await product.run("rollback", { args: [older, "--yes"], env: byHand });
+
+    expect(done).toMatchObject({ status: 0 });
+    expect(product.calls()).toHaveLength(2);
+  } finally {
+    product.remove();
+  }
+}, 30_000);
+
 describe("with a config that may be broken", () => {
   const VERIFY = "hosting/cloudflare/deploy-verify.ts";
 
