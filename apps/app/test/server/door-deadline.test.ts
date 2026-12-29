@@ -15,13 +15,30 @@ const realImmediate = setImmediate;
 
 const STORE_DELAY = "15 millis";
 
+const waiting = { calls: 0 };
+
+const afterWait = <A, E>(answer: Effect.Effect<A, E>) =>
+  Effect.andThen(
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        waiting.calls += 1;
+      }),
+      () => Effect.sleep(STORE_DELAY),
+      () =>
+        Effect.sync(() => {
+          waiting.calls -= 1;
+        }),
+    ),
+    answer,
+  );
+
 const slowStore = () =>
   Layer.effect(IdempotencyStore)(
     IdempotencyStore.use((store) =>
       Effect.succeed<IdempotencyContract>({
-        claim: (...claim) => Effect.delay(store.claim(...claim), STORE_DELAY),
-        complete: (...answer) => Effect.delay(store.complete(...answer), STORE_DELAY),
-        release: (...claim) => Effect.delay(store.release(...claim), STORE_DELAY),
+        claim: (...claim) => afterWait(store.claim(...claim)),
+        complete: (...answer) => afterWait(store.complete(...answer)),
+        release: (...claim) => afterWait(store.release(...claim)),
         purge: store.purge,
       }),
     ),
@@ -35,7 +52,8 @@ const sleepUntil = (time: number) =>
       }),
   );
 
-// Hashing is real work outside the fake clock, so time moves in small steps.
+// Hashing is real work outside the fake clock. Time moves only while the store waits: on a slow
+// machine the hashing alone would bring the deadline.
 const settle = async <A>(pending: Promise<A>): Promise<A> => {
   let done = false;
 
@@ -44,7 +62,7 @@ const settle = async <A>(pending: Promise<A>): Promise<A> => {
   });
 
   const step = async (): Promise<void> => {
-    await vi.advanceTimersByTimeAsync(5);
+    await vi.advanceTimersByTimeAsync(waiting.calls > 0 ? 5 : 0);
     await new Promise((resolve) => {
       realImmediate(resolve);
     });
