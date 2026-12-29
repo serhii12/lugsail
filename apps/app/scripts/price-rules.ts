@@ -21,5 +21,4 @@ export const priceProblems = (
   return wrong === undefined ? [] : [`PAYMENTS in settings.ts ${wrong}.`];
 };
 
-// Whether the app uses an action or a mail with this name.
 export const isUsed = (name: string, sells: boolean): boolean => sells || !ONLY_FOR_SALES.has(name);

@@ -5,7 +5,6 @@ import type { AppEnv } from "../src/server/app/env.ts";
 import type { PaymentsHost } from "../src/server/app/services.ts";
 import type { SignInMethods } from "../src/server/app/shell.ts";
 
-// Only the routes are read here: no token is checked and no provider is called.
 const NO_SIGN_IN: SignInMethods = {
   resolveKey: () => {
     throw new Error("The map script checks no token.");
@@ -22,7 +21,6 @@ const NO_PAYMENTS: PaymentsHost = {
   webhook: new Hono<AppEnv>(),
 };
 
-// Keys in order, so that a change of order is not a change of the contract.
 type Json =
   | boolean
   | number
@@ -37,17 +35,13 @@ const sortKeys = (_key: string, held: Json) =>
     : held;
 
 interface Served {
-  // The text of docs/actions.json.
   readonly json: string;
-  // "GET /api/v1/tenants", by the name of the action.
   readonly routes: ReadonlyMap<string, string>;
-  // The actions and the jobs that an app with payments off does not have.
   readonly onlyForSales: ReadonlyArray<string>;
 }
 
-// The actions as the API serves them, with sign-in and payments on, so the files never depend on a setting.
-// The routes load the whole business. Only the app's own folder loads them, so that a test folder
-// keeps a registry of its own actions.
+// Always with sign-in and payments on, so the files never depend on a setting. Loads the routes
+// only here, so that a test folder keeps a registry of its own.
 export const loadServed = async (): Promise<Served> => {
   const [{ manifestOf }, { actionApi }, { saleJobs }] = await Promise.all([
     import("../src/server/app/manifest.ts"),

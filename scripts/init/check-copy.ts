@@ -39,7 +39,7 @@ const run = (command: string, cwd = project): void => {
   execSync(command, { cwd, stdio: ["ignore", "inherit", "inherit"] });
 };
 
-// For a command with a path in it, which no shell may read.
+// No shell may read the path in the command.
 const runWith = (command: string, args: ReadonlyArray<string>, cwd: string): void => {
   console.log(`\n$ ${[command, ...args].join(" ")}`);
   execFileSync(command, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
@@ -55,7 +55,7 @@ const runChecks = (): void => {
   const [index, total] = shard.split("/");
   let staticFailed = false;
 
-  // Run static checks on the last shard, because alphabetical sharding puts more slow tests early.
+  // The last shard, because alphabetical sharding puts more slow tests early.
   if (index === total) {
     try {
       run("pnpm exec vp run --log grouped check:static-all");

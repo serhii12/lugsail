@@ -1,6 +1,3 @@
-// Fails the build when the client bundle grows past its budget. Sizes are Brotli level 11,
-// as Cloudflare sends them. Run after a build:
-//   node scripts/bundle-budget.ts [assets directory]
 import { globSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";

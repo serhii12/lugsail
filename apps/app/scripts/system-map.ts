@@ -95,7 +95,6 @@ const whoMay = ({ allowed }: Action): string => {
   return allowed === "signed-in" ? "anyone signed in" : allowed.join(", ");
 };
 
-// What the page says once for all actions, so that a row shows only what is special about it.
 const isSaidAbove = ({ allowed, once }: Action, refusal: string): boolean =>
   refusal === "invalid-input" ||
   ["unauthenticated", "client-required", "insufficient-scope"].includes(refusal) ||
@@ -112,7 +111,6 @@ type Columns<T> = ReadonlyArray<readonly [title: string, cell: (row: T) => strin
 const sentence = ({ does }: { readonly does: string }): string =>
   does.replaceAll("|", String.raw`\|`);
 
-// The route of each action comes from the manifest of the app. A folder with no route says so.
 const actionColumns = (routes: ReadonlyMap<string, string>): Columns<Action> => [
   ["Action", ({ name }) => code(name)],
   ["Route", ({ name }) => code(routes.get(name) ?? "not served")],

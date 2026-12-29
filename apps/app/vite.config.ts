@@ -13,27 +13,23 @@ import { paymentsPlugin } from "./scripts/payments-plugin.ts";
 import { sitePlugin } from "./scripts/site-plugin.ts";
 
 const clientPlugins = (mode: string): PluginOption[] => [
-  // Generates src/client/routeTree.gen.ts and splits each route into its own chunk.
-  // Paths and code style come from tsr.config.json, which the plugin reads first.
   tanstackRouter({ target: "react", autoCodeSplitting: true }),
-  // runtimeInjection off: every style compiles to one static CSS file (no inline styles,
-  // so the CSP needs no 'unsafe-inline').
+  // With runtimeInjection off there are no inline styles, so the CSP needs no 'unsafe-inline'.
   stylex({
     useCSSLayers: true,
     dev: mode === "dev",
     runtimeInjection: false,
   }),
   react(),
-  // React Compiler 1.0: memoization at build time. No hand-written useMemo or useCallback.
+  // With the React Compiler, nobody writes useMemo or useCallback.
   babel({ presets: [reactCompilerPreset()] }),
 ];
 
 const SERVER_TESTS = "test/{server,lint}/**/*.test.ts";
 const CLIENT_TESTS = "test/client/**/*.test.{ts,tsx}";
 
-// A change to any of these can affect every test. With --changed, they rerun everything.
-// File globs, in the form the Vitest docs use. A trailing /** would match only paths
-// inside a folder of that name, so **/vite.config.*/** never matched vite.config.ts.
+// With --changed, these rerun everything. A trailing /** matches only paths inside a folder of that
+// name, so **/vite.config.*/** never matches vite.config.ts.
 const RERUN_ALL = [
   "**/package.json",
   "**/pnpm-lock.yaml",
@@ -95,10 +91,9 @@ export default defineConfig(({ command, mode }) => {
       sitePlugin(mode),
       paymentsPlugin(),
       ...clientPlugins(mode),
-      // Tests run in Node and happy-dom, with no host.
       ...(mode === "test" ? [] : host.pluginsFor(modeOf(mode))),
     ],
-    // For the readiness check: a release is ready only when this migration ran.
+    // A release is ready only when this migration ran.
     define: { NEWEST_MIGRATION: JSON.stringify(newestMigration()) },
     build: {
       // The bundle budget script reads this manifest.

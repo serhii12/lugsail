@@ -8,7 +8,6 @@ import { orderProblems } from "../database/migration-order.ts";
 type Hashes = ReadonlyMap<string, string>;
 
 interface Comparison {
-  // The commit that the files were compared with. Null when there is none, as in a new project.
   readonly base: string | null;
   readonly problems: ReadonlyArray<string>;
 }
@@ -44,7 +43,6 @@ const git = (folder: string, ...args: ReadonlyArray<string>): string => {
   return stdout;
 };
 
-// For a command that says "there is none" with status 1.
 const findCommit = (folder: string, ...args: ReadonlyArray<string>): Option.Option<string> => {
   const { status, stdout, failure } = run(folder, args);
 
@@ -155,7 +153,7 @@ const compare = (
   };
 };
 
-// A file on the base branch may have run in production. So it stays as it is, and a new one comes last.
+// A file on the base branch may have run in production.
 export const compareWithBase = (
   folder: string,
   paths: ReadonlyArray<string>,

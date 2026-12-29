@@ -1,8 +1,3 @@
-// Bundle budget logic. Pure: takes the Vite manifest and a size function, returns rows.
-//
-// Cold JS: the entry chunk plus everything it imports statically. That is what the first
-// page view downloads before it can run. Route JS: one lazy route plus its static imports,
-// minus what the cold load already has.
 import { Schema } from "effect";
 
 const Chunk = Schema.Struct({
@@ -21,7 +16,6 @@ export const BUDGETS = {
   coldJs: 150 * 1024,
   routeJs: 50 * 1024,
   css: 20 * 1024,
-  // As sent with no compression. A public page has nothing else to run.
   publicJs: 1_000,
 } as const;
 
@@ -31,7 +25,6 @@ export interface BudgetRow {
   readonly limit: number;
 }
 
-// Every manifest key reachable through static imports, the start included.
 const closureOf = (manifest: Manifest, start: string): ReadonlySet<string> => {
   const seen = new Set<string>();
   const queue = [start];
@@ -65,7 +58,6 @@ export const measure = (
 
   const fileOf = (key: string): string => manifest[key]?.file ?? key;
 
-  // Bytes a route adds on top of the cold load.
   const routeBytes = (key: string): number =>
     sum(
       [...closureOf(manifest, key)].flatMap((dep) => (cold.has(dep) ? [] : [sizeOf(fileOf(dep))])),

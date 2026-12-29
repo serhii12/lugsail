@@ -12,7 +12,6 @@ export interface MessageFile {
 
 type Kind = keyof typeof IN_WORDS;
 
-// What the code must pass in for one message.
 type Placeholders = ReadonlyMap<string, Kind>;
 
 const IN_WORDS = {
@@ -223,7 +222,6 @@ const fileProblems = (english: MessageFile, { language, messages }: MessageFile)
   return problems;
 };
 
-// English is the source: every other file must have its keys and its placeholders.
 export const messageProblems = (
   english: MessageFile,
   files: ReadonlyArray<MessageFile>,

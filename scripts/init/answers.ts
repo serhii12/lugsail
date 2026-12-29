@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 
-// The person can fix this. The message is all they see.
+// The message is all that the person sees.
 export class Refusal extends Error {}
 
 export type Database = (typeof DATABASES)[number];
@@ -100,7 +100,6 @@ const refuseMismatch = ({ db, host }: Flags, on: Host): void => {
   }
 };
 
-// Takes what a flag gave, or asks until the answer is right.
 const readerWith = (ask?: Ask) => {
   const read = async <A>(
     given: string | undefined,
@@ -127,11 +126,10 @@ const readerWith = (ask?: Ask) => {
   return read;
 };
 
-// With no `ask`, a missing name or database is refused, and the rest gets its default.
+// Without `ask`, a missing name or database is refused, and the rest gets its default.
 export const readAnswers = async (flags: Flags, ask?: Ask) => {
   const read = readerWith(ask);
 
-  // Where the default is taken when nobody can be asked.
   const orDefault = (given: string | undefined, normal: string) =>
     given ?? (ask === undefined ? normal : undefined);
 

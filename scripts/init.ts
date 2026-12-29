@@ -23,7 +23,6 @@ const targetOf = (path: string): string => {
   return target;
 };
 
-// Somebody else put something in the folder, or removed it.
 const LEFT_ALONE: ReadonlySet<string> = new Set(["ENOENT", "ENOTEMPTY", "EEXIST"]);
 
 // Never fails, so that the rest is removed too and a person sees the error that came first.
@@ -37,21 +36,19 @@ const tryRemove = (path: string, remove: (path: string) => void): void => {
   }
 };
 
-// Remembers each path that it makes, so that a run that breaks off removes these and no others.
+// A run that breaks off removes the paths that it made, and no others.
 const recorder = () => {
   const made: Array<{ readonly path: string; readonly remove: (path: string) => void }> = [];
 
   const folder = (path: string): void => {
     if (!fs.existsSync(path)) {
       fs.mkdirSync(path);
-      // Only when it is empty.
       made.push({ path, remove: (each) => fs.rmdirSync(each) });
     }
   };
 
   return {
     folder,
-    // Fails when the file is there.
     file: (path: string, bytes: Uint8Array, mode: number): void => {
       const file = fs.openSync(path, "wx", mode);
 
@@ -63,7 +60,6 @@ const recorder = () => {
         fs.closeSync(file);
       }
     },
-    // The last one first.
     undo: (): void => {
       for (const { path, remove } of made.toReversed()) {
         tryRemove(path, remove);

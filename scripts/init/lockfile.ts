@@ -3,7 +3,7 @@ const ENTRY = /^ {2}'?(@?[^@'\n]+@[^'\n]+?)'?:(?: \{\})?\n(?: {4}.*\n)*\n?/gmu;
 const REFERENCE =
   /^ +'?([^':\n]+)'?:(?: |\n +specifier: .*\n +version: )'?([^'(\n]+)(\([^'\n]*)?'?$/gmu;
 
-// Removes direct dependencies from pnpm-lock.yaml, and what only they needed, as pnpm does.
+// As pnpm does: also what only the removed ones needed.
 export const withoutPackages = (lockfile: string, names: ReadonlyArray<string>): string => {
   // The first document holds pnpm itself.
   const start = lockfile.lastIndexOf("\n---\n") + 1;

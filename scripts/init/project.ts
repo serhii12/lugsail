@@ -7,7 +7,7 @@ import { type Answers, type Database, type Host, Refusal } from "./answers.ts";
 import { withoutPackages } from "./lockfile.ts";
 import { keepParts } from "./markers.ts";
 
-// Paths from the root, with forward slashes.
+// From the root, with forward slashes.
 export type Files = ReadonlyMap<string, { readonly bytes: Buffer; readonly mode: number }>;
 
 export const git = (folder: string, ...args: ReadonlyArray<string>): string => {
@@ -43,7 +43,7 @@ export const readTemplate = (root: string): Files => {
   return new Map(files);
 };
 
-// The forms, the pictures and the code of conduct speak for the template and its maintainer.
+// They speak for the template and its maintainer.
 const COMMUNITY =
   /^CODE_OF_CONDUCT\.md$|^\.github\/(?:assets\/|ISSUE_TEMPLATE\/|pull_request_template\.md$)/u;
 
@@ -65,7 +65,7 @@ const rename = (text: string, name: string, title: string): string =>
     .replaceAll("Lugsail", title)
     .replaceAll("lugsail", name);
 
-// The lines of a manifest go by their key, because JSON has no markers.
+// JSON has no markers, so the lines of a manifest go by their key.
 const withoutKeys = (text: string, keys: ReadonlyArray<string>): string =>
   text
     .split("\n")
@@ -75,15 +75,14 @@ const withoutKeys = (text: string, keys: ReadonlyArray<string>): string =>
 
 interface PartList {
   readonly packages: ReadonlyArray<string>;
-  // Only for a host: the commands of package.json that it runs in another way than Cloudflare. Null
-  // for one that it does not have.
+  // Null for a command of package.json that this host does not have.
   readonly scripts?: Readonly<Record<string, string | null>>;
 }
 
 const readList = (template: Files, path: string): PartList =>
   JSON.parse(template.get(path)?.bytes.toString() ?? '{"packages":[]}');
 
-// The files of a project at its root, such as a Dockerfile. The template keeps them in this folder.
+// The template keeps the root files of a project in this folder.
 const ROOT_FOLDER = /^own-server\//u;
 
 export const projectFrom = (template: Files, { name, on, database }: Answers): Files => {
@@ -105,8 +104,7 @@ export const projectFrom = (template: Files, { name, on, database }: Answers): F
 
   const title = name.replaceAll(/(?:^|-)./gu, (start) => start.replace("-", " ").toUpperCase());
 
-  // The root only passes a command on to the app. So one that the app does not have goes there too, and
-  // one that the app runs in another way stays.
+  // The root only passes a command on to the app, so one that the app does not have goes there too.
   const editManifest = (path: string, text: string): string => {
     const gone = scripts.flatMap(([script, command]) => (command === null ? [script] : []));
     let manifest = withoutKeys(text, [...packages, ...gone, "init", "template:check"]);
@@ -136,7 +134,6 @@ export const projectFrom = (template: Files, { name, on, database }: Answers): F
       text = editManifest(path, text);
     }
 
-    // A file that was one block for another part has nothing left.
     return text === "" && bytes.length > 0 ? undefined : Buffer.from(rename(text, name, title));
   };
 

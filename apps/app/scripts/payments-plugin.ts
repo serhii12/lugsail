@@ -7,8 +7,7 @@ import { PAYMENTS } from "../settings.ts";
 const NAME = "virtual:payments";
 const OFF = "\0no-payments";
 
-// Gives the server the code for Stripe only when payments are on. A plain import would carry it also
-// behind a condition that is never true.
+// A plain import would carry the code for Stripe also behind a condition that is never true.
 export const paymentsPlugin = (): Plugin => ({
   name: "payments",
   resolveId: (source) => {
