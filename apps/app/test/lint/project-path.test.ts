@@ -32,8 +32,8 @@ describe("the path that a lint rule sees", () => {
   });
 
   it.each([
-    ["/tmp/test/lugsail/", "/tmp/test/lugsail/apps/app/src/x.ts"],
-    ["C:\\test\\lugsail\\", String.raw`C:\test\lugsail\apps\app\src\x.ts`],
+    ["/tmp/test/repo/", "/tmp/test/repo/apps/app/src/x.ts"],
+    ["C:\\test\\repo\\", String.raw`C:\test\repo\apps\app\src\x.ts`],
     ["/", "/apps/app/src/x.ts"],
   ])("starts at the project when its folder is written as %s", (cwd, filename) => {
     expect(projectPath({ cwd, filename })).toBe("apps/app/src/x.ts");
