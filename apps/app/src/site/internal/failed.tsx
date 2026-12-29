@@ -6,12 +6,10 @@ import { Title } from "../../client/ui/primitives.tsx";
 
 interface FailedProps {
   readonly title: string;
-  // Null when the title says it all.
   readonly text: string | null;
   readonly payAt: string | null;
 }
 
-// For a page made from data that could not be made.
 export const Failed = ({ title, text, payAt }: FailedProps) => {
   const t = useTranslations("error");
 

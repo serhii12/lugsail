@@ -16,7 +16,7 @@ const hasMaximum = hasCheck(
   marked("isMaxLength", "isBetweenLength", "isMaxCodePoints", "isBetweenCodePoints", "isUUID"),
 );
 
-// From the decoded type to what arrives on the wire, which is last.
+// The last one is what arrives on the wire.
 const stagesOf = (ast: AST.AST): ReadonlyArray<AST.AST> => [
   ast,
   ...(ast.encoding ?? []).flatMap(({ to }) => stagesOf(to)),
@@ -26,7 +26,6 @@ const isScalar = (ast: AST.AST): boolean =>
   [AST.isBoolean, AST.isLiteral, AST.isNull, AST.isUndefined, AST.isString].some((is) => is(ast)) ||
   (AST.isNumber(ast) && isFinite(ast));
 
-// One value, with no fields or items inside it.
 const isFlat = (ast: AST.AST): boolean =>
   stagesOf(ast).every(
     (stage) =>
@@ -86,7 +85,7 @@ const stageProblems = (path: string, stage: AST.AST): ReadonlyArray<string> => {
     : [`${path} has a type that no input may have. Use Schema.Finite or Int for a number.`];
 };
 
-// A class or an Option. The stage after it says what it holds.
+// The stage after a class or an Option says what it holds.
 const isHolder = (ast: AST.AST): boolean => AST.isDeclaration(ast) && ast.typeParameters.length > 0;
 
 function problemsAt(path: string, ast: AST.AST): ReadonlyArray<string> {
@@ -106,7 +105,7 @@ const inputProblems = ({ ast }: Action["input"]): Iterable<string> =>
     ? new Set(problemsAt("input", ast))
     : ["input must be a struct. For an action without input, use noInput."];
 
-// The limit of an action name in Cloudflare Turnstile, which ties a token to one action.
+// The limit of Cloudflare Turnstile, which ties a token to one action.
 const MAX_BOT_CHECK_NAME = 32;
 
 const publicProblems = ({

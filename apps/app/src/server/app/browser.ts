@@ -1,4 +1,3 @@
-// app: rules for browser requests that carry cookies.
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { CookieOptions } from "hono/utils/cookie";
@@ -8,15 +7,13 @@ import { randomToken } from "../foundation/crypto.ts";
 import type { UserId } from "../foundation/ids.ts";
 import type { AppEnv } from "./env.ts";
 
-// The project is in the name, because all ports of localhost share their cookies.
-// The "host" prefix names them __Host-*: Secure, Path=/, no Domain. A subdomain cannot
-// set or overwrite them.
+// The project is in the name, because all ports of localhost share their cookies. The prefix makes
+// them __Host-*, so a subdomain cannot set or overwrite them.
 export const SESSION_COOKIE = "lugsail_session";
 const LOGIN_COOKIE = "lugsail_login";
 const BROWSER_COOKIE = "lugsail_browser";
 
-// HttpOnly: page scripts cannot read them. SameSite=Lax: sent on top-level navigation
-// (the IdP redirect back), never on cross-site subrequests.
+// Lax: sent on the redirect back from the provider, never on cross-site subrequests.
 export const cookieOptions = (maxAgeSeconds: number): CookieOptions => ({
   prefix: "host",
   httpOnly: true,
@@ -34,8 +31,7 @@ export const forgetSession = (c: Context<AppEnv>): void => {
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/u;
 
-// Cookies of this kind, each with a token of ours after its name. Hono reads other names too, and
-// throws when it has to write one.
+// Hono reads other names too, and throws when it has to write one.
 const cookiesWithToken = (c: Context<AppEnv>, kind: string) => {
   const prefix = `__Host-${kind}_`;
 
@@ -53,7 +49,6 @@ export const browserOf = (c: Context<AppEnv>): Browser => ({
   ids: cookiesWithToken(c, BROWSER_COOKIE).map(({ token }) => token),
 });
 
-// Gives this browser an ID, or keeps the ones it has for longer.
 export const rememberBrowser = (c: Context<AppEnv>): void => {
   const { ids } = browserOf(c);
 
@@ -72,9 +67,8 @@ const MAX_OPEN_LOGINS = 10;
 
 const loginCookie = (state: string): string => `${LOGIN_COOKIE}_${state}`;
 
-// Binds a sign-in to this browser. Without it, an attacker could finish a sign-in of their own in
-// the browser of someone else (login CSRF). Each one has its own cookie, so tabs do not disturb
-// each other.
+// Without it, an attacker could finish a sign-in of their own in the browser of someone else (login
+// CSRF). Each one has its own cookie, so tabs do not disturb each other.
 export const bindLogin = (c: Context<AppEnv>, state: string, now: number, maxAge: number): void => {
   const older = cookiesWithToken(c, LOGIN_COOKIE)
     .toSorted((a, b) => Number(b.value) - Number(a.value))
@@ -87,7 +81,7 @@ export const bindLogin = (c: Context<AppEnv>, state: string, now: number, maxAge
   setCookie(c, loginCookie(state), String(now), cookieOptions(maxAge));
 };
 
-// Says whether this browser started the sign-in, and forgets it. Any other sign-in stays open.
+// Any other sign-in stays open.
 export const takeLogin = (c: Context<AppEnv>, state: string): boolean => {
   const isBound = cookiesWithToken(c, LOGIN_COOKIE).some(({ token }) => token === state);
 
@@ -102,8 +96,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export const isSafeMethod = (c: Context<AppEnv>): boolean => SAFE_METHODS.has(c.req.method);
 
-// CSRF defense for cookie requests. Browsers send Sec-Fetch-Site on every request. Older
-// ones send Origin on unsafe requests. A request with neither is refused.
+// CSRF defense. Older browsers send only Origin, and only on unsafe requests. A request with
+// neither header is refused.
 export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
   const site = c.req.header("sec-fetch-site");
 
@@ -114,13 +108,12 @@ export const isSameOriginRequest = (c: Context<AppEnv>): boolean => {
   return c.req.header("origin") === c.env.APP_ORIGIN;
 };
 
-// Says whether the page that sent this was loaded for this user. After someone else signed in from
-// another tab, the old page must not act on the new account, or show it. Must match client/page-user.ts.
+// After someone else signed in from another tab, the old page must not act on the new account, or
+// show it. Must match client/page-user.ts.
 export const isPageOf = (userId: UserId, pageUser: string | undefined): boolean =>
   pageUser === encodeURIComponent(userId);
 
-// Open redirect defense: only a path on this origin. "//evil.example" and "/\\evil.example" fail.
-// A control character would make the Location header invalid, after the session has started.
-// The client has the same pattern in routes/signin.tsx.
+// Open redirect defense: "//evil.example" and "/\\evil.example" fail. A control character would
+// make the Location header invalid. Must match routes/signin.tsx.
 export const safeReturnTo = (raw: string | undefined): string =>
   raw !== undefined && raw.length <= 512 && /^\/(?![/\\])[^\s\p{Cc}\\]*$/u.test(raw) ? raw : "/";

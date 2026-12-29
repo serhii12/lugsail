@@ -18,8 +18,7 @@ const textAt = (texts: Branch, key: string): string => {
   return Predicate.isString(found) ? found : textAt(found, rest.join("."));
 };
 
-// The text for a key that is only known when the program runs. It throws when a value
-// is missing, where a translator would show the key.
+// Throws when a value is missing, where a translator would show the key.
 export const textOf = (
   { language, messages }: Catalog,
   key: MessageKey,

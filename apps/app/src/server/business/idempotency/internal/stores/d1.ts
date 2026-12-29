@@ -1,4 +1,3 @@
-// business/storage: IdempotencyStore on Cloudflare D1. Parameterized SQL only.
 import { Effect, Layer, Schema } from "effect";
 
 import { randomToken } from "../../../../foundation/crypto.ts";
@@ -21,7 +20,6 @@ const decodeSavedKey = Schema.decodeUnknownEffect(SavedKey);
 
 const COLUMNS = "fingerprint, claim_id AS claimId, claimed_at AS claimedAt, body AS answer";
 
-// `saved` is the row after this request tried to claim it with `claimId`.
 const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: string): Claim => {
   if (saved.claimId === claimId) {
     return { state: "claimed", claimId };
@@ -39,12 +37,12 @@ const toClaim = (saved: typeof SavedKey.Type, fingerprint: string, claimId: stri
 const dropExpired = (db: D1Database, now: number) =>
   db.prepare("DELETE FROM idempotency_keys WHERE claimed_at < ?1").bind(now - IDEMPOTENCY_TTL_MS);
 
-// One batch is one transaction: drop old keys, claim, read the row back. The claim is one
-// statement, so only one request gets a free key, and only one takes over a lapsed one.
+// The claim is one statement, so only one request gets a free key, and only one takes over a lapsed
+// one.
 const claimKey =
   (db: D1Database): IdempotencyContract["claim"] =>
   (userId, key, fingerprint, now) =>
-    // The ID is made when the effect runs, so running the same effect again is a new claim.
+    // Suspended, so that running the same effect again is a new claim.
     Effect.suspend(() => {
       const claimId = randomToken();
 

@@ -6,7 +6,7 @@ export interface DrawnPage {
   readonly html: string;
 }
 
-// The languages apart: a name such as a brand can be the same in two of them.
+// Each language apart: a name such as a brand can be the same in two of them.
 const repeated = (
   pages: ReadonlyArray<SitePage>,
   field: "title" | "description",
@@ -40,7 +40,7 @@ const imageProblems = ({ page, html }: DrawnPage): ReadonlyArray<string> => {
     : absent;
 };
 
-// Reads each link as a browser does, from the address of its page. Other sites are not checked.
+// As a browser does, from the address of its page. Other sites are not checked.
 const linkProblems = (
   { page, html }: DrawnPage,
   origin: string,
@@ -54,8 +54,7 @@ const linkProblems = (
       : [`${addressOf(page)} links to ${target?.pathname ?? href}, which does not exist.`];
   });
 
-// Everything that is wrong with the pages of the site. `isElsewhere` knows the addresses of the app
-// and of the files in public/.
+// `isElsewhere` knows the addresses of the app and of the files in public/.
 export const pageProblems = (
   drawn: ReadonlyArray<DrawnPage>,
   { origin, isElsewhere }: Pick<SiteInput, "origin" | "isElsewhere">,

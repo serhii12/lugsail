@@ -3,7 +3,6 @@ import { emailLayer } from "../business/email/email.ts";
 import { type Fetcher, platformFetch } from "./oidc.ts";
 import type { EmailFactory } from "./services.ts";
 
-// `send` takes the place of the network in the local modes and in tests.
 export const resendEmail =
   ({ from, replyTo }: EmailSender, send: Fetcher = platformFetch): EmailFactory =>
   (env) =>

@@ -1,5 +1,3 @@
-// app: the two public documents of the actions, GET /api/openapi.json and GET /api/actions.md. They
-// read no cookie and no token, so every caller gets the same bytes, and a cache may keep them.
 import type { Hono } from "hono";
 
 import { sha256Hex } from "../foundation/crypto.ts";
@@ -14,10 +12,11 @@ interface Documents {
   readonly actions: string;
 }
 
+// The documents read no cookie and no token, so every caller gets the same bytes.
 const CACHE = "public, max-age=300";
 
-// Made on the first request, not at start-up: the hash is async, and a start-up has one second.
-// Only the two strings are kept, never a response or a promise.
+// On the first request, not at start-up: the hash is async, and a start-up has one second. Never
+// keep a response or a promise.
 const buildDocuments = async (
   { actions }: Pick<Manifest, "actions">,
   about: About,
@@ -30,7 +29,6 @@ const buildDocuments = async (
   };
 };
 
-// Mounts both documents on the app. Each is built once, the first time a caller asks for it.
 export const publishActions = (
   app: Hono<AppEnv>,
   manifest: Pick<Manifest, "actions">,

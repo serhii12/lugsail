@@ -7,7 +7,6 @@ import { ALGORITHMS, signInProblems } from "./settings-rules.ts";
 type Providers = readonly [SignInProvider, ...SignInProvider[]];
 
 export interface SignInEnv {
-  // The browser signs in at the first.
   readonly providers: Providers;
   readonly clientSecret: Redacted.Redacted;
   readonly appOrigin: string;

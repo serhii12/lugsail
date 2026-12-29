@@ -1,7 +1,7 @@
 const encoder = new TextEncoder();
 
-// As Stripe signs what it sends: https://docs.stripe.com/webhooks#verify-manually. A sandbox adds a v0
-// that proves nothing, and entries for debugging.
+// As Stripe signs what it sends. A sandbox adds a v0 that proves nothing, and entries for
+// debugging.
 export const signEvent = async (secret: string, body: string): Promise<string> => {
   const time = Math.floor(Date.now() / 1_000);
   const algorithm = { name: "HMAC", hash: "SHA-256" };

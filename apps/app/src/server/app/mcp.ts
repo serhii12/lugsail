@@ -1,8 +1,3 @@
-// app: the MCP door, where an agent calls the actions as tools. POST /mcp takes one JSON-RPC message,
-// and each tool call goes through the same gate as a call to /api. Nothing here says who may do what:
-// the door reads the token and the arguments, and words what the gate answers.
-//
-// It speaks the protocol of 2026-07-28 and the one of 2025, and keeps nothing between two requests.
 import {
   type CallToolResult,
   createMcpHandler,
@@ -31,11 +26,10 @@ import { runAction } from "./run-effect.ts";
 import type { Services } from "./services.ts";
 import type { SignInMethods } from "./shell.ts";
 
-// Every method that the door answers. The SDK knows more, such as a stream that never ends.
+// The SDK knows more, such as a stream that never ends.
 const METHODS: ReadonlySet<string> = new Set([
   "initialize",
   "notifications/initialized",
-  // There is nothing to stop, because each request is on its own. The client only needs no error.
   "notifications/cancelled",
   "ping",
   "server/discover",
@@ -60,7 +54,7 @@ const readObject = Schema.decodeUnknownSync(JsonObject);
 
 const readJson = Schema.decodeUnknownSync(AnyJson);
 
-// What the SDK answers with. A notification gets no message at all.
+// A notification gets no message at all.
 const decodeAnswer = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -98,15 +92,15 @@ const errorAnswer = (
   return Response.json({ jsonrpc: "2.0", id, error: { code, message, data } }, { status });
 };
 
-// A client of 2025 gets its one message as a stream of events. Each one is a line of its own.
+// A client of 2025 gets its one message as a stream of events.
 const messageIn = (text: string): string =>
   text
     .split("\n")
     .find((line) => line.startsWith("data: "))
     ?.slice("data: ".length) ?? text;
 
-// The answer of the SDK, read to its end: the database closes when this request does. The text of an
-// error is ours, because the one of the SDK can repeat what the caller sent.
+// Read to its end: the database closes when this request does. The text of an error is ours,
+// because the one of the SDK can repeat what the caller sent.
 const finish = async (c: Context<AppEnv>, answer: Response): Promise<Response> => {
   const { status } = answer;
   const text = messageIn(await answer.text());
@@ -120,7 +114,7 @@ const finish = async (c: Context<AppEnv>, answer: Response): Promise<Response> =
 
   const { id, error } = failed;
 
-  // The protocol wants the versions of the server here. A client picks one of them.
+  // The protocol wants the versions of the server here.
   return errorAnswer(c, status, {
     id,
     code: error.code,
@@ -128,7 +122,6 @@ const finish = async (c: Context<AppEnv>, answer: Response): Promise<Response> =
   });
 };
 
-// What a tool call ends with: a result for the model, or an answer of HTTP for its client.
 type Outcome = CallToolResult | Response;
 
 const textOf = (text: string) => [{ type: "text" as const, text }];
@@ -138,8 +131,8 @@ const resultOf = ({ outputSchema }: Tool, output: Schema.Json): CallToolResult =
   ...(outputSchema !== undefined && { structuredContent: readObject(output) }),
 });
 
-// Only a missing token and a missing scope are answers of HTTP, because the client itself can fix those.
-// Everything else is for the model to read.
+// Only a missing token and a missing scope are answers of HTTP, because the client itself can fix
+// those.
 const refusedAs = (c: Context<AppEnv>, { run }: Tool, refused: Refused): Outcome => {
   noteDenied(c, refused);
 
@@ -206,8 +199,8 @@ const callTool = async (c: Context<AppEnv>, tool: Tool, sent: JsonObject): Promi
   );
 };
 
-// Shows a schema to the client and checks nothing: only the gate does, so that both doors refuse the same
-// things with the same codes.
+// Checks nothing: only the gate does, so that both doors refuse the same things with the same
+// codes.
 const shown = (schema: WireSchema): StandardSchemaWithJSON => ({
   "~standard": {
     version: 1,
@@ -222,7 +215,6 @@ const SILENT = { debug: () => undefined, warn: () => undefined };
 
 type Use = (tool: Tool, sent: JsonObject) => Promise<CallToolResult>;
 
-// One for each request, as the SDK wants it.
 const serverOf = (version: string, name: string, tools: ReadonlyArray<Tool>, use: Use) => {
   const server = new McpServer(
     { name, version },
@@ -253,7 +245,7 @@ const serverOf = (version: string, name: string, tools: ReadonlyArray<Tool>, use
   return server;
 };
 
-// Stands for an answer that the SDK cannot give. Only an error may come without the output of its tool.
+// Only an error may come without the output of its tool.
 const NOTHING: CallToolResult = { isError: true, content: [] };
 
 const serveMessage = async (
@@ -262,8 +254,8 @@ const serveMessage = async (
   { name }: About,
   message: JsonObject,
 ): Promise<Response> => {
-  // The SDK would put the message of a defect into its answer, and has no way to answer with a challenge.
-  // So both wait here until it is done.
+  // The SDK would put the message of a defect into its answer, and has no way to answer with a
+  // challenge.
   let instead: Response | undefined;
   let broken: Error | undefined;
 
@@ -314,8 +306,6 @@ const refuseOtherOrigins = middleware(async (c, next) => {
 const idOf = ({ id }: JsonObject): Id =>
   Predicate.isString(id) || Predicate.isNumber(id) ? id : null;
 
-// Mounts the door on the app, with one tool for each action of the manifest. With sign-in on, it also
-// says where to get a token.
 export const mcpDoor = (
   app: Hono<AppEnv>,
   manifest: Manifest,
@@ -335,10 +325,9 @@ export const mcpDoor = (
     "/mcp",
     addressLimit,
     refuseOtherOrigins,
-    // Nothing goes there, and a token least of all.
+    // A token least of all may go there.
     validQuery(noInput),
-    // Before the message, so that a stranger with a bad token only costs the check of it, and always
-    // learns that the token is what is wrong.
+    // Before the message, so that a stranger with a bad token only costs the check of it.
     readToken(signIn),
     publicLimit,
     validJson(Message),

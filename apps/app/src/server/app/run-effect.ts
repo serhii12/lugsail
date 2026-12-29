@@ -19,7 +19,7 @@ const valueOf = <A>(exit: Exit.Exit<A>): A => {
   throw defect instanceof Error ? defect : new UntrustedFailure("The program failed");
 };
 
-// The program has no typed error left, so what fails here is a defect. app.onError logs it.
+// No typed error is left, so what fails here is a defect. app.onError logs it.
 export const runEffect = async <A>(
   c: Context<AppEnv>,
   program: Effect.Effect<A, never, Services>,
@@ -36,7 +36,7 @@ export const runEffect = async <A>(
   return valueOf(await c.var.runtime.runPromiseExit(inTime));
 };
 
-// For an action. The gate stops it at the deadline, and may then need a moment to free its key.
+// The gate stops it at the deadline, and may then need a moment to free its key.
 export const runAction = async <A>(
   c: Context<AppEnv>,
   program: Effect.Effect<A, never, Services>,

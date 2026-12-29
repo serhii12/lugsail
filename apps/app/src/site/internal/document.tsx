@@ -82,7 +82,7 @@ interface DocumentProps {
   readonly children: ReactNode;
 }
 
-// A public page. It is finished HTML: nothing of React reaches the reader.
+// Finished HTML: nothing of React reaches the reader.
 export const Document = ({
   catalog,
   assets,

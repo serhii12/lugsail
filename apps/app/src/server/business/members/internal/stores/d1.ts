@@ -108,8 +108,8 @@ const takeOut =
              FROM tenants WHERE id = ?1`,
           )
           .bind(by.tenantId, by.userId, userId),
-        // The event first, because it takes the role from the row that goes. The next statement
-        // deletes that row only if the event was written.
+        // The event takes the role from the row that goes. The next statement deletes that row only
+        // if the event was written.
         db
           .prepare(
             `INSERT INTO audit_events (tenant_id, user_id, name, details, agent_client_id)

@@ -14,11 +14,9 @@ const OPEN_FOR_MS = 10 * 60_000;
 // about what no earlier run asked, or where its job failed for good.
 const LOOK_BACK_MS = 3 * 24 * 60 * 60_000;
 
-// How many jobs ask about one status of a refund or a dispute. When all of them failed for good, somebody
-// has to look: docs/operations.md shows them.
+// When all of them failed for good, somebody has to look: docs/operations.md shows them.
 const MAX_ASKS = 3;
 
-// How many jobs go into one step of the database.
 const AT_ONCE = 50;
 
 interface Missed {

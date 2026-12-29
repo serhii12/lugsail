@@ -8,9 +8,8 @@ import type { AppEnv } from "./env.ts";
 import { runEffect } from "./run-effect.ts";
 import type { SignInEnv } from "./sign-in-env.ts";
 
-// The user of an identity that was verified. Its own issuer decides whether it may make a user, so no
-// caller can bring the rule of another provider. None when it may not and nobody tied it to a user, and
-// for an issuer that is not in the settings.
+// The issuer of the identity decides whether it may make a user, so no caller can bring the rule of
+// another provider. None when nobody tied it and it may not.
 export const userOf = async (
   c: Context<AppEnv>,
   { providers }: Pick<SignInEnv, "providers">,

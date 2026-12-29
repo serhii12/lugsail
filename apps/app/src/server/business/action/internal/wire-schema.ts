@@ -12,8 +12,8 @@ const One = Schema.suspend((): Schema.Codec<WireSchema> => WireSchema);
 
 const Many = Schema.optionalKey(Schema.Array(One));
 
-// JSON Schema 2020-12, with every keyword that may be published. An example or a default could hold a
-// real ID or link, so neither is here.
+// Every keyword that may be published. An example or a default could hold a real ID or link, so
+// neither is here.
 export interface WireSchema {
   readonly type?: "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
   readonly title?: string;
@@ -39,7 +39,6 @@ export interface WireSchema {
   readonly anyOf?: ReadonlyArray<WireSchema>;
   readonly oneOf?: ReadonlyArray<WireSchema>;
   readonly allOf?: ReadonlyArray<WireSchema>;
-  // Always #/$defs/<name>, in the $defs at the root of the same schema.
   readonly $ref?: string;
   readonly $defs?: Readonly<Record<string, WireSchema>>;
 }
@@ -86,8 +85,7 @@ const documentOf = (schema: Schema.Constraint) => {
 
 const LOCAL = "#/$defs/";
 
-// A schema with a name, such as a Schema.Class, is only a $ref at its root. This puts what it names
-// there. The name stays when the schema uses it inside too.
+// A schema with a name, such as a Schema.Class, is only a $ref at its root.
 const unnamed = (schema: WireSchema): WireSchema => {
   const { $ref = "", $defs = {}, ...rest } = schema;
   const name = $ref.startsWith(LOCAL) ? $ref.slice(LOCAL.length) : "";
@@ -147,7 +145,6 @@ const problemsIn = (side: "input" | "output", schema: Schema.Constraint): Readon
       );
 };
 
-// Why a side of an action cannot be published as it is.
 export const wireProblems = (
   side: "input" | "output",
   schema: Schema.Constraint,

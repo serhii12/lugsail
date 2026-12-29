@@ -1,4 +1,3 @@
-// app: which software holds a token, and what its scopes let it do.
 import { Option, Predicate, Schema } from "effect";
 import type { JWTPayload } from "jose";
 
@@ -14,7 +13,7 @@ const decodeClients = Schema.decodeUnknownOption(
   Schema.Struct({ client_id: Client, azp: Client, appid: Client, cid: Client }),
 );
 
-// RFC 9068 has one text in `scope`, with spaces between the names. Some send `scp`, as a text or a list.
+// RFC 9068 has one text in `scope`. Some send `scp`, as a text or a list.
 const decodeGrants = Schema.decodeUnknownOption(
   Schema.Struct({
     scope: Schema.optionalKey(Schema.String),
@@ -25,7 +24,6 @@ const decodeGrants = Schema.decodeUnknownOption(
 const namesIn = (grant: string | ReadonlyArray<string>): ReadonlySet<string> =>
   new Set((Predicate.isString(grant) ? grant.split(" ") : grant).filter((name) => name !== ""));
 
-// Null when the token names none.
 const clientOf = (claims: JWTPayload): Option.Option<ClientId | null> =>
   Option.flatMap(decodeClients(claims), (found) => {
     const [first = null, ...others] = new Set(Object.values(found));
@@ -56,13 +54,13 @@ const mayOf = (
   });
 };
 
-// The software of a token whose signature was checked. None when its claims do not fit, or name two
-// clients or two lists of scopes: then nobody can say who calls, or what it may do.
+// None when the claims do not fit, or name two clients or two lists of scopes: then nobody can say
+// who calls, or what it may do.
 export const agentOf = (
   claims: JWTPayload,
   { scopes }: Pick<SignInProvider, "scopes">,
 ): Option.Option<Agent> => Option.all({ clientId: clientOf(claims), may: mayOf(claims, scopes) });
 
-// Stands for a client in the log and in the keys of a limit. The ID itself can be a long address.
+// The ID itself can be a long address, so the log and the keys of a limit get this.
 export const clientHash = async (clientId: ClientId): Promise<string> =>
   (await sha256Hex(clientId)).slice(0, 32);

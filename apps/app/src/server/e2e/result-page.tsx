@@ -21,7 +21,6 @@ const actions = {
 
 export const RESULT_ID = "result".padEnd(43, "-");
 
-// One field more than the action gives out.
 const ROW = { title: "Ein Baum", summary: "Aus <Papier>", email: "private-column" };
 
 const { showResult } = implement(actions, {

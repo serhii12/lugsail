@@ -1,8 +1,4 @@
-// foundation: one wide event per request. Plain plumbing, imports nothing from the project.
-//
-// Every request and job emits exactly one structured line at the end, with every field
-// that matters. A log tool indexes the JSON fields, so product and engineering
-// questions become queries over one stream. No analytics SDK.
+// Writes one structured log line for each request or job, with every field that matters.
 
 export type FieldValue = string | number | boolean | null;
 
@@ -27,7 +23,7 @@ export const emit = (event: WideEvent): void => {
   console.log(JSON.stringify(event.snapshot()));
 };
 
-// The same line, for a failure that no request shows. Hosts tell errors from the rest by it.
+// For a failure that no request shows. Hosts tell errors from the rest by it.
 export const emitError = (event: WideEvent): void => {
   console.error(JSON.stringify(event.snapshot()));
 };

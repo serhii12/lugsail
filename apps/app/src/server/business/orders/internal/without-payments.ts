@@ -10,8 +10,7 @@ class PaymentsAreOff extends Error {
   override readonly name = "PaymentsAreOff";
 }
 
-// Shows what was sold before, and sells nothing. It must not import stripe.ts, so that an app that sells
-// nothing carries no code for it.
+// It must not import stripe.ts, so that an app that sells nothing carries no code for it.
 export const ordersWithoutPayments: Layer.Layer<Orders | Payments | StripeNews, never, OrderStore> =
   Layer.mergeAll(
     Layer.succeed(Payments)({

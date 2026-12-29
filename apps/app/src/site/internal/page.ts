@@ -9,20 +9,19 @@ export interface Image {
 }
 
 export interface SitePage {
-  // The address without the language. The translations of a page share it.
+  // Without the language. The translations of a page share it.
   readonly path: string;
   readonly language: Language;
   readonly title: string;
   readonly description: string;
   readonly content: ReactNode;
-  // The text for agents. Without it, the text is taken from the page.
+  // Without it, the text for agents is taken from the page.
   readonly markdown?: string;
   readonly image?: Image | undefined;
-  // For a post, as in 2026-12-26.
   readonly date?: string;
 }
 
-// The address decides the language, and English has no prefix.
+// English has no prefix.
 export const addressOf = ({ language, path }: Pick<SitePage, "language" | "path">): string =>
   language === "en" ? path : `/${language}${path}`;
 

@@ -1,4 +1,5 @@
 // Deletes what nobody needs any more. Each part is a job of its own, so one that fails stops no other.
+
 import { Schema } from "effect";
 
 import { noInput } from "../action/action.ts";
@@ -9,7 +10,6 @@ const DAY = 24 * HOUR;
 
 const steps = { purge: { output: Schema.Null, timeoutMs: 10_000 } };
 
-// A job that ended is kept this long, so that a page can still show it.
 export const JOBS_KEPT_MS = 30 * 24 * 60 * 60 * 1_000;
 
 // Stripe closes a Checkout session after a day at the latest, and this leaves it an hour more.

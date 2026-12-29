@@ -47,7 +47,7 @@ const decodeOutputs = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, output: Schema.String })),
 );
 
-// Finds the row that a change wrote. Write each value as a plain `?`, because the numbers are taken.
+// Write each value as a plain `?`, because the numbers are taken.
 export interface Change {
   readonly find: string;
   readonly values: ReadonlyArray<string | number>;
@@ -104,7 +104,7 @@ const takeDue = (
 const claimJob =
   (db: D1Database): JobStoreContract["claim"] =>
   (claim) =>
-    // The ID is made when the effect runs, so running the same effect again is a new claim.
+    // Suspended, so that running the same effect again is a new claim.
     Effect.suspend(() => {
       const runner = crypto.randomUUID();
 
@@ -184,12 +184,10 @@ const recordMove =
     );
   };
 
-// REST has no null.
 const orNone = (time: number | null): number | "" => time ?? "";
 
-// Two statements, and neither needs the other to be in one transaction, so any way to the database may send
-// them. After the first alone, the job is still failed and no runner takes it. The second moves only a job
-// whose step the first one reset, and a refund between the two stops it.
+// Safe without one transaction: after the first alone, the job is still failed. The second moves
+// only a job whose step the first one reset, and a refund between the two stops it.
 export const againStatements = (
   db: D1OneByOne,
   { id, step, firstTriedAt, failedAt, window }: Seen,
@@ -250,7 +248,6 @@ const operator = (db: D1OneByOne): Pick<JobStoreContract, "look" | "runAgain"> =
       Effect.withSpan("d1.jobs.look"),
     ),
 
-  // The second one goes out only after the first one changed the step.
   runAgain: (seen, now) => {
     const [reset, move] = againStatements(db, seen, now);
 

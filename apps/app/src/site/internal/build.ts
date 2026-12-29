@@ -26,7 +26,6 @@ import {
 } from "./page.ts";
 import { type Post, readPosts } from "./posts.ts";
 
-// The page that lists the posts.
 const LIST = "/blog/";
 
 type Catalogs = ReadonlyMap<Language, Catalog>;

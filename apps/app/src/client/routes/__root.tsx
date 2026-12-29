@@ -1,5 +1,4 @@
 import * as stylex from "@stylexjs/stylex";
-// client: the root route. Its context carries the two things every loader needs.
 import { type QueryClient, useQueryErrorResetBoundary } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -20,8 +19,6 @@ export interface RouterContext {
   readonly queryClient: QueryClient;
   readonly api: Api;
   readonly pageUser: PageUser;
-  // False for an app with only public actions. Then the sign-in page and the pages behind it are
-  // not found.
   readonly hasSignIn: boolean;
 }
 
@@ -38,10 +35,7 @@ const NotFound = () => {
   );
 };
 
-// The trace ID lets support find the server log line for this exact failure.
-//
-// Try again: the query error is reset when this screen shows, so invalidate() runs the
-// loaders again and they fetch fresh data (TanStack Router docs, external data loading).
+// The query error is reset when this screen shows, so invalidate() loads fresh data.
 const ErrorScreen = ({ error }: ErrorComponentProps) => {
   const t = useTranslations("error");
   const problemText = useProblemText();

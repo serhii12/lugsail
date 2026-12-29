@@ -1,6 +1,3 @@
-// app: browser telemetry. Web Vitals arrive here and become fields on this request's wide
-// event, so page speed sits in the same stream as API latency. Public: the sign-in page
-// reports too. The API rate limit applies, keyed by IP for anonymous callers.
 import { Schema } from "effect";
 import { Hono } from "hono";
 import { addresses } from "virtual:site";

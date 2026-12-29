@@ -1,4 +1,5 @@
 // Describes an error for the log without its message, because a message can hold a secret.
+
 import { Predicate } from "effect";
 
 export interface FailureSummary {

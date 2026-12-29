@@ -7,7 +7,6 @@ export const sendEmail = implementJob(jobs.sendEmail, {
   write_mail: ({ input: { kind, to, values, path } }) => {
     const declared = declaredEmails().get(kind);
 
-    // Another release may know it.
     return declared === undefined
       ? Effect.fail(new StepFailed({ outcome: "not-here", code: "unknown-mail" }))
       : Email.use((email) => email.write(declared, { to, values, path: path ?? undefined }));

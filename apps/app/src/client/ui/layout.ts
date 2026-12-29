@@ -1,9 +1,8 @@
-// client: layout styles shared by screens. Kept out of primitives.tsx, so that file exports
-// components only and Fast Refresh keeps working.
 import * as stylex from "@stylexjs/stylex";
 
 import { color, space } from "../styles/tokens.stylex.ts";
 
+// Not in primitives.tsx, because Fast Refresh needs a file that exports only components.
 export const layout = stylex.create({
   row: { alignItems: "center", display: "flex", flexWrap: "wrap", gap: space.s3 },
   between: { justifyContent: "space-between" },

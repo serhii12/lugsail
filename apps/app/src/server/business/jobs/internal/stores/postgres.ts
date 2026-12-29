@@ -11,7 +11,6 @@ import { changeFor, LEASE_MARGIN_MS, madeFrom } from "../moves.ts";
 // Any number that no other lock of the app uses.
 const CLAIM_LOCK = 7_301_608;
 
-// The same for the next job of a series.
 export const SERIES_LOCK = 7301609;
 
 const HeldRow = Schema.Struct({
@@ -71,14 +70,13 @@ export const insertJob = (
 const claimJob =
   (sql: SqlClient): JobStoreContract["claim"] =>
   ({ names, fitsMs, maxRunning, now, anyDueBefore }) =>
-    // The ID is made when the effect runs, so running the same effect again is a new claim.
+    // Suspended, so that running the same effect again is a new claim.
     Effect.suspend(() => {
       const runner = crypto.randomUUID();
       const at = timestamp(now);
 
       return oneStep(sql, [
-        // Until the end of this short transaction. Without it, two runners would both count the same
-        // free places.
+        // Without it, two runners would both count the same free places.
         sql`SELECT pg_advisory_xact_lock(${CLAIM_LOCK})`,
         // Skips a job whose result is just being recorded.
         sql`UPDATE jobs SET status = 'running', runner = ${runner}, lease_until =
@@ -171,8 +169,8 @@ const operator = (sql: SqlClient): Pick<JobStoreContract, "look" | "runAgain"> =
 
   runAgain: ({ id, step, firstTriedAt, failedAt, window }, now) =>
     oneStep(sql, [
-      // Only the step that failed. After a wait for the job, Postgres reads its row again, so a refund or
-      // another person who came first counts. The database counts finer than a millisecond, and nobody saw that.
+      // After a wait for the job, Postgres reads its row again, so a refund or another person who
+      // came first counts. The database counts finer than a millisecond, and nobody saw that.
       sql`WITH moved AS (
             UPDATE jobs SET status = 'waiting', run_after = ${timestamp(now)},
               failure = NULL, finished_at = NULL

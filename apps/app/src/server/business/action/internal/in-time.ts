@@ -4,8 +4,7 @@ import { DeadlineExceeded } from "../../../foundation/deadline-exceeded.ts";
 
 const tooLate = Effect.die(new DeadlineExceeded());
 
-// Never starts the work after the deadline, and stops waiting at the deadline also when the work
-// cannot be stopped.
+// Stops waiting at the deadline also when the work cannot be stopped.
 export const waitUntil = <A, E, R>(
   deadline: number,
   work: Effect.Effect<A, E, R>,
@@ -27,7 +26,7 @@ export const waitUntil = <A, E, R>(
     return yield* Option.getOrElse(exit, () => Effect.andThen(stop, tooLate));
   });
 
-// The same, and drops a late answer. The clock decides, because a timer can fire late.
+// Drops a late answer. The clock decides, because a timer can fire late.
 export const inTime = <A, E, R>(
   deadline: number,
   work: Effect.Effect<A, E, R>,

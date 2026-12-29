@@ -1,20 +1,19 @@
-// The time limits of one request, counted from its start.
 import type { Context } from "hono";
 
 import { DeadlineExceeded } from "../foundation/deadline-exceeded.ts";
 import type { AppEnv } from "./env.ts";
 
-// Covers everything, also calls to other services. Nothing new starts after it.
+// Covers calls to other services too. Nothing new starts after it.
 const WORK_MS = 15_000;
 
-// Extra time to save or free an idempotency key. Its handler still stops at the deadline.
+// Only to save or free an idempotency key.
 const SAVE_MS = 3_000;
 
 // Must stay below CLAIM_LAPSE_MS, or a retry could take over the key of a request that still runs.
 export const LONGEST_REQUEST_MS = WORK_MS + SAVE_MS;
 
-// Runs the rest of the request, then closes what it used. Waits for neither past the deadline: a
-// frozen database connection takes seconds to close, and the platform drops it with the request.
+// Waits for neither past the deadline: a frozen database connection takes seconds to close, and the
+// platform drops it with the request.
 export const withinDeadline = async (
   c: Context<AppEnv>,
   next: () => Promise<void>,

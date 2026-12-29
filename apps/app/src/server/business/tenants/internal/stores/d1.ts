@@ -12,7 +12,7 @@ const toTenants = (result: Pick<D1Result, "results"> | undefined) =>
 
 const CREATED = actions.createTenant.records;
 
-// What the user in ?1 sees. Each query adds which tenants.
+// Each query adds which tenants.
 const TENANTS_OF = `SELECT t.id, t.name, t.version, t.personal_of AS personalOf, m.role
   FROM members m JOIN tenants t ON t.id = m.tenant_id
   WHERE m.user_id = ?1`;
@@ -126,7 +126,6 @@ const renameTenant = (db: D1Database) =>
       ]),
     );
 
-    // As it is after the update.
     const [tenant] = yield* toTenants(found);
 
     if (tenant !== undefined && updated?.meta.changes === 1) {

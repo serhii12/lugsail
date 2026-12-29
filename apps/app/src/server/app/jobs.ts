@@ -25,7 +25,7 @@ import { createWideEvent, emit, emitError, type FieldValue } from "../foundation
 import { type HostTracing, tracingLayer } from "../foundation/tracing.ts";
 import { allServices, type HostParts, type Services } from "./services.ts";
 
-// Every job of the product. The start-up fails when one is missing here.
+// The start-up fails when one is missing here.
 export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [
   ...Object.values(cleanup),
   ...orderJobs,
@@ -33,14 +33,12 @@ export const readyJobs: ReadonlyArray<ReadyJob<Services>> = [
   sendEmail,
 ];
 
-// Leaves it to the schedule.
 export const noWake: Layer.Layer<JobWake> = Layer.succeed(JobWake)({ soon: Effect.void });
 
-// For a host that ends while the server runs, such as in a deploy.
 interface Ending {
   // Once it ends, no other step starts.
   readonly closing: AbortSignal;
-  // Cuts off the steps that still run then. Each one is given back, for another server to try again.
+  // Each step that is cut off is given back, for another server to try again.
   readonly cut: AbortSignal;
 }
 
@@ -69,7 +67,6 @@ interface JobDependencies<E, R> extends HostParts {
   readonly tracing: HostTracing | null;
 }
 
-// Makes what a host calls, on a schedule and after a request, to run the jobs that are due.
 export const createJobRunner = <E, R>(
   { services, email, payments, tracing }: JobDependencies<E, R>,
   jobs: ReadonlyArray<
@@ -112,7 +109,6 @@ export const createJobRunner = <E, R>(
         maxRunning: MAX_RUNNING_JOBS,
         closing: ending?.closing,
         tell,
-        // One parent for every span of the run, whatever wakes it later.
       }).pipe(Effect.withSpan("run_jobs")),
       { signal: ending?.cut },
     );

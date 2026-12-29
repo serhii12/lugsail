@@ -1,5 +1,3 @@
-// app: the tools of the MCP door. Each action of the manifest is one tool, with its own name and its own
-// schemas. The door adds only what an HTTP call has outside of its input: the tenant and the key.
 import { Predicate, type Schema } from "effect";
 
 import { keyPatternOf, type WireSchema, wireSchemaOf } from "../business/action/action.ts";
@@ -58,8 +56,8 @@ const inputSchemaOf = (action: ListedAction, { findRole, readOnly }: Runnable): 
   };
 };
 
-// The answer to a call that is not paid yet. It is no error, because clients log the text of an error,
-// and whoever has the link may see the order. The ID of the order is left out for the same reason.
+// No error, because clients log the text of an error, and whoever has the link may see the order.
+// The ID of the order is left out for the same reason.
 export const unpaidAnswer = ({ pay, payAt }: Ask) => ({
   status: STATUS["payment-required"],
   code: "payment-required" as const,
@@ -97,7 +95,6 @@ const outputSchemaOf = ({ output, price }: ListedAction): WireSchema | undefined
   return { type: "object", oneOf: [sold, UNPAID], $defs };
 };
 
-// Every action of the contract, in its order.
 export const toolsOf = ({ actions, runs }: Manifest): ReadonlyArray<Tool> =>
   actions.flatMap((action) => {
     const run = runs.get(action.name);
@@ -135,7 +132,7 @@ const keyOf = (sent: Schema.Json | undefined): string | null => {
   return Predicate.isString(sent) ? sent : "";
 };
 
-// Takes out what the door added. Everything else goes to the gate as it is, also a wrong field.
+// Everything else goes to the gate as it is, also a wrong field.
 export const readArguments = ({ findRole, readOnly }: Runnable, sent: JsonObject): Given => {
   const added = new Set([
     ...(findRole === null ? [] : ["tenantId"]),

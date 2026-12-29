@@ -7,20 +7,19 @@ const HOUR = 60 * MINUTE;
 
 const MAX_TRIES = 8;
 
-// Before the second try, the third, and so on.
 const WAITS = [15 * SECOND, MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR, 12 * HOUR];
 
-// Another service, such as Resend, forgets an idempotency key after 24 hours. A try after that could do
-// the work twice. So no try starts later than an hour before that.
+// Another service, such as Resend, forgets an idempotency key after 24 hours. A try after that
+// could do the work twice, so none starts later than this.
 export const LAST_TRY_MS = 23 * HOUR;
 
-// How a step that failed starts again. The key of a younger one still works, so it keeps its last try.
+// The key of a younger one still works, so it keeps its last try.
 export const windowOf = (firstTriedAt: number | null, now: number): AgainWindow =>
   firstTriedAt !== null && now - firstTriedAt < LAST_TRY_MS ? "kept" : "new";
 
 const CODE = /^[a-z][a-z0-9-]{0,63}$/u;
 
-// Why this try must not run, or null. A claim can come back late, so the end of the run counts again.
+// A claim can come back late, so the end of the run counts again.
 export const whyNotTry = (
   { tries, firstTriedAt, timeoutMs }: Held,
   { now, endsAt }: { readonly now: number; readonly endsAt: number },
@@ -46,7 +45,7 @@ const waitForAnother = (firstTriedAt: number, now: number): number => {
   return Math.max(MINUTE, Math.min(HOUR, passed, left / 2));
 };
 
-// A code that anyone may read, whatever the step wrote there.
+// Anyone may read the code, whatever the step wrote there.
 export const safeCode = ({ code }: Pick<StepFailed, "code">): string =>
   CODE.test(code) ? code : "step-failed";
 

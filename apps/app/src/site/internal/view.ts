@@ -1,8 +1,7 @@
-// The only script of a public page. It loads on every one, so it imports nothing.
+// It loads on every public page, so it imports nothing.
 const page = document.querySelector<HTMLElement>("script[data-page]")?.dataset["page"];
 
-// A report that fails or takes too long is lost in silence: the reader came for the page, and nothing
-// on it depends on the answer.
+// One that fails is lost in silence: nothing on the page depends on the answer.
 const report = (name: string | undefined): void => {
   void fetch("/api/events/named", {
     method: "POST",

@@ -1,4 +1,5 @@
 // Orders: what was sold for a price, and whether Stripe says that it is paid.
+
 import { Context, type Effect, type Option, Schema } from "effect";
 
 import { PublicId } from "../../foundation/ids.ts";
@@ -8,13 +9,13 @@ import { job, type JobWake } from "../jobs/jobs.ts";
 import type { Price } from "../payments/payments.ts";
 import { StripePointer } from "./internal/stripe-news.ts";
 
-// open: not paid. paid: the buyer may open it. expired: closed, and never paid. refunded and disputed:
-// closed, and may open again.
+// paid: the buyer may open it. expired: never paid. refunded and disputed: closed, and may open
+// again.
 export const OrderStatus = Schema.Literals(["open", "paid", "expired", "refunded", "disputed"]);
 
 export type OrderStatus = typeof OrderStatus.Type;
 
-// Every move there is. The database refuses any other, so a change here needs a migration.
+// The database refuses any other, so a change here needs a migration.
 export const ORDER_MOVES: Readonly<Record<OrderStatus, ReadonlyArray<OrderStatus>>> = {
   open: ["paid", "expired", "refunded", "disputed"],
   paid: ["refunded", "disputed"],
@@ -24,14 +25,13 @@ export const ORDER_MOVES: Readonly<Record<OrderStatus, ReadonlyArray<OrderStatus
 };
 
 interface OrderRule {
-  // What `readPaid` gives: what was ordered, or this refusal.
+  // What `readPaid` gives.
   readonly reader: "input" | "not-paid" | "order-closed";
-  // Whether the job that makes what was paid for goes on, or is on hold. An order that was never paid has
-  // started none.
+  // An order that was never paid has started no job.
   readonly job: "runs" | "waits";
 }
 
-// What each status means. Input that was erased is not found, whatever the status.
+// Input that was erased is not found, whatever the status.
 export const ORDER_RULES: Readonly<Record<OrderStatus, OrderRule>> = {
   open: { reader: "not-paid", job: "waits" },
   paid: { reader: "input", job: "runs" },
@@ -40,13 +40,13 @@ export const ORDER_RULES: Readonly<Record<OrderStatus, OrderRule>> = {
   disputed: { reader: "order-closed", job: "waits" },
 };
 
-// What anyone with the ID may see. `amount` is in the smallest unit of the currency.
+// Anyone with the ID may see this. `amount` is in the smallest unit of the currency.
 export const Order = Schema.Struct({
   id: PublicId,
   status: OrderStatus,
   amount: Schema.Int,
   currency: Schema.String,
-  // The one that makes what was paid for, for read_job. Null until the order is paid.
+  // For read_job. Null until the order is paid.
   job: Schema.NullOr(PublicId),
 });
 
@@ -85,7 +85,7 @@ export const emails = {
   }),
 };
 
-// What an app that sells nothing declares too, and never uses. So the deploy check asks nothing for them.
+// An app that sells nothing declares these too, and never uses them.
 export const ONLY_FOR_SALES: ReadonlySet<string> = new Set([
   actions.resendLinks.name,
   emails.orderLinks.name,
@@ -123,10 +123,9 @@ export const jobs = {
 
 type Priced = Action & { readonly price: Price };
 
-// What Stripe sent to the webhook, untouched, because the signature covers each byte.
+// Untouched, because the signature covers each byte.
 interface Delivery {
   readonly body: Uint8Array;
-  // The Stripe-Signature header.
   readonly signature: string;
 }
 
@@ -137,12 +136,11 @@ export interface WayToPay {
 }
 
 export interface OrdersContract {
-  // While the order is open, asks Stripe first, at most once in five seconds. When Stripe does not
+  // Asks Stripe first while the order is open, at most once in five seconds. When Stripe does not
   // answer, gives the order as it is saved.
   readonly read: (id: PublicId) => Effect.Effect<Option.Option<Order>, never, JobWake>;
-  // What was ordered, only while the order is paid. Nothing else gives the input back, so make and show
-  // what was paid for from here. `email` is what the buyer gave to Stripe. An order whose input was
-  // erased is not found. order-closed: refunded, disputed or never paid in time.
+  // Only while the order is paid. Nothing else gives the input back, so make and show what was paid
+  // for from here. `email` is what the buyer gave to Stripe.
   readonly readPaid: <A extends Priced>(
     sold: A,
     id: PublicId,
@@ -150,10 +148,10 @@ export interface OrdersContract {
     { readonly input: A["input"]["Type"]; readonly email: string | null },
     Refused<"not-found" | "not-paid" | "order-closed">
   >;
-  // For a page that `readPaid` refused with not-paid. Looks at Stripe again only when this request did not,
-  // with the same limit as `read`. When the order is not open any more, the refusal is out of date.
+  // For a page that `readPaid` refused with not-paid. When the order is not open any more, the
+  // refusal is out of date.
   readonly wayToPay: (id: PublicId) => Effect.Effect<WayToPay, never, JobWake>;
-  // Saves that Stripe has news, so that a job asks about it. False when Stripe did not sign it.
+  // False when Stripe did not sign it.
   readonly hear: (delivery: Delivery) => Effect.Effect<boolean, never, JobWake>;
 }
 

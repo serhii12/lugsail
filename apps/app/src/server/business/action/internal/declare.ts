@@ -7,8 +7,7 @@ export type OnlyKnown<A> = { readonly [K in Exclude<keyof A, keyof Action>]: nev
 
 export const declare = <A extends Action>(action: A): A => {
   // A saved answer is found by the name, so a second action must not get the answers of the first.
-  // Only the dev server has `hot`. It runs an edited file again while this one stays loaded, so the
-  // new action takes the place of the old one there.
+  // Only the dev server has `hot`, and it runs an edited file again.
   if (declared.has(action.name) && import.meta.hot === undefined) {
     throw new Error(`Two actions are named ${action.name}. Give one of them another name.`);
   }

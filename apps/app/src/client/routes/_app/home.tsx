@@ -1,4 +1,3 @@
-// client: the signed-in home page. It shows who the server says you are.
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 

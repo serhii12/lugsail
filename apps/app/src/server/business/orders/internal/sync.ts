@@ -32,7 +32,7 @@ export interface Shop {
 
 interface Synced {
   readonly order: SavedOrder;
-  // Where the buyer can still pay. Null when they cannot, or are done.
+  // Null when they cannot, or are done.
   readonly url: string | null;
 }
 
@@ -41,7 +41,7 @@ export const checkSession = (...[order, session]: Parameters<typeof isForOrder>)
     ? Effect.void
     : Effect.die(new PaymentMismatch("The session is not the one of this order"));
 
-// More than one round only when another call saved an answer in the meantime. Of the calls that run at
+// Another round only when another call saved an answer in the meantime. Of the calls that run at
 // once, one is done in each round.
 const MAX_ROUNDS = 10;
 
@@ -54,7 +54,7 @@ const moveFor = (order: SavedOrder, { session }: Reading, status: Move["status"]
     return { status, paymentId, email, job } satisfies Move;
   });
 
-// Saves what Stripe said about an order. Gives nothing when another call saved an answer first.
+// Gives nothing when another call saved an answer first.
 const save = (store: OrderStoreContract, order: SavedOrder, reading: Reading) =>
   Effect.gen(function* () {
     const status = statusFrom(reading);
@@ -84,7 +84,7 @@ const save = (store: OrderStoreContract, order: SavedOrder, reading: Reading) =>
     return Option.some({ ...order, status, jobId: move.job?.id ?? order.jobId });
   });
 
-// Asks Stripe about a session and moves its order. Gives nothing for a session that is not ours.
+// Gives nothing for a session that is not ours.
 export const syncSession = (
   shop: Shop,
   sessionId: string,
@@ -99,9 +99,8 @@ export const syncSession = (
     }
 
     const order = found.value;
-    // After the order was read. So if its version is still the same when this answer is saved, the
-    // answer is newer than the one before. The clock cannot tell: on some hosts it stands
-    // still while the server works.
+    // After the order was read: if its version is still the same at the save, this answer is the
+    // newer one. The clock cannot tell, because it stands still on some hosts.
     const reading = yield* readSession(stripe, sessionId);
     const { session } = reading;
 
@@ -122,8 +121,8 @@ export const syncSession = (
       : yield* Effect.die(new Error("Other calls saved an answer again and again"));
   });
 
-// A session that no order holds. Its address never reached a buyer, so it is almost always one of another
-// shop on the same account. But the answer of Stripe may have been lost when it made the session.
+// Its address never reached a buyer, so it is almost always one of another shop on the same
+// account. But the answer that made it may have been lost.
 const syncStray = (shop: Shop, sessionId: string) =>
   Effect.gen(function* () {
     const { store, stripe } = shop;

@@ -1,4 +1,3 @@
-// client: the browser entry. One QueryClient, one router, one root.
 import "./styles/global.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
@@ -15,7 +14,6 @@ import { createAppRouter } from "./router.tsx";
 import { reportEvent, reportWebVitals } from "./telemetry.ts";
 import { LanguageProvider } from "./ui/language-provider.tsx";
 
-// Development only: StyleX serves its CSS from a virtual module with hot reload.
 if (import.meta.env.DEV) {
   const link = document.createElement("link");
 

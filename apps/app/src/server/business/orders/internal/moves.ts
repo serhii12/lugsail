@@ -27,8 +27,7 @@ const DisputeStatus = Schema.Literals([
   "prevented",
 ]);
 
-// The fields of Stripe's objects that decide the status of an order. A value that is not listed here
-// stops the reading, so it can never open an order.
+// A value that is not listed here stops the reading, so it can never open an order.
 export const CheckoutSession = Schema.Struct({
   id: Schema.String,
   client_reference_id: Schema.NullOr(Schema.String),
@@ -66,15 +65,15 @@ export const Dispute = Schema.Struct({ id: Schema.String, status: DisputeStatus 
 
 export interface Reading {
   readonly session: CheckoutSession;
-  // Those of the payment. Empty while nothing is paid.
+  // Empty while nothing is paid.
   readonly refunds: ReadonlyArray<typeof Refund.Type>;
   readonly disputes: ReadonlyArray<typeof Dispute.Type>;
   // False when Stripe had more of them than we read.
   readonly isWhole: boolean;
 }
 
-// The bank took the money back, or still may. An inquiry (warning_*) has not, and a prevented dispute
-// gives the money back as a refund, if at all.
+// An inquiry (warning_*) took no money, and a prevented dispute gives it back as a refund, if at
+// all.
 const TAKEN_BACK: ReadonlySet<typeof DisputeStatus.Type> = new Set([
   "needs_response",
   "under_review",
@@ -94,12 +93,12 @@ const isOver = ({ status, payment_status, payment_intent }: CheckoutSession): bo
   (status === "expired" ||
     (status === "complete" && payment_intent !== null && FAILED.has(payment_intent.status)));
 
-// The payment of a session that Stripe calls paid, or null. The only place that decides it.
+// Null when Stripe does not call it paid. The only place that decides it.
 export const paymentOf = (session: CheckoutSession): string | null =>
   isPaid(session) ? (session.payment_intent?.id ?? null) : null;
 
-// The status that Stripe's answer gives to an order. A partial refund leaves it paid. An answer that is
-// not whole may hide a refund or a dispute, so it closes the order as a dispute does.
+// A partial refund leaves it paid. An answer that is not whole may hide a refund or a dispute, so
+// it closes the order as a dispute does.
 export const statusFrom = ({ session, refunds, disputes, isWhole }: Reading): OrderStatus => {
   if (paymentOf(session) === null) {
     return isOver(session) ? "expired" : "open";
@@ -120,7 +119,7 @@ export const statusFrom = ({ session, refunds, disputes, isWhole }: Reading): Or
   return isWhole ? "paid" : "disputed";
 };
 
-// Whether Stripe made the session for this order, and for the money that the order asks.
+// And for the money that the order asks.
 export const isForOrder = (
   { id, amount, currency }: SavedOrder,
   session: CheckoutSession,

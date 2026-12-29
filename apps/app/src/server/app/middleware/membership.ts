@@ -8,7 +8,7 @@ import { runEffect } from "../run-effect.ts";
 import type { Services } from "../services.ts";
 import { middleware } from "./known.ts";
 
-// The role of a user in a tenant. Null when the user is no member, or there is no such tenant.
+// Null when the user is no member, or there is no such tenant.
 export type FindRole = (
   userId: UserId,
   tenantId: TenantId,
@@ -16,8 +16,8 @@ export type FindRole = (
 
 const decodeTenantId = Schema.decodeUnknownOption(TenantId);
 
-// The place of the caller in the tenant that a call names, for either door. It refuses nobody: the gate
-// does that. A malformed ID finds nothing, so it looks the same as a tenant of someone else.
+// It refuses nobody: the gate does that. A malformed ID finds nothing, so it looks the same as a
+// tenant of someone else.
 export const placeIn = async (
   c: Context<AppEnv>,
   findRole: FindRole,
@@ -35,7 +35,6 @@ export const placeIn = async (
   return role === null ? null : { tenantId, role };
 };
 
-// Finds who the caller is in the tenant of the URL.
 export const membership = (findRole: FindRole): MiddlewareHandler<AppEnv, "/:tenantId/*"> =>
   middleware(
     async (c, next) => {

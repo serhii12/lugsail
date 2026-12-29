@@ -1,5 +1,3 @@
-// client: the few UI primitives every screen uses. Accessible by default: real buttons,
-// visible focus, 44 px touch targets on primary actions.
 import { Button as BaseButton } from "@base-ui/react/button";
 import * as stylex from "@stylexjs/stylex";
 import { type ComponentProps, type ReactNode } from "react";

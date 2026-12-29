@@ -1,4 +1,5 @@
 // Says what is wrong with each field of an input, as a code that the client turns into text.
+
 import { Match, Option, Schema, SchemaAST, type SchemaIssue } from "effect";
 
 interface Plain {
@@ -26,8 +27,7 @@ interface OutOfRange {
 
 export type FieldIssue = Plain | BelowMinimum | AboveMaximum | OutOfRange;
 
-// The checks whose limit a person can use. A limit that is itself not allowed is not here,
-// because "0 or more" would be wrong for it.
+// A limit that is itself not allowed is not here, because "0 or more" would be wrong for it.
 const Limit = Schema.Union([
   Schema.Struct({
     id: Schema.Literal("effect/schema/isMinLength"),
@@ -59,7 +59,6 @@ const readLimit = Schema.decodeUnknownOption(Limit, { onExcessProperty: "error" 
 
 interface Place {
   readonly field: string;
-  // The length of a list counts items, and the length of a text counts characters.
   readonly isList: boolean;
 }
 

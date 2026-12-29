@@ -5,7 +5,6 @@ import { type SavedOrder } from "../store.ts";
 import { CheckoutSession, Dispute, paymentOf, type Reading, Refund } from "./moves.ts";
 import { StripeUnreachable } from "./stripe-news.ts";
 
-// What this file asks the network to send.
 interface StripeRequest {
   readonly method: "GET" | "POST";
   readonly headers: Record<string, string>;
@@ -16,11 +15,8 @@ interface StripeRequest {
 
 export interface StripeSettings {
   readonly secretKey: Redacted.Redacted;
-  // The signing secret of the webhook endpoint.
   readonly webhookSecret: Redacted.Redacted;
-  // https://api.stripe.com, or the fake one.
   readonly api: string;
-  // Of this app, for the page where a buyer lands after paying.
   readonly origin: string;
   readonly fetcher: (url: string, init: StripeRequest) => Promise<Response>;
 }
@@ -52,8 +48,7 @@ class StripeRefused extends Error {
   }
 }
 
-// For a right that the key does not have, the name says of what: checkout, refunds or disputes. Never the
-// rest of the path, which can hold an ID.
+// Names the right that the key lacks. Never the rest of the path, which can hold an ID.
 const refusedWith = (status: number, body: string, path: string) =>
   Schema.decodeUnknownEffect(ErrorBody)(body).pipe(
     Effect.map(({ error }) => error.type),
@@ -72,9 +67,9 @@ class SavedFailure extends Data.TaggedError("SavedFailure") {}
 interface Question<A> {
   readonly path: string;
   readonly fields: ReadonlyArray<readonly [name: string, value: string]>;
-  // Set for a POST. Stripe then does the work once for each key, for at least 24 hours.
+  // Stripe then does the work once for each key, for at least 24 hours.
   readonly idempotencyKey?: string;
-  // The answer when Stripe does not know the thing. Without it, that is a defect.
+  // Without it, an unknown thing is a defect.
   readonly missing?: A;
 }
 
@@ -144,9 +139,8 @@ const WITH_PAYMENT = ["expand[]", "payment_intent"] as const;
 // Each click finds at most one more key that is spent, so a buyer gets past all of them.
 const MAX_KEYS = 5;
 
-// Sends only what the order holds, so that a second try is the same request. When the first key gives
-// only a saved failure, the next one opens another session. Stripe may have made one before it broke,
-// but nobody has its address, so it takes no money.
+// Sends only what the order holds, so that a second try is the same request. A session of a first
+// key with a saved failure takes no money: nobody has its address.
 export const createSession = (
   settings: StripeSettings,
   order: SavedOrder,
@@ -181,7 +175,7 @@ export const createSession = (
   );
 };
 
-// Closes a session that no buyer will see. Stripe closes it after a day anyway, so a failure is nothing.
+// Stripe closes it after a day anyway, so a failure is nothing.
 export const expireSession = (settings: StripeSettings, sessionId: string): Effect.Effect<void> =>
   ask(settings, CheckoutSession, {
     path: `checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
@@ -205,7 +199,6 @@ interface Found<A> {
   readonly isWhole: boolean;
 }
 
-// Everything of one payment in a list of Stripe.
 const readAll = <A extends { readonly id: string }>(
   settings: StripeSettings,
   page: Schema.Codec<{ readonly data: ReadonlyArray<A>; readonly has_more: boolean }, unknown>,
@@ -236,7 +229,6 @@ const readAll = <A extends { readonly id: string }>(
     return { items, isWhole: false };
   });
 
-// Everything that decides the status of an order, as Stripe has it now.
 export const readSession = (
   settings: StripeSettings,
   sessionId: string,
@@ -277,7 +269,7 @@ const Named = Schema.Struct({ client_reference_id: Schema.NullOr(Schema.String) 
 
 const NOBODY = { client_reference_id: null };
 
-// The order that a session is for, or null. Reads no more, because the session may be of another shop.
+// Null for none. Reads no more, because the session may be of another shop.
 export const orderNamedBy = (
   settings: StripeSettings,
   sessionId: string,
@@ -300,7 +292,7 @@ const ChangedPage = pageOf(
   }),
 );
 
-// The newest thousand that were made since then. An earlier run saw the ones before.
+// An earlier run saw the ones before the newest thousand.
 export const changedSince = (
   settings: StripeSettings,
   path: "refunds" | "disputes",

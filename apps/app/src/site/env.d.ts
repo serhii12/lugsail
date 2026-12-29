@@ -1,4 +1,4 @@
-// Made by scripts/site-plugin.ts: what the build of the public pages leaves for the server.
+// Made by scripts/site-plugin.ts.
 declare module "virtual:site" {
   import type { SiteAssets } from "./site.ts";
 

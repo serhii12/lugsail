@@ -46,8 +46,8 @@ const addMember = (sql: SqlClient) =>
     const details = JSON.stringify(member);
     const rule = ruleToAdd(member.role);
 
-    // False when it wrote nothing, and then the transaction is undone. Also for someone who may not
-    // add, because an earlier run of the same request may have added this person.
+    // When it is false, the transaction is undone. Also for someone who may not add, because an
+    // earlier run of the same request may have added this person.
     const isAdded = yield* writeInTenant(
       by,
       { allowed: rule.allowed, refuse: () => "nothing-written" as const },

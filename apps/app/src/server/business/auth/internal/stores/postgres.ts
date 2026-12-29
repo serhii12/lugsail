@@ -122,10 +122,8 @@ const sessions = (
 const operator = (sql: SqlClient): Pick<SessionStoreContract, "removeSome" | "removeAttempts"> => ({
   removeSome: (atMost) =>
     oneStep(sql, [
-      // FOR UPDATE waits for a sign-out or a cleanup at the same moment, and then takes other rows in place
-      // of the ones that are gone. Without it, a step could end fewer while sessions are left.
-      // The picked IDs are an array and not a join, because Postgres can choose a very slow join when its
-      // statistics are old.
+      // Without FOR UPDATE, a sign-out at the same moment makes a step end too few while others are
+      // left. An array and not a join, because Postgres can choose a very slow join.
       sql`WITH deleted AS (
             DELETE FROM sessions
             WHERE id_hash = ANY(ARRAY(SELECT id_hash FROM sessions LIMIT ${atMost} FOR UPDATE))

@@ -17,7 +17,7 @@ export const drawPage = async (page: DataPage, assets: SiteAssets): Promise<stri
   return htmlOf({ ...texts, catalog, assets, name: page.name, children: content });
 };
 
-// A refusal that says what the reader can do is its own title. Anything else is something that went wrong.
+// A refusal that says what the reader can do is its own title.
 const isAnswer = ({ status }: Refusal): boolean => status >= 400 && status < 500 && status !== 429;
 
 export const drawRefusal = async (refusal: Refusal, assets: SiteAssets): Promise<string> => {

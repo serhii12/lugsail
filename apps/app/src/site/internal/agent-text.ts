@@ -6,8 +6,7 @@ const ENTITIES = new Map([
   ["&#x27;", "'"],
 ]);
 
-// The text of a page as Markdown. It reads only what React wrote, so every tag is closed and every
-// attribute has double quotes. The links between languages are for people, so they stay out.
+// It reads only what React wrote, so every tag is closed and every attribute has double quotes.
 export const agentText = (html: string): string =>
   html
     .replace(/^[^]*<main\b[^>]*>/u, "")

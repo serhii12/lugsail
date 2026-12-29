@@ -39,7 +39,6 @@ ${entries.join("\n")}
 `;
 };
 
-// `list` is the page that lists the posts.
 export const feed = (list: SitePage, posts: ReadonlyArray<SitePage>, origin: string): string => {
   const items = posts.map((post) => {
     const url = xml(origin + addressOf(post));
@@ -73,7 +72,7 @@ interface About {
   readonly origin: string;
 }
 
-// The list for agents, in the form of llmstxt.org. Each link goes to the Markdown of a page.
+// In the form of llmstxt.org.
 export const llms = (
   pages: ReadonlyArray<SitePage>,
   { name, description, origin }: About,
@@ -92,7 +91,6 @@ export const llms = (
 
   const english = languageNames.toSorted((a, b) => Number(b === "en") - Number(a === "en"));
 
-  // For an agent that calls the app.
   const api = [
     "## API",
     `- [OpenAPI document](${origin}/api/openapi.json): Every action, with its fields and its refusals.`,

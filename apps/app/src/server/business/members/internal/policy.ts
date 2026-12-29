@@ -1,6 +1,5 @@
 import { actions, type Role } from "../members.ts";
 
-// What a store needs of an action, so that it keeps no list of its own.
 interface Rule {
   readonly allowed: ReadonlyArray<Role>;
   readonly records: string;
@@ -13,7 +12,7 @@ const REMOVES_OWNER = ruleOf(actions.removeOwner);
 const LEAVES = ruleOf(actions.leaveTenant);
 
 interface Standing {
-  // The role of the one who acts, and of the one who goes. Null when they are not in the tenant.
+  // Null when they are not in the tenant.
   readonly actor: Role | null;
   readonly role: Role | null;
   readonly isPersonal: boolean;
@@ -22,13 +21,11 @@ interface Standing {
 
 export interface Removal<Code extends string> {
   readonly rule: Rule;
-  // Who can go this way.
   readonly takes: ReadonlyArray<Role>;
-  // Why this person stays, or null when they may go. A store may say the same in SQL.
+  // Null when they may go. A store may say the same in SQL.
   readonly whyNot: (standing: Standing) => Code | null;
 }
 
-// Null when the one who acts still may.
 const whyNotActor = ({ allowed }: Rule, actor: Role | null) => {
   if (actor === null) {
     return "not-found";
@@ -88,7 +85,7 @@ export interface Attempt {
   readonly actor: Role | null;
 }
 
-// Why nothing was added, or null when an earlier run of the same request did it.
+// Null when an earlier run of the same request did it.
 export const whyNotAdded = (rule: Rule, { isSame, isKeyUsed, actor }: Attempt) => {
   if (isSame) {
     return null;

@@ -13,17 +13,15 @@ const nobodyKnown = middleware(async (_c, next) => next(), "public");
 // First, per IP: a request with a bad token or cookie still costs a check, so it counts.
 export const addressLimit = rateLimit("ip", (env) => env.IP_LIMITER);
 
-// Counts by IP, or by user after a good token.
 export const publicLimit = rateLimit("public", (env) => env.API_LIMITER);
 
-// For actions that anyone may run. It reads no cookie, and a bad token counts as none, so an expired
-// one never stops a public action. The limit counts by IP.
+// It reads no cookie, and a bad token counts as none, so an expired one never stops a public
+// action.
 export const publicArea = (signIn: SignInMethods | null) =>
   new Hono<AppEnv>()
     .use(publicLimit)
     .use(signIn === null ? nobodyKnown : recognizeToken(signIn.resolveKey));
 
-// For everything else. With sign-in off there is nothing here.
 export const signedInArea = (signIn: SignInMethods | null) =>
   new Hono<AppEnv>()
     .use(addressLimit)

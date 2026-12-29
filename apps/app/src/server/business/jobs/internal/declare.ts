@@ -34,7 +34,6 @@ const problemsOf = ({ name, does, steps, ...rest }: Job): ReadonlyArray<string> 
   );
 
   return [
-    // Only the dev server has `hot`, and it runs an edited file again.
     ...(declared.has(name) && import.meta.hot === undefined ? ["the name is taken."] : []),
     ...(isName(NAME, name) ? [] : ["name must be verb_noun, such as make_report."]),
     ...(SENTENCE.test(does) ? [] : ["does must be one sentence, at most 200 characters."]),

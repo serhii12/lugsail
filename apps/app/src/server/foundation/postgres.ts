@@ -1,4 +1,5 @@
 // Runs short Postgres transactions with a time limit, and keeps tenants apart inside them.
+
 import { PgClient } from "@effect/sql-pg";
 import { Effect, type Layer, Option, Redacted, Schema } from "effect";
 import { BeginTransaction, SqlClient } from "effect/sql/SqlClient";
@@ -12,8 +13,8 @@ const STATEMENT_TIMEOUT = "5s";
 
 interface ClientOptions {
   readonly maxConnections?: number;
-  // The certificate of the server, or of who signed it, in PEM. The connection is then always
-  // encrypted and checked. Without it, the address decides.
+  // In PEM. With it, the connection is always encrypted and checked. Without it, the address
+  // decides.
   readonly ca?: string | undefined;
 }
 
@@ -31,22 +32,19 @@ export const postgresClient = (
     prepare: false,
   });
 
-// A timestamptz parameter from Unix milliseconds.
 export const timestamp = (milliseconds: number): Date => new Date(milliseconds);
 
-// Every transaction here names READ COMMITTED, because a host can set another default for the role. A
-// statement that waited for a lock must see what the other one wrote. At a higher level it would work
-// with old rows, or fail with 40001.
+// Every transaction here names READ COMMITTED, because a host can set another default for the role.
+// After a wait for a lock, a higher level would work with old rows, or fail with 40001.
 
-// Runs the statements as one transaction in one round trip. Returns the rows of each.
+// One transaction in one round trip. Returns the rows of each statement.
 export const oneStep = (
   sql: SqlClient,
   statements: ReadonlyArray<Statement<object>>,
 ): Effect.Effect<ReadonlyArray<ReadonlyArray<object>>, SqlError> =>
   sql
     .batch([
-      // First, because Postgres takes a level only before the first query. It holds for this
-      // transaction only: each one starts again with the default.
+      // First, because Postgres takes a level only before the first query.
       sql`SET transaction_isolation = 'read committed'`,
       // Local to the transaction. A session setting would leak to the next user of the connection.
       sql`SELECT set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`,
@@ -54,7 +52,7 @@ export const oneStep = (
     ])
     .pipe(Effect.map(([, , ...results]) => results));
 
-// Never inside another transaction. There it would be a savepoint, and Postgres keeps these
+// Never inside another transaction. It would be a savepoint there, and Postgres keeps these
 // settings when a savepoint ends, so the rest of the outer transaction would run in this scope.
 const inScope = <A, E, R>(
   access: "READ ONLY" | "READ WRITE",
@@ -88,18 +86,18 @@ const inScope = <A, E, R>(
     ),
   );
 
-// What the policies compare with. Which software acts is only for the audit rows.
+// Which software acts is only for the audit rows.
 type Scope = Pick<TenantScope, "tenantId" | "userId">;
 
-// Reads in one transaction that can see only this tenant's rows. Postgres refuses a write in it. After
-// the transaction the setting is an empty string, so a policy must compare with
-// nullif(current_setting('app.tenant_id', true), '').
+// Sees only this tenant's rows, and Postgres refuses a write. After the transaction the setting is
+// an empty string, so a policy must compare with nullif(current_setting('app.tenant_id', true),
+// '').
 export const inTenant = <A, E, R>(
   { tenantId, userId }: Scope,
   program: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | SqlError, R | SqlClient> => inScope("READ ONLY", tenantId, userId, program);
 
-// The same with no tenant. It sees only what a policy opens to this user.
+// With no tenant. It sees only what a policy opens to this user.
 export const asUser = <A, E, R>(
   userId: UserId,
   program: Effect.Effect<A, E, R>,
@@ -112,14 +110,13 @@ const decodeRoles = Schema.decodeUnknownEffect(
 interface Writers<Denied> {
   // `allowed` of the action.
   readonly allowed: ReadonlyArray<string>;
-  // Makes the failure for someone who is not in the tenant, or whose role is not allowed.
+  // For someone who is not in the tenant, or whose role is not allowed.
   readonly refuse: (code: "not-found" | "forbidden") => Denied;
 }
 
-// Changes a tenant in one transaction. The changes of one tenant wait for each other, and only then is
-// the role of the one who acts read. So it is never the role from before a removal that was still
-// running, and no other change made here can take it away until this transaction ends. Someone who may
-// not write is refused, and the program does not start.
+// The changes of one tenant wait for each other, and only then is the role of the one who acts
+// read. So it is never the role from before a removal that was still running. Someone who may not
+// write is refused, and the program does not start.
 export const writeInTenant = <A, E, R, Denied>(
   { tenantId, userId }: Scope,
   { allowed, refuse }: Writers<Denied>,
@@ -150,8 +147,7 @@ export const writeInTenant = <A, E, R, Denied>(
     }),
   );
 
-// Makes a tenant that does not exist yet, so nobody has a role in it. Never a way around the check of
-// `writeInTenant`: it refuses a tenant that is there.
+// Never a way around the check of `writeInTenant`: it refuses a tenant that is there.
 export const inNewTenant = <A, E, R>(
   { tenantId, userId }: Scope,
   program: Effect.Effect<A, E, R>,

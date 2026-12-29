@@ -11,7 +11,6 @@ export const declareEmail = <K extends EmailKind>(kind: K): K => {
     throw new Error(`${kind.name}: a mail needs a name such as report_ready, and one sentence.`);
   }
 
-  // Only the dev server has `hot`, and it runs an edited file again.
   if (declared.has(kind.name) && import.meta.hot === undefined) {
     throw new Error(`Two mails are named ${kind.name}. Give one of them another name.`);
   }

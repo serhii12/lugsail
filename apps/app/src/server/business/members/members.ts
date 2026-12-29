@@ -1,14 +1,14 @@
 // Says who belongs to a tenant, and as what: owner, admin or member.
+
 import { Context, type Effect, Schema } from "effect";
 
 import { type TenantId, type TenantScope, UserId } from "../../foundation/ids.ts";
 import { MAX_PAGE_SIZE, PageLimit, type PageOf } from "../../foundation/pages.ts";
 import { action, noInput, type Refused } from "../action/action.ts";
 
-// Someone is in a tenant with one role, or not in it. Only two moves exist: add and remove. A role
-// never changes in between, so to give another one, remove the person and add them again.
-// The database refuses any other role, a change of role, and the removal of the last owner.
-// That a new tenant starts with an owner is up to the store, which adds both in one step.
+// Only two moves exist: add and remove. To give another role, remove the person and add them again.
+// The database refuses a change of role and the removal of the last owner. That a new tenant starts
+// with an owner is up to the store.
 export const Role = Schema.Literals(["owner", "admin", "member"]);
 
 export type Role = typeof Role.Type;
@@ -85,14 +85,14 @@ export const actions = {
   }),
 };
 
-// Where members are kept. Each change is one atomic step with its audit event. The step checks again
-// that the one who acts has a role that the action allows. It refuses with not-found when they are no
-// longer in the tenant, and with forbidden when their role is no longer enough.
+// Each change is one atomic step with its audit event. The step checks the role of the one who acts
+// again. It refuses with not-found when they are no longer in the tenant, and with forbidden when
+// their role is no longer enough.
 export interface MemberStoreContract {
   readonly roleOf: (userId: UserId, tenantId: TenantId) => Effect.Effect<Role | null>;
   // In the order of the user IDs.
   readonly list: (by: TenantScope, page: PageOf<UserId>) => Effect.Effect<ReadonlyArray<Member>>;
-  // Adds once for each key, also when the gate forgot the key.
+  // Once for each key, also when the gate forgot the key.
   readonly add: (
     by: TenantScope,
     member: Member,

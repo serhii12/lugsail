@@ -7,7 +7,6 @@ import { isFinite, isValue } from "./marks.ts";
 interface Place {
   readonly path: string;
   readonly ast: AST.AST;
-  // A field that may be left out.
   readonly optional: boolean;
 }
 
@@ -56,7 +55,6 @@ const inside = ({ path, ast, optional }: Place): ReadonlyArray<Place> => {
     : [];
 };
 
-// Every value in a schema, at each path, in each form from the decoded one to the one on the wire.
 // A schema that contains itself ends where it starts again, unless other rules apply there.
 const placesIn = (place: Place, above: ReadonlyArray<Place> = []): ReadonlyArray<Place> => {
   const isRepeated = above.some(
@@ -80,11 +78,10 @@ const placesIn = (place: Place, above: ReadonlyArray<Place> = []): ReadonlyArray
   return [place, ...next.flatMap((found) => placesIn(found, [...above, place]))];
 };
 
-// Has a fixed set of names, because encoding keeps whatever an open struct lets in.
+// Encoding keeps whatever an open struct lets in.
 const isClosed = (ast: AST.Objects): boolean =>
   ast.propertySignatures.length > 0 && ast.indexSignatures.length === 0;
 
-// One value, or something whose parts are places of their own.
 const isKnown = ({ ast }: Place): boolean =>
   [
     AST.isString,
@@ -102,8 +99,8 @@ const isKnown = ({ ast }: Place): boolean =>
   (AST.isObjects(ast) && isClosed(ast)) ||
   (AST.isDeclaration(ast) && (ast.encoding !== undefined || isValue(ast.annotations)));
 
-// JSON cannot carry a NaN, a big number or an undefined value: it changes or drops them, or fails after
-// the action ran. Only a field that may be left out can be undefined.
+// JSON changes or drops a NaN, a big number or an undefined value, or fails after the action ran.
+// Only a field that may be left out can be undefined.
 const isJson = ({ ast, optional }: Place): boolean =>
   [
     AST.isString,
@@ -158,7 +155,6 @@ export const holdsPublicId = ({ input }: Pick<Action, "input">, field: string): 
       PublicId.ast.checks?.some((check) => ast.checks?.includes(check) === true) === true,
   );
 
-// A list, a union and a recursion are looked at through their parts.
 const isUnguessable = (ast: AST.AST): boolean =>
   isPublicId(ast) || [AST.isNull, AST.isArrays, AST.isUnion, AST.isSuspend].some((is) => is(ast));
 

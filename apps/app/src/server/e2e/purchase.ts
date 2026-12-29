@@ -14,7 +14,6 @@ import { PaidOrder, Sold } from "../business/payments/payments.ts";
 import { PublicId } from "../foundation/ids.ts";
 import type { createFakeStripe } from "./fake-stripe.ts";
 
-// A print for 5 USD, from the button to the finished thing, for the browser tests.
 const Name = Schema.String.check(Schema.isMaxCodePoints(40));
 
 const orderPage = (id: PublicId) => `/__e2e/order?id=${id}`;
@@ -67,7 +66,6 @@ const printReady = email({
   link: "landing.openApp",
 });
 
-// One server runs in the local modes, so its memory will do.
 const prints = new Map<PublicId, string>();
 
 const { buyPrint, readPrint } = implement(actions, {
@@ -82,7 +80,6 @@ export const localPrint = implementJob(makePrint, {
     Effect.gen(function* () {
       const { input, email: to } = yield* readPaidInJob(actions.buyPrint, orderId);
 
-      // Slow enough for the page to say so.
       yield* Effect.sleep("2 seconds");
       prints.set(orderId, `Print for ${input.name}`);
 
@@ -140,8 +137,6 @@ for (let text = ""; !text.startsWith("Print for"); ) {
 
 type Told = (news: { readonly body: string; readonly signature: string }) => Promise<Response>;
 
-// The pages of the shop, and the one of Stripe where nobody pays with real money. `tell` hands an event
-// to the webhook of the app.
 export const purchasePages = (stripe: ReturnType<typeof createFakeStripe>, tell: Told) =>
   new Hono()
     .get("/shop", (c) =>
@@ -171,7 +166,6 @@ export const purchasePages = (stripe: ReturnType<typeof createFakeStripe>, tell:
     )
     .post("/stripe/pay/:session", async (c) => {
       const session = stripe.pay(new URL(c.req.path, c.req.url).href);
-      // Stripe also waits for this answer before it sends the buyer back.
       const { status } = await tell(await stripe.event("checkout.session.completed", session));
 
       return status === 200

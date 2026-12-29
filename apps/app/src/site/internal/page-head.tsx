@@ -26,7 +26,6 @@ const postData = ({ page, origin, siteName }: PageHeadProps): string =>
     image: page.image === undefined ? undefined : origin + page.image.src,
   }).replaceAll("<", String.raw`\u003c`);
 
-// What search engines, link previews and agents read about a page of the site.
 export const PageHead = (props: PageHeadProps) => {
   const { page, pages, origin } = props;
   const address = addressOf(page);

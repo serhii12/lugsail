@@ -1,5 +1,3 @@
-// What the middleware in front of a route finds out about the caller, and whether that is what the
-// action of the route asks for.
 import { Predicate } from "effect";
 import { TrieRouter } from "hono/router/trie-router";
 import type { RouterRoute } from "hono/types";
@@ -9,9 +7,8 @@ import { type Area, areaOf } from "./middleware/known.ts";
 import type { FindRole } from "./middleware/membership.ts";
 
 export interface Guard {
-  // Why the action would not work there, or would let in someone else.
   readonly problems: ReadonlyArray<string>;
-  // Finds the role of a user in the tenant that a call names. Null when the action asks for no role.
+  // Null when the action asks for no role.
   readonly findRole: FindRole | null;
 }
 
@@ -57,7 +54,6 @@ const guardOf = (label: string, action: Action, areas: ReadonlyArray<Area>): Gua
   };
 };
 
-// Asks the router of Hono which middleware a request passes on the way to a route.
 export const guardsOf = (routes: ReadonlyArray<RouterRoute>) => {
   const router = new TrieRouter<{ readonly index: number; readonly area: Area }>();
 

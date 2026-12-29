@@ -1,6 +1,3 @@
-// app: per-caller limits, keyed by user and their software, or by the network of the caller when anonymous. A host counts
-// in each of its places apart, so this stops bursts. A hard cap per account needs one count, for
-// example in the database.
 import type { MiddlewareHandler } from "hono";
 
 import type { HostEnv, RateLimiter } from "../../../../hosting/host.ts";
@@ -26,7 +23,7 @@ const ipv6Groups = (address: string): ReadonlyArray<string> | null => {
 };
 
 // One customer gets at least 64 bits of IPv6 and can use a new address for each request, so the
-// network counts. An IPv4 address counts whole, also in its IPv6 form, such as ::ffff:192.0.2.1.
+// network counts.
 const networkOf = (address: string): string => {
   const groups = ipv6Groups(address);
 
@@ -43,8 +40,8 @@ const networkOf = (address: string): string => {
     : groups.slice(0, 4).join(":");
 };
 
-// Whom a limit counts. Each client of a user counts apart, and never on the bucket of the person, so one
-// busy agent stops neither them nor their other software. A new token of the client is the same caller.
+// Each client of a user counts apart, so one busy agent stops neither the person nor their other
+// software.
 const limitKeyOf = async (
   scope: string,
   user: User | undefined,
@@ -65,6 +62,8 @@ const limitKeyOf = async (
     : `agent:${user.userId}:${await clientHash(clientId)}`;
 };
 
+// A host counts in each of its places apart, so this stops bursts. A hard cap per account needs one
+// count, for example in the database.
 export const rateLimit = (
   scope: string,
   limiter: (env: HostEnv) => RateLimiter,
