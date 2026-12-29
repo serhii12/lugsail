@@ -35,7 +35,7 @@ const WORDS: Record<Database | Host, RegExp> = {
     /postgres|\bpg\b|\bpg_|sql-pg|psql|pgbouncer|hyperdrive|pooler|docker compose|compose\.yaml|database_owner|planetscale|supabase|\bneon\b|bypassrls|row[ -]level|intenant|onestep/iu,
   // Not the bare word: the bot check is Cloudflare's, and it can stand in front of any server.
   cloudflare:
-    /cloudflare:|@cloudflare\/|cloudflare\.config|(?<!\w)\.cloudflare\b|hosting\/cloudflare|cloudflareTracing|[Hh]yperdrive|Cloudflare Workflows|miniflare|workerd|wrangler|\bcf (?:d1|deploy|exec|workers)\b|\bWorkers?\b/u,
+    /cloudflare:|@cloudflare\/|cloudflare\.config|(?<!\w)\.cloudflare\b|hosting\/cloudflare|cloudflareTracing|[Hh]yperdrive|HYPERDRIVE|Cloudflare Workflows|miniflare|workerd|wrangler|\bcf (?:d1|deploy|exec|workers)\b|\bWorkers?\b/u,
   "own-server": /own[- ]server|slipway|kamal|node-server|dockerfile/iu,
 };
 

@@ -74,7 +74,9 @@ export const cloneTemplate = (): string => {
 export const copyOf = (clone: string): string => {
   const copy = join(newFolder(), "template");
 
-  cpSync(clone, copy, { recursive: true, preserveTimestamps: true });
+  cpSync(clone, copy, { recursive: true });
+  // A copy has new dates, and Git would take every file as changed.
+  git(copy, "update-index", "-q", "--refresh");
 
   return copy;
 };

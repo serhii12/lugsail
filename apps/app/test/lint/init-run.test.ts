@@ -292,6 +292,7 @@ fs.rmdirSync = (path, ...rest) => {
 
     expect({ signal, error }).toEqual({ signal: "SIGKILL", error: undefined });
     expect(existsSync(join(target, "vite.config.ts"))).toBe(true);
+    expect(existsSync(join(target, ".git"))).toBe(false);
     expect(snapshot(clone)).toEqual(untouched);
   });
 });
