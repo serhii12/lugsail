@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { act, startTransition, useState } from "react";
+import { act, Activity, startTransition, Suspense, use, useState } from "react";
 import { expect, vi } from "vite-plus/test";
 
 import { call, createApi, type Fetcher } from "../../src/client/api.ts";
@@ -139,13 +139,35 @@ const Part = ({ fetcher, pageUser, input, onSaved, keep }: PartProps) => {
   );
 };
 
+const NEVER = new Promise<never>(() => {});
+
+const Loading = () => use(NEVER);
+
 const Site = (props: PartProps) => {
-  const [isOpen, setIsOpen] = useState(true);
+  const [place, setPlace] = useState("here");
 
   return (
     <>
-      {isOpen ? <Part {...props} /> : <p>elsewhere</p>}
-      <button type="button" onClick={() => startTransition(() => setIsOpen(false))}>
+      <Suspense fallback="Loading">
+        {place === "gone" ? (
+          <p>elsewhere</p>
+        ) : (
+          <Activity mode={place === "Activity" ? "hidden" : "visible"}>
+            <Part {...props} />
+          </Activity>
+        )}
+        {place === "Suspense" && <Loading />}
+      </Suspense>
+      <button type="button" onClick={() => setPlace("Activity")}>
+        Hide by Activity
+      </button>
+      <button type="button" onClick={() => setPlace("Suspense")}>
+        Hide by Suspense
+      </button>
+      <button type="button" onClick={() => setPlace("here")}>
+        Show
+      </button>
+      <button type="button" onClick={() => startTransition(() => setPlace("gone"))}>
         Leave
       </button>
     </>

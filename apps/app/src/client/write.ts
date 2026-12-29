@@ -10,8 +10,8 @@ interface Write<Input, Output> {
   readonly send: (input: Input, options: ReturnType<typeof writeOptions>) => Promise<Output>;
   // The queries that show what the write changed.
   readonly refresh: InvalidateQueryFilters;
-  // After the refresh, also when that failed. Never after the person left the page, or for a user who
-  // is no longer the one of the page.
+  // After the refresh, also when that failed. Never after the form is gone or the user changed.
+  // A form that was only hidden when the write ended gets it when it shows again.
   readonly onSaved?: (data: Output) => void;
 }
 
@@ -101,6 +101,34 @@ const useSending = <Input, Output>({ pageUser, send, refresh }: Write<Input, Out
   return { unsure, end, now: isPending ? PENDING : end, mutateAsync };
 };
 
+// React also runs the cleanup when `<Activity>` or a Suspense fallback only hides the form, and the
+// setup when it shows again. A form that is gone never gets there, so what waits never runs.
+const useWhenOnPage = () => {
+  const isOnPage = useRef(false);
+  const waiting = useRef<Array<() => void>>([]);
+
+  // Not `useEffect`: its cleanup can run a moment after the page is gone.
+  useLayoutEffect(() => {
+    isOnPage.current = true;
+
+    for (const work of waiting.current.splice(0)) {
+      work();
+    }
+
+    return () => {
+      isOnPage.current = false;
+    };
+  }, []);
+
+  return (work: () => void): void => {
+    if (isOnPage.current) {
+      work();
+    } else {
+      waiting.current.push(work);
+    }
+  };
+};
+
 // `submit` is a new thing to do, and does nothing while the last one is "unsure". `retry` sends that
 // one again with its key. Both reject only when `onSaved` throws or the input cannot be copied.
 export const useWrite = <Input, Output>(write: Write<Input, Output>) => {
@@ -108,24 +136,17 @@ export const useWrite = <Input, Output>(write: Write<Input, Output>) => {
   const { unsure, end, now, mutateAsync } = useSending(write);
   const hasChanged = useSyncExternalStore(pageUser.subscribe, pageUser.hasChanged);
   const inFlight = useRef<Promise<void> | null>(null);
-  const isOnPage = useRef(false);
-
-  // Not `useEffect`: its cleanup can run a moment after the page is gone.
-  useLayoutEffect(() => {
-    // Here and not only at the start, because Strict Mode runs the cleanup once before the real setup.
-    isOnPage.current = true;
-
-    return () => {
-      isOnPage.current = false;
-    };
-  }, []);
+  const whenOnPage = useWhenOnPage();
 
   const run = async (intent: Intent<Input>): Promise<void> => {
     const ended = await mutateAsync(intent);
 
-    // `mutateAsync` also resolves after the page is gone, and the user can change just before it does.
-    if (ended.status === "saved" && isOnPage.current && !pageUser.hasChanged()) {
-      onSaved?.(ended.data);
+    if (ended.status === "saved") {
+      whenOnPage(() => {
+        if (!pageUser.hasChanged()) {
+          onSaved?.(ended.data);
+        }
+      });
     }
   };
 
