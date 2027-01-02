@@ -38,7 +38,7 @@ catalog:
   effect: 4.2.2
   "@effect/sql-pg": 4.2.2
   hono: 5.0.6
-  "@hono/node-server": 2.1.13
+  "@hono/node-server": 2.2.0
   jose: 6.3.1
   oauth4webapi: 3.8.9
   "@modelcontextprotocol/server": 2.6.0
