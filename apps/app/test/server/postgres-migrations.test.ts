@@ -13,18 +13,26 @@ import { migrate } from "../../database/postgres/migrations.ts";
 const name = `lugsail_test_${randomUUID().replaceAll("-", "")}`;
 const url = ownerUrl(name);
 
+// For the test that needs a database where no run has made a table yet.
+const fresh = `${name}_commit`;
+
 const FIRST = { name: "0001_a.sql", sql: "CREATE TABLE a (n int);\nINSERT INTO a VALUES (1);" };
 const SECOND = { name: "0002_b.sql", sql: "CREATE TABLE b (n int);\nINSERT INTO b VALUES (1);" };
 
 const count = (query: (sql: SqlClient) => Statement<object>) =>
   withConnection(url, (sql) => Effect.map(query(sql), (rows) => rows.length));
 
+// A drop waits for a checkpoint of the whole server, which takes seconds while other test files
+// write. So no test creates or drops a database inside its own time limit.
 beforeAll(async () => {
-  await withConnection(ownerUrl("postgres"), (sql) => sql`CREATE DATABASE ${sql(name)}`);
+  await withConnection(ownerUrl("postgres"), (sql) =>
+    Effect.forEach([name, fresh], (each) => sql`CREATE DATABASE ${sql(each)}`),
+  );
 });
 
+// Together, so that the two can wait for the same checkpoint.
 afterAll(async () => {
-  await dropDatabase(name);
+  await Promise.all([dropDatabase(name), dropDatabase(fresh)]);
 });
 
 // The tests run in order and share one database, as releases do.
@@ -113,10 +121,6 @@ describe("migrate", () => {
   });
 
   it("keeps nothing of a file that commits inside a DO block", async () => {
-    const fresh = `${name}_commit`;
-
-    await withConnection(ownerUrl("postgres"), (sql) => sql`CREATE DATABASE ${sql(fresh)}`);
-
     const file = { name: "0001.sql", sql: "CREATE TABLE g (n int); DO $$ BEGIN COMMIT; END $$;" };
 
     await expect(migrate(ownerUrl(fresh), [file])).rejects.toThrow(
@@ -128,7 +132,6 @@ describe("migrate", () => {
       (sql) => sql`SELECT 1 FROM pg_class WHERE relname IN ('g', 'schema_migrations')`,
     );
 
-    await dropDatabase(fresh);
     expect(left).toEqual([]);
   });
 
