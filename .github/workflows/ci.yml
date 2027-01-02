@@ -181,16 +181,17 @@ jobs:
                 });
               });
 
-            const types = await runTask("check:types", false);
+            // Only a project that generates types has the task, and a task there needs it.
+            const types = "check:types" in plan ? await runTask("check:types", false) : undefined;
             const tasks = plan["check:static-all"]?.dependsOn ?? [];
             if (tasks.length === 0) throw new Error("check:static-all has no tasks.");
 
             const results = [
-              types,
+              ...(types === undefined ? [] : [types]),
               ...(await Promise.all(
                 tasks.map((name) => {
                   const deps = plan[name]?.dependsOn ?? [];
-                  if (!types.ok && deps.includes("check:types")) {
+                  if (types?.ok === false && deps.includes("check:types")) {
                     return Promise.resolve({
                       name,
                       elapsed: 0,
@@ -385,7 +386,7 @@ jobs:
           set -- "$@" test/server/own-server-program.test.ts
           # end
           # only: template
-          set -- "$@" test/lint/init.test.ts test/lint/init-parts.test.ts test/lint/init-run.test.ts
+          set -- "$@" test/lint/init.test.ts test/lint/init-parts.test.ts test/lint/init-run.test.ts test/lint/init-workflows.test.ts
           # end
           pnpm exec vp test run "$@"
 
