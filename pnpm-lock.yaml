@@ -309,6 +309,7 @@ catalogs:
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  ws@8.23.1: 8.23.4
 
 importers:
 
@@ -1005,8 +1006,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@isaacs/nonrecursive-glob-match@1.1.10':
-    resolution: {integrity: sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==}
+  '@isaacs/nonrecursive-glob-match@1.1.14':
+    resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -3263,8 +3264,8 @@ packages:
       kerberos:
         optional: true
 
-  minimatch@11.0.22:
-    resolution: {integrity: sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA==}
+  minimatch@11.0.31:
+    resolution: {integrity: sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==}
     engines: {node: 20 || >=22}
 
   module-details-from-path@1.0.4:
@@ -3802,18 +3803,6 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
@@ -4143,7 +4132,7 @@ snapshots:
       miniflare: 5.20261217.1(@types/node@26.6.12)
       unenv: 2.0.0-rc.24
       vite: '@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(jiti@2.7.0)(typescript@7.1.2)(yaml@2.9.1)'
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -4245,7 +4234,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@10.2.2)
-      minimatch: 11.0.22
+      minimatch: 11.0.31
     transitivePeerDependencies:
       - supports-color
 
@@ -4417,7 +4406,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.5':
     optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.1.10': {}
+  '@isaacs/nonrecursive-glob-match@1.1.14': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -5763,7 +5752,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.22
+      minimatch: 11.0.31
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -6068,7 +6057,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.12)
       undici: 8.13.1
       workerd: 1.20261217.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
       zod: 4.6.6
     transitivePeerDependencies:
@@ -6076,9 +6065,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  minimatch@11.0.22:
+  minimatch@11.0.31:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.10
+      '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
 
   module-details-from-path@1.0.4: {}
@@ -6734,8 +6723,6 @@ snapshots:
       '@cloudflare/workerd-linux-64': 1.20261217.1
       '@cloudflare/workerd-linux-arm64': 1.20261217.1
       '@cloudflare/workerd-windows-64': 1.20261217.1
-
-  ws@8.23.1: {}
 
   ws@8.23.4: {}
 
